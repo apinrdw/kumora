@@ -108,7 +108,7 @@ describe("The Holdings summary", () => {
     ])
     expect(summary.lines).toEqual([
       "The above-5% holders holding through it.",
-      "11 of 77 holdings have no value: BATA, BTEL, FASW, GMCW, META, OCAP and SURE have no close on 17 Dec 2026.",
+      "11 of 77 holdings have no value: BATA, BTEL, FASW, GMCW, META, OCAP, and SURE have no close on 17 Dec 2026.",
     ])
   })
 })

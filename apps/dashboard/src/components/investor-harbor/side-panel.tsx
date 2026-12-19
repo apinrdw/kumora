@@ -418,10 +418,12 @@ function Lead({ focus, day }: { focus: FocusView; day: WibDate | undefined }) {
 // Whether a register report names any ultimate beneficial owner of the
 // focus, or says why it can't.
 const isOwned = ({ owners, ownerNotes, reported, reportedCut }: FocusView) =>
-  owners !== undefined ||
-  ownerNotes.length > 0 ||
-  reported.length > 0 ||
-  reportedCut
+  Effect.succeed(
+    owners !== undefined ||
+      ownerNotes.length > 0 ||
+      reported.length > 0 ||
+      reportedCut
+  )
 
 type Nodes = ComponentProps<typeof HolderRows>["nodes"]
 
@@ -436,7 +438,7 @@ function OwnersSlot({
   nodes: Nodes
   toggle: ReactNode
 }) {
-  if (!isOwned(focus))
+  if (!Effect.runSync(isOwned(focus)))
     return (
       <OneLine
         id="owners"

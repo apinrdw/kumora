@@ -572,30 +572,33 @@ const hiddenOf = (
 
 // A name in at most two lines: one where it is short, else split between
 // two words where its longer line is shortest. A name is never cut.
-const linesOf = (name: string): ReadonlyArray<string> => {
-  const words = name.split(/\s+/)
-  if (name.length <= WRAP_FROM || words.length < 2) return [name]
-  let best: [string, string] = [name, ""]
-  for (let at = 1; at < words.length; at++) {
-    const split: [string, string] = [
-      words.slice(0, at).join(" "),
-      words.slice(at).join(" "),
-    ]
-    if (
-      best[1] === "" ||
-      Math.max(split[0].length, split[1].length) <
-        Math.max(best[0].length, best[1].length)
-    )
-      best = split
-  }
-  return best
-}
+const linesOf = (name: string) =>
+  Effect.sync((): ReadonlyArray<string> => {
+    const words = name.split(/\s+/)
+    if (name.length <= WRAP_FROM || words.length < 2) return [name]
+    let best: [string, string] = [name, ""]
+    for (let at = 1; at < words.length; at++) {
+      const split: [string, string] = [
+        words.slice(0, at).join(" "),
+        words.slice(at).join(" "),
+      ]
+      if (
+        best[1] === "" ||
+        Math.max(split[0].length, split[1].length) <
+          Math.max(best[0].length, best[1].length)
+      )
+        best = split
+    }
+    return best
+  })
 
 // What a node's label names: a holder focus's stock by its code and issuer.
 const labelText = (node: MapNode) =>
-  node.kind === "stock" && node.hop === 1 && node.issuerName !== undefined
-    ? `${node.name} ${node.issuerName}`
-    : node.label
+  Effect.succeed(
+    node.kind === "stock" && node.hop === 1 && node.issuerName !== undefined
+      ? `${node.name} ${node.issuerName}`
+      : node.label
+  )
 
 // The stake under a label: one of the focus's own, a custodian focus's with
 // the stock it is of.
@@ -615,19 +618,20 @@ const stakeLine = Effect.fnUntraced(function* (
 export const labelReach = (
   { lines, stake }: Pick<SceneNode, "lines" | "stake">,
   scale = 1
-) => {
-  const size = (px: number) => Math.max(LABEL_TYPE.least, px * scale)
-  const letter = (LABEL_TYPE.letter * size(LABEL_TYPE.name)) / LABEL_TYPE.name
-  const widest = Math.max(
-    ...lines.map((line) => line.length * letter),
-    (stake?.length ?? 0) * letter
-  )
-  const step = (LABEL_TYPE.line * size(LABEL_TYPE.name)) / LABEL_TYPE.name
-  return {
-    half: widest / 2,
-    below: (lines.length - 1 + (stake === undefined ? 0 : 1)) * step,
-  }
-}
+) =>
+  Effect.sync(() => {
+    const size = Math.max(LABEL_TYPE.least, LABEL_TYPE.name * scale)
+    const letter = (LABEL_TYPE.letter * size) / LABEL_TYPE.name
+    const widest = Math.max(
+      ...lines.map((line) => line.length * letter),
+      (stake?.length ?? 0) * letter
+    )
+    const step = (LABEL_TYPE.line * size) / LABEL_TYPE.name
+    return {
+      half: widest / 2,
+      below: (lines.length - 1 + (stake === undefined ? 0 : 1)) * step,
+    }
+  })
 
 // A node's least radius in px: the focus's, a stock's code's, and a stock's
 // of the hop beyond, whose code is all it shows.
@@ -668,7 +672,7 @@ const sceneNodeOf = Effect.fnUntraced(function* (
   const text = yield* tooltipText(node)
   const move =
     node.hop === 1 ? MARK_OF[node.move?.kind ?? "unchanged"] : undefined
-  const label = labelText(node)
+  const label = yield* labelText(node)
   const stake = yield* stakeLine(node, custodian)
   return {
     id: node.id,
@@ -679,7 +683,7 @@ const sceneNodeOf = Effect.fnUntraced(function* (
     ...(yield* dotOf(node)),
     code: node.inside,
     label,
-    lines: linesOf(label),
+    lines: yield* linesOf(label),
     ...(stake === undefined ? {} : { stake }),
     ...(sharers === undefined ? {} : { shares: sharers.length }),
     labelled,

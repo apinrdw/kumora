@@ -4,6 +4,7 @@
 // end what zooms and fits the map. On a narrow screen the chips scroll
 // sideways, and the zoom stays in view.
 import { cn } from "@workspace/ui/lib/utils"
+import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { KChip } from "@/components/k/chip"
@@ -45,7 +46,8 @@ const SWATCH: Record<Exclude<Filter, Band>, DotSwatch> = {
   foreign: { ...HOLDER_SWATCH, color: ORIGIN_COLOR.foreign },
 }
 
-const isOrigin = (key: Filter) => key === "local" || key === "foreign"
+const isOrigin = (key: Filter) =>
+  Effect.succeed(key === "local" || key === "foreign")
 
 export function ChipBar({
   entries,
@@ -64,7 +66,7 @@ export function ChipBar({
 }) {
   const swatches = { ...SWATCH, ...BAND_SWATCH[focus] }
   // The origins are set apart from the kinds before them.
-  const apart = entries.findIndex(({ key }) => isOrigin(key))
+  const apart = entries.findIndex(({ key }) => Effect.runSync(isOrigin(key)))
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-3 border-b border-border px-3 py-2">
       <ul

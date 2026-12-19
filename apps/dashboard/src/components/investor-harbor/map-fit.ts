@@ -42,27 +42,29 @@ const SHRINK = 0.96
 // The dots whose names a fit shows under them: a labelled node's, but a
 // stock's whose code its dot prints.
 const namedOf = (dots: ReadonlyArray<Dot>) =>
-  dots.flatMap((dot) =>
-    dot.labelled && dot.label !== undefined && dot.label !== dot.code
-      ? [{ ...dot, lines: dot.lines ?? [dot.label] }]
-      : []
+  Effect.sync(() =>
+    dots.flatMap((dot) =>
+      dot.labelled && dot.label !== undefined && dot.label !== dot.code
+        ? [{ ...dot, lines: dot.lines ?? [dot.label] }]
+        : []
+    )
   )
 
-type Named = ReturnType<typeof namedOf>[number]
+type Named = Effect.Success<ReturnType<typeof namedOf>>[number]
 
 // Where the names of `named` reach at `zoom`, in px from the drawing's
 // origin: left, right and down.
-const namesAt = (
+const namesAt = Effect.fnUntraced(function* (
   named: ReadonlyArray<Named>,
   moved: ReadonlyMap<string, Place>,
   zoom: number
-) => {
+) {
   const scale = labelScale(zoom)
   let left = Infinity
   let right = -Infinity
   let bottom = -Infinity
   for (const dot of named) {
-    const { half, below } = labelReach(dot, scale)
+    const { half, below } = yield* labelReach(dot, scale)
     const at = moved.get(dot.id) ?? dot
     left = Math.min(left, at.x * zoom - half)
     right = Math.max(right, at.x * zoom + half)
@@ -75,47 +77,46 @@ const namesAt = (
     )
   }
   return { left, right, bottom }
-}
+})
 
 // `fit` zoomed out, about the middle of the frame below `top`, until the
 // names under its dots are inside it as well as the dots: at most so far,
 // past which the names of a crowded map run out all the same.
-const withNames = (
+const withNames = Effect.fnUntraced(function* (
   fit: Viewport,
   size: Size,
   top: number,
   named: ReadonlyArray<Named>,
   moved: ReadonlyMap<string, Place>
-) =>
-  Effect.sync((): Viewport => {
-    const inside = ({ x, y, zoom }: Viewport) => {
-      const names = namesAt(named, moved, zoom)
-      return (
-        x + names.left >= 0 &&
-        x + names.right <= size.width &&
-        y + names.bottom <= size.height
-      )
-    }
-    const middle = { x: size.width / 2, y: (top + size.height) / 2 }
-    let next = fit
-    for (let at = 0; at < SHRINKS && !inside(next); at++) {
-      const zoom = next.zoom * SHRINK
-      const by = zoom / fit.zoom
-      next = {
-        zoom,
-        x: middle.x + (fit.x - middle.x) * by,
-        y: middle.y + (fit.y - middle.y) * by,
-      }
-      const names = namesAt(named, moved, zoom)
-      // Moved sideways into the frame where it is now narrow enough.
-      if (names.right - names.left <= size.width)
-        next = {
-          ...next,
-          x: Math.min(Math.max(next.x, -names.left), size.width - names.right),
-        }
-    }
-    return next
+) {
+  const inside = Effect.fnUntraced(function* ({ x, y, zoom }: Viewport) {
+    const names = yield* namesAt(named, moved, zoom)
+    return (
+      x + names.left >= 0 &&
+      x + names.right <= size.width &&
+      y + names.bottom <= size.height
+    )
   })
+  const middle = { x: size.width / 2, y: (top + size.height) / 2 }
+  let next = fit
+  for (let at = 0; at < SHRINKS && !(yield* inside(next)); at++) {
+    const zoom = next.zoom * SHRINK
+    const by = zoom / fit.zoom
+    next = {
+      zoom,
+      x: middle.x + (fit.x - middle.x) * by,
+      y: middle.y + (fit.y - middle.y) * by,
+    }
+    const names = yield* namesAt(named, moved, zoom)
+    // Moved sideways into the frame where it is now narrow enough.
+    if (names.right - names.left <= size.width)
+      next = {
+        ...next,
+        x: Math.min(Math.max(next.x, -names.left), size.width - names.right),
+      }
+  }
+  return next
+})
 
 // The viewport that shows all of `extent` in the frame below `top`, as large
 // as fits it.
@@ -150,7 +151,7 @@ export const fitted = Effect.fnUntraced(function* (
   moved: ReadonlyMap<string, Place>
 ) {
   const fit = yield* within(extent, size, top)
-  return yield* withNames(fit, size, top, namedOf(dots), moved)
+  return yield* withNames(fit, size, top, yield* namedOf(dots), moved)
 })
 
 // How far a dot of `radius` at `at` is moved to be between `low` and `high`:

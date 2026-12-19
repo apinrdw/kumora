@@ -33,9 +33,11 @@ export interface ControlBar {
 }
 
 export const segmentHundredths = (segment: ControlSegment) =>
-  segment.kind === "holder"
-    ? segment.holder.percentageHundredths
-    : segment.hundredths
+  Effect.succeed(
+    segment.kind === "holder"
+      ? segment.holder.percentageHundredths
+      : segment.hundredths
+  )
 
 // A stock focus's Control bar; undefined with no ≥1% holder.
 export const controlBarOf = (focus: FocusView) =>

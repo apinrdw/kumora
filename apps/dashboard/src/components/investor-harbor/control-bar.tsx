@@ -7,7 +7,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
 import { percentOf } from "@/components/stocks/holder-cells"
-import { count, idr, rupiah } from "@/lib/format"
+import { count, idr, listed, rupiah } from "@/lib/format"
 import type { FocusView } from "@/lib/investor-harbor"
 import {
   type ControlBar as Bar,
@@ -34,14 +34,16 @@ const nameOf = (segment: ControlSegment) =>
       : Effect.succeed("Under 1%")
 
 const fillOf = (segment: ControlSegment) =>
-  segment.kind === "holder"
-    ? ORIGIN_COLOR[segment.holder.origin ?? "unknown"]
-    : segment.kind === "rest"
-      ? "color-mix(in srgb, var(--text-secondary) 35%, transparent)"
-      : "var(--bg-elevated)"
+  Effect.succeed(
+    segment.kind === "holder"
+      ? ORIGIN_COLOR[segment.holder.origin ?? "unknown"]
+      : segment.kind === "rest"
+        ? "color-mix(in srgb, var(--text-secondary) 35%, transparent)"
+        : "var(--bg-elevated)"
+  )
 
 function Segment({ segment }: { segment: ControlSegment }) {
-  const hundredths = segmentHundredths(segment)
+  const hundredths = Effect.runSync(segmentHundredths(segment))
   const name = Effect.runSync(nameOf(segment))
   const figure = Effect.runSync(percentOf(hundredths))
   return (
@@ -52,7 +54,10 @@ function Segment({ segment }: { segment: ControlSegment }) {
         segment.kind === "rest" &&
           "shadow-[inset_0_0_0_1px_var(--text-secondary)]"
       )}
-      style={{ flex: `${hundredths} 0 0`, background: fillOf(segment) }}
+      style={{
+        flex: `${hundredths} 0 0`,
+        background: Effect.runSync(fillOf(segment)),
+      }}
     >
       <span className="sr-only">{`${name} `}</span>
       <span
@@ -82,9 +87,7 @@ const ownerLine = (
     const of = `${yield* monthLabel(report.period)}'s register report`
     if (owners.length === 0)
       return `${of} names no ultimate beneficial owner through it.`
-    const names = new Intl.ListFormat("en").format(
-      owners.map(({ name }) => name)
-    )
+    const names = yield* listed(owners.map(({ name }) => name))
     return (
       <>
         Held for <strong>{names}</strong>

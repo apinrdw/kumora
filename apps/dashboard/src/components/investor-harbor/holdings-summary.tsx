@@ -6,7 +6,7 @@ import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { percentOf } from "@/components/stocks/holder-cells"
-import { count, plain, rupiah } from "@/lib/format"
+import { count, listed, plain, rupiah } from "@/lib/format"
 import type { FocusView } from "@/lib/investor-harbor"
 import {
   type HoldingsSummary as Summary,
@@ -15,12 +15,6 @@ import {
 import { dayDateLabel } from "@/lib/stock-page-display"
 
 type Around = FocusView & { readonly kind: "holder" | "custodian" }
-
-// "A, B and C".
-const listed = (items: ReadonlyArray<string>) =>
-  items.length < 2
-    ? items.join("")
-    : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
 
 function Figure({
   term,
@@ -167,7 +161,7 @@ export function HoldingsSummary({
         // Decision: a stake is valued at the as-of day's close, and no other
         // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
         <p className="text-[12px] text-muted-foreground">
-          {`${summary.without} of ${summary.holdings} holdings ${summary.without === 1 ? "has" : "have"} no value: ${listed(summary.unvalued)} ${summary.unvalued.length === 1 ? "has" : "have"} no close ${on}.`}
+          {`${summary.without} of ${summary.holdings} holdings ${summary.without === 1 ? "has" : "have"} no value: ${Effect.runSync(listed(summary.unvalued))} ${summary.unvalued.length === 1 ? "has" : "have"} no close ${on}.`}
         </p>
       )}
     </section>

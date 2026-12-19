@@ -74,9 +74,8 @@ const drawnAt = (
         (node) => node.labelled && !node.dormant && node.label !== node.code
       )
       .map((node) => {
-        const { half, below } = labelReach(
-          { ...node, lines: node.lines ?? [node.label] },
-          scale
+        const { half, below } = Effect.runSync(
+          labelReach({ ...node, lines: node.lines ?? [node.label] }, scale)
         )
         const middle = y + node.y * zoom + dotRadius(node, zoom) + 12 * scale
         return {
