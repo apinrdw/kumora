@@ -2695,7 +2695,8 @@ test.describe.serial("the Broker inventory tab", () => {
     // The Broker summary pins a row for each, in plotted order, with no day
     // hovered over the Range: AK bought 30 lots a day for foreign investors
     // and sold 50 for domestic ones at 1,175 on average, a trade every 5
-    // lots, over 79 built days.
+    // lots, over 79 built days. The dock is compact: Avg buy, Avg sell,
+    // Net and Freq.
     await expect(statusLine(page)).toContainText(/Range.+80 days/)
     await expect(rows.getByRole("rowheader")).toHaveText([
       "AK[F]",
@@ -2703,17 +2704,13 @@ test.describe.serial("the Broker inventory tab", () => {
       "AK[D]",
     ])
     await expect(row("AK[F]").getByRole("cell")).toHaveText([
-      "2,370",
       "1,175",
-      "0",
       "–",
       "+2,370",
       "474",
     ])
     await expect(row("AK[D]").getByRole("cell")).toHaveText([
-      "0",
       "–",
-      "3,950",
       "1,175",
       "−3,950",
       "790",
@@ -2984,13 +2981,12 @@ test.describe.serial("the Broker inventory tab", () => {
       /O 9,000\s*H 9,000\s*L 9,000\s*C 9,000/
     )
     // YP's pinned summary row reads the day: it buys 120 lots and sells 20,
-    // a net of 100, a trade every 5 lots bought: a Freq of 24.
+    // both at 9,000, a net of 100, a trade every 5 lots bought: a Freq of
+    // 24. The compact dock shows Avg buy, Avg sell, Net and Freq.
     const ypDay = summaryRow(page, "YP")
     await expect(ypDay.getByRole("rowheader")).toHaveText("YP[D]")
     await expect(ypDay.getByRole("cell")).toHaveText([
-      "120",
       "9,000",
-      "20",
       "9,000",
       "+100",
       "24",
