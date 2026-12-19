@@ -325,7 +325,7 @@ describe("The side panel's ladder", () => {
     await mount(stock)
     expect(ladder().map(wordsOf)).toEqual([
       `52.83% ${LONG} 5% and above Local · Corporate · in 1 stock · 5.28 B shares · Unchanged`,
-      "6.95% DJONI 5% and above Local · Individual · in 3 stocks · 695 M shares · Down ▼ 0.77% turun ▼ 50,000 turun lots",
+      "6.95% DJONI 5% and above Local · Individual · in 3 stocks · 695 M shares · Down ▼ 0.77% turun ▼ 50,000 turun lots YP BROKER YP 600 K shares",
       expect.stringMatching(
         /^5\.10% RISEN 5% and above 4\.50% at month-end · Foreign · Type unknown · .* · Up into 5%$/
       ),
@@ -340,7 +340,7 @@ describe("The side panel's ladder", () => {
   test("lists a holder focus's stocks, each with its issuer and shares", async () => {
     await mount(holder)
     expect(ladder().map(wordsOf)).toEqual([
-      "6.95% TRUE TRINITI Tbk 5% and above Local · Corporate · 695 M shares · Unchanged",
+      "6.95% TRUE TRINITI Tbk 5% and above Local · Corporate · 695 M shares · Unchanged YP BROKER YP 600 K shares",
       expect.stringMatching(/^2\.70% BSDE Issuer unknown /),
       expect.stringMatching(/^2\.40% TLKM Issuer unknown /),
     ])
@@ -780,12 +780,8 @@ test.for([
         kind === "stock" ? `stock:${far.code}` : `holder:${far.holder}`
       )
     )
-    // Around a stock or a holder, a custodian is listed under its holder's
-    // row (apinrdw/kumora#1063), not in a section of its own.
-    const listed = (id: string) =>
-      kind === "custodian" || !id.startsWith("custodian:")
     const others = nodesOf(view).filter(
-      ({ focus, id }) => !focus && !beyond.has(id) && listed(id)
+      ({ focus, id }) => !focus && !beyond.has(id)
     )
     expect(others.length).toBeGreaterThan(3)
     expect(others.map(({ id }) => id).filter((id) => !rows.has(id))).toEqual([])

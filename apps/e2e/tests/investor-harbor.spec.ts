@@ -14,8 +14,11 @@ const asOf = (page: Page) =>
   page.getByRole("list", { name: "As of" }).getByRole("listitem")
 
 // The Holders section's rows, ranked by stake, a stock's Under 1% last.
+// Its own rows, not their account lines.
 const holderRows = (page: Page) =>
-  page.getByRole("list", { name: "Holders", exact: true }).getByRole("listitem")
+  page
+    .getByRole("list", { name: "Holders", exact: true })
+    .locator(":scope > li")
 
 // Those of a band, in their rank: the above-5% holders' carry its tag, the
 // 1% to 5% band's none.
@@ -201,6 +204,34 @@ test.describe.serial("Investor Harbor", () => {
     ).toBeVisible()
   })
 
+  test("lists each above-5% holder's securities accounts under its row, and none under the others", async ({
+    page,
+  }) => {
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+    await expect(mapOf(page, "TRUE")).toBeVisible()
+    // Both of TRUE's above-5% holders hold it through Mirae, broker YP: its
+    // code in a chip, its name, its shares, and no word for its kind.
+    const accounts = holderRows(page).getByRole("list", {
+      name: "Securities accounts",
+    })
+    await expect(accounts).toHaveCount(2)
+    for (const holder of [0, 1])
+      await expect(
+        band(page, "5% and above")
+          .nth(holder)
+          .getByRole("list", { name: "Securities accounts" })
+          .getByRole("listitem")
+      ).toHaveText([
+        /^YP\s*MIRAE ASSET SEKURITAS INDONESIA\s*[\d.]+ [BMK] shares$/,
+      ])
+    await expect(
+      band(page, "1% to 5%").getByRole("list", { name: "Securities accounts" })
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole("list", { name: "Holders", exact: true })
+    ).not.toContainText(/Broker|Custodian bank/)
+  })
+
   test("ranks a stock's holders in one list, tags only the above-5% ones, and ends in Under 1%", async ({
     page,
   }) => {
@@ -212,7 +243,7 @@ test.describe.serial("Investor Harbor", () => {
         .getByText("4 holders at 1% or more")
     ).toBeVisible()
     await expect(holderRows(page)).toHaveText([
-      /^52\.83%\s*PT AGUNG PERKASA INVESTINDO\s*5% and above.*Local · Corporate · in \d+ stocks? · [\d.]+\s[BM]\sshares ·\s*Unchanged$/,
+      /^52\.83%\s*PT AGUNG PERKASA INVESTINDO\s*5% and above.*Local · Corporate · in \d+ stocks? · [\d.]+\s[BM]\sshares ·\s*Unchanged\s*YP\s*MIRAE ASSET SEKURITAS INDONESIA\s*4 B shares$/,
       /^6\.95%\s*PT PERINTIS TRINITI PROPERTI TBK\s*5% and above.*Local · Corporate · .*Down/,
       /^2\.72%\s*VALTOS GLOBALINDO PT\s*Local · Type unknown · /,
       /^1\.42%\s*VINCENT YO\s*Local · Individual · /,
@@ -2105,12 +2136,12 @@ test.describe.serial("Investor Harbor", () => {
   test.describe("on a tablet", () => {
     test.use({ viewport: { width: 1366, height: 1024 }, hasTouch: true })
 
-    test("wraps the ladder's rows, where no tooltip shows what is cut off", async ({
+    test("wraps the holder rows' names, where no tooltip shows what is cut off", async ({
       page,
     }) => {
       await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
       await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
-      const cut = page.locator("section ol > li [data-cut]")
+      const cut = holderRows(page).locator("[data-cut]")
       expect(await cut.count()).toBeGreaterThan(0)
       expect(
         await cut.evaluateAll((all) =>

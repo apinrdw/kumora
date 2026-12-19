@@ -89,10 +89,10 @@ describe("The Holders section around a stock", () => {
     expect(ranked).toHaveLength(19)
     expect(ranked).toEqual([...ranked].sort((a, b) => b - a))
     expect(rows().slice(0, 4)).toEqual([
-      "7.65% SVF GT SUBCO (SINGAPORE) PTE. LTD. 5% and above Rp2,095.35 B Foreign · Others · in 1 stock · 91.1 B shares · Unchanged",
-      "7.43% TAOBAO CHINA HOLDING LIMITED 5% and above Rp2,036.22 B Foreign · Corporate · in 1 stock · 88.53 B shares · Unchanged",
+      "7.65% SVF GT SUBCO (SINGAPORE) PTE. LTD. 5% and above Rp2,095.35 B Foreign · Others · in 1 stock · 91.1 B shares · Unchanged BUT DEUTSCHE BANK AG 91.1 B shares",
+      "7.43% TAOBAO CHINA HOLDING LIMITED 5% and above Rp2,036.22 B Foreign · Corporate · in 1 stock · 88.53 B shares · Unchanged CITIBANK, N. A 88.53 B shares",
       expect.stringMatching(
-        /^7\.13% PT GOTO GOJEK TOKOPEDIA TBK 5% and above Rp1,952\.01 B Local · Corporate · in 2 stocks · 84\.87 B shares · Up ▲ 0\.04% naik ▲ 4,700,000 naik lots$/
+        /^7\.13% PT GOTO GOJEK TOKOPEDIA TBK 5% and above Rp1,952\.01 B Local · Corporate · in 2 stocks · 84\.87 B shares · Up ▲ 0\.04% naik ▲ 4,700,000 naik lots KI CIPTADANA SEKURITAS ASIA 84\.87 B shares$/
       ),
       expect.stringMatching(
         /^3\.32% MORGAN STANLEY AND CO INTERNATIONAL PLC Rp909\.96 B Foreign · Corporate · in 11 stocks · 39\.56 B shares · Down ▼ 0\.47% turun ▼ 55,976,012 turun lots$/
@@ -148,7 +148,7 @@ describe("The Holders section around a holder", () => {
         /^54\.94% BBCA BANK CENTRAL ASIA Tbk Rp379,287\.72 B Local · Corporate · 67\.73 B shares · Unchanged$/
       ),
       expect.stringMatching(
-        /^10\.24% SSIA SURYA SEMESTA INTERNUSA Tbk, PT 5% and above Rp494\.05 B Local · Corporate · 482 M shares · Unchanged$/
+        /^10\.24% SSIA SURYA SEMESTA INTERNUSA Tbk, PT 5% and above Rp494\.05 B Local · Corporate · 482 M shares · Unchanged SQ BCA SEKURITAS 320\.59 M shares BB VERDHANA SEKURITAS INDONESIA 81\.86 M shares CC MANDIRI SEKURITAS 79\.55 M shares$/
       ),
       expect.stringMatching(
         /^7\.45% TOWR SARANA MENARA NUSANTARA Tbk, PT 5% and above /
