@@ -1,6 +1,6 @@
 # Dashboard
 
-The market terminal for the Indonesian stock exchange. Today it has the shell, sign-in and accounts, Market Ocean, the stock pages, Investor Tides and Investor Harbor, `/account` and the admin pages.
+The market terminal for the Indonesian stock exchange. Today it has the shell, sign-in and accounts, Market Ocean, Market Summary, the stock pages, Investor Tides and Investor Harbor, `/account` and the admin pages.
 
 ## Language
 
@@ -333,9 +333,37 @@ _Avoid_: Heatmap, bubble chart, Market Ocean Bubbles (the retired page)
 The span of trading a bubble's figures cover: the last 30 seconds, the current minute plus the minutes before it (1m, 5m, 15m, 30m, 1h), or the day so far (D). Out of session it ends at the day's last trade.
 _Avoid_: Timeframe, period
 
+**Market Summary**:
+The page that sums up the whole market's latest sealed trading day: IHSG, breadth, top gainers and losers, the most active codes, sectors, foreign flow and the top brokers. Until today's seal it shows the trading day before. Each part appears once its figures exist, so the parts built from broker totals can come later than the rest, or say they aren't available for a day that is never buildable. On a partial day it names the relay gaps above the parts. Its feature is `market-summary`.
+_Avoid_: Recap, EOD report, Broker summary (that is one stock code's brokers over a range of days)
+
 **Breadth**:
-Today's stock codes split into Up, Down and Unchanged by their last price against their previous close; a code with no trade today or no previous close is in none of them. Market Ocean's header counts each, and its Breadth pane, a tab of its Market group, lists each one's codes. Today only.
+One trading day's stock codes split into Up, Down and Unchanged by their last price against their previous close; a code with no trade that day or no previous close is in none of them. Market Ocean's header counts each for today, and its Breadth pane, a tab of its Market group, lists each one's codes; Market Summary counts them for its day, whole and per sector.
 _Avoid_: Movers, advancers / decliners
+
+**Day close**:
+Each stock code's figures as one trading day sealed them: its last price, the exchange's previous close, open, high, low, value, volume and frequency. Kept for good once the day seals, so its change is always against the exchange's own previous close, right across splits and rights issues and after days a code didn't trade. Market Summary reads it.
+_Avoid_: Closing prices, EOD candle (the broker totals' candle is regular board only and has no previous close)
+
+**Top gainers**, **Top losers**:
+Market Summary's ten codes that rose most and ten that fell most by their day close's change, among codes that traded at least Rp1 B on the regular board that day.
+_Avoid_: Movers (that reads as breadth), top movers
+
+**Foreign flow**:
+Foreign investors' buy value, sell value and net in rupiah over one trading day, from its broker totals' foreign rows: regular-board trades and auction matches, never negotiated crossings. Market Summary shows it for the whole market and lists the ten codes with the largest foreign net buy and the ten with the largest net sell.
+_Avoid_: Foreign net (alone), asing, net flow (that is the live aggressor figure)
+
+**Top brokers**:
+Market Summary's ten broker codes with the most value bought plus sold across every stock code that day, each with its buy, sell and net, split into its domestic and foreign parts.
+_Avoid_: Broker ranking, broker summary (that is one stock code's)
+
+**Most active**:
+Market Summary's ten codes with the most value, volume or frequency that day, one ranking at a time, value by default, counting every board.
+_Avoid_: Top volume, hot stocks
+
+**Sector change**:
+A sector's day move on Market Summary: its codes' changes weighted by each one's value traded that day. Not IDX's sector index, which the terminal doesn't record.
+_Avoid_: Sector index, sector performance
 
 **Buy/Sell delta %**:
 Buy-aggressor value minus sell-aggressor value, over their sum, for one stock code or sector in a window. It is in rupiah, unlike Delta, which is in lots.
