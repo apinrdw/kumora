@@ -61,6 +61,9 @@ import {
 
 import { tradePosition } from "../../lib/trade-position.ts"
 import { BROKER_TOTALS_VERSION } from "../broker-totals/version.ts"
+import { dayClosesOf } from "../day-close/closes.ts"
+import type { DayCloseDb } from "../day-close/db.ts"
+import { writeDayClose as writeClosedDay } from "../day-close/db.ts"
 import {
   clearBuiltDay,
   writeBuiltDay,
@@ -513,6 +516,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // The broker totals DB the day's build writes to. A day without one never
   // builds.
   readonly brokerTotalsDb?: Layer.Layer<BrokerTotalsDb, never, WorkerEnv>
+  // The Day close DB the seal writes the day's Day close to. A day without
+  // one writes none.
+  readonly dayCloseDb?: Layer.Layer<DayCloseDb, never, WorkerEnv>
   // Where the day moves once its walk is done (cold-days.ts). A day without
   // it never moves.
   readonly cold?: {
@@ -1446,6 +1452,22 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     )
   })
 
+  // The day's Day close, before the index row, so the index never lists a
+  // day sealed since without one; written again by a seal run again.
+  // Decision: a Day close is kept at the seal, in a D1 of its own
+  // (apps/dashboard/docs/adr/0184-a-day-close-is-kept-at-the-seal-in-a-d1-of-its-own.md)
+  const writeDayClose = Effect.gen(function* () {
+    if (options.dayCloseDb === undefined) return
+    yield* writeClosedDay({
+      day: options.date,
+      closes: yield* dayClosesOf(
+        yield* store.livePrices,
+        yield* store.candleDays
+      ),
+      ihsgClose: (yield* store.livePrice(IHSG))?.last,
+    }).pipe(Effect.provide(options.dayCloseDb))
+  })
+
   // The seal: everything left, the day's relay gaps and the index row are
   // written, then the sealed marker; after it the day takes no ingest and
   // its answers are immutable.
@@ -1466,13 +1488,15 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     // spec apinrdw/kumora#437, "When it runs".
     const due = options.brokerTotalsDb !== undefined && (yield* buildable)
     const trades = yield* store.storedTrades
-    if (trades > 0)
+    if (trades > 0) {
+      yield* writeDayClose
       yield* (options.recordDay ?? (() => Effect.void))({
         day: options.date,
         ...(yield* ihsgOf(yield* store.livePrice(IHSG))),
         trades,
         gap: sealGaps.length > 0,
       })
+    }
     yield* store.write({
       trades: [],
       candles: [],

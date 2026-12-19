@@ -674,6 +674,26 @@ export const makeDayStore = (sql: Sql) =>
         )
       )
 
+    // Every code's candles folded into its day, by code: the first
+    // minute's open, the last's close, the range and the sums. A stock's
+    // candles hold its regular-board trades; an index's, its frames.
+    const candleDays = Effect.sync(() =>
+      sql
+        .exec(
+          "SELECT code, MIN(low) AS low, MAX(high) AS high, SUM(volume) AS volume, SUM(value) AS value, SUM(frequency) AS frequency, (SELECT open FROM candles AS first WHERE first.code = candles.code ORDER BY minute LIMIT 1) AS open, (SELECT close FROM candles AS last WHERE last.code = candles.code ORDER BY minute DESC LIMIT 1) AS close FROM candles GROUP BY code"
+        )
+        .map((row) => ({
+          code: StockCode.make(String(row.code)),
+          open: Number(row.open),
+          high: Number(row.high),
+          low: Number(row.low),
+          close: Number(row.close),
+          volume: Number(row.volume),
+          value: Number(row.value),
+          frequency: Number(row.frequency),
+        }))
+    )
+
     // One code's candles as an order flow restart replays them
     // (order-flow.ts, `restore`), ascending by minute: each one's range,
     // close and close order.
@@ -1182,6 +1202,7 @@ export const makeDayStore = (sql: Sql) =>
       storedCandle,
       storedCandlesOf,
       storedRangesOf,
+      candleDays,
       storedBubbles,
       candlesOf,
       minuteVolumesOf,

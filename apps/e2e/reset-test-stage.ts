@@ -1,5 +1,5 @@
 // Runs before the apps start (playwright.config.ts). Each e2e run starts with
-// empty local D1s, for auth, parsed holdings, broker totals and the
+// empty local D1s, for auth, parsed holdings, broker totals, Day close and the
 // archives' report index: without the Test stage's
 // Alchemy state, `alchemy dev` creates a new local database (and signing
 // secret) and applies the migrations to it. It also starts with empty Market Live Waves Durable Objects.
@@ -15,6 +15,7 @@ for (const resource of [
   "AuthDb",
   "HoldingsDb",
   "BrokerTotalsDb",
+  "DayCloseDb",
   "ArchiveDb",
 ]) {
   const id = databaseId(resource)

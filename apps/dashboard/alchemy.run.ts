@@ -73,6 +73,18 @@ const BrokerTotalsDb = apacDatabase(
   "./broker-totals-migrations"
 )
 
+// Each sealed day's Day close: every stage's trading-day objects write their
+// own stage's at the seal, and Market Summary reads it. Nothing rebuilds it,
+// so Production's survives a stack destroy. apps/e2e/reset-test-stage.ts
+// reads its state file, DayCloseDb.json, by this id, and
+// apps/e2e/support/day-close.ts seeds its tables by it.
+// Decision: a Day close is kept at the seal, in a D1 of its own
+// (apps/dashboard/docs/adr/0184-a-day-close-is-kept-at-the-seal-in-a-d1-of-its-own.md)
+//
+// Decision: every D1 is recreated in apac by cloning the one it replaces
+// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+const DayCloseDb = apacDatabase("DayCloseDb", "./day-close-migrations")
+
 // Both archives' metadata: the report index, read by the admin pages. On
 // every stage like the archive buckets; it fills from its stage's buckets
 // (src/server/archive/report-index.ts).
@@ -178,6 +190,11 @@ export const Website = Cloudflare.Website.Vite(
         AUTH_DB: AuthDb,
         HOLDINGS_DB: HoldingsDb,
         BROKER_TOTALS_DB: BrokerTotalsDb,
+        // Decision: a Day close is kept at the seal, in a D1 of its own
+        // (apps/dashboard/docs/adr/0184-a-day-close-is-kept-at-the-seal-in-a-d1-of-its-own.md)
+        DAY_CLOSE_DB: DayCloseDb.pipe(
+          RemovalPolicy.retain((yield* stageKind(stage)) === "production")
+        ),
         // Decision: only Production's ArchiveDb survives a stack destroy
         // (apps/dashboard/docs/adr/0126-only-production-s-archivedb-survives-a-stack-destroy.md)
         ARCHIVE_DB: ArchiveDb.pipe(

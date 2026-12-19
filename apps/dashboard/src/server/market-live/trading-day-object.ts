@@ -18,6 +18,7 @@ import {
 import { Clock, DateTime, Effect, Option, Schema, Scope } from "effect"
 
 import { brokerTotalsDbD1 } from "../broker-totals/db.ts"
+import { dayCloseDbD1 } from "../day-close/db.ts"
 import { orderNumbersMoved } from "./broker-codes.ts"
 import { durableSql } from "./durable-sql.ts"
 import { marketClockOffset, withMarketClock } from "./market-clock.ts"
@@ -361,6 +362,7 @@ export class TradingDayObject {
             ),
           recordDay,
           brokerTotalsDb: brokerTotalsDbD1,
+          dayCloseDb: dayCloseDbD1,
           cold: {
             bucket: daysBucket,
             markCold: postToIndex(DayIndexColdPath, date),
