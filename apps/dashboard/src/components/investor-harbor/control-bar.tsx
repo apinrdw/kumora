@@ -51,7 +51,8 @@ function Segment({ segment }: { segment: ControlSegment }) {
     <li
       title={`${name} ${figure}`}
       className={cn(
-        "flex min-w-0 items-center overflow-hidden px-1.5",
+        // Sized by its share alone: a padding here would widen a small one.
+        "flex min-w-0 items-center overflow-hidden",
         segment.kind === "rest" &&
           "shadow-[inset_0_0_0_1px_var(--text-secondary)]"
       )}
@@ -63,7 +64,7 @@ function Segment({ segment }: { segment: ControlSegment }) {
       <span className="sr-only">{`${name} `}</span>
       <span
         className={cn(
-          "num rounded-xs bg-background/80 px-1 text-[12px] leading-5 font-semibold",
+          "num ml-1.5 rounded-xs bg-background/80 px-1 text-[12px] leading-5 font-semibold",
           hundredths < LABELLED && "sr-only"
         )}
       >

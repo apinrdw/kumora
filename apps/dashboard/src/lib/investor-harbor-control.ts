@@ -24,8 +24,8 @@ export type ControlSegment =
 
 export interface ControlBar {
   // Each holder at 5% or more, whatever its band, and any other of the 5%
-  // band, most first; then the rest
-  // of the 1% to 5% band, when it has any; then Under 1%. They sum to 100%.
+  // band, most first; then the rest of the 1% to 5% band; then Under 1%.
+  // None is of 0%, which would draw nothing, and they sum to 100%.
   readonly segments: ReadonlyArray<ControlSegment>
   // The ≥1% holders' total, × 100.
   readonly heldHundredths: number
@@ -63,19 +63,17 @@ export const controlBarOf = Effect.fnUntraced(function* (focus: FocusView) {
   const sum = (of: ReadonlyArray<BandHolder>) =>
     of.reduce((total, holder) => total + holder.percentageHundredths, 0)
   return {
-    segments: [
-      ...big.map((holder) => ({ kind: "holder" as const, holder })),
-      ...(rest.length === 0
-        ? []
-        : [
-            {
-              kind: "rest" as const,
-              holders: rest.length,
-              hundredths: sum(rest),
-            },
-          ]),
-      { kind: "under" as const, hundredths: underHundredths },
-    ],
+    segments: (
+      [
+        ...big.map((holder) => ({ kind: "holder" as const, holder })),
+        { kind: "rest" as const, holders: rest.length, hundredths: sum(rest) },
+        { kind: "under" as const, hundredths: underHundredths },
+      ] satisfies ReadonlyArray<ControlSegment>
+    ).filter((segment) =>
+      segment.kind === "holder"
+        ? segment.holder.percentageHundredths > 0
+        : segment.hundredths > 0
+    ),
     heldHundredths: sum(holders),
     underHundredths,
     largest,
