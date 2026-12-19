@@ -11,7 +11,9 @@ import {
 import { disclosureDayDetail } from "@/server/disclosures/day-detail"
 import { DisclosureKey } from "@/server/disclosures/key"
 import {
+  MAX_DAY_DISCLOSURES,
   MAX_KEY_LENGTH,
+  MAX_PAGE_BYTES,
   MAX_PATH_LENGTH,
   PAGE_SIZE,
 } from "@/server/disclosures/listing"
@@ -758,6 +760,96 @@ describe("a disclosure run", () => {
 
       assert.strictEqual(result.versionsAdded, PAGE_SIZE + 1)
     })
+  )
+
+  // IDX's English listing of 2024-10-03 repeats one 4.6 MB reply 9 times in
+  // a row (apinrdw/kumora#1085): a full page of it is over MAX_PAGE_BYTES,
+  // and only a page of one reply fits.
+  it.effect(
+    "lists a day whose full pages are over MAX_PAGE_BYTES in smaller pages, each version once",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        const published = Array.from({ length: 20 }, (_, n) => ({
+          stamp: `20261119${String(100000 + n)}`,
+          number: `R/${n}`,
+          files: [],
+        }))
+        for (const each of published) publish(idx, each, ["en"])
+        // Twelve replies in a row, each over half the cap: more pages than
+        // MAX_DAY_DISCLOSURES / PAGE_SIZE.
+        for (const reply of idx.versions.en.slice(4, 16))
+          reply.pengumuman.Padding = "x".repeat(MAX_PAGE_BYTES / 2 + 1)
+
+        const result = yield* run()
+
+        assert.deepStrictEqual(result.unlistedDays, [])
+        assert.strictEqual(result.versionsAdded, published.length)
+        assert.deepStrictEqual(
+          (
+            db.database
+              .prepare("SELECT disclosure_key FROM disclosure_version")
+              .all() as Array<{ disclosure_key: string }>
+          )
+            .map(({ disclosure_key }) => disclosure_key)
+            .sort(),
+          published.map(keyOf).sort()
+        )
+      }),
+    { timeout: 60_000 }
+  )
+
+  it.effect(
+    "leaves a day unlisted when one reply alone is over MAX_PAGE_BYTES, naming its language and index",
+    () =>
+      Effect.gen(function* () {
+        const { idx, run } = world()
+        for (let n = 0; n < 3; n++)
+          publish(
+            idx,
+            {
+              stamp: `20261119${String(100000 + n)}`,
+              number: `R/${n}`,
+              files: [],
+            },
+            ["en"]
+          )
+        idx.versions.en[1]!.pengumuman.Padding = "x".repeat(MAX_PAGE_BYTES)
+
+        const result = yield* run()
+
+        assert.deepStrictEqual(
+          result.unlistedDays.map(({ day }) => day),
+          [OLDER_DAY]
+        )
+        assert.strictEqual(
+          result.unlistedDays[0]?.message,
+          `IDX's disclosure of 2026-11-19 (en) at index 1 is over ${MAX_PAGE_BYTES} bytes`
+        )
+      }),
+    { timeout: 60_000 }
+  )
+
+  it.effect(
+    "leaves a day unlisted when IDX lists more than MAX_DAY_DISCLOSURES on it",
+    () =>
+      Effect.gen(function* () {
+        const { idx, run } = world()
+        for (let n = 0; n <= MAX_DAY_DISCLOSURES; n++)
+          publish(
+            idx,
+            { stamp: "20261119100000", number: `M/${n}`, files: [] },
+            ["id"]
+          )
+
+        const result = yield* run()
+
+        assert.strictEqual(
+          result.unlistedDays[0]?.message,
+          `IDX lists more than ${MAX_DAY_DISCLOSURES} disclosures on 2026-11-19 (id), more than a disclosure run reads`
+        )
+      }),
+    { timeout: 60_000 }
   )
 
   it.effect(

@@ -13,8 +13,9 @@ import { SEALED_CACHE } from "./routes.ts"
 
 // The binding's members the move and the read use; R2Bucket meets this shape
 // under Workers types, as bucket-r2.ts explains. A `range` reads `length`
-// bytes from `offset`.
+// bytes from `offset`; `head` answers null for a key it doesn't hold.
 export interface DayBucket {
+  readonly head: (key: string) => Promise<object | null>
   readonly put: (
     key: string,
     body: Uint8Array | string,

@@ -88,6 +88,8 @@ export const makeWakes = Effect.fnUntraced(function* (
       yield* at === undefined ? write(wake, at) : defer(wake, at)
     }),
     defer,
+    // A duty's failed tries since it last landed.
+    tries: (wake: Tried) => Effect.sync(() => tries.get(wake) ?? 0),
     // A due duty about to run: its next try stored as if this one fails,
     // twice as far off as the last, until `set` says it landed. Not armed
     // here, as a duty that lands sets its own; the alarm arms the earliest
