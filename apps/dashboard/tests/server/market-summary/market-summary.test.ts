@@ -412,3 +412,37 @@ describe("Market Summary's Top brokers", () => {
       })
   )
 })
+
+describe("Market Summary's next read", () => {
+  // Monday's summary read at `time` WIB.
+  const refreshAt = (time: string, built: ReadonlyArray<WibDate>) =>
+    Effect.flatMap(mondaySealed(built), (layers) =>
+      marketSummaryRead(wib(MONDAY, time)).pipe(
+        Effect.provide(layers),
+        Effect.map((summary) => summary.refreshIn)
+      )
+    )
+
+  it.effect("with every part ready, comes a minute past the next seal", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* refreshAt("17:30:00", [MONDAY]),
+        23 * 3_600_000 + 31 * 60_000
+      )
+    })
+  )
+
+  it.effect("while broker totals build, comes five minutes later", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* refreshAt("17:30:00", []), 5 * 60_000)
+    })
+  )
+
+  it.effect(
+    "while broker totals build, comes a minute past the reconcile when that is sooner",
+    () =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* refreshAt("17:58:00", []), 3 * 60_000)
+      })
+  )
+})
