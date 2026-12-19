@@ -195,6 +195,7 @@ const sized = (size: number): Scene => ({
     color: "red",
     code: undefined,
     label: "",
+    lines: [""],
     labelled: false,
     focus: false,
     opens: false,
