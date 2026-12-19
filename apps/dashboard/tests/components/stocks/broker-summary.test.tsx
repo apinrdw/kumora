@@ -166,7 +166,7 @@ describe("BrokerSummary", () => {
     expect(
       [...rowOf("BK").querySelectorAll("td")].map((cell) => cell.textContent)
     ).toStrictEqual(["", "–", "–", "–", "–", "–", "–"])
-    expect(rowOf("AK").querySelector("td:nth-of-type(6)")?.textContent).toBe(
+    expect(rowOf("AK").querySelector("td:nth-of-type(2)")?.textContent).toBe(
       "−100"
     )
   })
@@ -188,16 +188,16 @@ describe("BrokerSummary", () => {
     expect(headers()).toStrictEqual([
       "Broker",
       "Inventory",
+      "Net lots",
+      "Running net",
       "Buy lots",
       "Avg buy",
       "Sell lots",
       "Avg sell",
-      "Net lots",
-      "Running net",
       "Freq",
     ])
     const running = (broker: string) =>
-      rowOf(broker).querySelector("td:nth-of-type(7)")?.textContent
+      rowOf(broker).querySelector("td:nth-of-type(3)")?.textContent
     expect(running("YP")).toBe("+1,250")
     // BK didn't trade on the day: its figures are dashes, its running net not.
     expect(running("BK")).toBe("−400")
@@ -218,15 +218,15 @@ describe("BrokerSummary", () => {
     ).toStrictEqual([
       "Broker",
       "Inventory",
+      "Net value",
       "Buy value",
       "Avg buy",
       "Sell value",
       "Avg sell",
-      "Net value",
       "Freq",
     ])
     // YP bought 300 lots for Rp30 M.
-    expect(rowOf("YP").querySelector("td:nth-of-type(2)")?.textContent).toBe(
+    expect(rowOf("YP").querySelector("td:nth-of-type(3)")?.textContent).toBe(
       "Rp30 M"
     )
   })
@@ -346,10 +346,13 @@ describe("BrokerSummary", () => {
       (each) => each.textContent
     )
     expect(header.slice(0, 2)).toStrictEqual(["Broker", "Inventory"])
-    // It shows in the compact dock too, where Buy lots waits for 600px.
+    // It shows in the compact dock too, Net after it, where Buy lots waits
+    // for 600px.
     const heads = [...container.querySelectorAll("thead th")]
     expect(heads[1]?.classList.contains("hidden")).toBe(false)
-    expect(heads[2]?.classList.contains("hidden")).toBe(true)
+    expect(heads[2]?.textContent).toBe("Net lots")
+    expect(heads[2]?.classList.contains("hidden")).toBe(false)
+    expect(heads[3]?.classList.contains("hidden")).toBe(true)
   })
 
   test("each row's Inventory sparkline shades the drag selection's days", () => {

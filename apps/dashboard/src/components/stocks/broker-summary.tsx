@@ -27,6 +27,7 @@ import {
   nextSummarySort,
   pinSummary,
   type Segment,
+  type ShownColumn,
   summaryColumns,
   type SummaryColumn,
   type SummaryFooter,
@@ -77,17 +78,17 @@ const footerLine = Effect.fnUntraced(function* (footer: SummaryFooter) {
 })
 
 // Each column's header; Net's follows the Measure.
-const LABELS: Readonly<Record<SummaryColumn | "inventory", string>> = {
+const LABELS: Readonly<Record<ShownColumn, string>> = {
   broker: "Broker",
   inventory: "Inventory",
+  net: "Net",
+  runningNet: "Running net",
   buyLots: "Buy lots",
   buyValue: "Buy value",
   avgBuy: "Avg buy",
   sellLots: "Sell lots",
   sellValue: "Sell value",
   avgSell: "Avg sell",
-  net: "Net",
-  runningNet: "Running net",
   freq: "Freq",
 }
 
@@ -108,7 +109,7 @@ const columnsOf = Effect.fnUntraced(function* (
 })
 
 type Column = {
-  readonly column: SummaryColumn | "inventory"
+  readonly column: ShownColumn
   readonly wide: boolean
 }
 

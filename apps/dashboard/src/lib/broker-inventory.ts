@@ -448,23 +448,28 @@ export const FIRST_DIR: Readonly<Record<SummaryColumn, SortDir>> = {
   freq: "desc",
 }
 
+// A column of the Broker summary: a sortable one, or the Inventory
+// sparkline's, which has no single figure to sort by.
+export type ShownColumn = SummaryColumn | "inventory"
+
 // The Broker summary's columns, in order (spec apinrdw/kumora#1065,
-// "Columns"): compact by default, Inventory (not sortable) after Broker; from 600px of the dock's width, Buy and
-// Sell in lots or value by the Measure, and Running net while a day is
-// marked.
+// "Columns"): compact by default, Broker, Inventory, Net, Avg buy, Avg sell
+// and Freq; from 600px of the dock's width, Running net after Net while a
+// day is marked, and Buy and Sell, in lots or value by the Measure, each
+// before its average.
 export const summaryColumns = (
   measure: Measure,
   { wide, marked }: { readonly wide: boolean; readonly marked: boolean }
 ) =>
-  Effect.succeed<ReadonlyArray<SummaryColumn | "inventory">>([
+  Effect.succeed<ReadonlyArray<ShownColumn>>([
     "broker",
     "inventory",
+    "net",
+    ...(wide && marked ? (["runningNet"] as const) : []),
     ...(wide ? ([measure === "lots" ? "buyLots" : "buyValue"] as const) : []),
     "avgBuy",
     ...(wide ? ([measure === "lots" ? "sellLots" : "sellValue"] as const) : []),
     "avgSell",
-    "net",
-    ...(wide && marked ? (["runningNet"] as const) : []),
     "freq",
   ])
 

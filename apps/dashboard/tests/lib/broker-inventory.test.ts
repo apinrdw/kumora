@@ -512,7 +512,7 @@ describe("what the Broker summary reads", () => {
 
 describe("the Broker summary's columns", () => {
   it.effect(
-    "shows Broker, Inventory, Avg buy, Avg sell, Net and Freq when narrow; Buy and Sell by the Measure when wide; Running net when wide with a day marked",
+    "shows Broker, Inventory, Net, Avg buy, Avg sell and Freq when narrow; Running net when wide with a day marked, and Buy and Sell by the Measure before their averages when wide",
     () =>
       Effect.gen(function* () {
         expect(
@@ -520,9 +520,9 @@ describe("the Broker summary's columns", () => {
         ).toStrictEqual([
           "broker",
           "inventory",
+          "net",
           "avgBuy",
           "avgSell",
-          "net",
           "freq",
         ])
         expect(
@@ -530,11 +530,11 @@ describe("the Broker summary's columns", () => {
         ).toStrictEqual([
           "broker",
           "inventory",
+          "net",
           "buyLots",
           "avgBuy",
           "sellLots",
           "avgSell",
-          "net",
           "freq",
         ])
         expect(
@@ -542,12 +542,12 @@ describe("the Broker summary's columns", () => {
         ).toStrictEqual([
           "broker",
           "inventory",
+          "net",
+          "runningNet",
           "buyValue",
           "avgBuy",
           "sellValue",
           "avgSell",
-          "net",
-          "runningNet",
           "freq",
         ])
       })
