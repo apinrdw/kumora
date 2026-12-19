@@ -148,7 +148,7 @@ function Figures({
 }
 
 const control = cn(
-  "hover:bg-elevated grid size-6 place-items-center rounded-sm text-muted-foreground hover:text-foreground",
+  "hover:bg-elevated grid size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground",
   kFocus
 )
 
@@ -200,9 +200,9 @@ function PinnedRow({
               className={control}
             >
               {hidden ? (
-                <IconEyeOff aria-hidden stroke={1.75} className="size-3.5" />
+                <IconEyeOff aria-hidden stroke={1.75} className="size-4" />
               ) : (
-                <IconEye aria-hidden stroke={1.75} className="size-3.5" />
+                <IconEye aria-hidden stroke={1.75} className="size-4" />
               )}
             </button>
             <button
@@ -211,7 +211,7 @@ function PinnedRow({
               onClick={() => plotted.onRemove(line)}
               className={control}
             >
-              <IconX aria-hidden stroke={1.75} className="size-3.5" />
+              <IconX aria-hidden stroke={1.75} className="size-4" />
             </button>
           </span>
         </span>
@@ -260,7 +260,7 @@ export function BrokerSummary({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <h3 id="broker-summary" className="text-[13px] font-semibold">
+          <h3 id="broker-summary" className="text-[14px] font-semibold">
             Broker summary
           </h3>
           {period}
@@ -272,11 +272,12 @@ export function BrokerSummary({
         {action}
       </div>
       {/* Docked beside the plot, it scrolls within the plot's height. Its
-          figures are a size down until 2600px, so its columns fit the dock. */}
+          figures are 12 px until 2600px, so its columns fit the dock, and
+          14 px in the wider dock past it; its rows are 30 px targets. */}
       <div className="min-h-0 flex-1 overflow-auto">
         <table
           aria-label="Broker summary"
-          className="w-full text-[12px] whitespace-nowrap @min-[162.5rem]/inventory:text-[13px] [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right @min-[162.5rem]/inventory:[&_td]:px-2 [&_td:last-child]:pr-0 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground @min-[162.5rem]/inventory:[&_th]:px-2 [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_th:last-child]:pr-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-card [&_tr]:border-b [&_tr]:border-border"
+          className="w-full text-[12px] whitespace-nowrap @min-[162.5rem]/inventory:text-[14px] [&_td]:h-[30px] [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right @min-[162.5rem]/inventory:[&_td]:px-2 [&_td:last-child]:pr-0 [&_th]:h-[30px] [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground @min-[162.5rem]/inventory:[&_th]:px-2 [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_th:last-child]:pr-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-card [&_tr]:border-b [&_tr]:border-border"
         >
           <thead>
             <tr>
@@ -339,7 +340,7 @@ export function BrokerSummary({
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[12px] text-muted-foreground">
         {Effect.runSync(footerLine(footer))}
       </p>
     </section>
