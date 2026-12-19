@@ -59,6 +59,8 @@ const headerOf = async (map: InvestorHarborView) => {
   const header = host.querySelector("header")
   const text = (of: Element | null | undefined) =>
     of?.textContent?.replace(/\s+/g, " ").trim()
+  // A link's name, which a phone's shorter text leaves the same.
+  const name = (of: Element) => of.getAttribute("aria-label") ?? text(of)
   return {
     title: text(header?.querySelector("h1")),
     kind: text(header?.querySelector("h1")?.nextElementSibling),
@@ -70,10 +72,10 @@ const headerOf = async (map: InvestorHarborView) => {
       ...(header?.querySelectorAll('[role="combobox"], a[href]') ?? []),
     ].map((each) =>
       each.matches("a")
-        ? `${text(each)} ${each.getAttribute("href")}`
+        ? `${name(each)} ${each.getAttribute("href")}`
         : "search"
     ),
-    links: [...host.querySelectorAll("a")].map(text),
+    links: [...host.querySelectorAll("a")].map(name),
   }
 }
 
