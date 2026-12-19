@@ -23,6 +23,7 @@ import {
 } from "@/lib/investor-harbor-graph"
 import { nodeId } from "@/lib/investor-harbor-ids"
 
+import { AccountLines } from "./account-lines"
 import { dotOf } from "./map-scene"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
@@ -105,6 +106,7 @@ const PERCENT = "num text-right text-[15px] leading-[22px] font-semibold"
 const CUT = "min-w-0 wrap-anywhere not-pointer-coarse:@min-[26rem]:truncate"
 const META =
   "col-span-2 col-start-2 flex flex-wrap items-center gap-x-1.5 text-[12px] text-muted-foreground"
+const ACCOUNTS = "col-span-2 col-start-2 flex flex-col text-[12px]"
 
 function RowName({
   holder,
@@ -157,15 +159,18 @@ function Move({ holder }: { holder: BandHolder }) {
 }
 
 // A stock focus's holder, or a holder focus's stock: its %, its name, its
-// node's dot, its band's tag above 5%, its value, its bar, and its meta line.
+// node's dot, its band's tag above 5%, its value, its bar, its meta line,
+// and above 5%, its securities accounts.
 function HolderRow({
   holder,
   focus,
+  accounts,
   nodes,
   onSelect,
 }: {
   holder: BandHolder
   focus: Focus["kind"]
+  accounts: Focus["accounts"]
   nodes: ReadonlyMap<string, MapNode>
   onSelect: (id: string) => void
 }) {
@@ -206,7 +211,7 @@ function HolderRow({
         <span>{`${meta} ·`}</span>
         <Move holder={holder} />
       </div>
-      {/* An above-5% holder's account lines (#1063) go here, under its meta line. */}
+      <AccountLines holder={holder} accounts={accounts} className={ACCOUNTS} />
     </li>
   )
 }
@@ -261,6 +266,7 @@ export function HolderRows({
               key={`${holder.code} ${holder.holder}`}
               holder={holder}
               focus={focus.kind}
+              accounts={focus.accounts}
               nodes={nodes}
               onSelect={onSelect}
             />
