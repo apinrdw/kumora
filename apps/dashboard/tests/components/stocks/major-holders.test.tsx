@@ -125,12 +125,17 @@ const text = () => container.textContent ?? ""
 
 const table = () => container.querySelector('table[aria-label="Major holders"]')
 
-// Each row's cells after the holder: chip, %, shares, in scrip.
+// Each row's cells after the holder: chip, %, shares, in scrip; not its
+// month cells, nor a row listed only later.
 const tableCells = () =>
-  [...(table()?.querySelectorAll("tbody tr") ?? [])].map((tr) => [
-    tr.querySelector("[data-holder-name]")?.textContent,
-    ...[...tr.querySelectorAll("td")].map((cell) => cell.textContent),
-  ])
+  [...(table()?.querySelectorAll("tbody tr:not([data-later])") ?? [])].map(
+    (tr) => [
+      tr.querySelector("[data-holder-name]")?.textContent,
+      ...[...tr.querySelectorAll("td:not([data-month])")].map(
+        (cell) => cell.textContent
+      ),
+    ]
+  )
 
 const meta = (name: string) =>
   [...(table()?.querySelectorAll("tbody tr") ?? [])]
@@ -156,9 +161,9 @@ describe("Major holders", () => {
     expect(text()).toContain(
       "3 holders hold 49.78% of listed shares · vs Sep 2026: 1 new, 1 up, 0 down, 1 off list"
     )
-    const header = [...(table()?.querySelectorAll("thead th") ?? [])].map(
-      (th) => th.textContent
-    )
+    const header = [
+      ...(table()?.querySelectorAll("thead th:not([data-month])") ?? []),
+    ].map((th) => th.textContent)
     expect(header).toEqual([
       "Holder",
       "vs Sep 26",
@@ -341,21 +346,6 @@ describe("Major holders", () => {
       "3 holders hold 46.48% of listed shares · First month reported, nothing to compare"
     )
     expect(tableCells().map((cells) => cells[1])).toEqual(["", "", ""])
-  })
-
-  test("sets the Holdings month from an Every month column", async () => {
-    const picked: Array<string> = []
-    await render({ onMonth: (picks) => picked.push(picks) })
-    const columns = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        'table[aria-label="Every month"] thead button'
-      ),
-    ]
-    expect(
-      columns.map((column) => column.getAttribute("aria-pressed"))
-    ).toEqual(["false", "false", "true"])
-    for (const column of columns) await act<void>(() => column.click())
-    expect(picked).toEqual(["2026-08", "2026-09", "2026-10"])
   })
 
   // Two reports in October, the stock in the older one only, then none in

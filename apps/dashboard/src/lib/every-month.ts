@@ -1,7 +1,7 @@
-// The Major holders panel's Every month grid (spec apinrdw/kumora#479,
-// "Major holders panel"; apinrdw/kumora#474's amendment): each holder of
-// any month of the stock, its summed % in every month, sorted by the month
-// selected in the panel's tabs.
+// The Major holders table's month columns (spec apinrdw/kumora#479, "Major
+// holders panel"; apinrdw/kumora#474's amendment), once the Every month
+// grid: each holder of any month of the stock, its summed % in every month,
+// sorted by the panel's month.
 import { Effect } from "effect"
 
 import type { HolderId } from "@/lib/holder-identity"
@@ -16,7 +16,7 @@ import type {
 // holder new for the first time, or unchanged, has none.
 type Move = "up" | "down" | "return"
 
-interface Cell {
+export interface MonthCell {
   readonly hundredths: number
   readonly shares: number
   readonly move: Move | undefined
@@ -43,19 +43,21 @@ export const everyMonth = Effect.fnUntraced(function* (
   const cells = moves.map(
     ({ listed }) =>
       new Map(
-        listed.map(({ holder, now, move, returning }): [HolderId, Cell] => [
-          holder,
-          {
-            hundredths: now.percentageHundredths,
-            shares: now.total,
-            move:
-              move === "up" || move === "down"
-                ? move
-                : move === "new" && returning
-                  ? "return"
-                  : undefined,
-          },
-        ])
+        listed.map(
+          ({ holder, now, move, returning }): [HolderId, MonthCell] => [
+            holder,
+            {
+              hundredths: now.percentageHundredths,
+              shares: now.total,
+              move:
+                move === "up" || move === "down"
+                  ? move
+                  : move === "new" && returning
+                    ? "return"
+                    : undefined,
+            },
+          ]
+        )
       )
   )
   const newest = new Map<HolderId, Above1Holder>()

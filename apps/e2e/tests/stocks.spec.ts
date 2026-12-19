@@ -532,10 +532,11 @@ const dailyHolders = (page: Page) =>
 const majorHolders = (page: Page) =>
   page.getByRole("region", { name: "Major holders" })
 
-// A month header of the Every month grid, which sets the Holdings month.
-const everyMonthColumn = (page: Page, label: string) =>
+// A month column's header in the holder table, which sets the Holdings
+// month.
+const monthColumn = (page: Page, label: string) =>
   majorHolders(page)
-    .getByRole("table", { name: "Every month" })
+    .getByRole("table", { name: "Major holders" })
     .getByRole("button", { name: label, exact: true })
 
 // A row of the holder table, by the holder's name.
@@ -545,10 +546,10 @@ const holderRow = (page: Page, name: string) =>
     .getByRole("row")
     .filter({ hasText: name })
 
-// The Every month grid's rows, its header row first.
-const everyMonthRows = (page: Page) =>
+// The holder table's rows, its header row first.
+const holderRows = (page: Page) =>
   majorHolders(page)
-    .getByRole("table", { name: "Every month" })
+    .getByRole("table", { name: "Major holders" })
     .getByRole("row")
 
 const stockSearch = (page: Page) =>
@@ -1409,7 +1410,7 @@ test.describe.serial("the stock page", () => {
       await expect(async () => {
         await page.mouse.move(0, 0)
         await gamma.getByRole("button", { name: "Off list" }).hover()
-        // Exact, as the Every month caption says it too.
+        // Exact, as the notes say it inside a longer line.
         await expect(
           page.getByText("Sold out or fell below 1%", { exact: true })
         ).toBeVisible({ timeout: 1000 })
@@ -1508,14 +1509,14 @@ test.describe.serial("the stock page", () => {
       await expect(majorHolders(page)).toContainText(firstMonth)
     })
 
-    test("grids every month's holders, outlining and sorting by the month a header picks", async ({
+    test("gives each holder a column per month, outlining the month a header picks", async ({
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      const rows = everyMonthRows(page)
+      const rows = holderRows(page)
       // Jul has BBRI only, so its column is all dots.
       await expect(rows.first()).toContainText(
-        /Holder.*Jul 26\s*Aug 26\s*Sep 26$/
+        /Holder.*In scrip\s*Jul 26\s*Aug 26\s*Sep 26$/
       )
       const outlined = rows.first().locator('th[aria-current="true"]')
       await expect(outlined).toHaveText("Sep 26")
@@ -1524,22 +1525,24 @@ test.describe.serial("the stock page", () => {
       )
       // Gamma left the list in Sep: a dot, greyed at the bottom.
       await expect(rows.last()).toContainText(/GAMMA FUND LTD.*1\.20·$/)
-      await expect(rows.last()).toHaveAttribute("data-unlisted", "true")
+      await expect(rows.last()).toHaveAttribute("data-off-list", "true")
 
       // A month's header sets the Holdings month.
       await expect(async () => {
-        await everyMonthColumn(page, "Aug 26").click()
+        await monthColumn(page, "Aug 26").click()
         await expect(outlined).toHaveText("Aug 26", { timeout: 1000 })
       }).toPass()
       await expect(page).toHaveURL(/month=2026-08$/)
       await expect(holdingsMonth(page)).toHaveText("Aug 2026")
-      // Salim joined in Sep, so in Aug it is the holder not listed. Its Sep is
-      // a first listing, which no mark flags.
-      await expect(rows.last()).toContainText(/PT\. SALIM GROUP.*·1\.50$/)
-      await expect(rows.last()).toHaveAttribute("data-unlisted", "true")
+      // Salim joined in Sep, so in Aug it is listed only later, greyed last.
+      // Its Sep is a first listing, which no mark flags.
+      await expect(rows.last()).toContainText(
+        /PT\. SALIM GROUP\s*First listed Sep 2026\s*··1\.50$/
+      )
+      await expect(rows.last()).toHaveAttribute("data-later", "true")
       await expect(
         rows.filter({ hasText: "GAMMA FUND LTD" })
-      ).not.toHaveAttribute("data-unlisted")
+      ).not.toHaveAttribute("data-off-list")
     })
   })
 
