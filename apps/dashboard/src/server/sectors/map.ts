@@ -16,8 +16,8 @@ const SECTORS_CACHE = "private, max-age=3600"
 const isSector = Schema.is(Sector)
 const isStockCode = Schema.is(StockCode)
 
-// At most MAX_PROFILES rows, the most a run writes.
-export const sectorMapBody = Effect.gen(function* () {
+// The table as one map, at most MAX_PROFILES rows, the most a run writes.
+export const readSectorMap = Effect.gen(function* () {
   const [rows = []] = yield* (yield* HoldingsDb).batch([
     {
       sql: "SELECT code, sector, industry, fetched_at FROM stock_sector ORDER BY code LIMIT ?",
@@ -31,8 +31,12 @@ export const sectorMapBody = Effect.gen(function* () {
     if (isStockCode(code) && isSector(sector))
       sectors[code] = { sector, industry: String(industry) }
   }
-  return JSON.stringify({ fetchedAt, sectors } satisfies SectorMap)
+  return { fetchedAt, sectors } satisfies SectorMap
 })
+
+export const sectorMapBody = Effect.map(readSectorMap, (map) =>
+  JSON.stringify(map)
+)
 
 export const sectorsRoute = (request: Request) =>
   gatedRead(

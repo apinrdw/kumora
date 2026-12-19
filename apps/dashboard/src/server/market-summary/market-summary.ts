@@ -13,6 +13,7 @@ import { DateTime, Effect } from "effect"
 import {
   breadthOf,
   ihsgOf,
+  sectorsOf,
   type MarketSummary,
   type Part,
 } from "@/lib/market-summary"
@@ -22,6 +23,7 @@ import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
 import { readLatestDayClose } from "@/server/day-close/db"
 import { withMarketClock } from "@/server/market-live/market-clock"
+import { readSectorMap } from "@/server/sectors/map"
 
 const ready = <A>(value: A): Part<A> => ({ state: "ready", value })
 
@@ -62,17 +64,24 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
   const latest = yield* readLatestDayClose
   if (latest === undefined)
     return { _tag: "NoDayClose", refreshIn } satisfies MarketSummary
-  const [ihsg, breadth, todayPending] = yield* Effect.all([
+  const [ihsg, breadth, todayPending, sectors] = yield* Effect.all([
     ihsgOf(latest.day, latest.ihsgClose, latest.before),
     breadthOf(latest.closes),
     pendingToday(today, latest.day),
+    Effect.flatMap(readSectorMap, (map) =>
+      sectorsOf(latest.closes, (code) => map.sectors[code]?.sector)
+    ),
   ])
   return {
     _tag: "Day",
     day: latest.day,
     todayPending,
     refreshIn,
-    parts: { ihsg: partOf(ihsg), breadth: ready(breadth) },
+    parts: {
+      ihsg: partOf(ihsg),
+      breadth: ready(breadth),
+      sectors: ready(sectors),
+    },
   } satisfies MarketSummary
 })
 
