@@ -7,7 +7,8 @@
 // colour, with a control to hide or show its line and one to stop plotting
 // it. A click on any other row plots it. Its Buyers / Sellers / All
 // segments split the rows by the net it reads, and each row's Inventory
-// sparkline draws its broker inventory over the range.
+// sparkline draws its broker inventory over the range. Its columns are
+// compact until the dock is 600px wide (spec apinrdw/kumora#1065, "Columns").
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { IconEye, IconEyeOff, IconX } from "@tabler/icons-react"
@@ -25,6 +26,7 @@ import {
   nextSummarySort,
   pinSummary,
   type Segment,
+  summaryColumns,
   type SummaryColumn,
   type SummaryFooter,
   type SummaryRow,
@@ -36,6 +38,7 @@ import {
   count,
   lots,
   plain,
+  rupiah,
   SIGN_INK,
   sign,
   toneClass,
@@ -72,27 +75,54 @@ const footerLine = Effect.fnUntraced(function* (footer: SummaryFooter) {
   ].join(" · ")
 })
 
-// The sortable headers, in column order, after Broker and Inventory;
-// Net's label follows the Measure.
-const COLUMNS: ReadonlyArray<{ column: SummaryColumn; label: string }> = [
-  { column: "buyLots", label: "Buy lots" },
-  { column: "avgBuy", label: "Avg buy" },
-  { column: "sellLots", label: "Sell lots" },
-  { column: "avgSell", label: "Avg sell" },
-  { column: "net", label: "Net" },
-  { column: "freq", label: "Freq" },
-]
+// Each column's header; Net's follows the Measure.
+const LABELS: Readonly<Record<SummaryColumn | "inventory", string>> = {
+  broker: "Broker",
+  inventory: "Inventory",
+  buyLots: "Buy lots",
+  buyValue: "Buy value",
+  avgBuy: "Avg buy",
+  sellLots: "Sell lots",
+  sellValue: "Sell value",
+  avgSell: "Avg sell",
+  net: "Net",
+  runningNet: "Running net",
+  freq: "Freq",
+}
+
+// A column shown only once the dock is 600px wide.
+const WIDE_ONLY = "hidden @min-[37.5rem]/dock:table-cell"
+
+// The columns, each with whether it waits for a wide dock. Every column is
+// rendered, and the dock's width shows or hides the wide ones in CSS, so
+// a drag never re-renders the table.
+const columnsOf = Effect.fnUntraced(function* (
+  measure: Measure,
+  marked: boolean
+) {
+  const narrow = yield* summaryColumns(measure, { wide: false, marked })
+  return (yield* summaryColumns(measure, { wide: true, marked })).map(
+    (column) => ({ column, wide: !narrow.includes(column) })
+  )
+})
+
+type Column = {
+  readonly column: SummaryColumn | "inventory"
+  readonly wide: boolean
+}
 
 const ARIA_SORT = { asc: "ascending", desc: "descending" } as const
 
 // A header that sorts its column, and flips the sort when it already does.
 function SortHeader({
   column,
+  wide,
   label,
   sort,
   onSort,
 }: {
   column: SummaryColumn
+  wide: boolean
   label: string
   sort: SummarySort
   onSort: (sort: SummarySort) => void
@@ -102,7 +132,7 @@ function SortHeader({
     <th
       scope="col"
       aria-sort={dir === undefined ? "none" : ARIA_SORT[dir]}
-      className={cn(dir !== undefined && "text-foreground")}
+      className={cn(dir !== undefined && "text-foreground", wide && WIDE_ONLY)}
     >
       <SortButton
         label={label}
@@ -124,32 +154,72 @@ export interface PinnedLines {
   readonly onRemove: (line: Line) => void
 }
 
-// A row's figures, or a dash for each where it didn't trade.
-function Figures({
-  row,
-  measure,
-}: {
-  row: SummaryRow | undefined
+// One figure of a row, or a dash where it didn't trade.
+const figure = (
+  column: Exclude<SummaryColumn, "broker" | "runningNet">,
+  row: SummaryRow,
   measure: Measure
+): { text: string; tone?: string } => {
+  switch (column) {
+    case "buyLots":
+    case "sellLots":
+      return { text: Effect.runSync(lots(row[column])) }
+    case "buyValue":
+    case "sellValue":
+      return { text: Effect.runSync(rupiah(row[column])) }
+    case "avgBuy":
+    case "avgSell":
+      return { text: Effect.runSync(averageCell(row[column])) }
+    case "net":
+      return {
+        text: Effect.runSync(netCell(row.net, measure)),
+        tone: Effect.runSync(toneClass(row.net)),
+      }
+    case "freq":
+      return { text: Effect.runSync(plain(row.freq)) }
+  }
+}
+
+// A row's cells after Broker: its Inventory sparkline, its figures, a dash
+// for each where it didn't trade, and its running net through the marked
+// day, or a dash where it has none.
+function Figures({
+  columns,
+  row,
+  running,
+  measure,
+  spark,
+}: {
+  columns: ReadonlyArray<Column>
+  row: SummaryRow | undefined
+  running: number | undefined
+  measure: Measure
+  spark: ReactNode
 }) {
-  if (row === undefined)
-    return Array.from({ length: COLUMNS.length }, (_, at) => (
-      <td key={at} className="text-muted-foreground">
-        –
+  return columns.map(({ column, wide }) => {
+    if (column === "broker") return null
+    if (column === "inventory") return <td key={column}>{spark}</td>
+    const shown =
+      column === "runningNet"
+        ? running === undefined
+          ? undefined
+          : {
+              text: Effect.runSync(netCell(running, measure)),
+              tone: Effect.runSync(toneClass(running)),
+            }
+        : row && figure(column, row, measure)
+    return (
+      <td
+        key={column}
+        className={cn(
+          shown === undefined ? "text-muted-foreground" : shown.tone,
+          wide && WIDE_ONLY
+        )}
+      >
+        {shown === undefined ? "–" : shown.text}
       </td>
-    ))
-  return (
-    <>
-      <td>{Effect.runSync(lots(row.buyLots))}</td>
-      <td>{Effect.runSync(averageCell(row.avgBuy))}</td>
-      <td>{Effect.runSync(lots(row.sellLots))}</td>
-      <td>{Effect.runSync(averageCell(row.avgSell))}</td>
-      <td className={Effect.runSync(toneClass(row.net))}>
-        {Effect.runSync(netCell(row.net, measure))}
-      </td>
-      <td>{Effect.runSync(plain(row.freq))}</td>
-    </>
-  )
+    )
+  })
 }
 
 const SPARK_W = 64
@@ -239,8 +309,10 @@ const control = cn(
 // A pinned row: its line's colour, its tag, and its Hide or Show and Stop
 // plotting controls.
 function PinnedRow({
+  columns,
   line,
   row,
+  running,
   measure,
   hidden,
   last,
@@ -248,8 +320,10 @@ function PinnedRow({
   onFocus,
   spark,
 }: {
+  columns: ReadonlyArray<Column>
   line: PinnedLines["lines"][number]
   row: SummaryRow | undefined
+  running: number | undefined
   measure: Measure
   hidden: boolean
   // Its Inventory cell.
@@ -303,8 +377,13 @@ function PinnedRow({
           </span>
         </span>
       </th>
-      <td>{spark}</td>
-      <Figures row={row} measure={measure} />
+      <Figures
+        columns={columns}
+        row={row}
+        running={running}
+        measure={measure}
+        spark={spark}
+      />
     </tr>
   )
 }
@@ -312,6 +391,7 @@ function PinnedRow({
 export function BrokerSummary({
   figures,
   measure,
+  running,
   plotted,
   onPlot,
   onFocus,
@@ -329,6 +409,8 @@ export function BrokerSummary({
     readonly footer: SummaryFooter
   }
   measure: Measure
+  // Each row's running net through the marked day, while one is marked.
+  running?: ReadonlyMap<LineKey, number> | undefined
   plotted: PinnedLines
   // A click on an unplotted row.
   onPlot: (line: Line) => void
@@ -345,8 +427,15 @@ export function BrokerSummary({
 }) {
   const [segment, setSegment] = useState<Segment>("all")
   const table = useMemo(
-    () => Effect.runSync(pinSummary(figures, plotted.lines, sort, segment)),
-    [figures, plotted.lines, sort, segment]
+    () =>
+      Effect.runSync(
+        pinSummary(figures, plotted.lines, sort, segment, running)
+      ),
+    [figures, plotted.lines, sort, segment, running]
+  )
+  const columns = useMemo(
+    () => Effect.runSync(columnsOf(measure, running !== undefined)),
+    [measure, running]
   )
   const spark = (key: LineKey, color?: string) => (
     <Spark
@@ -393,34 +482,36 @@ export function BrokerSummary({
         >
           <thead>
             <tr>
-              <SortHeader
-                column="broker"
-                label="Broker"
-                sort={sort}
-                onSort={onSort}
-              />
-              <th scope="col">Inventory</th>
-              {COLUMNS.map(({ column, label }) => (
-                <SortHeader
-                  key={column}
-                  column={column}
-                  label={
-                    column === "net"
-                      ? Effect.runSync(netHeader(measure))
-                      : label
-                  }
-                  sort={sort}
-                  onSort={onSort}
-                />
-              ))}
+              {columns.map(({ column, wide }) =>
+                column === "inventory" ? (
+                  <th key={column} scope="col">
+                    {LABELS[column]}
+                  </th>
+                ) : (
+                  <SortHeader
+                    key={column}
+                    column={column}
+                    wide={wide}
+                    label={
+                      column === "net"
+                        ? Effect.runSync(netHeader(measure))
+                        : LABELS[column]
+                    }
+                    sort={sort}
+                    onSort={onSort}
+                  />
+                )
+              )}
             </tr>
           </thead>
           <tbody className="num">
             {table.pinned.map(({ line, row }, at) => (
               <PinnedRow
                 key={line.key}
+                columns={columns}
                 line={line}
                 row={row}
+                running={running?.get(line.key)}
                 measure={measure}
                 hidden={plotted.hidden.has(line.key)}
                 last={at === table.pinned.length - 1}
@@ -454,13 +545,18 @@ export function BrokerSummary({
                     />
                   </button>
                 </th>
-                <td>{spark(line.key)}</td>
-                <Figures row={row} measure={measure} />
+                <Figures
+                  columns={columns}
+                  row={row}
+                  running={running?.get(line.key)}
+                  measure={measure}
+                  spark={spark(line.key)}
+                />
               </tr>
             ))}
             {table.rest.length === 0 && segment !== "all" && (
               <tr>
-                <td colSpan={COLUMNS.length + 2}>
+                <td colSpan={columns.length}>
                   <span className="block text-left text-muted-foreground">
                     No other net {segment}
                   </span>

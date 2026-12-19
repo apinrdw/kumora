@@ -411,10 +411,13 @@ export const summaryRead = Effect.fnUntraced(function* (
 export const SummaryColumn = Schema.Literals([
   "broker",
   "buyLots",
+  "buyValue",
   "avgBuy",
   "sellLots",
+  "sellValue",
   "avgSell",
   "net",
+  "runningNet",
   "freq",
 ])
 export type SummaryColumn = typeof SummaryColumn.Type
@@ -431,12 +434,46 @@ export const DEFAULT_SUMMARY_SORT: SummarySort = { column: "net", dir: "desc" }
 export const FIRST_DIR: Readonly<Record<SummaryColumn, SortDir>> = {
   broker: "asc",
   buyLots: "desc",
+  buyValue: "desc",
   avgBuy: "desc",
   sellLots: "desc",
+  sellValue: "desc",
   avgSell: "desc",
   net: "desc",
+  runningNet: "desc",
   freq: "desc",
 }
+
+// The Broker summary's columns, in order (spec apinrdw/kumora#1065,
+// "Columns"): compact by default, Inventory (not sortable) after Broker; from 600px of the dock's width, Buy and
+// Sell in lots or value by the Measure, and Running net while a day is
+// marked.
+export const summaryColumns = (
+  measure: Measure,
+  { wide, marked }: { readonly wide: boolean; readonly marked: boolean }
+) =>
+  Effect.succeed<ReadonlyArray<SummaryColumn | "inventory">>([
+    "broker",
+    "inventory",
+    ...(wide ? ([measure === "lots" ? "buyLots" : "buyValue"] as const) : []),
+    "avgBuy",
+    ...(wide ? ([measure === "lots" ? "sellLots" : "sellValue"] as const) : []),
+    "avgSell",
+    "net",
+    ...(wide && marked ? (["runningNet"] as const) : []),
+    "freq",
+  ])
+
+// Each pair's running net from the range's start through axis day `day`:
+// its broker inventory on that day, the figure a plotted line reaches there.
+export const runningNets = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  lens: Lens,
+  day: number
+) {
+  const rows = yield* brokerSummary(read, lens, [0, day])
+  return new Map<LineKey, number>(rows.map(({ key, net }) => [key, net]))
+})
 
 // The sort after a click on `column`'s header: the same header flips it; a
 // new one starts in its first direction.
@@ -455,18 +492,22 @@ const bySide = (a: SummaryRow, b: SummaryRow) =>
   Number(a.net <= 0) - Number(b.net <= 0) ||
   (a.net > 0 ? b.net - a.net : a.net - b.net)
 
-// A sorted copy of `summary`. An average of a side never traded goes last
-// either way; ties keep the summary's order. Net highest first is the
-// side order (`bySide`).
+// A sorted copy of `summary`, Running net read from `running`. An average
+// of a side never traded, or a row with no running net, goes last either
+// way; ties keep the summary's order. Net highest first is the side order
+// (`bySide`).
 export const sortSummary = Effect.fnUntraced(function* (
   summary: ReadonlyArray<SummaryRow>,
-  { column, dir }: SummarySort
+  { column, dir }: SummarySort,
+  running?: ReadonlyMap<LineKey, number>
 ) {
   if (column === "net" && dir === "desc") return [...summary].sort(bySide)
   const flip = dir === "asc" ? 1 : -1
+  const at = (row: SummaryRow) =>
+    column === "runningNet" ? running?.get(row.key) : row[column]
   return [...summary].sort((a, b) => {
-    const x = a[column]
-    const y = b[column]
+    const x = at(a)
+    const y = at(b)
     if (x === undefined || y === undefined)
       return Number(x === undefined) - Number(y === undefined)
     return (
@@ -618,7 +659,8 @@ export const pinSummary = Effect.fnUntraced(function* <L extends Line>(
   },
   lines: ReadonlyArray<L>,
   sort: SummarySort,
-  segment: Segment
+  segment: Segment,
+  running?: ReadonlyMap<LineKey, number>
 ) {
   const byKey = new Map<LineKey, SummaryRow>(rows.map((row) => [row.key, row]))
   const plotted = new Set(lines.map(({ key }) => key))
@@ -637,7 +679,10 @@ export const pinSummary = Effect.fnUntraced(function* <L extends Line>(
   return {
     pinned: lines.map((line) => ({ line, row: byKey.get(line.key) })),
     rest: [
-      ...(yield* sortSummary(shown, sort)).map((row) => ({ line: row, row })),
+      ...(yield* sortSummary(shown, sort, running)).map((row) => ({
+        line: row,
+        row,
+      })),
       ...absent.map((line) => ({ line, row: undefined })),
     ],
     counts,

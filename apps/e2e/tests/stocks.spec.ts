@@ -2609,6 +2609,90 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual([...sellers, "MG"])
   })
 
+  test("widening the docked Broker summary by its edge reveals Buy and Sell, and Running net while a day is marked; the width survives a reload, out of the URL", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    const header = (name: string) =>
+      summaryTable(page).getByRole("columnheader", { name, exact: true })
+    const region = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    const grip = brokerInventory(page).getByRole("separator", {
+      name: "Resize Broker summary",
+    })
+    // Its compact columns, none clipped.
+    for (const name of [
+      "Broker",
+      "Inventory",
+      "Avg buy",
+      "Avg sell",
+      "Net lots",
+      "Freq",
+    ])
+      await expect(header(name), name).toBeVisible()
+    for (const name of ["Buy lots", "Sell lots"])
+      await expect(header(name), name).toBeHidden()
+    await expect(header("Running net")).toHaveCount(0)
+    await expect
+      .poll(() =>
+        summaryTable(page).evaluate((table) => {
+          const box = table.parentElement
+          return box !== null && box.scrollWidth <= box.clientWidth
+        })
+      )
+      .toBe(true)
+    const width = async () => (await region.boundingBox())?.width ?? 0
+    const narrow = await width()
+    expect(narrow).toBeLessThan(600)
+    // Dragged 200px to the left, it widens past 600px.
+    const drag = async (by: number) => {
+      const box = await grip.boundingBox()
+      if (box === null) throw new Error("no grip")
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + by / 2, y)
+      await page.mouse.move(x + by, y)
+      await page.mouse.up()
+    }
+    await expect(async () => {
+      await drag(-200)
+      await expect.poll(width, { timeout: 1000 }).toBeGreaterThan(600)
+    }).toPass()
+    for (const name of ["Buy lots", "Sell lots"])
+      await expect(header(name), name).toBeVisible()
+    await expect(header("Running net")).toHaveCount(0)
+    // A marked day adds Running net: YP's 100 lots a day through it, the
+    // gap day (55) skipped, beside that day's own +100.
+    const day = days[60] ?? ""
+    await expect(async () => {
+      await page.mouse.move(
+        await dayX(page, days, day),
+        hoverY(await chartArea(page))
+      )
+      await expect(header("Running net")).toBeVisible({ timeout: 1000 })
+    }).toPass()
+    await expect(summaryRow(page, "YP")).toContainText("+6,000")
+    await expect(summaryRow(page, "YP")).toContainText("+100")
+    // Off the plot, the Range again: no Running net.
+    await page.mouse.move(1, 1)
+    await expect(header("Running net")).toHaveCount(0)
+    // The width is this browser's, not the link's.
+    const wide = await width()
+    await expect(page).toHaveURL(/\/stocks\/BBCA\?range=1Y$/)
+    await page.reload()
+    await expect.poll(width).toBe(wide)
+    await expect(header("Buy lots")).toBeVisible()
+    // Dragged back right, the wide columns go again.
+    await drag(300)
+    await expect.poll(width).toBeLessThan(600)
+    await expect(header("Buy lots")).toBeHidden()
+  })
+
   test("from 1100px the Broker summary is docked open on the chart's right edge, beside the plot, with no tables below", async ({
     page,
   }) => {
@@ -2739,7 +2823,8 @@ test.describe.serial("the Broker inventory tab", () => {
     // The Broker summary pins a row for each, in plotted order, with no day
     // hovered over the Range: AK bought 30 lots a day for foreign investors
     // and sold 50 for domestic ones at 1,175 on average, a trade every 5
-    // lots, over 79 built days.
+    // lots, over 79 built days. The dock is compact: Inventory, Avg buy,
+    // Avg sell, Net and Freq.
     await expect(statusLine(page)).toContainText(/Range.+80 days/)
     await expect(rows.getByRole("rowheader")).toHaveText([
       "AK[F]",
@@ -2749,18 +2834,14 @@ test.describe.serial("the Broker inventory tab", () => {
     // Each row's first cell is its Inventory sparkline, which has no text.
     await expect(row("AK[F]").getByRole("cell")).toHaveText([
       "",
-      "2,370",
       "1,175",
-      "0",
       "–",
       "+2,370",
       "474",
     ])
     await expect(row("AK[D]").getByRole("cell")).toHaveText([
       "",
-      "0",
       "–",
-      "3,950",
       "1,175",
       "−3,950",
       "790",
@@ -3031,15 +3112,14 @@ test.describe.serial("the Broker inventory tab", () => {
       /O 9,000\s*H 9,000\s*L 9,000\s*C 9,000/
     )
     // YP's pinned summary row reads the day: it buys 120 lots and sells 20,
-    // a net of 100, a trade every 5 lots bought: a Freq of 24. Its first
-    // cell is its Inventory sparkline, which has no text.
+    // both at 9,000, a net of 100, a trade every 5 lots bought: a Freq of
+    // 24. The compact dock shows Inventory, Avg buy, Avg sell, Net and
+    // Freq; the Inventory sparkline cell has no text.
     const ypDay = summaryRow(page, "YP")
     await expect(ypDay.getByRole("rowheader")).toHaveText("YP[D]")
     await expect(ypDay.getByRole("cell")).toHaveText([
       "",
-      "120",
       "9,000",
-      "20",
       "9,000",
       "+100",
       "24",
