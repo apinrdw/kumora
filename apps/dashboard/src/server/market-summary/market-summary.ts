@@ -46,11 +46,11 @@ const brokerTotalsPart = Effect.fnUntraced(function* <A, E, R>(
 ) {
   const totals = yield* read
   if (totals !== undefined) return ready(totals)
-  const reconciled = Date.parse(
-    `${day}T${String(RECONCILE_UTC_HOUR).padStart(2, "0")}:00:00Z`
-  )
+  const reconciled = DateTime.add(DateTime.makeUnsafe(day), {
+    hours: RECONCILE_UTC_HOUR,
+  })
   return (
-    DateTime.toEpochMillis(now) < reconciled
+    DateTime.isLessThan(now, reconciled)
       ? { state: "building" }
       : { state: "unavailable" }
   ) satisfies Part<A>

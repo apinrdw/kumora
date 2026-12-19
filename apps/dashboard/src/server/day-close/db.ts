@@ -8,7 +8,7 @@ import { StockCode, WibDate } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
 import { Context, Effect, Layer, Schema } from "effect"
 
-import type { DayClose } from "@/lib/market-summary"
+import type { DayClose, KeptIhsgClose } from "@/lib/market-summary"
 
 import { d1Batch, jsonChunks, type D1Batch, type Statement } from "../d1.ts"
 
@@ -154,6 +154,9 @@ export const readLatestDayClose = Effect.gen(function* () {
     before:
       before === undefined
         ? undefined
-        : { day: before.day, ihsgClose: before.ihsgClose ?? undefined },
+        : ({
+            day: before.day,
+            ihsgClose: before.ihsgClose ?? undefined,
+          } satisfies KeptIhsgClose),
   }
 })

@@ -11,7 +11,7 @@ import {
   type InvestorType,
   type Sector,
 } from "@workspace/relay"
-import { Effect, Schema } from "effect"
+import { DateTime, Effect, Schema } from "effect"
 
 import { BreadthGroup, breadthGroupOf } from "@/lib/market-strip"
 
@@ -237,15 +237,15 @@ const IhsgClose = Schema.Struct({
 })
 export type IhsgClose = typeof IhsgClose.Type
 
-const DAY_MS = 86_400_000
-
 // The trading day before `day`, none when the schedule doesn't bake its
 // year.
 const tradingDayBefore = Effect.fnUntraced(function* (day: WibDate) {
-  let at = Date.parse(day)
-  for (;;) {
-    at -= DAY_MS
-    const earlier = WibDate.make(new Date(at).toISOString().slice(0, 10))
+  for (let days = 1; ; days++) {
+    const earlier = WibDate.make(
+      DateTime.formatIsoDate(
+        DateTime.add(DateTime.makeUnsafe(day), { days: -days })
+      )
+    )
     const trading = yield* isTradingDay(earlier).pipe(
       Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(undefined))
     )
@@ -253,6 +253,12 @@ const tradingDayBefore = Effect.fnUntraced(function* (day: WibDate) {
     if (trading) return earlier
   }
 })
+
+/** The IHSG close a day's Day close kept, none when the day had no IHSG frame. */
+export interface KeptIhsgClose {
+  readonly day: WibDate
+  readonly ihsgClose: number | undefined
+}
 
 /**
  * IHSG on `day`, at the close its Day close kept; its change is from the
@@ -262,9 +268,7 @@ const tradingDayBefore = Effect.fnUntraced(function* (day: WibDate) {
 export const ihsgOf = Effect.fnUntraced(function* (
   day: WibDate,
   close: number | undefined,
-  before:
-    | { readonly day: WibDate; readonly ihsgClose: number | undefined }
-    | undefined
+  before: KeptIhsgClose | undefined
 ) {
   if (close === undefined) return undefined
   const previous = before?.ihsgClose
