@@ -1,13 +1,18 @@
 // @vitest-environment happy-dom
+import { Effect } from "effect"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { InvestorHarborPage } from "@/components/investor-harbor/investor-harbor"
-import type { InvestorHarborView } from "@/lib/investor-harbor"
+import { HolderKey } from "@/domain/holdings"
+import {
+  investorHarborView,
+  type InvestorHarborView,
+} from "@/lib/investor-harbor"
 
 import { mountAt } from "../../support/render-at"
-import { viewOf } from "./reads/reads"
+import { readOf, viewOf } from "./reads/reads"
 
 // The Control bar that leads the side panel around a stock (spec
 // apinrdw/kumora#1053, "Control bar"), from production reads.
@@ -74,7 +79,7 @@ const percents = (segments: ReadonlyArray<string | undefined>) =>
   segments.map((segment) => Number(/([\d.]+)%$/.exec(segment ?? "")?.[1]))
 
 describe("The Control bar", () => {
-  test("splits BBCA into PT Dwimuria, the rest of 1% to 5%, and Under 1%", async () => {
+  test("splits BBCA into PT Dwimuria, the rest of the 1% to 5% band, and Under 1%", async () => {
     const { segments } = await controlBar(viewOf("bbca"))
     expect(segments).toEqual([
       "PT DWIMURIA INVESTAMA ANDALAN 54.94%",
@@ -113,6 +118,65 @@ describe("The Control bar", () => {
       "Largest holder SVF GT SUBCO (SINGAPORE) PTE. LTD. 7.65%, worth Rp2,095.35 B. Nov 2026's register report names no ultimate beneficial owner through it.",
       "Values at the close of 17 Dec 2026, Rp23.",
     ])
+  })
+
+  test("says when BBRI's report names its largest holder its own ultimate beneficial owner", async () => {
+    // BBRI's read, its Nov 2026 register report naming Danantara itself,
+    // directly, beside Hery Gunardi.
+    const read = readOf("bbri")
+    const { lines } = await controlBar(
+      Effect.runSync(
+        investorHarborView({
+          ...read,
+          owners: [
+            ...read.owners,
+            {
+              code: read.owners[0]!.code,
+              holder: HolderKey.make("ASSET DANANTARA MANAGEMENT"),
+              name: "Danantara Asset Management",
+              direct: true,
+              route: undefined,
+              percentage: "53,08",
+              thousandths: 53_080,
+              through: undefined,
+              of: undefined,
+            },
+          ],
+        })
+      )
+    )
+    expect(lines).toEqual([
+      "Largest holder DANANTARA ASSET MANAGEMENT 53.08%, worth Rp230,070.56 B. Nov 2026's register report names it its own ultimate beneficial owner.",
+      "Values at the close of 17 Dec 2026, Rp2,860.",
+    ])
+  })
+
+  test("says when BBCA's report names its largest holder its own owner too, beside Robert Budi Hartono", async () => {
+    const read = readOf("bbca")
+    const { lines } = await controlBar(
+      Effect.runSync(
+        investorHarborView({
+          ...read,
+          owners: [
+            ...read.owners,
+            {
+              code: read.owners[0]!.code,
+              holder: HolderKey.make("ANDALAN DWIMURIA INVESTAMA"),
+              name: "PT Dwimuria Investama Andalan",
+              direct: true,
+              route: undefined,
+              percentage: "54,94",
+              thousandths: 54_940,
+              through: undefined,
+              of: undefined,
+            },
+          ],
+        })
+      )
+    )
+    expect(lines[0]).toBe(
+      "Largest holder PT DWIMURIA INVESTAMA ANDALAN 54.94%, worth Rp379,287.72 B. Held for Robert Budi Hartono, its ultimate beneficial owner by Nov 2026's register report. It names it its own too."
+    )
   })
 
   test("says when there's no register report, nor a close", async () => {

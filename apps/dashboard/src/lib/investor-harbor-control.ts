@@ -36,6 +36,9 @@ export interface ControlBar {
   // Who the register report says the largest holder is held for, in the
   // report's order; none when it names none, or there is no report.
   readonly owners: ReadonlyArray<MapOwner>
+  // Whether the register report names the largest holder itself an ultimate
+  // beneficial owner.
+  readonly ownsItself: boolean
 }
 
 export const segmentHundredths = (segment: ControlSegment) =>
@@ -78,6 +81,9 @@ export const controlBarOf = Effect.fnUntraced(function* (focus: FocusView) {
     largest,
     owners: (focus.owners?.owners ?? []).filter(({ rows }) =>
       rows.some(({ through }) => through?.key === largest.holder)
+    ),
+    ownsItself: (focus.owners?.owners ?? []).some(
+      ({ key }) => key === largest.holder
     ),
   } satisfies ControlBar as ControlBar
 })

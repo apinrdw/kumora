@@ -75,7 +75,7 @@ function Segment({ segment }: { segment: ControlSegment }) {
 
 // Who the largest holder is held for, by the register report.
 const ownerLine = (
-  { owners }: Bar,
+  { owners, ownsItself }: Bar,
   focus: FocusView,
   day: WibDate | undefined
 ) =>
@@ -87,12 +87,15 @@ const ownerLine = (
         : `No register report by ${yield* dayDateLabel(day)} names its ultimate beneficial owner.`
     const of = `${yield* monthLabel(report.period)}'s register report`
     if (owners.length === 0)
-      return `${of} names no ultimate beneficial owner through it.`
+      return ownsItself
+        ? `${of} names it its own ultimate beneficial owner.`
+        : `${of} names no ultimate beneficial owner through it.`
     const names = yield* listed(owners.map(({ name }) => name))
     return (
       <>
         Held for <strong>{names}</strong>
         {`, its ultimate beneficial ${owners.length === 1 ? "owner" : "owners"} by ${of}.`}
+        {ownsItself && " It names it its own too."}
       </>
     )
   })
