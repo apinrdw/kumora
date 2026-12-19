@@ -109,7 +109,7 @@ export function NoMonth({
 }
 
 // The line a panel shows over its figures when what it shows has no
-// local/foreign split, so it shows all holdings under Local or Foreign.
+// local/foreign split, so it shows combined holdings under Local or Foreign.
 export function NoSplit({
   month,
   report,
@@ -119,7 +119,8 @@ export function NoSplit({
   month: string | undefined
   // The report, when the panel's title doesn't name it.
   report?: string
-  // What the panel shows instead, such as "all holdings".
+  // What the panel shows instead, combined, in the panel's words, such as
+  // "all holdings".
   shown: string
 }) {
   const where = report === undefined ? "" : ` in ${report}`

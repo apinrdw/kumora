@@ -631,7 +631,7 @@ One of the 39 categories a KSEI account holder assigns an investor through know-
 _Avoid_: Investor type, which is KSEI's 9
 
 **Origin**:
-Whether holdings are **local**, **foreign**, or **combined**. A month whose report doesn't split local from foreign (IDX's classification reports before September 2026) has combined holdings only; a split month also has combined, their sum.
+Whether holdings are **local**, **foreign**, or **combined**. A month whose report doesn't split local from foreign (IDX's classification reports before September 2026) has combined holdings only; a split month also has combined, their sum. The Holdings tab's origin switch labels combined **All** (`?origin` left out), and a panel's note says "all holdings" or "all scripless shares" for it.
 _Avoid_: Domicile
 
 **Classification holding**:
