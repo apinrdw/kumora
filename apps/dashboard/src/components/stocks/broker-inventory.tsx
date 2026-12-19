@@ -215,7 +215,9 @@ function usePinnedLines(
       if (removed.hide) next.add(line.key)
       else next.delete(line.key)
       setHidden(next)
-      if (removed.chips.length !== chips.length) onChips(removed.chips)
+      // Always applied: a count can't tell AK from the AK.D left in its
+      // place, and the same chips rewrite the URL to itself.
+      onChips(removed.chips)
     },
   }
   const visible = useMemo(
