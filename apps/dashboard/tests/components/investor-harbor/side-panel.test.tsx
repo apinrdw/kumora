@@ -294,12 +294,12 @@ describe("The side panel's tiles", () => {
     ])
   })
 
-  test("show how many stocks a holder focus holds by band", async () => {
+  test("are a holder focus's Holdings summary: its value, stocks and largest stake", async () => {
     await mount(holder)
     expect(tiles()).toEqual([
-      ["5% and above", "1", "stock · 20 Nov 2026"],
-      ["1% to 5%", "2", "stocks · Oct 2026"],
       ["Value held", "—", "No close that day"],
+      ["Stocks", "3", "1 at 5% and above"],
+      ["Largest stake", "6.95%", "TRUE"],
     ])
   })
 
@@ -319,20 +319,21 @@ describe("The side panel's tiles", () => {
       expect(swatch(one)).toEqual(swatch(entry("1% to 5%")))
       return swatch(one)
     }
-    // A holder's circle, of no one origin; a stock's square, neutral.
+    // A holder's circle, of no one origin. A holder focus has no band
+    // tiles: its Holdings summary leads instead.
     expect(await swatches(stock)).toEqual([
       "circle",
       expect.stringContaining("var(--text-secondary)"),
     ])
-    expect(await swatches(holder)).toEqual([
-      "polygon",
-      expect.stringContaining("var(--text-secondary)"),
-    ])
   })
 
-  test("are none for a custodian's book", async () => {
+  test("are a custodian's Holdings summary, with no band", async () => {
     await mount(custodian)
-    expect(tiles()).toEqual([])
+    expect(tiles()).toEqual([
+      ["Value through it", "—", "No close that day"],
+      ["Stocks", "2", "2 holders"],
+      ["Holdings", "2", "Holder-and-stock pairs"],
+    ])
     expect(panel()?.textContent).toContain("Holders through it")
   })
 })
@@ -758,31 +759,35 @@ describe("The side panel's values", () => {
       expect(cut.textContent).not.toContain("Rp")
   })
 
-  test("sum a holder focus's on each tile, the stocks without one counted", async () => {
+  test("sum a holder focus's in its Holdings summary, the stocks without one counted", async () => {
     await mount(
       viewOf({
         ...holderRead,
         closes: [close("TRUE", 150), close("TLKM", 2_800)],
       })
     )
-    expect(tiles()).toEqual([
-      ["5% and above", "Rp104.25 B", "1 stock · 20 Nov 2026"],
-      ["1% to 5%", "Rp672 B", "2 stocks, 1 without a close · Oct 2026"],
-      ["Value held", "Rp776.25 B", "At the day's close, 1 stock without one"],
+    expect(tiles()[0]).toEqual([
+      "Value held",
+      "Rp776.25 B",
+      "At the close of 20 Nov 2026",
     ])
+    expect(textOf(panel())).toContain(
+      "1 of 3 holdings has no value: BSDE has no close on 20 Nov 2026."
+    )
     expect(textOf(rung("1% to 5%", "TLKM"))).toContain("240 M shares · Rp672 B")
     expect(textOf(rung("1% to 5%", "BSDE"))).toMatch(/270 M shares$/)
-    expect(named()).toBe(1)
   })
 
-  test("show no total on a tile of no close, and say none has one", async () => {
+  test("leave the stocks of no close out of a holder's sum, and name them", async () => {
     await mount(viewOf({ ...holderRead, closes: [close("TRUE", 150)] }))
-    expect(tiles()).toEqual([
-      ["5% and above", "Rp104.25 B", "1 stock · 20 Nov 2026"],
-      ["1% to 5%", "2", "stocks, none with a close · Oct 2026"],
-      // The band of no close is left out of the sum, and counted.
-      ["Value held", "Rp104.25 B", "At the day's close, 2 stocks without one"],
+    expect(tiles()[0]).toEqual([
+      "Value held",
+      "Rp104.25 B",
+      "At the close of 20 Nov 2026",
     ])
+    expect(textOf(panel())).toContain(
+      "2 of 3 holdings have no value: BSDE and TLKM have no close on 20 Nov 2026."
+    )
   })
 
   test("show none with no close, and name no day for them", async () => {
@@ -1369,11 +1374,7 @@ describe("The side panel's stocks that report a focus", () => {
       ["/investor-harbor?stock=EMAS", "https://www.idx.id/StaticData/EMAS.pdf"],
       ["/investor-harbor?stock=TRUE", "https://www.idx.id/StaticData/TRUE.pdf"],
     ])
-    expect(tiles()).toEqual([
-      ["5% and above", "1", "stock · 20 Nov 2026"],
-      ["1% to 5%", "2", "stocks · Oct 2026"],
-      ["Value held", "—", "No close that day"],
-    ])
+    expect(tiles()[0]).toEqual(["Value held", "—", "No close that day"])
     expect(textOf(rung("5% and above", "TRUE"))).toContain(
       "Ultimate beneficial owner"
     )

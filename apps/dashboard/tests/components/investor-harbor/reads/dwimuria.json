@@ -1,0 +1,928 @@
+{
+  "day": "2026-12-17",
+  "month": "2026-11-30",
+  "focus": {
+    "kind": "holder",
+    "key": "ANDALAN DWIMURIA INVESTAMA",
+    "name": "PT DWIMURIA INVESTAMA ANDALAN"
+  },
+  "links": [
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 364,
+      "shares": 559185300,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "SSIA",
+      "band": "5%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 1024,
+      "shares": 482000000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "TOWR",
+      "band": "5%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 745,
+      "shares": 4401224985,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "WOOD",
+      "band": "1%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 109,
+      "shares": 70144800,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BBCA",
+      "band": "1%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 5494,
+      "shares": 67729950000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BELI",
+      "band": "1%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 476,
+      "shares": 6525158100,
+      "origin": "local",
+      "investorType": "CP"
+    }
+  ],
+  "hops": [
+    {
+      "code": "HEAL",
+      "band": "5%",
+      "holder": "ASTRA INTERNATIONAL",
+      "name": "ASTRA INTERNATIONAL TBK PT",
+      "percentageHundredths": 723,
+      "shares": 1110824000,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "5%",
+      "holder": "ASTRA HEALTHCARE INDONESIA",
+      "name": "PT ASTRA HEALTHCARE INDONESIA",
+      "percentageHundredths": 1365,
+      "shares": 2097640200,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "5%",
+      "holder": "BINSAR PARASIAN SIMORANGKIR",
+      "name": "BINSAR PARASIAN SIMORANGKIR",
+      "percentageHundredths": 514,
+      "shares": 789863411,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "5%",
+      "holder": "HASMORO",
+      "name": "HASMORO",
+      "percentageHundredths": 510,
+      "shares": 783506889,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "5%",
+      "holder": "KHIAT YULISAR",
+      "name": "YULISAR KHIAT",
+      "percentageHundredths": 656,
+      "shares": 1007245266,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "5%",
+      "holder": "IMMANUEL LYDIA",
+      "name": "LYDIA IMMANUEL",
+      "percentageHundredths": 556,
+      "shares": 855082000,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "HOLDINGS INVESTMENT LTD LUMINOUS PTE",
+      "name": "LUMINOUS INVESTMENT HOLDINGS PTE LTD",
+      "percentageHundredths": 407,
+      "shares": 625000000,
+      "origin": "foreign",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "APOLLO AURORA LTD PTE",
+      "name": "APOLLO AURORA PTE. LTD",
+      "percentageHundredths": 132,
+      "shares": 203000000,
+      "origin": "foreign",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "HERITAGE HOLDINGS INVESTMENT LTD PTE",
+      "name": "HERITAGE INVESTMENT HOLDINGS PTE LTD",
+      "percentageHundredths": 372,
+      "shares": 570899500,
+      "origin": "foreign",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "AMALIA PUSTIKA WAHIDIYAT",
+      "name": "PUSTIKA AMALIA WAHIDIYAT",
+      "percentageHundredths": 127,
+      "shares": 195184600,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "ANGGRAINI LILY SULAIMAN",
+      "name": "LILY ANGGRAINI SULAIMAN",
+      "percentageHundredths": 116,
+      "shares": 177848822,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "INDRAJANI WIBOWO",
+      "name": "INDRAJANI WIBOWO",
+      "percentageHundredths": 193,
+      "shares": 296653567,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "SETYAWATI WAHJUDI WISNI",
+      "name": "WISNI SETYAWATI WAHJUDI",
+      "percentageHundredths": 138,
+      "shares": 212282408,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "LILY SOEPARDIMAN",
+      "name": "LILY SOEPARDIMAN",
+      "percentageHundredths": 307,
+      "shares": 471466000,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "HUSEN SUTAKARIA",
+      "name": "HUSEN SUTAKARIA",
+      "percentageHundredths": 247,
+      "shares": 379246696,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "SOEDIBJO TOELOES",
+      "name": "SOEDIBJO TOELOES",
+      "percentageHundredths": 259,
+      "shares": 398065100,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "ADITYAWARMAN",
+      "name": "ADITYAWARMAN",
+      "percentageHundredths": 153,
+      "shares": 235733000,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "DHARSONO RICKY WIBOWO",
+      "name": "RICKY DHARSONO WIBOWO",
+      "percentageHundredths": 178,
+      "shares": 272937167,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "KHIAT KHIN SIANG",
+      "name": "KHIAT KHIN SIANG",
+      "percentageHundredths": 119,
+      "shares": 182186598,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "MEIJANI WIBOWO",
+      "name": "MEIJANI WIBOWO",
+      "percentageHundredths": 197,
+      "shares": 303181367,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "ADB ASIAN BANK DEVELOPMENT",
+      "name": "ASIAN DEVELOPMENT BANK (ADB)",
+      "percentageHundredths": 228,
+      "shares": 350000000,
+      "origin": "foreign",
+      "investorType": "OT",
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "5%",
+      "holder": "CAPITAL INVESTAMA PERSADA",
+      "name": "PERSADA CAPITAL INVESTAMA PT",
+      "percentageHundredths": 785,
+      "shares": 369188000,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "5%",
+      "holder": "ARMAN INVESTMENTS UTAMA",
+      "name": "PT ARMAN INVESTMENTS UTAMA",
+      "percentageHundredths": 852,
+      "shares": 400826144,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "5%",
+      "holder": "INTREPID INVESTMENTS LIMITED",
+      "name": "INTREPID INVESTMENTS LIMITED",
+      "percentageHundredths": 820,
+      "shares": 386015600,
+      "origin": "foreign",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "5%",
+      "holder": "ASSET HENAN MANAGEMENT PUTIHRAI",
+      "name": "PT HENAN PUTIHRAI ASSET MANAGEMENT",
+      "percentageHundredths": 1395,
+      "shares": 656551200,
+      "origin": "local",
+      "investorType": "SC",
+      "move": {
+        "kind": "up",
+        "shareChange": 513600,
+        "percentageChange": 1
+      },
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "AGUNG MERAPI",
+      "name": "PT MERAPI AGUNG",
+      "percentageHundredths": 112,
+      "shares": 52811430,
+      "origin": "local",
+      "investorType": "CP",
+      "move": {
+        "kind": "down",
+        "shareChange": -1339400,
+        "percentageChange": -3
+      },
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "ADHINUSA GEMA PERSADA",
+      "name": "PT GEMA ADHINUSA PERSADA. PT",
+      "percentageHundredths": 194,
+      "shares": 91139888,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "ASRI CHANDRA PACIFIC",
+      "name": "PT CHANDRA ASRI PACIFIC TBK",
+      "percentageHundredths": 458,
+      "shares": 215402065,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "AG BRANCH SINGAPORE UBS",
+      "name": "UBS AG SINGAPORE BRANCH",
+      "percentageHundredths": 119,
+      "shares": 56225800,
+      "origin": "foreign",
+      "investorType": "IB",
+      "move": {
+        "kind": "up",
+        "shareChange": 5025800,
+        "percentageChange": 10
+      },
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "HARJO HONKY",
+      "name": "HONKY HARJO",
+      "percentageHundredths": 102,
+      "shares": 48148500,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "DARMOSUSILO UNGKORO",
+      "name": "UNGKORO DARMOSUSILO",
+      "percentageHundredths": 102,
+      "shares": 47952100,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "ARIEF EFFENDI",
+      "name": "ARIEF EFFENDI",
+      "percentageHundredths": 102,
+      "shares": 47810600,
+      "origin": "local",
+      "investorType": "ID",
+      "move": {
+        "kind": "down",
+        "shareChange": -1429900,
+        "percentageChange": -3
+      },
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "FERRY SUDJONO",
+      "name": "FERRY SUDJONO",
+      "percentageHundredths": 103,
+      "shares": 48286500,
+      "origin": "local",
+      "investorType": "ID",
+      "move": {
+        "kind": "new",
+        "shareChange": 48286500
+      },
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "BERKAH DANA EKUITAS HENAN REKSA SYARIAH SYARIAH",
+      "name": "Reksa Dana Syariah Henan Ekuitas Syariah Berkah",
+      "percentageHundredths": 247,
+      "shares": 116195400,
+      "origin": "local",
+      "investorType": "MF",
+      "move": {
+        "kind": "down",
+        "shareChange": -8359500,
+        "percentageChange": -18
+      },
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "1%",
+      "holder": "A BARNEY CLEARANCE LLC LLC MORGAN MSSB S SECURITIES SMITH STANLEY",
+      "name": "MORGAN STANLEY SMITH BARNEY LLC S/A MSSB LLC SECURITIES CLEARANCE",
+      "percentageHundredths": 328,
+      "shares": 154256076,
+      "origin": "foreign",
+      "investorType": "OT",
+      "gap": false
+    },
+    {
+      "code": "TOWR",
+      "band": "5%",
+      "holder": "INDAH LINGKARMULIA",
+      "name": "PT. LINGKARMULIA INDAH",
+      "percentageHundredths": 533,
+      "shares": 3151757446,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "TOWR",
+      "band": "1%",
+      "holder": "MENARA NUSANTARA SARANA",
+      "name": "PT SARANA MENARA NUSANTARA TBK",
+      "percentageHundredths": 256,
+      "shares": 1510742954,
+      "origin": "local",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 160728400,
+        "percentageChange": 28
+      },
+      "gap": false
+    },
+    {
+      "code": "TOWR",
+      "band": "1%",
+      "holder": "ADHIKARI INVESTAMA SAPTA",
+      "name": "PT SAPTA ADHIKARI INVESTAMA PT",
+      "percentageHundredths": 4529,
+      "shares": 26764246165,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "TOWR",
+      "band": "1%",
+      "holder": "AG BRANCH SINGAPORE UBS",
+      "name": "UBS AG SINGAPORE BRANCH",
+      "percentageHundredths": 310,
+      "shares": 1834004121,
+      "origin": "foreign",
+      "investorType": "IB",
+      "gap": false
+    },
+    {
+      "code": "TOWR",
+      "band": "1%",
+      "holder": "LTD SIS SIX",
+      "name": "SIX SIS LTD",
+      "percentageHundredths": 151,
+      "shares": 893364100,
+      "origin": "foreign",
+      "investorType": "OT",
+      "gap": false
+    },
+    {
+      "code": "TOWR",
+      "band": "1%",
+      "holder": "ADISUSANTO CHANDRA",
+      "name": "IR CHANDRA ADISUSANTO",
+      "percentageHundredths": 162,
+      "shares": 954477000,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "TOWR",
+      "band": "1%",
+      "holder": "DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA",
+      "name": "DJS KETENAGAKERJAAN PROGRAM JAMINAN HARI TUA",
+      "percentageHundredths": 183,
+      "shares": 1079520500,
+      "origin": "local",
+      "investorType": "IS",
+      "gap": false
+    },
+    {
+      "code": "WOOD",
+      "band": "5%",
+      "holder": "INDO INTEGRA LESTARI",
+      "name": "PT INTEGRA INDO LESTARI",
+      "percentageHundredths": 1703,
+      "shares": 1096335000,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "WOOD",
+      "band": "1%",
+      "holder": "INDOCABINET INTEGRA",
+      "name": "INTEGRA INDOCABINET TBK PT",
+      "percentageHundredths": 270,
+      "shares": 173543100,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "WOOD",
+      "band": "1%",
+      "holder": "BHAKTI NIAGA NUSA",
+      "name": "BHAKTI NUSA NIAGA, PT",
+      "percentageHundredths": 467,
+      "shares": 300648500,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "WOOD",
+      "band": "1%",
+      "holder": "ALAM MENTARI SINERGY",
+      "name": "SINERGY MENTARI ALAM, PT",
+      "percentageHundredths": 355,
+      "shares": 228398000,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "BBCA",
+      "band": "1%",
+      "holder": "CATURGUWIRATNA SUMAPALA",
+      "name": "PT CATURGUWIRATNA SUMAPALA",
+      "percentageHundredths": 102,
+      "shares": 1261750000,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "BBCA",
+      "band": "1%",
+      "holder": "GUMILANG MANDHALA TRICIPTA",
+      "name": "PT TRICIPTA MANDHALA GUMILANG",
+      "percentageHundredths": 107,
+      "shares": 1313250000,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "BBCA",
+      "band": "1%",
+      "holder": "ANTHONI SALIM",
+      "name": "ANTHONI SALIM",
+      "percentageHundredths": 115,
+      "shares": 1416306835,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "BELI",
+      "band": "1%",
+      "holder": "ADHIKARI INVESTAMA SAPTA",
+      "name": "PT SAPTA ADHIKARI INVESTAMA PT",
+      "percentageHundredths": 229,
+      "shares": 3141676933,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "BELI",
+      "band": "1%",
+      "holder": "ANDALAN GLOBAL INVESTAMA",
+      "name": "PT GLOBAL INVESTAMA ANDALAN",
+      "percentageHundredths": 7580,
+      "shares": 104009002820,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": true
+    },
+    {
+      "code": "BELI",
+      "band": "1%",
+      "holder": "CIPTA MULTINIAGA SUMBER",
+      "name": "PT SUMBER CIPTA MULTINIAGA",
+      "percentageHundredths": 377,
+      "shares": 5169793700,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "BELI",
+      "band": "1%",
+      "holder": "INDAH LINGKARMULIA",
+      "name": "PT. LINGKARMULIA INDAH",
+      "percentageHundredths": 419,
+      "shares": 5746972327,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    }
+  ],
+  "custodians": [
+    {
+      "code": "HEAL",
+      "holder": "ASTRA HEALTHCARE INDONESIA",
+      "custodian": "KZ",
+      "broker": "KZ",
+      "name": "CLSA SEKURITAS INDONESIA",
+      "shares": 2097640200
+    },
+    {
+      "code": "HEAL",
+      "holder": "ASTRA INTERNATIONAL",
+      "custodian": "KZ",
+      "broker": "KZ",
+      "name": "CLSA SEKURITAS INDONESIA",
+      "shares": 1110824000
+    },
+    {
+      "code": "HEAL",
+      "holder": "BINSAR PARASIAN SIMORANGKIR",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 789863411
+    },
+    {
+      "code": "HEAL",
+      "holder": "HASMORO",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 774564789
+    },
+    {
+      "code": "HEAL",
+      "holder": "HASMORO",
+      "custodian": "NI",
+      "broker": "NI",
+      "name": "BNI SEKURITAS",
+      "shares": 8942100
+    },
+    {
+      "code": "HEAL",
+      "holder": "IMMANUEL LYDIA",
+      "custodian": "NAME:A CITIBANK N",
+      "name": "CITIBANK, N. A",
+      "shares": 855082000
+    },
+    {
+      "code": "HEAL",
+      "holder": "KHIAT YULISAR",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 939392466
+    },
+    {
+      "code": "HEAL",
+      "holder": "KHIAT YULISAR",
+      "custodian": "OD",
+      "broker": "OD",
+      "name": "BRI DANAREKSA SEKURITAS",
+      "shares": 67852800
+    },
+    {
+      "code": "SSIA",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "custodian": "BB",
+      "broker": "BB",
+      "name": "VERDHANA SEKURITAS INDONESIA",
+      "shares": 81858700
+    },
+    {
+      "code": "SSIA",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 79546900
+    },
+    {
+      "code": "SSIA",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 320594400
+    },
+    {
+      "code": "SSIA",
+      "holder": "ARMAN INVESTMENTS UTAMA",
+      "custodian": "IF",
+      "broker": "IF",
+      "name": "SAMUEL SEKURITAS  INDONESIA",
+      "shares": 112826144
+    },
+    {
+      "code": "SSIA",
+      "holder": "ARMAN INVESTMENTS UTAMA",
+      "custodian": "NAME:BANK HSBC INDONESIA",
+      "name": "PT Bank HSBC Indonesia",
+      "shares": 288000000
+    },
+    {
+      "code": "SSIA",
+      "holder": "ASSET HENAN MANAGEMENT PUTIHRAI",
+      "custodian": "NAME:BANK INDONESIA RAKYAT",
+      "name": "BANK RAKYAT INDONESIA (PERSERO), PT",
+      "shares": 656551200
+    },
+    {
+      "code": "SSIA",
+      "holder": "CAPITAL INVESTAMA PERSADA",
+      "custodian": "CD",
+      "broker": "CD",
+      "name": "MEGA CAPITAL SEKURITAS",
+      "shares": 8000000
+    },
+    {
+      "code": "SSIA",
+      "holder": "CAPITAL INVESTAMA PERSADA",
+      "custodian": "NAME:A CITIBANK N",
+      "name": "CITIBANK, N. A",
+      "shares": 165000000
+    },
+    {
+      "code": "SSIA",
+      "holder": "CAPITAL INVESTAMA PERSADA",
+      "custodian": "NAME:BANK DBS INDONESIA",
+      "name": "PT BANK DBS INDONESIA",
+      "shares": 196188000
+    },
+    {
+      "code": "SSIA",
+      "holder": "INTREPID INVESTMENTS LIMITED",
+      "custodian": "NAME:A CITIBANK N",
+      "name": "CITIBANK, N. A",
+      "shares": 386015600
+    },
+    {
+      "code": "TOWR",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 4401224985
+    },
+    {
+      "code": "TOWR",
+      "holder": "INDAH LINGKARMULIA",
+      "custodian": "GR",
+      "broker": "GR",
+      "name": "PANIN SEKURITAS TBK.",
+      "shares": 77450300
+    },
+    {
+      "code": "TOWR",
+      "holder": "INDAH LINGKARMULIA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 3074307146
+    },
+    {
+      "code": "WOOD",
+      "holder": "INDO INTEGRA LESTARI",
+      "custodian": "LG",
+      "broker": "LG",
+      "name": "TRIMEGAH SEKURITAS INDONESIA TBK.",
+      "shares": 191000000
+    },
+    {
+      "code": "WOOD",
+      "holder": "INDO INTEGRA LESTARI",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 905335000
+    }
+  ],
+  "issuers": [
+    {
+      "code": "BBCA",
+      "issuerName": "BANK CENTRAL ASIA Tbk"
+    },
+    {
+      "code": "BELI",
+      "issuerName": "GLOBAL DIGITAL NIAGA Tbk"
+    },
+    {
+      "code": "HEAL",
+      "issuerName": "MEDIKALOKA HERMINA Tbk, PT"
+    },
+    {
+      "code": "SSIA",
+      "issuerName": "SURYA SEMESTA INTERNUSA Tbk, PT"
+    },
+    {
+      "code": "TOWR",
+      "issuerName": "SARANA MENARA NUSANTARA Tbk, PT"
+    },
+    {
+      "code": "WOOD",
+      "issuerName": "INTEGRA INDOCABINET Tbk, PT"
+    }
+  ],
+  "closes": [
+    {
+      "code": "BBCA",
+      "close": 5600
+    },
+    {
+      "code": "BELI",
+      "close": 168
+    },
+    {
+      "code": "HEAL",
+      "close": 454
+    },
+    {
+      "code": "SSIA",
+      "close": 1025
+    },
+    {
+      "code": "TOWR",
+      "close": 340
+    },
+    {
+      "code": "WOOD",
+      "close": 139
+    }
+  ],
+  "offList": [],
+  "offListCut": false,
+  "owners": [],
+  "reported": [],
+  "reportedCut": false,
+  "undrawnRows": []
+}

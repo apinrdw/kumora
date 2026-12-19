@@ -1,0 +1,2642 @@
+{
+  "day": "2026-12-17",
+  "month": "2026-11-30",
+  "focus": {
+    "kind": "custodian",
+    "id": "SQ",
+    "broker": "SQ",
+    "name": "BCA SEKURITAS"
+  },
+  "links": [
+    {
+      "code": "ABMM",
+      "band": "5%",
+      "holder": "HONG KHENG LO",
+      "name": "DRS. LO KHENG HONG",
+      "percentageHundredths": 588,
+      "shares": 161772200,
+      "origin": "local",
+      "investorType": "ID",
+      "move": {
+        "kind": "up",
+        "shareChange": 90000,
+        "percentageChange": 1
+      }
+    },
+    {
+      "code": "ACES",
+      "band": "5%",
+      "holder": "KAWAN LAMA SEJAHTERA",
+      "name": "PT KAWAN LAMA SEJAHTERA",
+      "percentageHundredths": 6000,
+      "shares": 10272189700,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "AMMS",
+      "band": "5%",
+      "holder": "MANDARA MAS SEMESTA",
+      "name": "PT MANDARA MAS SEMESTA",
+      "percentageHundredths": 2410,
+      "shares": 297706588,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "AMMS",
+      "band": "5%",
+      "holder": "COMPANY LTD RADIANT RUBY",
+      "name": "RADIANT RUBY COMPANY LTD",
+      "percentageHundredths": 5100,
+      "shares": 630001529,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "ANJT",
+      "band": "5%",
+      "holder": "FIRST LIMITED RESOURCES",
+      "name": "FIRST RESOURCES LIMITED",
+      "percentageHundredths": 9592,
+      "shares": 3217218477,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "APLI",
+      "band": "5%",
+      "holder": "AMANGRAHA MACO",
+      "name": "PT MACO AMANGRAHA",
+      "percentageHundredths": 1477,
+      "shares": 201304000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "ASPR",
+      "band": "5%",
+      "holder": "ALEX YOE",
+      "name": "ALEX YOE",
+      "percentageHundredths": 4764,
+      "shares": 1292000000,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "ASPR",
+      "band": "5%",
+      "holder": "SUSAN YOEWONO",
+      "name": "SUSAN YOEWONO",
+      "percentageHundredths": 2032,
+      "shares": 551000000,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "BACH",
+      "band": "5%",
+      "holder": "GLOBAL PRIMA TELEKOMUNIKASI",
+      "name": "PT GLOBAL TELEKOMUNIKASI PRIMA",
+      "percentageHundredths": 2552,
+      "shares": 1042227300,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BATA",
+      "band": "5%",
+      "holder": "HUNG LIEM TJEN",
+      "name": "LIEM TJEN HUNG",
+      "percentageHundredths": 552,
+      "shares": 71753300,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "BEEF",
+      "band": "5%",
+      "holder": "AGRI ASIA INTERNATIONAL LTD PTE",
+      "name": "ASIA AGRI INTERNATIONAL PTE LTD",
+      "percentageHundredths": 7059,
+      "shares": 5732270843,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "BEEF",
+      "band": "5%",
+      "holder": "DIMAS WIBOWO",
+      "name": "DIMAS WIBOWO",
+      "percentageHundredths": 894,
+      "shares": 725590542,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "BLOG",
+      "band": "5%",
+      "holder": "DUA INTI MITRA SELARAS",
+      "name": "PT DUA MITRA INTI SELARAS",
+      "percentageHundredths": 2917,
+      "shares": 985683750,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BLOG",
+      "band": "5%",
+      "holder": "ALFINDO SIGMANTARA",
+      "name": "PT SIGMANTARA ALFINDO",
+      "percentageHundredths": 5083,
+      "shares": 1717905980,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BOBA",
+      "band": "5%",
+      "holder": "HENGKY WIJAYA",
+      "name": "HENGKY WIJAYA",
+      "percentageHundredths": 2895,
+      "shares": 334588400,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "BPTR",
+      "band": "5%",
+      "holder": "OSCARMAS",
+      "name": "PT OSCARMAS",
+      "percentageHundredths": 1000,
+      "shares": 353400000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BRNA",
+      "band": "5%",
+      "holder": "DWI SATRYA UTAMA",
+      "name": "DWI SATRYA UTAMA PT",
+      "percentageHundredths": 6740,
+      "shares": 920202793,
+      "origin": "local",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 385950631,
+        "percentageChange": 2827
+      }
+    },
+    {
+      "code": "BTEL",
+      "band": "5%",
+      "holder": "INDONESIA PROFESIONAL TELEKOMUNIKASI",
+      "name": "PROFESIONAL TELEKOMUNIKASI INDONESIA",
+      "percentageHundredths": 784,
+      "shares": 4846785385,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BUKK",
+      "band": "5%",
+      "holder": "JUSUF KALLA SOLIHIN",
+      "name": "SOLIHIN JUSUF KALLA",
+      "percentageHundredths": 2991,
+      "shares": 789812604,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "BUKK",
+      "band": "5%",
+      "holder": "KALLA SUHAELI",
+      "name": "DRS. SUHAELI KALLA",
+      "percentageHundredths": 3032,
+      "shares": 800489790,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "CCSI",
+      "band": "5%",
+      "holder": "ALLIANCE BUSINESS CENTRAL LTD PTE",
+      "name": "CENTRAL BUSINESS ALLIANCE PTE. LTD.",
+      "percentageHundredths": 892,
+      "shares": 118938186,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "CDIA",
+      "band": "5%",
+      "holder": "ASRI CHANDRA PACIFIC",
+      "name": "PT CHANDRA ASRI PACIFIC TBK",
+      "percentageHundredths": 900,
+      "shares": 11234643100,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "DATA",
+      "band": "5%",
+      "holder": "INDONESIA PROFESIONAL TELEKOMUNIKASI",
+      "name": "PROFESIONAL TELEKOMUNIKASI INDONESIA",
+      "percentageHundredths": 5100,
+      "shares": 701250900,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "DGWG",
+      "band": "5%",
+      "holder": "DAVID YAORY",
+      "name": "DAVID YAORY",
+      "percentageHundredths": 3000,
+      "shares": 1764805900,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "DILD",
+      "band": "5%",
+      "holder": "HONG KHENG LO",
+      "name": "DRS. LO KHENG HONG",
+      "percentageHundredths": 785,
+      "shares": 814013400,
+      "origin": "local",
+      "investorType": "ID",
+      "move": {
+        "kind": "up",
+        "shareChange": 1900000,
+        "percentageChange": 2
+      }
+    },
+    {
+      "code": "DOSS",
+      "band": "5%",
+      "holder": "MATULATAN TAHIR",
+      "name": "TAHIR MATULATAN",
+      "percentageHundredths": 724,
+      "shares": 124871100,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "ECII",
+      "band": "5%",
+      "holder": "CITY ELECTRONIC INDONESIA",
+      "name": "PT ELECTRONIC CITY INDONESIA, Tbk",
+      "percentageHundredths": 895,
+      "shares": 119451195,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "FASW",
+      "band": "5%",
+      "holder": "COMPANY INDUSTRY KRAFT LIMITED SIAM",
+      "name": "SIAM KRAFT INDUSTRY COMPANY LIMITED",
+      "percentageHundredths": 5985,
+      "shares": 1927910241,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "FASW",
+      "band": "5%",
+      "holder": "LTD PTE SCGP SINGAPORE SOLUTIONS",
+      "name": "SCGP SOLUTIONS (SINGAPORE) PTE. LTD",
+      "percentageHundredths": 3993,
+      "shares": 1286163358,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "FISH",
+      "band": "5%",
+      "holder": "CATURKARTIKA PERDANA",
+      "name": "PT CATURKARTIKA PERDANA",
+      "percentageHundredths": 1040,
+      "shares": 499400000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "FWCT",
+      "band": "5%",
+      "holder": "FIRST FORTUNA HOLDINGS LTD PTE",
+      "name": "FIRST FORTUNA HOLDINGS PTE.LTD",
+      "percentageHundredths": 2380,
+      "shares": 467265100,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "GJTL",
+      "band": "5%",
+      "holder": "HONG KHENG LO",
+      "name": "DRS. LO KHENG HONG",
+      "percentageHundredths": 706,
+      "shares": 246170900,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "GMCW",
+      "band": "5%",
+      "holder": "ARCHIPELAGO HOTEL META",
+      "name": "PT Meta Archipelago Hotel",
+      "percentageHundredths": 1817,
+      "shares": 10692450,
+      "origin": "local"
+    },
+    {
+      "code": "GMCW",
+      "band": "5%",
+      "holder": "INVESTMENTS LTD MCCLOUD",
+      "name": "Mccloud Investments Ltd",
+      "percentageHundredths": 2994,
+      "shares": 17618625,
+      "origin": "foreign"
+    },
+    {
+      "code": "GMCW",
+      "band": "5%",
+      "holder": "FINANCE LTD TOPHAMS",
+      "name": "Tophams Finance Ltd",
+      "percentageHundredths": 3660,
+      "shares": 21533875,
+      "origin": "foreign"
+    },
+    {
+      "code": "GRPH",
+      "band": "5%",
+      "holder": "JUNIAWAN",
+      "name": "JUNIAWAN",
+      "percentageHundredths": 716,
+      "shares": 71561800,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "HGII",
+      "band": "5%",
+      "holder": "NJO ROBERT",
+      "name": "ROBERT NJO",
+      "percentageHundredths": 1817,
+      "shares": 1180750000,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "IMPC",
+      "band": "5%",
+      "holder": "HARIMAS PERKASA TUNGGAL",
+      "name": "PT.HARIMAS TUNGGAL PERKASA",
+      "percentageHundredths": 2569,
+      "shares": 14103426800,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "IMPC",
+      "band": "5%",
+      "holder": "INVESTAMA JAYA TUNGGAL",
+      "name": "PT TUNGGAL JAYA INVESTAMA",
+      "percentageHundredths": 997,
+      "shares": 5473644394,
+      "origin": "local",
+      "investorType": "CP",
+      "move": {
+        "kind": "up",
+        "shareChange": 2612000,
+        "percentageChange": 1
+      }
+    },
+    {
+      "code": "INTD",
+      "band": "5%",
+      "holder": "LESMANA NATASHA",
+      "name": "NATASHA LESMANA",
+      "percentageHundredths": 974,
+      "shares": 57644500,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "INTD",
+      "band": "5%",
+      "holder": "BRATA KARNA LESMANA",
+      "name": "KARNA BRATA LESMANA",
+      "percentageHundredths": 2159,
+      "shares": 127754220,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "KMDS",
+      "band": "5%",
+      "holder": "INDOMITRA MIKI OJISAN",
+      "name": "PT MIKI OJISAN INDOMITRA",
+      "percentageHundredths": 1976,
+      "shares": 158050511,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "KMDS",
+      "band": "5%",
+      "holder": "DIMA INVESTINDO",
+      "name": "PT DIMA INVESTINDO",
+      "percentageHundredths": 5500,
+      "shares": 440000100,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "LEAD",
+      "band": "5%",
+      "holder": "JALAN SAMUDRA TERANG",
+      "name": "PT JALAN TERANG SAMUDRA",
+      "percentageHundredths": 2319,
+      "shares": 1345000000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "MEDS",
+      "band": "5%",
+      "holder": "JEMMY KURNIAWAN",
+      "name": "JEMMY KURNIAWAN",
+      "percentageHundredths": 5240,
+      "shares": 818812500,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "META",
+      "band": "5%",
+      "holder": "INDONESIA METRO PACIFIC SERVICES TOLLWAYS",
+      "name": "PT METRO PACIFIC TOLLWAYS INDONESIA SERVICES",
+      "percentageHundredths": 9714,
+      "shares": 17204056874,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "NPGF",
+      "band": "5%",
+      "holder": "ATMAJA GEMILANG MAKMUR",
+      "name": "PT ATMAJA MAKMUR GEMILANG",
+      "percentageHundredths": 5601,
+      "shares": 1814722048,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "OCAP",
+      "band": "5%",
+      "holder": "DJAJUSMAN SURYOWIJONO",
+      "name": "DJAJUSMAN SURYOWIJONO",
+      "percentageHundredths": 3500,
+      "shares": 95625000,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "OCAP",
+      "band": "5%",
+      "holder": "A HARDJANTO",
+      "name": "HARDJANTO A.",
+      "percentageHundredths": 800,
+      "shares": 21843000,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "OKAS",
+      "band": "5%",
+      "holder": "ARSANA BUMI MULIA",
+      "name": "PT BUMI ARSANA MULIA",
+      "percentageHundredths": 2560,
+      "shares": 607521388,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "PACK",
+      "band": "5%",
+      "holder": "ECO ENERGI PERKASA",
+      "name": "PT ECO ENERGI PERKASA",
+      "percentageHundredths": 3854,
+      "shares": 13158749682,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "PACK",
+      "band": "5%",
+      "holder": "ANDI ARSYAD SAMSUDIN",
+      "name": "SAMSUDIN ANDI ARSYAD",
+      "percentageHundredths": 2002,
+      "shares": 6836867700,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "PANR",
+      "band": "5%",
+      "holder": "BUDIJANTO TIRTAWISATA",
+      "name": "BUDIJANTO TIRTAWISATA",
+      "percentageHundredths": 697,
+      "shares": 96718700,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "PANR",
+      "band": "5%",
+      "holder": "DHARMAYANTO TIRTAWISATA",
+      "name": "DHARMAYANTO TIRTAWISATA",
+      "percentageHundredths": 643,
+      "shares": 89247800,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "PBID",
+      "band": "5%",
+      "holder": "ALPHEN CORPORINDO INTERNASIONAL",
+      "name": "PT. ALPHEN INTERNASIONAL CORPORINDO",
+      "percentageHundredths": 7467,
+      "shares": 5600000000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "PBID",
+      "band": "5%",
+      "holder": "DJONNY TASLIM",
+      "name": "DJONNY TASLIM",
+      "percentageHundredths": 836,
+      "shares": 627037600,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "PDES",
+      "band": "5%",
+      "holder": "AMAN DHITYA INVESTAMA",
+      "name": "AMAN DHITYA INVESTAMA, PT",
+      "percentageHundredths": 664,
+      "shares": 47501000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "PDES",
+      "band": "5%",
+      "holder": "GOLDEN SPICE",
+      "name": "PT GOLDEN SPICE",
+      "percentageHundredths": 664,
+      "shares": 47500900,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "PGJO",
+      "band": "5%",
+      "holder": "BATU INDONESIA INVESTASI",
+      "name": "PT BATU INVESTASI INDONESIA",
+      "percentageHundredths": 8230,
+      "shares": 654987850,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "PICO",
+      "band": "5%",
+      "holder": "CITRAJAYA PERKASAMULIA",
+      "name": "PT CITRAJAYA PERKASAMULIA",
+      "percentageHundredths": 3665,
+      "shares": 208315040,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "PSSI",
+      "band": "5%",
+      "holder": "INDOPRIMA MARINE",
+      "name": "PT INDOPRIMA MARINE",
+      "percentageHundredths": 4529,
+      "shares": 2453546666,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "RANC",
+      "band": "5%",
+      "holder": "DIGITAL GLOBAL NIAGA",
+      "name": "PT GLOBAL DIGITAL NIAGA TBK",
+      "percentageHundredths": 7056,
+      "shares": 1103853228,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "ROTI",
+      "band": "5%",
+      "holder": "CORPINDO INDOSARI NIPPON",
+      "name": "PT Nippon Indosari Corpindo Tbk",
+      "percentageHundredths": 912,
+      "shares": 564213400,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "ROTI",
+      "band": "5%",
+      "holder": "HOLDINGS LIEF LTD PTE",
+      "name": "LIEF HOLDINGS PTE LTD",
+      "percentageHundredths": 606,
+      "shares": 375033700,
+      "origin": "foreign",
+      "investorType": "CP"
+    },
+    {
+      "code": "SIMP",
+      "band": "5%",
+      "holder": "HONG KHENG LO",
+      "name": "DRS. LO KHENG HONG",
+      "percentageHundredths": 526,
+      "shares": 814945000,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "SPMA",
+      "band": "5%",
+      "holder": "GRAHA HARAPAN INTI",
+      "name": "PT GRAHA INTI HARAPAN",
+      "percentageHundredths": 1068,
+      "shares": 569080592,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "SSIA",
+      "band": "5%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 1024,
+      "shares": 482000000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "SURE",
+      "band": "5%",
+      "holder": "CAPITAL INDONESIA SUPER",
+      "name": "PT SUPER CAPITAL INDONESIA",
+      "percentageHundredths": 589,
+      "shares": 88159000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "TFCO",
+      "band": "5%",
+      "holder": "MOTOR PROSPECT",
+      "name": "PT PROSPECT MOTOR",
+      "percentageHundredths": 3308,
+      "shares": 1595335024,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "TNCA",
+      "band": "5%",
+      "holder": "EKA SUHENDRA",
+      "name": "EKA SUHENDRA",
+      "percentageHundredths": 575,
+      "shares": 24263300,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "TOWR",
+      "band": "5%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 745,
+      "shares": 4401224985,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "TOWR",
+      "band": "5%",
+      "holder": "INDAH LINGKARMULIA",
+      "name": "PT. LINGKARMULIA INDAH",
+      "percentageHundredths": 533,
+      "shares": 3151757446,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "TPIA",
+      "band": "5%",
+      "holder": "INDONESIA INVESTMENT TOP",
+      "name": "PT TOP INVESTMENT INDONESIA",
+      "percentageHundredths": 1500,
+      "shares": 12976731760,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "TPMA",
+      "band": "5%",
+      "holder": "PATIN RESOURCES",
+      "name": "PT PATIN RESOURCES",
+      "percentageHundredths": 901,
+      "shares": 315896590,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "TPMA",
+      "band": "5%",
+      "holder": "DWITUNGGAL MANDIRI PERKASA",
+      "name": "PT DWITUNGGAL PERKASA MANDIRI",
+      "percentageHundredths": 5204,
+      "shares": 1825430197,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "WGSH",
+      "band": "5%",
+      "holder": "IKIN WIRAWAN",
+      "name": "IKIN WIRAWAN",
+      "percentageHundredths": 1238,
+      "shares": 258140000,
+      "origin": "local",
+      "investorType": "ID"
+    },
+    {
+      "code": "WOOD",
+      "band": "5%",
+      "holder": "INDO INTEGRA LESTARI",
+      "name": "PT INTEGRA INDO LESTARI",
+      "percentageHundredths": 1703,
+      "shares": 1096335000,
+      "origin": "local",
+      "investorType": "CP"
+    }
+  ],
+  "hops": [],
+  "custodians": [
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "BQ",
+      "broker": "BQ",
+      "name": "KOREA INVESTMENT AND SEKURITAS INDONESIA",
+      "shares": 36646100
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 2973100
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "DH",
+      "broker": "DH",
+      "name": "SINARMAS SEKURITAS",
+      "shares": 84655700
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "DR",
+      "broker": "DR",
+      "name": "RHB SEKURITAS INDONESIA",
+      "shares": 29700
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "ES",
+      "broker": "ES",
+      "name": "EKOKAPITAL SEKURITAS",
+      "shares": 120000
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "GR",
+      "broker": "GR",
+      "name": "PANIN SEKURITAS TBK.",
+      "shares": 22371000
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "ID",
+      "broker": "ID",
+      "name": "ANUGERAH SEKURITAS INDONESIA",
+      "shares": 410000
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "OD",
+      "broker": "OD",
+      "name": "BRI DANAREKSA SEKURITAS",
+      "shares": 292200
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "RO",
+      "broker": "RO",
+      "name": "PLUANG MAJU SEKURITAS",
+      "shares": 200000
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 13633000
+    },
+    {
+      "code": "ABMM",
+      "holder": "HONG KHENG LO",
+      "custodian": "TP",
+      "broker": "TP",
+      "name": "OCBC SEKURITAS INDONESIA",
+      "shares": 441400
+    },
+    {
+      "code": "ACES",
+      "holder": "KAWAN LAMA SEJAHTERA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 10272189700
+    },
+    {
+      "code": "AMMS",
+      "holder": "COMPANY LTD RADIANT RUBY",
+      "custodian": "MG",
+      "broker": "MG",
+      "name": "SEMESTA INDOVEST SEKURITAS",
+      "shares": 160
+    },
+    {
+      "code": "AMMS",
+      "holder": "COMPANY LTD RADIANT RUBY",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 630001369
+    },
+    {
+      "code": "AMMS",
+      "holder": "MANDARA MAS SEMESTA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 297706588
+    },
+    {
+      "code": "ANJT",
+      "holder": "FIRST LIMITED RESOURCES",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 3217218477
+    },
+    {
+      "code": "APLI",
+      "holder": "AMANGRAHA MACO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 200000000
+    },
+    {
+      "code": "APLI",
+      "holder": "AMANGRAHA MACO",
+      "custodian": "YU",
+      "broker": "YU",
+      "name": "CGS INTERNATIONAL SEKURITAS INDONESIA",
+      "shares": 1304000
+    },
+    {
+      "code": "ASPR",
+      "holder": "ALEX YOE",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1292000000
+    },
+    {
+      "code": "ASPR",
+      "holder": "SUSAN YOEWONO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 551000000
+    },
+    {
+      "code": "BACH",
+      "holder": "GLOBAL PRIMA TELEKOMUNIKASI",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1042227300
+    },
+    {
+      "code": "BATA",
+      "holder": "HUNG LIEM TJEN",
+      "custodian": "NAME:ELIT ERDIKHA",
+      "name": "ERDIKHA ELIT, PT",
+      "shares": 33106900
+    },
+    {
+      "code": "BATA",
+      "holder": "HUNG LIEM TJEN",
+      "custodian": "RF",
+      "broker": "RF",
+      "name": "BUANA CAPITAL SEKURITAS",
+      "shares": 6824800
+    },
+    {
+      "code": "BATA",
+      "holder": "HUNG LIEM TJEN",
+      "custodian": "SH",
+      "broker": "SH",
+      "name": "ARTHA SEKURITAS INDONESIA",
+      "shares": 11329700
+    },
+    {
+      "code": "BATA",
+      "holder": "HUNG LIEM TJEN",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1780000
+    },
+    {
+      "code": "BATA",
+      "holder": "HUNG LIEM TJEN",
+      "custodian": "YP",
+      "broker": "YP",
+      "name": "MIRAE ASSET SEKURITAS INDONESIA",
+      "shares": 18711900
+    },
+    {
+      "code": "BEEF",
+      "holder": "AGRI ASIA INTERNATIONAL LTD PTE",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 5732270843
+    },
+    {
+      "code": "BEEF",
+      "holder": "DIMAS WIBOWO",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 9601180
+    },
+    {
+      "code": "BEEF",
+      "holder": "DIMAS WIBOWO",
+      "custodian": "CP",
+      "broker": "CP",
+      "name": "KB VALBURY SEKURITAS",
+      "shares": 30772695
+    },
+    {
+      "code": "BEEF",
+      "holder": "DIMAS WIBOWO",
+      "custodian": "DR",
+      "broker": "DR",
+      "name": "RHB SEKURITAS INDONESIA",
+      "shares": 3651730
+    },
+    {
+      "code": "BEEF",
+      "holder": "DIMAS WIBOWO",
+      "custodian": "NI",
+      "broker": "NI",
+      "name": "BNI SEKURITAS",
+      "shares": 5957925
+    },
+    {
+      "code": "BEEF",
+      "holder": "DIMAS WIBOWO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 675472690
+    },
+    {
+      "code": "BEEF",
+      "holder": "DIMAS WIBOWO",
+      "custodian": "XL",
+      "broker": "XL",
+      "name": "STOCKBIT SEKURITAS DIGITAL",
+      "shares": 134322
+    },
+    {
+      "code": "BLOG",
+      "holder": "ALFINDO SIGMANTARA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1717905980
+    },
+    {
+      "code": "BLOG",
+      "holder": "DUA INTI MITRA SELARAS",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 985683750
+    },
+    {
+      "code": "BOBA",
+      "holder": "HENGKY WIJAYA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 334588400
+    },
+    {
+      "code": "BPTR",
+      "holder": "OSCARMAS",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 353400000
+    },
+    {
+      "code": "BRNA",
+      "holder": "DWI SATRYA UTAMA",
+      "custodian": "DH",
+      "broker": "DH",
+      "name": "SINARMAS SEKURITAS",
+      "shares": 429252162
+    },
+    {
+      "code": "BRNA",
+      "holder": "DWI SATRYA UTAMA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 490950631
+    },
+    {
+      "code": "BTEL",
+      "holder": "INDONESIA PROFESIONAL TELEKOMUNIKASI",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 4846785385
+    },
+    {
+      "code": "BUKK",
+      "holder": "JUSUF KALLA SOLIHIN",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 371227644
+    },
+    {
+      "code": "BUKK",
+      "holder": "JUSUF KALLA SOLIHIN",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 418584960
+    },
+    {
+      "code": "BUKK",
+      "holder": "KALLA SUHAELI",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 382472710
+    },
+    {
+      "code": "BUKK",
+      "holder": "KALLA SUHAELI",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 418017080
+    },
+    {
+      "code": "CCSI",
+      "holder": "ALLIANCE BUSINESS CENTRAL LTD PTE",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 118938186
+    },
+    {
+      "code": "CDIA",
+      "holder": "ASRI CHANDRA PACIFIC",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 11234643100
+    },
+    {
+      "code": "DATA",
+      "holder": "INDONESIA PROFESIONAL TELEKOMUNIKASI",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 701250900
+    },
+    {
+      "code": "DGWG",
+      "holder": "DAVID YAORY",
+      "custodian": "NAME:AG BANK BUT DEUTSCHE",
+      "name": "BUT DEUTSCHE BANK AG",
+      "shares": 1764705900
+    },
+    {
+      "code": "DGWG",
+      "holder": "DAVID YAORY",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 100000
+    },
+    {
+      "code": "DILD",
+      "holder": "HONG KHENG LO",
+      "custodian": "AZ",
+      "broker": "AZ",
+      "name": "SUCOR SEKURITAS",
+      "shares": 68600000
+    },
+    {
+      "code": "DILD",
+      "holder": "HONG KHENG LO",
+      "custodian": "BQ",
+      "broker": "BQ",
+      "name": "KOREA INVESTMENT AND SEKURITAS INDONESIA",
+      "shares": 36788300
+    },
+    {
+      "code": "DILD",
+      "holder": "HONG KHENG LO",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 4012900
+    },
+    {
+      "code": "DILD",
+      "holder": "HONG KHENG LO",
+      "custodian": "DH",
+      "broker": "DH",
+      "name": "SINARMAS SEKURITAS",
+      "shares": 614322600
+    },
+    {
+      "code": "DILD",
+      "holder": "HONG KHENG LO",
+      "custodian": "ES",
+      "broker": "ES",
+      "name": "EKOKAPITAL SEKURITAS",
+      "shares": 1700000
+    },
+    {
+      "code": "DILD",
+      "holder": "HONG KHENG LO",
+      "custodian": "GR",
+      "broker": "GR",
+      "name": "PANIN SEKURITAS TBK.",
+      "shares": 28807900
+    },
+    {
+      "code": "DILD",
+      "holder": "HONG KHENG LO",
+      "custodian": "OD",
+      "broker": "OD",
+      "name": "BRI DANAREKSA SEKURITAS",
+      "shares": 36684800
+    },
+    {
+      "code": "DILD",
+      "holder": "HONG KHENG LO",
+      "custodian": "RO",
+      "broker": "RO",
+      "name": "PLUANG MAJU SEKURITAS",
+      "shares": 700000
+    },
+    {
+      "code": "DILD",
+      "holder": "HONG KHENG LO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 22396900
+    },
+    {
+      "code": "DOSS",
+      "holder": "MATULATAN TAHIR",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 124871100
+    },
+    {
+      "code": "ECII",
+      "holder": "CITY ELECTRONIC INDONESIA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 119451195
+    },
+    {
+      "code": "FASW",
+      "holder": "COMPANY INDUSTRY KRAFT LIMITED SIAM",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1927910241
+    },
+    {
+      "code": "FASW",
+      "holder": "LTD PTE SCGP SINGAPORE SOLUTIONS",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1286163358
+    },
+    {
+      "code": "FISH",
+      "holder": "CATURKARTIKA PERDANA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 499400000
+    },
+    {
+      "code": "FWCT",
+      "holder": "FIRST FORTUNA HOLDINGS LTD PTE",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 467265100
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "AZ",
+      "broker": "AZ",
+      "name": "SUCOR SEKURITAS",
+      "shares": 603800
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 1620000
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "DH",
+      "broker": "DH",
+      "name": "SINARMAS SEKURITAS",
+      "shares": 79830900
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "ES",
+      "broker": "ES",
+      "name": "EKOKAPITAL SEKURITAS",
+      "shares": 14405900
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "GR",
+      "broker": "GR",
+      "name": "PANIN SEKURITAS TBK.",
+      "shares": 131804400
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "OD",
+      "broker": "OD",
+      "name": "BRI DANAREKSA SEKURITAS",
+      "shares": 3622100
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "RB",
+      "broker": "RB",
+      "name": "INA SEKURITAS INDONESIA",
+      "shares": 5606300
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "RO",
+      "broker": "RO",
+      "name": "PLUANG MAJU SEKURITAS",
+      "shares": 700000
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 7677500
+    },
+    {
+      "code": "GJTL",
+      "holder": "HONG KHENG LO",
+      "custodian": "TP",
+      "broker": "TP",
+      "name": "OCBC SEKURITAS INDONESIA",
+      "shares": 300000
+    },
+    {
+      "code": "GMCW",
+      "holder": "ARCHIPELAGO HOTEL META",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 10692450
+    },
+    {
+      "code": "GMCW",
+      "holder": "FINANCE LTD TOPHAMS",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 21533875
+    },
+    {
+      "code": "GMCW",
+      "holder": "INVESTMENTS LTD MCCLOUD",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 17618625
+    },
+    {
+      "code": "GRPH",
+      "holder": "JUNIAWAN",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 2888900
+    },
+    {
+      "code": "GRPH",
+      "holder": "JUNIAWAN",
+      "custodian": "XL",
+      "broker": "XL",
+      "name": "STOCKBIT SEKURITAS DIGITAL",
+      "shares": 62010400
+    },
+    {
+      "code": "GRPH",
+      "holder": "JUNIAWAN",
+      "custodian": "YP",
+      "broker": "YP",
+      "name": "MIRAE ASSET SEKURITAS INDONESIA",
+      "shares": 6662500
+    },
+    {
+      "code": "HGII",
+      "holder": "NJO ROBERT",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1000000
+    },
+    {
+      "code": "HGII",
+      "holder": "NJO ROBERT",
+      "custodian": "TP",
+      "broker": "TP",
+      "name": "OCBC SEKURITAS INDONESIA",
+      "shares": 1179750000
+    },
+    {
+      "code": "IMPC",
+      "holder": "HARIMAS PERKASA TUNGGAL",
+      "custodian": "BB",
+      "broker": "BB",
+      "name": "VERDHANA SEKURITAS INDONESIA",
+      "shares": 765991100
+    },
+    {
+      "code": "IMPC",
+      "holder": "HARIMAS PERKASA TUNGGAL",
+      "custodian": "KI",
+      "broker": "KI",
+      "name": "CIPTADANA SEKURITAS ASIA",
+      "shares": 148313900
+    },
+    {
+      "code": "IMPC",
+      "holder": "HARIMAS PERKASA TUNGGAL",
+      "custodian": "LG",
+      "broker": "LG",
+      "name": "TRIMEGAH SEKURITAS INDONESIA TBK.",
+      "shares": 451304600
+    },
+    {
+      "code": "IMPC",
+      "holder": "HARIMAS PERKASA TUNGGAL",
+      "custodian": "NAME:AG BANK BUT DEUTSCHE",
+      "name": "BUT DEUTSCHE BANK AG",
+      "shares": 12582601100
+    },
+    {
+      "code": "IMPC",
+      "holder": "HARIMAS PERKASA TUNGGAL",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 155216100
+    },
+    {
+      "code": "IMPC",
+      "holder": "INVESTAMA JAYA TUNGGAL",
+      "custodian": "BB",
+      "broker": "BB",
+      "name": "VERDHANA SEKURITAS INDONESIA",
+      "shares": 141261400
+    },
+    {
+      "code": "IMPC",
+      "holder": "INVESTAMA JAYA TUNGGAL",
+      "custodian": "KI",
+      "broker": "KI",
+      "name": "CIPTADANA SEKURITAS ASIA",
+      "shares": 1019336194
+    },
+    {
+      "code": "IMPC",
+      "holder": "INVESTAMA JAYA TUNGGAL",
+      "custodian": "KZ",
+      "broker": "KZ",
+      "name": "CLSA SEKURITAS INDONESIA",
+      "shares": 14571400
+    },
+    {
+      "code": "IMPC",
+      "holder": "INVESTAMA JAYA TUNGGAL",
+      "custodian": "LG",
+      "broker": "LG",
+      "name": "TRIMEGAH SEKURITAS INDONESIA TBK.",
+      "shares": 4050000000
+    },
+    {
+      "code": "IMPC",
+      "holder": "INVESTAMA JAYA TUNGGAL",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 248475400
+    },
+    {
+      "code": "INTD",
+      "holder": "BRATA KARNA LESMANA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 127754220
+    },
+    {
+      "code": "INTD",
+      "holder": "LESMANA NATASHA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 57644500
+    },
+    {
+      "code": "KMDS",
+      "holder": "DIMA INVESTINDO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 440000100
+    },
+    {
+      "code": "KMDS",
+      "holder": "INDOMITRA MIKI OJISAN",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 158050511
+    },
+    {
+      "code": "LEAD",
+      "holder": "JALAN SAMUDRA TERANG",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1345000000
+    },
+    {
+      "code": "MEDS",
+      "holder": "JEMMY KURNIAWAN",
+      "custodian": "MG",
+      "broker": "MG",
+      "name": "SEMESTA INDOVEST SEKURITAS",
+      "shares": 772151600
+    },
+    {
+      "code": "MEDS",
+      "holder": "JEMMY KURNIAWAN",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 46660900
+    },
+    {
+      "code": "META",
+      "holder": "INDONESIA METRO PACIFIC SERVICES TOLLWAYS",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 17204056874
+    },
+    {
+      "code": "NPGF",
+      "holder": "ATMAJA GEMILANG MAKMUR",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1814722048
+    },
+    {
+      "code": "OCAP",
+      "holder": "A HARDJANTO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 21843000
+    },
+    {
+      "code": "OCAP",
+      "holder": "DJAJUSMAN SURYOWIJONO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 95625000
+    },
+    {
+      "code": "OKAS",
+      "holder": "ARSANA BUMI MULIA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 607521388
+    },
+    {
+      "code": "PACK",
+      "holder": "ANDI ARSYAD SAMSUDIN",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 6836867700
+    },
+    {
+      "code": "PACK",
+      "holder": "ECO ENERGI PERKASA",
+      "custodian": "SF",
+      "broker": "SF",
+      "name": "SURYA FAJAR SEKURITAS",
+      "shares": 35617599
+    },
+    {
+      "code": "PACK",
+      "holder": "ECO ENERGI PERKASA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 13123132083
+    },
+    {
+      "code": "PANR",
+      "holder": "BUDIJANTO TIRTAWISATA",
+      "custodian": "FZ",
+      "broker": "FZ",
+      "name": "WATERFRONT SEKURITAS INDONESIA",
+      "shares": 937500
+    },
+    {
+      "code": "PANR",
+      "holder": "BUDIJANTO TIRTAWISATA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 95781200
+    },
+    {
+      "code": "PANR",
+      "holder": "DHARMAYANTO TIRTAWISATA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 89247800
+    },
+    {
+      "code": "PBID",
+      "holder": "ALPHEN CORPORINDO INTERNASIONAL",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 5600000000
+    },
+    {
+      "code": "PBID",
+      "holder": "DJONNY TASLIM",
+      "custodian": "BQ",
+      "broker": "BQ",
+      "name": "KOREA INVESTMENT AND SEKURITAS INDONESIA",
+      "shares": 227037600
+    },
+    {
+      "code": "PBID",
+      "holder": "DJONNY TASLIM",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 400000000
+    },
+    {
+      "code": "PDES",
+      "holder": "AMAN DHITYA INVESTAMA",
+      "custodian": "FZ",
+      "broker": "FZ",
+      "name": "WATERFRONT SEKURITAS INDONESIA",
+      "shares": 16843500
+    },
+    {
+      "code": "PDES",
+      "holder": "AMAN DHITYA INVESTAMA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 30657500
+    },
+    {
+      "code": "PDES",
+      "holder": "GOLDEN SPICE",
+      "custodian": "FZ",
+      "broker": "FZ",
+      "name": "WATERFRONT SEKURITAS INDONESIA",
+      "shares": 22500000
+    },
+    {
+      "code": "PDES",
+      "holder": "GOLDEN SPICE",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 25000900
+    },
+    {
+      "code": "PGJO",
+      "holder": "BATU INDONESIA INVESTASI",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 654987850
+    },
+    {
+      "code": "PICO",
+      "holder": "CITRAJAYA PERKASAMULIA",
+      "custodian": "CP",
+      "broker": "CP",
+      "name": "KB VALBURY SEKURITAS",
+      "shares": 28125928
+    },
+    {
+      "code": "PICO",
+      "holder": "CITRAJAYA PERKASAMULIA",
+      "custodian": "EP",
+      "broker": "EP",
+      "name": "MNC SEKURITAS",
+      "shares": 18111832
+    },
+    {
+      "code": "PICO",
+      "holder": "CITRAJAYA PERKASAMULIA",
+      "custodian": "SF",
+      "broker": "SF",
+      "name": "SURYA FAJAR SEKURITAS",
+      "shares": 194000
+    },
+    {
+      "code": "PICO",
+      "holder": "CITRAJAYA PERKASAMULIA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 160000000
+    },
+    {
+      "code": "PICO",
+      "holder": "CITRAJAYA PERKASAMULIA",
+      "custodian": "XA",
+      "broker": "XA",
+      "name": "NH KORINDO SEKURITAS INDONESIA",
+      "shares": 1883280
+    },
+    {
+      "code": "PSSI",
+      "holder": "INDOPRIMA MARINE",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 2453546666
+    },
+    {
+      "code": "RANC",
+      "holder": "DIGITAL GLOBAL NIAGA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1103853228
+    },
+    {
+      "code": "ROTI",
+      "holder": "CORPINDO INDOSARI NIPPON",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 564213400
+    },
+    {
+      "code": "ROTI",
+      "holder": "HOLDINGS LIEF LTD PTE",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 375033700
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "AZ",
+      "broker": "AZ",
+      "name": "SUCOR SEKURITAS",
+      "shares": 10089800
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "BQ",
+      "broker": "BQ",
+      "name": "KOREA INVESTMENT AND SEKURITAS INDONESIA",
+      "shares": 15080600
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 7838700
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "DH",
+      "broker": "DH",
+      "name": "SINARMAS SEKURITAS",
+      "shares": 312694900
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "DR",
+      "broker": "DR",
+      "name": "RHB SEKURITAS INDONESIA",
+      "shares": 190200
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "ES",
+      "broker": "ES",
+      "name": "EKOKAPITAL SEKURITAS",
+      "shares": 12564600
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "GR",
+      "broker": "GR",
+      "name": "PANIN SEKURITAS TBK.",
+      "shares": 416488600
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "NI",
+      "broker": "NI",
+      "name": "BNI SEKURITAS",
+      "shares": 200000
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "OD",
+      "broker": "OD",
+      "name": "BRI DANAREKSA SEKURITAS",
+      "shares": 7969400
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "RB",
+      "broker": "RB",
+      "name": "INA SEKURITAS INDONESIA",
+      "shares": 6290800
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "RF",
+      "broker": "RF",
+      "name": "BUANA CAPITAL SEKURITAS",
+      "shares": 2072000
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "RO",
+      "broker": "RO",
+      "name": "PLUANG MAJU SEKURITAS",
+      "shares": 2075800
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 19819100
+    },
+    {
+      "code": "SIMP",
+      "holder": "HONG KHENG LO",
+      "custodian": "TP",
+      "broker": "TP",
+      "name": "OCBC SEKURITAS INDONESIA",
+      "shares": 1570500
+    },
+    {
+      "code": "SPMA",
+      "holder": "GRAHA HARAPAN INTI",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 569080592
+    },
+    {
+      "code": "SSIA",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "custodian": "BB",
+      "broker": "BB",
+      "name": "VERDHANA SEKURITAS INDONESIA",
+      "shares": 81858700
+    },
+    {
+      "code": "SSIA",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "custodian": "CC",
+      "broker": "CC",
+      "name": "MANDIRI SEKURITAS",
+      "shares": 79546900
+    },
+    {
+      "code": "SSIA",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 320594400
+    },
+    {
+      "code": "SURE",
+      "holder": "CAPITAL INDONESIA SUPER",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 88159000
+    },
+    {
+      "code": "TFCO",
+      "holder": "MOTOR PROSPECT",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1595335024
+    },
+    {
+      "code": "TNCA",
+      "holder": "EKA SUHENDRA",
+      "custodian": "NI",
+      "broker": "NI",
+      "name": "BNI SEKURITAS",
+      "shares": 5346700
+    },
+    {
+      "code": "TNCA",
+      "holder": "EKA SUHENDRA",
+      "custodian": "OD",
+      "broker": "OD",
+      "name": "BRI DANAREKSA SEKURITAS",
+      "shares": 12869400
+    },
+    {
+      "code": "TNCA",
+      "holder": "EKA SUHENDRA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 4686600
+    },
+    {
+      "code": "TNCA",
+      "holder": "EKA SUHENDRA",
+      "custodian": "YP",
+      "broker": "YP",
+      "name": "MIRAE ASSET SEKURITAS INDONESIA",
+      "shares": 1360600
+    },
+    {
+      "code": "TOWR",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 4401224985
+    },
+    {
+      "code": "TOWR",
+      "holder": "INDAH LINGKARMULIA",
+      "custodian": "GR",
+      "broker": "GR",
+      "name": "PANIN SEKURITAS TBK.",
+      "shares": 77450300
+    },
+    {
+      "code": "TOWR",
+      "holder": "INDAH LINGKARMULIA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 3074307146
+    },
+    {
+      "code": "TPIA",
+      "holder": "INDONESIA INVESTMENT TOP",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 12976731760
+    },
+    {
+      "code": "TPMA",
+      "holder": "DWITUNGGAL MANDIRI PERKASA",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 1825430197
+    },
+    {
+      "code": "TPMA",
+      "holder": "PATIN RESOURCES",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 15896590
+    },
+    {
+      "code": "TPMA",
+      "holder": "PATIN RESOURCES",
+      "custodian": "TP",
+      "broker": "TP",
+      "name": "OCBC SEKURITAS INDONESIA",
+      "shares": 300000000
+    },
+    {
+      "code": "WGSH",
+      "holder": "IKIN WIRAWAN",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 258140000
+    },
+    {
+      "code": "WOOD",
+      "holder": "INDO INTEGRA LESTARI",
+      "custodian": "LG",
+      "broker": "LG",
+      "name": "TRIMEGAH SEKURITAS INDONESIA TBK.",
+      "shares": 191000000
+    },
+    {
+      "code": "WOOD",
+      "holder": "INDO INTEGRA LESTARI",
+      "custodian": "SQ",
+      "broker": "SQ",
+      "name": "BCA SEKURITAS",
+      "shares": 905335000
+    }
+  ],
+  "issuers": [
+    {
+      "code": "ABMM",
+      "issuerName": "ABM INVESTAMA Tbk. PT"
+    },
+    {
+      "code": "ACES",
+      "issuerName": "ASPIRASI HIDUP INDONESIA Tbk, PT"
+    },
+    {
+      "code": "AMMS",
+      "issuerName": "AGUNG MENJANGAN MAS Tbk, PT"
+    },
+    {
+      "code": "ANJT",
+      "issuerName": "PT. AUSTINDO NUSANTARA JAYA, Tbk"
+    },
+    {
+      "code": "APLI",
+      "issuerName": "ASIAPLAST INDUSTRIES Tbk, PT"
+    },
+    {
+      "code": "ASPR",
+      "issuerName": "ASIA PRAMULIA Tbk, PT"
+    },
+    {
+      "code": "BACH",
+      "issuerName": "BACH MULTI GLOBAL Tbk, PT"
+    },
+    {
+      "code": "BATA",
+      "issuerName": "SEPATU BATA Tbk, PT"
+    },
+    {
+      "code": "BEEF",
+      "issuerName": "ESTIKA TATA TIARA Tbk, PT"
+    },
+    {
+      "code": "BLOG",
+      "issuerName": "TRIMITRA TRANS PERSADA Tbk, PT"
+    },
+    {
+      "code": "BOBA",
+      "issuerName": "FORMOSA INGREDIENT FACTORY Tbk, PT"
+    },
+    {
+      "code": "BPTR",
+      "issuerName": "BATAVIA PROSPERINDO TRANS Tbk, PT"
+    },
+    {
+      "code": "BRNA",
+      "issuerName": "BERLINA Tbk, PT"
+    },
+    {
+      "code": "BTEL",
+      "issuerName": "BAKRIE TELECOM Tbk, PT"
+    },
+    {
+      "code": "BUKK",
+      "issuerName": "BUKAKA TEKNIK UTAMA Tbk, PT"
+    },
+    {
+      "code": "CCSI",
+      "issuerName": "COMMUNICATION CABLE SYSTEMS INDONESIA Tbk, PT"
+    },
+    {
+      "code": "CDIA",
+      "issuerName": "CHANDRA DAYA INVESTASI Tbk, PT"
+    },
+    {
+      "code": "CNTX",
+      "issuerName": "CENTURY TEXTILE INDUSTRY Tbk, PT"
+    },
+    {
+      "code": "DATA",
+      "issuerName": "REMALA ABADI Tbk, PT"
+    },
+    {
+      "code": "DEWA",
+      "issuerName": "PT. DARMA HENWA Tbk"
+    },
+    {
+      "code": "DGWG",
+      "issuerName": "DELTA GIRI WACANA Tbk, PT"
+    },
+    {
+      "code": "DILD",
+      "issuerName": "INTILAND DEVELOPMENT Tbk, PT"
+    },
+    {
+      "code": "DOSS",
+      "issuerName": "GLOBAL SUKSES DIGITAL Tbk, PT"
+    },
+    {
+      "code": "ECII",
+      "issuerName": "ELECTRONIC CITY INDONESIA Tbk"
+    },
+    {
+      "code": "EDGE",
+      "issuerName": "INDOINTERNET Tbk, PT"
+    },
+    {
+      "code": "FASW",
+      "issuerName": "FAJAR SURYA WISESA Tbk, PT"
+    },
+    {
+      "code": "FISH",
+      "issuerName": "FKS MULTI AGRO Tbk, PT"
+    },
+    {
+      "code": "FWCT",
+      "issuerName": "WIJAYA CAHAYA TIMBER Tbk, PT"
+    },
+    {
+      "code": "GJTL",
+      "issuerName": "GAJAH TUNGGAL Tbk, PT"
+    },
+    {
+      "code": "GMCW",
+      "issuerName": "GRAHAMAS CITRAWISATA Tbk, PT"
+    },
+    {
+      "code": "GRPH",
+      "issuerName": "GRIPTHA PUTRA PERSADA Tbk, PT"
+    },
+    {
+      "code": "HGII",
+      "issuerName": "HERO GLOBAL INVESTMENT Tbk, PT"
+    },
+    {
+      "code": "IMPC",
+      "issuerName": "IMPACK PRATAMA INDUSTRI Tbk, PT"
+    },
+    {
+      "code": "INTD",
+      "issuerName": "INTER DELTA Tbk, PT"
+    },
+    {
+      "code": "KMDS",
+      "issuerName": "KURNIAMITRA DUTA SENTOSA Tbk, PT"
+    },
+    {
+      "code": "LEAD",
+      "issuerName": "LOGINDO SAMUDRAMAKMUR Tbk. PT"
+    },
+    {
+      "code": "LOPI",
+      "issuerName": "LOGISTICSPLUS INTERNATIONAL Tbk, PT"
+    },
+    {
+      "code": "MBSS",
+      "issuerName": "MITRABAHTERA SEGARA SEJATI Tbk. PT"
+    },
+    {
+      "code": "MEDS",
+      "issuerName": "HETZER MEDICAL INDONESIA Tbk, PT"
+    },
+    {
+      "code": "META",
+      "issuerName": "NUSANTARA INFRASTRUCTURE Tbk, PT"
+    },
+    {
+      "code": "NPGF",
+      "issuerName": "NUSA PALAPA GEMILANG Tbk, PT"
+    },
+    {
+      "code": "OCAP",
+      "issuerName": "ONIX CAPITAL Tbk, PT"
+    },
+    {
+      "code": "OKAS",
+      "issuerName": "ANCORA INDONESIA RESOURCES Tbk"
+    },
+    {
+      "code": "PACK",
+      "issuerName": "ABADI NUSANTARA HIJAU INVESTAMA Tbk, PT"
+    },
+    {
+      "code": "PANR",
+      "issuerName": "PANORAMA SENTRAWISATA Tbk, PT"
+    },
+    {
+      "code": "PBID",
+      "issuerName": "PANCA BUDI IDAMAN Tbk, PT"
+    },
+    {
+      "code": "PDES",
+      "issuerName": "DESTINASI TIRTA NUSANTARA Tbk, PT"
+    },
+    {
+      "code": "PGJO",
+      "issuerName": "BAHTERA BUMI RAYA Tbk, PT"
+    },
+    {
+      "code": "PICO",
+      "issuerName": "PELANGI INDAH CANINDO Tbk, PT"
+    },
+    {
+      "code": "PSSI",
+      "issuerName": "IMC PELITA LOGISTIK Tbk, PT"
+    },
+    {
+      "code": "RANC",
+      "issuerName": "SUPRA BOGA LESTARI Tbk, PT"
+    },
+    {
+      "code": "ROTI",
+      "issuerName": "NIPPON INDOSARI CORPINDO, PT"
+    },
+    {
+      "code": "SIMP",
+      "issuerName": "SALIM IVOMAS PRATAMA Tbk, PT"
+    },
+    {
+      "code": "SPMA",
+      "issuerName": "SUPARMA Tbk, PT"
+    },
+    {
+      "code": "SSIA",
+      "issuerName": "SURYA SEMESTA INTERNUSA Tbk, PT"
+    },
+    {
+      "code": "SUDI",
+      "issuerName": "SURYA DUMAI INDUSTRI Tbk, PT"
+    },
+    {
+      "code": "SURE",
+      "issuerName": "SUPER ENERGY Tbk, PT"
+    },
+    {
+      "code": "TFCO",
+      "issuerName": "TIFICO FIBER INDONESIA Tbk, PT"
+    },
+    {
+      "code": "TIFA",
+      "issuerName": "KDB TIFA FINANCE Tbk, PT"
+    },
+    {
+      "code": "TNCA",
+      "issuerName": "TRIMUDA NUANSA CITRA Tbk, PT"
+    },
+    {
+      "code": "TOWR",
+      "issuerName": "SARANA MENARA NUSANTARA Tbk, PT"
+    },
+    {
+      "code": "TPIA",
+      "issuerName": "CHANDRA ASRI PACIFIC Tbk, PT."
+    },
+    {
+      "code": "TPMA",
+      "issuerName": "TRANS POWER MARINE Tbk, PT"
+    },
+    {
+      "code": "WGSH",
+      "issuerName": "WIRA GLOBAL SOLUSI Tbk, PT"
+    },
+    {
+      "code": "WOOD",
+      "issuerName": "INTEGRA INDOCABINET Tbk, PT"
+    }
+  ],
+  "closes": [
+    {
+      "code": "ABMM",
+      "close": 2860
+    },
+    {
+      "code": "ACES",
+      "close": 372
+    },
+    {
+      "code": "AMMS",
+      "close": 93
+    },
+    {
+      "code": "ANJT",
+      "close": 1225
+    },
+    {
+      "code": "APLI",
+      "close": 250
+    },
+    {
+      "code": "ASPR",
+      "close": 264
+    },
+    {
+      "code": "BACH",
+      "close": 204
+    },
+    {
+      "code": "BEEF",
+      "close": 312
+    },
+    {
+      "code": "BLOG",
+      "close": 302
+    },
+    {
+      "code": "BOBA",
+      "close": 152
+    },
+    {
+      "code": "BPTR",
+      "close": 59
+    },
+    {
+      "code": "BRNA",
+      "close": 496
+    },
+    {
+      "code": "BUKK",
+      "close": 780
+    },
+    {
+      "code": "CCSI",
+      "close": 264
+    },
+    {
+      "code": "CDIA",
+      "close": 330
+    },
+    {
+      "code": "DATA",
+      "close": 700
+    },
+    {
+      "code": "DGWG",
+      "close": 256
+    },
+    {
+      "code": "DILD",
+      "close": 102
+    },
+    {
+      "code": "DOSS",
+      "close": 121
+    },
+    {
+      "code": "ECII",
+      "close": 100
+    },
+    {
+      "code": "FISH",
+      "close": 428
+    },
+    {
+      "code": "FWCT",
+      "close": 61
+    },
+    {
+      "code": "GJTL",
+      "close": 1075
+    },
+    {
+      "code": "GRPH",
+      "close": 68
+    },
+    {
+      "code": "HGII",
+      "close": 130
+    },
+    {
+      "code": "IMPC",
+      "close": 735
+    },
+    {
+      "code": "INTD",
+      "close": 220
+    },
+    {
+      "code": "KMDS",
+      "close": 476
+    },
+    {
+      "code": "LEAD",
+      "close": 60
+    },
+    {
+      "code": "MEDS",
+      "close": 56
+    },
+    {
+      "code": "NPGF",
+      "close": 40
+    },
+    {
+      "code": "OKAS",
+      "close": 124
+    },
+    {
+      "code": "PACK",
+      "close": 292
+    },
+    {
+      "code": "PANR",
+      "close": 290
+    },
+    {
+      "code": "PBID",
+      "close": 585
+    },
+    {
+      "code": "PDES",
+      "close": 262
+    },
+    {
+      "code": "PGJO",
+      "close": 800
+    },
+    {
+      "code": "PICO",
+      "close": 142
+    },
+    {
+      "code": "PSSI",
+      "close": 284
+    },
+    {
+      "code": "RANC",
+      "close": 515
+    },
+    {
+      "code": "ROTI",
+      "close": 400
+    },
+    {
+      "code": "SIMP",
+      "close": 520
+    },
+    {
+      "code": "SPMA",
+      "close": 140
+    },
+    {
+      "code": "SSIA",
+      "close": 1025
+    },
+    {
+      "code": "TFCO",
+      "close": 1105
+    },
+    {
+      "code": "TNCA",
+      "close": 137
+    },
+    {
+      "code": "TOWR",
+      "close": 340
+    },
+    {
+      "code": "TPIA",
+      "close": 1200
+    },
+    {
+      "code": "TPMA",
+      "close": 284
+    },
+    {
+      "code": "WGSH",
+      "close": 100
+    },
+    {
+      "code": "WOOD",
+      "close": 139
+    }
+  ],
+  "offList": [
+    {
+      "code": "SUDI",
+      "band": "5%",
+      "holder": "LIMITED MANAGEMENT PRINSEP",
+      "name": "PRINSEP MANAGEMENT LIMITED",
+      "since": "2026-12-08",
+      "percentageHundredths": 1011
+    },
+    {
+      "code": "EDGE",
+      "band": "5%",
+      "holder": "DIGITAL EDGE HK LIMITED SPVI",
+      "name": "DIGITAL EDGE (HK) SPVI LIMITED",
+      "since": "2026-12-04",
+      "percentageHundredths": 3300
+    },
+    {
+      "code": "EDGE",
+      "band": "5%",
+      "holder": "DIGITAL EDGE HONG KONG LIMITED",
+      "name": "DIGITAL EDGE (HONG KONG) LIMITED",
+      "since": "2026-12-04",
+      "percentageHundredths": 5948
+    },
+    {
+      "code": "DEWA",
+      "band": "5%",
+      "holder": "BCA SEKURITAS",
+      "name": "PT. BCA SEKURITAS",
+      "since": "2026-11-30",
+      "percentageHundredths": 541
+    },
+    {
+      "code": "LOPI",
+      "band": "5%",
+      "holder": "HERYANTO TJEUW",
+      "name": "TJEUW HERYANTO",
+      "since": "2026-10-16",
+      "percentageHundredths": 559
+    },
+    {
+      "code": "PICO",
+      "band": "5%",
+      "holder": "CITRAJAYA MULIA PERKASA",
+      "name": "PT CITRAJAYA PERKASA MULIA",
+      "since": "2026-08-19",
+      "percentageHundredths": 3313
+    },
+    {
+      "code": "CNTX",
+      "band": "5%",
+      "holder": "MOTOR PROSPECT",
+      "name": "PT PROSPECT MOTOR",
+      "since": "2026-07-31",
+      "percentageHundredths": 3420
+    },
+    {
+      "code": "MBSS",
+      "band": "5%",
+      "holder": "ADHIKA ARNAWAMA GALLEY",
+      "name": "PT GALLEY ADHIKA ARNAWAMA",
+      "since": "2026-07-31",
+      "percentageHundredths": 8250
+    },
+    {
+      "code": "TIFA",
+      "band": "5%",
+      "holder": "DWI SATRYA UTAMA",
+      "name": "PT DWI SATRYA UTAMA",
+      "since": "2026-07-30",
+      "percentageHundredths": 1500
+    },
+    {
+      "code": "DATA",
+      "band": "5%",
+      "holder": "IFORTE INFOTEK SOLUSI",
+      "name": "PT IFORTE SOLUSI INFOTEK",
+      "since": "2026-07-13",
+      "percentageHundredths": 4000
+    }
+  ],
+  "offListCut": false,
+  "owners": [],
+  "reported": [],
+  "reportedCut": false,
+  "undrawnRows": []
+}

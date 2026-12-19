@@ -41,6 +41,7 @@ import { isOneWord } from "@/domain/holdings"
 import { isTyped } from "@/components/search-key"
 import type { InvestorHarborOffList } from "@/server/holdings/investor-harbor-schema"
 
+import { HoldingsSummary } from "./holdings-summary"
 import { HolderMoves } from "./holder-moves"
 import { Band, BandTiles, periodLabel } from "./ladder"
 import { NodeDetailsView } from "./node-details"
@@ -426,9 +427,11 @@ function OneLine({
   )
 }
 
-// The lead slot: a stock's or holder's figures, above its holders.
+// The lead slot: a stock's figures, or a holder's or custodian's Holdings
+// summary, above its holders.
 function Lead({ focus, day }: { focus: FocusView; day: WibDate | undefined }) {
-  if (focus.kind === "custodian" || Effect.runSync(isEmpty(focus))) return null
+  if (Effect.runSync(isEmpty(focus))) return null
+  if (focus.kind !== "stock") return <HoldingsSummary focus={focus} day={day} />
   return <Figures focus={focus} day={day} />
 }
 
