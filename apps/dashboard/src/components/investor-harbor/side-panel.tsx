@@ -48,6 +48,7 @@ import { HolderRows } from "./holder-rows"
 import { periodLabel } from "./ladder"
 import { NodeDetailsView } from "./node-details"
 import { Owners } from "./owners"
+import { TAP } from "./phone"
 import { usePanelPointing, usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
 import { Reported } from "./reported"
@@ -157,7 +158,11 @@ function OwnersToggle({
 }) {
   if (!focus.legend.some(({ key }) => key === "owner")) return null
   return (
-    <KChip selected={shown} onSelectedChange={(next) => onShown(next)}>
+    <KChip
+      selected={shown}
+      onSelectedChange={(next) => onShown(next)}
+      className={TAP}
+    >
       Show on map
       <span className="sr-only">: ultimate beneficial owners</span>
     </KChip>
@@ -777,6 +782,7 @@ function OffList({
             selected={shown}
             onSelectedChange={onShown}
             count={holders.length}
+            className={TAP}
           >
             Show Off list
           </KChip>
@@ -838,7 +844,9 @@ function OffListRow({
   return (
     <li
       {...points}
-      className="data-on:bg-selected flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-muted-foreground opacity-80 last:border-0 hover:bg-muted/50"
+      // On a phone, a line apiece 44 px apart, which its controls' taps
+      // take (phone.ts).
+      className="data-on:bg-selected flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-muted-foreground opacity-80 last:border-0 hover:bg-muted/50 max-md:gap-y-7 max-md:py-3"
     >
       <span className="font-medium">
         {focus !== "holder" && (
@@ -861,6 +869,7 @@ function OffListRow({
           offListTip={Effect.runSync(
             offListText(holder.band === "5%" ? "daily" : "monthly")
           )}
+          className={TAP}
         />
       </span>
     </li>

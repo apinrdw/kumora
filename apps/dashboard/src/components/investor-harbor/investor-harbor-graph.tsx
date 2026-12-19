@@ -29,6 +29,7 @@ import { ChipBar } from "./chip-bar"
 import { MapDrawing } from "./map-drawing"
 import type { Place } from "./map-paint"
 import { mapScene, type Scene } from "./map-scene"
+import { TAP } from "./phone"
 import { useInvestorHarborLayout } from "./use-investor-harbor-layout"
 import { useMapCanvas } from "./use-map-canvas"
 
@@ -38,7 +39,10 @@ type Focus = NonNullable<InvestorHarborView["focus"]>
 const BUTTON_ZOOM = 1.5
 
 // A disabled toolbar button keeps its focus, with aria-disabled.
-const TOOL = "aria-disabled:pointer-events-none aria-disabled:opacity-50"
+const TOOL = cn(
+  "aria-disabled:pointer-events-none aria-disabled:opacity-50",
+  TAP
+)
 
 const counted = (count: number, one: string, many: string) =>
   Effect.succeed(`${count} ${count === 1 ? one : many}`)
@@ -426,11 +430,12 @@ function Searched({
           variant="secondary"
           size="sm"
           onClick={() => onRefocus(refocus)}
+          className={TAP}
         >
           Focus it
         </KButton>
       )}
-      <KButton variant="ghost" size="sm" onClick={onClear}>
+      <KButton variant="ghost" size="sm" onClick={onClear} className={TAP}>
         Clear
       </KButton>
     </p>

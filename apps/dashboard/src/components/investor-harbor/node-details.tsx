@@ -30,6 +30,7 @@ import { leftTip, MoveFigures } from "./holder-moves"
 import { periodLabel } from "./ladder"
 import { ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
+import { TAP } from "./phone"
 import { RefocusLink } from "./refocus-link"
 
 // What the node is: a holder's origin and type, a stock, an owner.
@@ -59,7 +60,8 @@ function Title({ node }: { node: MapNode }) {
 
 const STOCK_PAGE = cn(
   "border-strong bg-surface hover:bg-elevated inline-flex h-8 items-center gap-2 rounded-sm border px-2 text-xs leading-[18px] font-medium text-foreground transition-colors",
-  kFocus
+  kFocus,
+  TAP
 )
 
 function Actions({
@@ -76,6 +78,7 @@ function Actions({
         <KButton
           size="sm"
           icon={IconFocusCentered}
+          className={TAP}
           onClick={() => {
             // The focus goes to the node on the map, as Enter on it once
             // refocused: the map keeps a node that stays drawn, and the
@@ -113,6 +116,7 @@ function Moved({ details }: { details: NodeDetails }) {
         move="off list"
         since={Effect.runSync(periodLabel(left.band, left.since))}
         offListTip={Effect.runSync(leftTip(left.band))}
+        className={TAP}
       />
     )
   if (holding === undefined) return "—"
@@ -319,7 +323,7 @@ export function NodeDetailsView({
           size="sm"
           icon={IconArrowLeft}
           onClick={onBack}
-          className="-ml-2"
+          className={cn("-ml-2", TAP)}
         >
           Overview
         </KButton>

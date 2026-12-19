@@ -16,6 +16,7 @@ import {
   OFF_LIST_COLOR,
   ORIGIN_COLOR,
 } from "./map-scene"
+import { TAP } from "./phone"
 import {
   BAND_SWATCH,
   type DotSwatch,
@@ -68,7 +69,8 @@ export function ChipBar({
     <div className="flex min-w-0 shrink-0 items-center gap-3 border-b border-border px-3 py-2">
       <ul
         aria-label="Filters"
-        className="-my-1 flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-1.5 overflow-x-auto py-1"
+        // As tall as the bar on a phone, which clips no chip's 44 px.
+        className="-my-1 flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-1.5 overflow-x-auto py-1 max-md:-my-2 max-md:py-2"
       >
         {entries.map((entry, at) => (
           <li
@@ -82,7 +84,10 @@ export function ChipBar({
               selected={!hidden.has(entry.key)}
               onSelectedChange={(shown) => onHide(entry.key, !shown)}
               count={entry.count}
-              className="gap-1.5 pl-2.5 aria-[pressed=false]:text-muted-foreground aria-[pressed=false]:line-through"
+              className={cn(
+                "gap-1.5 pl-2.5 aria-[pressed=false]:text-muted-foreground aria-[pressed=false]:line-through",
+                TAP
+              )}
             >
               <Swatch
                 dot={swatches[entry.key]}

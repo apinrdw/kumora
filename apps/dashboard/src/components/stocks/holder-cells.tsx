@@ -83,23 +83,25 @@ export function MoveChip({
   move,
   since,
   offListTip,
+  className,
 }: {
   move: Move | undefined
   // The period, as shown.
   since: string | undefined
   offListTip: string
+  className?: string
 }) {
   if (move === undefined) return null
   const { label, text, chip } = MOVEMENT[move]
-  const className = cn(text, chip)
+  const tone = cn(text, chip, className)
   return move === "off list" ? (
     <KTooltip content={offListTip}>
-      <button type="button" className={cn(CHIP_CLASS, kFocus, className)}>
+      <button type="button" className={cn(CHIP_CLASS, kFocus, tone)}>
         {since === undefined ? label : `${label} since ${since}`}
       </button>
     </KTooltip>
   ) : (
-    <span className={cn(CHIP_CLASS, className)}>{label}</span>
+    <span className={cn(CHIP_CLASS, tone)}>{label}</span>
   )
 }
 

@@ -2191,6 +2191,121 @@ test.describe.serial("Investor Harbor", () => {
       )
       await expect(mapOf(page, "TRUE", 2, 2)).toBeVisible()
     })
+
+    // What of a part ends past the screen's sides, the chip bar's chips,
+    // which scroll, left to their list.
+    const past = (part: Locator) =>
+      part.evaluateAll((all) => {
+        const width = document.documentElement.clientWidth
+        return all.flatMap((root) =>
+          [root, ...root.querySelectorAll("*")].flatMap((el) => {
+            if (el.closest('[aria-label="Filters"]') !== null && el !== root)
+              return []
+            const { left, right } = el.getBoundingClientRect()
+            return left < -0.5 || right > width + 0.5
+              ? [`${el.tagName} ${el.textContent?.slice(0, 40)}`]
+              : []
+          })
+        )
+      })
+
+    // Each control a finger can't hit along 44 px of its middle, on the
+    // page, not the map's own nodes: hit-tested, so a neighbour drawn over it
+    // counts too.
+    const short = (page: Page) =>
+      page.evaluate(() => {
+        const controls = [
+          ...document.querySelectorAll<HTMLElement>(
+            "main :is(button, a[href], input, [role=button])"
+          ),
+        ].filter(
+          (el) =>
+            el.closest("svg") === null && el.getBoundingClientRect().width > 1
+        )
+        return controls.flatMap((el) => {
+          el.scrollIntoView({ block: "center", inline: "center" })
+          const { left, width, top, height } = el.getBoundingClientRect()
+          const [x, y] = [left + width / 2, top + height / 2]
+          const hit = (dy: number) => {
+            const at = document.elementFromPoint(x, y + dy)
+            return at !== null && (el === at || el.contains(at))
+          }
+          return [-21.5, 0, 21.5].every(hit)
+            ? []
+            : [
+                `${el.tagName} ${Math.round(height)} ${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40)}`,
+              ]
+        })
+      })
+
+    test("fits its chip bar, Control bar and holder rows on the screen, every control a finger's height", async ({
+      page,
+    }) => {
+      for (const width of [390, 360]) {
+        await page.setViewportSize({ width, height: 844 })
+        await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+        const map = mapOf(page, "TRUE", 4, 2)
+        await expect(map).toBeVisible()
+        await atRest(map)
+        await expect(
+          page.getByRole("region", { name: "Control bar" })
+        ).toContainText("Largest holder PT AGUNG PERKASA INVESTINDO 52.83%")
+        await expect(holderRows(page)).toHaveCount(5)
+        await expect(
+          page.getByRole("list", { name: "Securities accounts" })
+        ).toHaveCount(2)
+        for (const part of [
+          page.getByRole("list", { name: "Filters" }),
+          page.getByRole("toolbar", { name: "Map view" }),
+          page.getByRole("region", { name: "Control bar" }),
+          page.getByRole("list", { name: "Holders", exact: true }),
+        ])
+          expect(await past(part)).toEqual([])
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth
+          )
+        ).toBe(0)
+        // The stock page's link beside the search, on its row.
+        const [field, link] = await Promise.all([
+          search(page).boundingBox(),
+          page.getByRole("link", { name: "Open stock page" }).boundingBox(),
+        ])
+        expect(link?.y).toBeGreaterThanOrEqual(field?.y ?? NaN)
+        expect((link?.y ?? NaN) + (link?.height ?? NaN)).toBeLessThanOrEqual(
+          (field?.y ?? NaN) + (field?.height ?? NaN) + 1
+        )
+        expect(await short(page)).toEqual([])
+
+        // A holder's details, tapped from its row.
+        await rowOf(page, "PT AGUNG PERKASA INVESTINDO").tap()
+        await expect(details(page)).toHaveText("PT AGUNG PERKASA INVESTINDO")
+        expect(await short(page)).toEqual([])
+
+        // A holder, its long name whole, and a custodian.
+        for (const query of [
+          `holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`,
+          "custodian=YP",
+        ]) {
+          await page.goto(`${INVESTOR_HARBOR}?${query}`)
+          await expect(
+            page.getByRole("group", { name: /^Investor Harbor of / })
+          ).toBeVisible()
+          await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({
+            ratio: 1,
+          })
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth - innerWidth
+            )
+          ).toBe(0)
+          expect(
+            await past(page.getByRole("list", { name: "Filters" }))
+          ).toEqual([])
+          expect(await short(page)).toEqual([])
+        }
+      }
+    })
   })
 
   test("opens no custodian from the map, its side panel or the search, and one from its URL", async ({

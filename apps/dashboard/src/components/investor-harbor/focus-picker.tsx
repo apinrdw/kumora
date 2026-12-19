@@ -124,12 +124,13 @@ export function FocusPicker({
           className={cn(
             fieldControl,
             FIELD_HEIGHT.sm,
-            "pl-9",
+            // A finger's height on a phone, which has no `/` to press.
+            "pl-9 max-md:h-11 max-md:pr-3",
             shortcut ? "pr-9" : "pr-3"
           )}
         />
         {shortcut && (
-          <kbd className="num pointer-events-none absolute right-2 rounded-xs border border-border px-1 text-[11px] leading-4 text-muted-foreground">
+          <kbd className="num pointer-events-none absolute right-2 rounded-xs border border-border px-1 text-[11px] leading-4 text-muted-foreground max-md:hidden">
             /
           </kbd>
         )}

@@ -17,6 +17,7 @@ import type { HolderMove, MapHolder } from "@/lib/investor-harbor"
 import type { InvestorHarborLink } from "@/server/holdings/investor-harbor-schema"
 
 import { periodLabel } from "./ladder"
+import { TAP } from "./phone"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
 import { SelectButton } from "./select-button"
@@ -167,6 +168,7 @@ function MoveRow({
           move="off list"
           since={undefined}
           offListTip={Effect.runSync(leftTip(move.left.band))}
+          className={TAP}
         />
       ) : (
         <ShownMoveChip move={move.holding.shownMove} />
@@ -174,7 +176,8 @@ function MoveRow({
       <SelectButton
         node={move.node}
         onSelect={onSelect}
-        className="min-w-0 truncate text-left font-semibold"
+        // Wrapped on a phone, where a cut would clip its tap (phone.ts).
+        className="min-w-0 text-left font-semibold wrap-anywhere md:truncate"
       >
         {label}
       </SelectButton>

@@ -315,8 +315,9 @@ function FocusBar({
   return (
     <header className="col-span-full flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-border px-4 py-3">
       <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
-        <div className="flex min-w-0 items-baseline gap-x-3">
-          <h1 className="shrink-0 text-[24px] leading-8 font-bold tracking-tight">
+        {/* A name too long for the row wraps, its kind under it. */}
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+          <h1 className="max-w-full text-[24px] leading-8 font-bold tracking-tight wrap-break-word">
             {focus.title}
           </h1>
           <span className="text-secondary-text truncate text-[15px] font-semibold">
@@ -325,18 +326,24 @@ function FocusBar({
         </div>
         <AsOf map={map} focus={focus} list={list} />
       </div>
-      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-        <search className="w-full sm:w-80">{children}</search>
+      {/* On a phone the stock page's link stays on the search's row, named
+          shorter there to leave the search its placeholder. */}
+      <div className="flex w-full items-center gap-2 sm:w-auto">
+        <search className="min-w-0 flex-1 sm:w-80 sm:flex-none">
+          {children}
+        </search>
         {focus.kind === "stock" && (
           <Link
             to="/stocks/$code"
             params={{ code: focus.code }}
+            aria-label="Open stock page"
             className={cn(
-              "border-strong bg-surface hover:bg-elevated inline-flex h-9 shrink-0 items-center gap-1.5 rounded-sm border px-3 text-[13px] font-medium text-foreground",
+              "border-strong bg-surface hover:bg-elevated inline-flex h-9 shrink-0 items-center gap-1.5 rounded-sm border px-3 text-[13px] font-medium text-foreground max-md:h-11",
               kFocus
             )}
           >
-            Open stock page
+            <span className="max-md:hidden">Open stock page</span>
+            <span className="md:hidden">Stock page</span>
             <IconArrowUpRight aria-hidden stroke={1.75} className="size-4" />
           </Link>
         )}
