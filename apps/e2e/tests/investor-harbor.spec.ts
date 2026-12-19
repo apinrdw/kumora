@@ -438,12 +438,12 @@ test.describe.serial("Investor Harbor", () => {
     expect(await place()).toBe(0)
   })
 
-  test("lists each holding in two lines, wrapped on a phone, what a row cuts off in its tooltip", async ({
+  // A name cut off at a narrower panel shows whole in its tooltip: the side
+  // panel's component tests ("show the name a row cuts off whole").
+  test("lists each holding in a ranked row, every name whole beside the map and wrapped on a phone", async ({
     page,
   }) => {
-    const rows = page.locator("section ol > li")
-    const heights = () =>
-      rows.evaluateAll((all) => all.map((row) => row.clientHeight))
+    const rows = holderRows(page)
     const cut = () =>
       rows
         .locator("[data-cut]")
@@ -452,34 +452,22 @@ test.describe.serial("Investor Harbor", () => {
             scrollWidth > clientWidth ? [textContent] : []
           )
         )
+    const overflowing = () =>
+      rows.evaluateAll((all) =>
+        all.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth)
+      )
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
     await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
-    await expect(rows).toHaveCount(7)
-    // Two lines of 20 and 18 px, and the row's padding.
-    expect(Math.max(...(await heights()))).toBeLessThanOrEqual(52)
-    const [first] = await cut()
-    expect(first).toBeDefined()
-    const row = rows.filter({ hasText: first ?? "" }).first()
-    const tooltip = page.getByRole("tooltip")
-    await until(
-      async () => {
-        await page.mouse.move(4, 4)
-        await row.hover()
-      },
-      () => expect(tooltip).toContainText(first ?? "", { timeout: 1000 })
-    )
-    await page.mouse.move(4, 4)
-    await expect(tooltip).toHaveCount(0)
+    // Its 7 holders, then Under 1%.
+    await expect(rows).toHaveCount(8)
+    expect(await cut()).toEqual([])
+    expect(await overflowing()).toEqual([])
 
     await page.setViewportSize({ width: 360, height: 740 })
     await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
     expect(await cut()).toEqual([])
-    expect(
-      await rows.evaluateAll((all) =>
-        all.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth)
-      )
-    ).toEqual([])
+    expect(await overflowing()).toEqual([])
   })
 
   test("emphasises a row's node, and marks a node's row, without scrolling the panel", async ({
