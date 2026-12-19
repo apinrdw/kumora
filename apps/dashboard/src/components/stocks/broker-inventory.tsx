@@ -214,6 +214,9 @@ export function BrokerInventory({
   const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(new Set())
   const toggle = (row: SummaryRow) =>
     onChips(Effect.runSync(toggleRow(chips, row, lens, view.summary)))
+  // Decision: the Broker summary is the chart's legend; nothing lies over the plot
+  // (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
+  //
   // A plotted line's summary row hides or shows its line, or stops plotting
   // it: a line a Top 5 chip still plots is hidden.
   const plotted: PinnedLines = {

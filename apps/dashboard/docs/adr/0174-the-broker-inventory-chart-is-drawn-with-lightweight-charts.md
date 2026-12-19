@@ -6,10 +6,12 @@ A drag on the plot stays a selection of days, as on the SVG chart: the library's
 
 The rail beside the chart, with its Day and Selection rows, folds into a legend on the plot (#942), so the figures sit by the lines they explain and the chart takes the rail's width. The legend is HTML laid over the canvas, right of the price axis and clear of the net axis; its rows let the pointer through to the chart but for each row's tag, which focuses that broker's Avg lines (#943), and its heading, with the dates and Clear, takes it.
 
+The legend has since gone (#1069, spec #1065): nothing lies over the plot. The Broker summary docked beside it is the legend now, each plotted line pinned at its top in its colour with controls to hide or stop plotting it, and pointing at any of its rows focuses that broker, whose line stands out while the others dim. The legend's heading moved to the status line above the chart and the summary, which carries the dates, the selection and its Clear.
+
 Rejected:
 
 - Keeping the SVG and adding zoom by hand: the DOM grows with the Range and the brokers, and the chart would still differ from Market Live's.
-- Drag pans, as the library does by default: members select days by dragging today, and the selection feeds the rail, the legend and the URL.
+- Drag pans, as the library does by default: members select days by dragging today, and the selection feeds the rail, the legend (now the status line) and the URL.
 - A drag on the time axis stretching the days, as the library does and as the price axes do: with the plot's drag selecting days, the time axis is the only place a mouse without a horizontal wheel can pan.
 - Lines as two series each, solid and dotted, for the gap crossings: twice the series, and their colours would have to stay in step.
 
