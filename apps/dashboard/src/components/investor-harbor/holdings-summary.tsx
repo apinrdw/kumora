@@ -37,7 +37,8 @@ function Figure({
         {term}
       </dt>
       <dd className="num text-[20px] leading-7 font-bold">{figure}</dd>
-      <dd className="truncate text-[12px] text-muted-foreground">{note}</dd>
+      {/* Wrapped on a phone, whose tiles are a third of its width. */}
+      <dd className="text-[12px] text-muted-foreground md:truncate">{note}</dd>
     </div>
   )
 }

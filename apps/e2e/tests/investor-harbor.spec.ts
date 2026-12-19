@@ -2302,6 +2302,17 @@ test.describe.serial("Investor Harbor", () => {
           expect(
             await past(page.getByRole("list", { name: "Filters" }))
           ).toEqual([])
+          // Its Holdings summary's figures and notes whole, none cut.
+          expect(
+            await page
+              .getByRole("region", { name: "Holdings summary" })
+              .locator("dl *")
+              .evaluateAll((all) =>
+                all.flatMap((el) =>
+                  el.scrollWidth > el.clientWidth ? [el.textContent] : []
+                )
+              )
+          ).toEqual([])
           expect(await short(page)).toEqual([])
         }
       }
