@@ -1034,8 +1034,8 @@ test.describe.serial("Investor Harbor", () => {
     await expect(map).toBeVisible()
     await atRest(map)
     expect(await linesOf(shown(map).filter({ hasText: "SERPONG" }))).toEqual([
-      "BSDE BUMI SERPONG",
-      "DAMAI Tbk",
+      "BSDE BUMI",
+      "SERPONG DAMAI Tbk",
       "2.70%",
     ])
     const ekacentra = map
