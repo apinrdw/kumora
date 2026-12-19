@@ -58,7 +58,16 @@ afterEach(() => {
   container.remove()
 })
 
-const mount = (hidden: ReadonlySet<LineKey> = new Set()) => {
+const mount = (
+  hidden: ReadonlySet<LineKey> = new Set(),
+  {
+    measure = "lots",
+    running,
+  }: {
+    measure?: "lots" | "value"
+    running?: ReadonlyMap<LineKey, number>
+  } = {}
+) => {
   const calls = {
     onPlot: vi.fn<(row: SummaryRow) => void>(),
     onHide: vi.fn<(key: LineKey) => void>(),
@@ -76,7 +85,8 @@ const mount = (hidden: ReadonlySet<LineKey> = new Set()) => {
           missingTrades: 0,
           gapDays: 0,
         }}
-        measure="lots"
+        measure={measure}
+        running={running}
         plotted={{
           lines: [AK, BK],
           hidden,
@@ -135,6 +145,60 @@ describe("BrokerSummary", () => {
     expect(rowOf("AK").querySelector("td:nth-of-type(5)")?.textContent).toBe(
       "−100"
     )
+  })
+
+  test("with a day marked, a Running net column shows each row's running net, a pinned line that didn't trade that day included; with none marked there is none", () => {
+    const headers = () =>
+      [...container.querySelectorAll("thead th")].map(
+        (cell) => cell.textContent
+      )
+    mount()
+    expect(headers()).not.toContain("Running net")
+    mount(new Set(), {
+      running: new Map<LineKey, number>([
+        [BrokerPair.make("YP.D"), 1_250],
+        [BrokerPair.make("BK.F"), -400],
+        [BrokerPair.make("AK.F"), 0],
+      ]),
+    })
+    expect(headers()).toStrictEqual([
+      "Broker",
+      "Buy lots",
+      "Avg buy",
+      "Sell lots",
+      "Avg sell",
+      "Net lots",
+      "Running net",
+      "Freq",
+    ])
+    const running = (broker: string) =>
+      rowOf(broker).querySelector("td:nth-of-type(6)")?.textContent
+    expect(running("YP")).toBe("+1,250")
+    // BK didn't trade on the day: its figures are dashes, its running net not.
+    expect(running("BK")).toBe("−400")
+    expect(rowOf("BK").querySelector("td")?.textContent).toBe("–")
+    expect(running("AK")).toBe("0")
+    // PD has no running net given.
+    expect(running("PD")).toBe("–")
+  })
+
+  test("Buy and Sell read in value under Net value", () => {
+    mount(new Set(), { measure: "value" })
+    expect(
+      [...container.querySelectorAll("thead th")].map(
+        (cell) => cell.textContent
+      )
+    ).toStrictEqual([
+      "Broker",
+      "Buy value",
+      "Avg buy",
+      "Sell value",
+      "Avg sell",
+      "Net value",
+      "Freq",
+    ])
+    // YP bought 300 lots for Rp30 M.
+    expect(rowOf("YP").querySelector("td")?.textContent).toBe("Rp30 M")
   })
 
   test("a click on an unplotted row plots it; a click on a pinned row doesn't", () => {

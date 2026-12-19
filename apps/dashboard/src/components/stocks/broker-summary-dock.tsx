@@ -68,7 +68,8 @@ export function BrokerSummaryDock({
       </button>
       <div id={panel} className={cn(PANEL.base, PANEL[state])}>
         {/* The panel is as tall as the plot; its table scrolls within. */}
-        <div className="absolute inset-0 flex flex-col p-2 pl-3 @min-[68.75rem]/inventory:p-0 @min-[68.75rem]/inventory:pl-3">
+        {/* The summary's wide columns follow this box's width. */}
+        <div className="@container/dock absolute inset-0 flex flex-col p-2 pl-3 @min-[68.75rem]/inventory:p-0 @min-[68.75rem]/inventory:pl-3">
           {summary(
             <button
               ref={collapse}

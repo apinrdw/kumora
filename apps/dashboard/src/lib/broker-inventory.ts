@@ -396,10 +396,13 @@ export const daySummary = Effect.fnUntraced(function* (
 export const SummaryColumn = Schema.Literals([
   "broker",
   "buyLots",
+  "buyValue",
   "avgBuy",
   "sellLots",
+  "sellValue",
   "avgSell",
   "net",
+  "runningNet",
   "freq",
 ])
 export type SummaryColumn = typeof SummaryColumn.Type
@@ -416,12 +419,45 @@ export const DEFAULT_SUMMARY_SORT: SummarySort = { column: "net", dir: "desc" }
 export const FIRST_DIR: Readonly<Record<SummaryColumn, SortDir>> = {
   broker: "asc",
   buyLots: "desc",
+  buyValue: "desc",
   avgBuy: "desc",
   sellLots: "desc",
+  sellValue: "desc",
   avgSell: "desc",
   net: "desc",
+  runningNet: "desc",
   freq: "desc",
 }
+
+// The Broker summary's columns, in order (spec apinrdw/kumora#1065,
+// "Columns"): compact by default; from 600px of the dock's width, Buy and
+// Sell in lots or value by the Measure, and Running net while a day is
+// marked.
+export const summaryColumns = (
+  measure: Measure,
+  { wide, marked }: { readonly wide: boolean; readonly marked: boolean }
+) =>
+  Effect.succeed<ReadonlyArray<SummaryColumn>>([
+    "broker",
+    ...(wide ? ([measure === "lots" ? "buyLots" : "buyValue"] as const) : []),
+    "avgBuy",
+    ...(wide ? ([measure === "lots" ? "sellLots" : "sellValue"] as const) : []),
+    "avgSell",
+    "net",
+    ...(wide && marked ? (["runningNet"] as const) : []),
+    "freq",
+  ])
+
+// Each pair's running net from the range's start through axis day `day`:
+// its broker inventory on that day, the figure a plotted line reaches there.
+export const runningNets = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  lens: Lens,
+  day: number
+) {
+  const rows = yield* brokerSummary(read, lens, [0, day])
+  return new Map<LineKey, number>(rows.map(({ key, net }) => [key, net]))
+})
 
 // The sort after a click on `column`'s header: the same header flips it; a
 // new one starts in its first direction.
@@ -434,16 +470,20 @@ export const nextSummarySort = Effect.fnUntraced(function* (
   return { column, dir: FIRST_DIR[column] } as const
 })
 
-// A sorted copy of `summary`. An average of a side never traded goes last
-// either way; ties keep the summary's order.
+// A sorted copy of `summary`, Running net read from `running`. An average
+// of a side never traded, or a row with no running net, goes last either
+// way; ties keep the summary's order.
 export const sortSummary = Effect.fnUntraced(function* (
   summary: ReadonlyArray<SummaryRow>,
-  { column, dir }: SummarySort
+  { column, dir }: SummarySort,
+  running?: ReadonlyMap<LineKey, number>
 ) {
   const flip = dir === "asc" ? 1 : -1
+  const at = (row: SummaryRow) =>
+    column === "runningNet" ? running?.get(row.key) : row[column]
   return [...summary].sort((a, b) => {
-    const x = a[column]
-    const y = b[column]
+    const x = at(a)
+    const y = at(b)
     if (x === undefined || y === undefined)
       return Number(x === undefined) - Number(y === undefined)
     return (
@@ -617,7 +657,8 @@ export const removeLine = Effect.fnUntraced(function* (
 export const pinSummary = Effect.fnUntraced(function* <L extends Line>(
   rows: ReadonlyArray<SummaryRow>,
   lines: ReadonlyArray<L>,
-  sort: SummarySort
+  sort: SummarySort,
+  running?: ReadonlyMap<LineKey, number>
 ) {
   const byKey = new Map<LineKey, SummaryRow>(rows.map((row) => [row.key, row]))
   const plotted = new Set(lines.map(({ key }) => key))
@@ -625,7 +666,8 @@ export const pinSummary = Effect.fnUntraced(function* <L extends Line>(
     pinned: lines.map((line) => ({ line, row: byKey.get(line.key) })),
     rest: yield* sortSummary(
       rows.filter(({ key }) => !plotted.has(key)),
-      sort
+      sort,
+      running
     ),
   }
 })

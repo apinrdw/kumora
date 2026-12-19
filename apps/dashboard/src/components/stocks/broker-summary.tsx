@@ -5,7 +5,8 @@
 // It is the chart's legend too (spec apinrdw/kumora#1065, "Broker summary
 // as legend"): each plotted line is pinned on top in plotted order, in its
 // colour, with a control to hide or show its line and one to stop plotting
-// it. A click on any other row plots it.
+// it. A click on any other row plots it. Its columns are compact until
+// the dock is 600px wide (spec apinrdw/kumora#1065, "Columns").
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { IconEye, IconEyeOff, IconX } from "@tabler/icons-react"
@@ -21,6 +22,7 @@ import {
   type Measure,
   nextSummarySort,
   pinSummary,
+  summaryColumns,
   type SummaryColumn,
   type SummaryFooter,
   type SummaryRow,
@@ -32,6 +34,7 @@ import {
   count,
   lots,
   plain,
+  rupiah,
   sign,
   toneClass,
 } from "@/lib/format"
@@ -67,27 +70,50 @@ const footerLine = Effect.fnUntraced(function* (footer: SummaryFooter) {
   ].join(" · ")
 })
 
-// The headers, in column order; Net's label follows the Measure.
-const COLUMNS: ReadonlyArray<{ column: SummaryColumn; label: string }> = [
-  { column: "broker", label: "Broker" },
-  { column: "buyLots", label: "Buy lots" },
-  { column: "avgBuy", label: "Avg buy" },
-  { column: "sellLots", label: "Sell lots" },
-  { column: "avgSell", label: "Avg sell" },
-  { column: "net", label: "Net" },
-  { column: "freq", label: "Freq" },
-]
+// Each column's header; Net's follows the Measure.
+const LABELS: Readonly<Record<SummaryColumn, string>> = {
+  broker: "Broker",
+  buyLots: "Buy lots",
+  buyValue: "Buy value",
+  avgBuy: "Avg buy",
+  sellLots: "Sell lots",
+  sellValue: "Sell value",
+  avgSell: "Avg sell",
+  net: "Net",
+  runningNet: "Running net",
+  freq: "Freq",
+}
+
+// A column shown only once the dock is 600px wide.
+const WIDE_ONLY = "hidden @min-[37.5rem]/dock:table-cell"
+
+// The columns, each with whether it waits for a wide dock. Every column is
+// rendered, and the dock's width shows or hides the wide ones in CSS, so
+// a drag never re-renders the table.
+const columnsOf = Effect.fnUntraced(function* (
+  measure: Measure,
+  marked: boolean
+) {
+  const narrow = yield* summaryColumns(measure, { wide: false, marked })
+  return (yield* summaryColumns(measure, { wide: true, marked })).map(
+    (column) => ({ column, wide: !narrow.includes(column) })
+  )
+})
+
+type Column = { readonly column: SummaryColumn; readonly wide: boolean }
 
 const ARIA_SORT = { asc: "ascending", desc: "descending" } as const
 
 // A header that sorts its column, and flips the sort when it already does.
 function SortHeader({
   column,
+  wide,
   label,
   sort,
   onSort,
 }: {
   column: SummaryColumn
+  wide: boolean
   label: string
   sort: SummarySort
   onSort: (sort: SummarySort) => void
@@ -97,7 +123,7 @@ function SortHeader({
     <th
       scope="col"
       aria-sort={dir === undefined ? "none" : ARIA_SORT[dir]}
-      className={cn(dir !== undefined && "text-foreground")}
+      className={cn(dir !== undefined && "text-foreground", wide && WIDE_ONLY)}
     >
       <SortButton
         label={label}
@@ -119,32 +145,68 @@ export interface PinnedLines {
   readonly onRemove: (line: Line) => void
 }
 
-// A row's figures, or a dash for each where it didn't trade.
+// One figure of a row, or a dash where it didn't trade.
+const figure = (
+  column: Exclude<SummaryColumn, "broker" | "runningNet">,
+  row: SummaryRow,
+  measure: Measure
+): { text: string; tone?: string } => {
+  switch (column) {
+    case "buyLots":
+    case "sellLots":
+      return { text: Effect.runSync(lots(row[column])) }
+    case "buyValue":
+    case "sellValue":
+      return { text: Effect.runSync(rupiah(row[column])) }
+    case "avgBuy":
+    case "avgSell":
+      return { text: Effect.runSync(averageCell(row[column])) }
+    case "net":
+      return {
+        text: Effect.runSync(netCell(row.net, measure)),
+        tone: Effect.runSync(toneClass(row.net)),
+      }
+    case "freq":
+      return { text: Effect.runSync(plain(row.freq)) }
+  }
+}
+
+// A row's figures, a dash for each where it didn't trade, and its running
+// net through the marked day, or a dash where it has none.
 function Figures({
+  columns,
   row,
+  running,
   measure,
 }: {
+  columns: ReadonlyArray<Column>
   row: SummaryRow | undefined
+  running: number | undefined
   measure: Measure
 }) {
-  if (row === undefined)
-    return Array.from({ length: COLUMNS.length - 1 }, (_, at) => (
-      <td key={at} className="text-muted-foreground">
-        –
+  return columns.map(({ column, wide }) => {
+    if (column === "broker") return null
+    const shown =
+      column === "runningNet"
+        ? running === undefined
+          ? undefined
+          : {
+              text: Effect.runSync(netCell(running, measure)),
+              tone: Effect.runSync(toneClass(running)),
+            }
+        : row && figure(column, row, measure)
+    return (
+      <td
+        key={column}
+        className={cn(
+          shown === undefined ? "text-muted-foreground" : shown.tone,
+          wide && WIDE_ONLY
+        )}
+      >
+        {shown === undefined ? "–" : shown.text}
       </td>
-    ))
-  return (
-    <>
-      <td>{Effect.runSync(lots(row.buyLots))}</td>
-      <td>{Effect.runSync(averageCell(row.avgBuy))}</td>
-      <td>{Effect.runSync(lots(row.sellLots))}</td>
-      <td>{Effect.runSync(averageCell(row.avgSell))}</td>
-      <td className={Effect.runSync(toneClass(row.net))}>
-        {Effect.runSync(netCell(row.net, measure))}
-      </td>
-      <td>{Effect.runSync(plain(row.freq))}</td>
-    </>
-  )
+    )
+  })
 }
 
 const control = cn(
@@ -155,16 +217,20 @@ const control = cn(
 // A pinned row: its line's colour, its tag, and its Hide or Show and Stop
 // plotting controls.
 function PinnedRow({
+  columns,
   line,
   row,
+  running,
   measure,
   hidden,
   last,
   plotted,
   onFocus,
 }: {
+  columns: ReadonlyArray<Column>
   line: PinnedLines["lines"][number]
   row: SummaryRow | undefined
+  running: number | undefined
   measure: Measure
   hidden: boolean
   // The last pinned row, ruled off from the rows below.
@@ -216,7 +282,12 @@ function PinnedRow({
           </span>
         </span>
       </th>
-      <Figures row={row} measure={measure} />
+      <Figures
+        columns={columns}
+        row={row}
+        running={running}
+        measure={measure}
+      />
     </tr>
   )
 }
@@ -225,6 +296,7 @@ export function BrokerSummary({
   rows,
   footer,
   measure,
+  running,
   plotted,
   onPlot,
   onFocus,
@@ -236,6 +308,8 @@ export function BrokerSummary({
   rows: ReadonlyArray<SummaryRow>
   footer: SummaryFooter
   measure: Measure
+  // Each row's running net through the marked day, while one is marked.
+  running?: ReadonlyMap<LineKey, number> | undefined
   plotted: PinnedLines
   // A click on an unplotted row.
   onPlot: (row: SummaryRow) => void
@@ -250,8 +324,12 @@ export function BrokerSummary({
   action?: ReactNode
 }) {
   const table = useMemo(
-    () => Effect.runSync(pinSummary(rows, plotted.lines, sort)),
-    [rows, plotted.lines, sort]
+    () => Effect.runSync(pinSummary(rows, plotted.lines, sort, running)),
+    [rows, plotted.lines, sort, running]
+  )
+  const columns = useMemo(
+    () => Effect.runSync(columnsOf(measure, running !== undefined)),
+    [measure, running]
   )
   return (
     <section
@@ -280,14 +358,15 @@ export function BrokerSummary({
         >
           <thead>
             <tr>
-              {COLUMNS.map(({ column, label }) => (
+              {columns.map(({ column, wide }) => (
                 <SortHeader
                   key={column}
                   column={column}
+                  wide={wide}
                   label={
                     column === "net"
                       ? Effect.runSync(netHeader(measure))
-                      : label
+                      : LABELS[column]
                   }
                   sort={sort}
                   onSort={onSort}
@@ -299,8 +378,10 @@ export function BrokerSummary({
             {table.pinned.map(({ line, row }, at) => (
               <PinnedRow
                 key={line.key}
+                columns={columns}
                 line={line}
                 row={row}
+                running={running?.get(line.key)}
                 measure={measure}
                 hidden={plotted.hidden.has(line.key)}
                 last={at === table.pinned.length - 1}
@@ -333,7 +414,12 @@ export function BrokerSummary({
                     />
                   </button>
                 </th>
-                <Figures row={row} measure={measure} />
+                <Figures
+                  columns={columns}
+                  row={row}
+                  running={running?.get(row.key)}
+                  measure={measure}
+                />
               </tr>
             ))}
           </tbody>

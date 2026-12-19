@@ -58,6 +58,7 @@ import {
   type RangePreset,
   type Scale,
   removeLine,
+  runningNets,
   statusFigures,
   summaryFooter,
   toggleRow,
@@ -378,8 +379,9 @@ export function BrokerInventory({
   )
 }
 
-// The docked Broker summary: the marked day's rows and footer, else the
-// Range's. The plotted lines and a row click's chips stay the Range's.
+// The docked Broker summary: the marked day's rows and footer, with each
+// row's running net through it, else the Range's. The plotted lines and a
+// row click's chips stay the Range's.
 function DockedSummary({
   read,
   lens,
@@ -393,15 +395,18 @@ function DockedSummary({
   marked: MarkedDay | undefined
 } & Omit<
   ComponentProps<typeof BrokerSummary>,
-  "rows" | "footer" | "measure" | "period"
+  "rows" | "footer" | "measure" | "running" | "period"
 >) {
   const day = marked?.day
   const { summary, footer } = view
   const figures = useMemo(
     () =>
       day === undefined
-        ? { rows: summary, footer }
-        : Effect.runSync(daySummary(read, lens, day)),
+        ? { rows: summary, footer, running: undefined }
+        : {
+            ...Effect.runSync(daySummary(read, lens, day)),
+            running: Effect.runSync(runningNets(read, lens, day)),
+          },
     [read, lens, summary, footer, day]
   )
   const date = day === undefined ? undefined : read.days[day]
@@ -411,6 +416,7 @@ function DockedSummary({
       rows={figures.rows}
       footer={figures.footer}
       measure={lens.measure}
+      running={figures.running}
       period={
         date !== undefined && (
           <span className="text-[12px] font-semibold">
