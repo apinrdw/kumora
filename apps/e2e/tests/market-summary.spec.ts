@@ -1,6 +1,6 @@
 // Market Summary (spec apinrdw/kumora#1045): the latest sealed trading day,
-// read from its seeded Day close, with its date, IHSG and Breadth; and the
-// page before any seal wrote one.
+// read from its seeded Day close, with its date, IHSG, Breadth, Top gainers,
+// Top losers and Most active; and the page before any seal wrote one.
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { tradingDaysBeforeToday } from "../support/broker-totals"
 import { seedDayClose } from "../support/day-close"
@@ -8,7 +8,7 @@ import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
 
-// Both cases replace the one DayCloseDb.
+// Every case replaces the one DayCloseDb.
 test.describe.configure({ mode: "serial" })
 
 const PAGE = `${DASHBOARD}/market-summary`
@@ -106,6 +106,115 @@ test("shows the latest sealed day's date, IHSG and Breadth", async ({
   await expect(
     page.getByRole("link", { name: "Market Summary" }).first()
   ).toBeVisible()
+})
+
+test("lists Top gainers, Top losers and Most active, each code opening its stock page", async ({
+  page,
+}) => {
+  const [latest] = tradingDaysBeforeToday(1) as [string]
+  seedDayClose([
+    {
+      day: latest,
+      ihsgClose: 7_070,
+      closes: [
+        {
+          code: "BBRI",
+          last: 4_200,
+          previousClose: 4_000,
+          value: 50e9,
+          volume: 2_000_000,
+          frequency: 30_000,
+        },
+        {
+          code: "BBCA",
+          last: 8_100,
+          previousClose: 8_000,
+          value: 900e9,
+          volume: 1_000_000,
+          frequency: 40_000,
+        },
+        {
+          code: "TLKM",
+          last: 2_900,
+          previousClose: 3_000,
+          value: 400e9,
+          volume: 3_000_000,
+          frequency: 150_000,
+        },
+        // Under Rp1 B on the regular board: in neither Top list, though
+        // Most active, which has no floor, ranks it by volume.
+        {
+          code: "PUMP",
+          last: 100,
+          previousClose: 50,
+          value: 2e9,
+          regularValue: 5e8,
+          volume: 90_000_000,
+          frequency: 1_000,
+        },
+        {
+          code: "DUMP",
+          last: 50,
+          previousClose: 100,
+          value: 2e9,
+          regularValue: 5e8,
+          volume: 10,
+          frequency: 5,
+        },
+      ],
+    },
+  ])
+  await page.goto(PAGE)
+  // A list's first row of codes.
+  const top = (list: string) =>
+    page.getByRole("region", { name: list }).getByRole("row").nth(1)
+
+  const gainers = page.getByRole("region", { name: "Top gainers" })
+  await expect(gainers).toContainText("Rp1 B+ on the regular board")
+  await expect(top("Top gainers")).toContainText("BBRI")
+  await expect(top("Top gainers")).toContainText("▲ 5.00% naik")
+  await expect(gainers.getByRole("link", { name: "PUMP" })).toHaveCount(0)
+
+  const losers = page.getByRole("region", { name: "Top losers" })
+  await expect(losers).toContainText("Rp1 B+ on the regular board")
+  await expect(top("Top losers")).toContainText("TLKM")
+  await expect(top("Top losers")).toContainText("▼ 3.33% turun")
+  await expect(losers.getByRole("link", { name: "DUMP" })).toHaveCount(0)
+
+  // Value first; the toggle ranks by volume, then frequency, from the keys.
+  const active = page.getByRole("region", { name: "Most active" })
+  const ranking = active.getByRole("radiogroup", {
+    name: "Rank Most active by",
+  })
+  await expect(ranking.getByRole("radio", { checked: true })).toHaveText(
+    "Value"
+  )
+  await expect(top("Most active")).toContainText("BBCA")
+  await expect(top("Most active")).toContainText("Rp900 B")
+  await ranking.getByRole("radio", { name: "Value" }).focus()
+  await page.keyboard.press("ArrowRight")
+  await expect(ranking.getByRole("radio", { checked: true })).toHaveText(
+    "Volume"
+  )
+  await expect(top("Most active")).toContainText("PUMP")
+  await expect(top("Most active")).toContainText("90 M")
+  await page.keyboard.press("ArrowRight")
+  await expect(top("Most active")).toContainText("TLKM")
+  await expect(top("Most active")).toContainText("150,000")
+
+  // From the keyboard, a code opens its stock page.
+  await gainers.getByRole("link", { name: "BBCA" }).focus()
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/\/stocks\/BBCA$/)
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("BBCA")
+
+  // The ranking picked isn't kept.
+  await page.goto(PAGE)
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Rank Most active by" })
+      .getByRole("radio", { checked: true })
+  ).toHaveText("Value")
 })
 
 test("with no Day close yet, says the first summary comes after the next close", async ({

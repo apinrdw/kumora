@@ -12,7 +12,9 @@ import { DateTime, Effect } from "effect"
 
 import {
   breadthOf,
+  gainersAndLosersOf,
   ihsgOf,
+  mostActiveOf,
   type MarketSummary,
   type Part,
 } from "@/lib/market-summary"
@@ -67,12 +69,19 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
     breadthOf(latest.closes),
     pendingToday(today, latest.day),
   ])
+  const gainersAndLosers = yield* gainersAndLosersOf(latest.closes)
+  const mostActive = yield* mostActiveOf(latest.closes)
   return {
     _tag: "Day",
     day: latest.day,
     todayPending,
     refreshIn,
-    parts: { ihsg: partOf(ihsg), breadth: ready(breadth) },
+    parts: {
+      ihsg: partOf(ihsg),
+      breadth: ready(breadth),
+      gainersAndLosers: ready(gainersAndLosers),
+      mostActive: ready(mostActive),
+    },
   } satisfies MarketSummary
 })
 
