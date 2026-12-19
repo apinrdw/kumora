@@ -29,7 +29,6 @@ const link = (
   origin: "local",
   investorType: "CP",
   move: undefined,
-  gap: false,
   crossing: undefined,
 })
 

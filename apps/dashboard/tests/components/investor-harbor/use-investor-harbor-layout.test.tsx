@@ -72,7 +72,6 @@ const link = (name: string): InvestorHarborLink => ({
   origin: "local",
   investorType: "CP",
   move: undefined,
-  gap: false,
   crossing: undefined,
 })
 

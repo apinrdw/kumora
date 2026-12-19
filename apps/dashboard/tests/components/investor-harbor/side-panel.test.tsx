@@ -49,7 +49,6 @@ const held = (
   investorType: "CP",
   move: undefined,
   crossing: undefined,
-  gap: false,
   ...more,
 })
 
@@ -116,7 +115,7 @@ const stockRead: Parameters<typeof viewOf>[0] = {
         since: WibDate.make("2026-11-18"),
       },
     }),
-    held("MISSING", "TRUE", 480, { gap: true, origin: undefined }),
+    held("MISSING", "TRUE", 480, { origin: undefined }),
   ],
   hops: [held("DJONI", "TLKM", 240), held("DJONI", "BSDE", 270)],
   custodians: [through("DJONI", "TRUE", "YP")],
@@ -359,7 +358,7 @@ describe("The side panel's ladder", () => {
         /^4\.90% ?FALLEN ?Down out of 5% ?Off the above-5% list since 18 Nov 2026 · Local · /
       ),
       expect.stringMatching(
-        /^4\.80% ?MISSING ?Unchanged ?≥5% at month-end ?Origin unknown · Corporate · in 1 stock · 480 M shares · not on 20 Nov 2026's above-5% list$/
+        /^4\.80% ?MISSING ?Unchanged ?Origin unknown · Corporate · in 1 stock · 480 M shares$/
       ),
     ])
   })

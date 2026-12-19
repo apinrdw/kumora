@@ -35,7 +35,6 @@ const held = (
   investorType: "CP",
   move: undefined,
   crossing: undefined,
-  gap: false,
   ...more,
 })
 

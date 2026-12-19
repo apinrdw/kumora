@@ -219,7 +219,6 @@ function Own({
     <Band
       key={band.band}
       band={band}
-      day={day}
       focus={focus.kind}
       nodes={nodes}
       onSelect={onSelect}

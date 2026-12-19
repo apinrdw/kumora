@@ -51,7 +51,6 @@ const focus = Effect.runSync(
         investorType: "ID",
         move: undefined,
         crossing: undefined,
-        gap: false,
       },
     ],
     hops: [],
@@ -967,7 +966,6 @@ describe("InvestorHarborGraph's custodians", () => {
           investorType: "ID",
           move: undefined,
           crossing: undefined,
-          gap: false,
         },
       ],
       hops: [],
@@ -1413,7 +1411,6 @@ const bsdeHolder = (name: string) => ({
   investorType: "ID" as const,
   move: undefined,
   crossing: undefined,
-  gap: false,
 })
 const bsde = Effect.runSync(
   investorHarborView({

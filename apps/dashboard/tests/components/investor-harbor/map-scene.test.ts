@@ -31,7 +31,6 @@ const row = (code: string, name: string): InvestorHarborLink => ({
   investorType: "CP",
   move: undefined,
   crossing: undefined,
-  gap: false,
 })
 
 const holder = (move: MapNode["move"]): MapNode => ({

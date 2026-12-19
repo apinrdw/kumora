@@ -34,7 +34,6 @@ const held = (
   origin,
   investorType: "CP",
   move: undefined,
-  gap: false,
   crossing: undefined,
 })
 const left = (code: string, holder: string): InvestorHarborOffList => ({

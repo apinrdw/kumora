@@ -76,7 +76,6 @@ const throughCustodian = Effect.runSync(
         investorType: "ID",
         move: undefined,
         crossing: undefined,
-        gap: false,
       },
     ],
     hops: [],

@@ -311,33 +311,27 @@ describe("Investor Harbor, holder moves", () => {
   )
 })
 
-describe("Investor Harbor, gap holders", () => {
+describe("Investor Harbor, ≥1% holders at 5% or more", () => {
   it.effect(
-    "marks a 1%-band holder at 5% or more that the day's above-5% list misses",
+    "draws a 1%-band holder at 5% or more that the day's above-5% list misses in the 1% band, as any other",
     () =>
       Effect.gen(function* () {
         const [, april] =
           (yield* mapOf(yield* parsed, "TRUE", "2026-06-25")).focus?.bands ?? []
         assert.deepStrictEqual(
-          (april?.holders ?? []).map(({ name, gap }) => [name, gap]),
+          (april?.holders ?? []).map(({ name }) => name),
           [
-            ["PT PERINTIS TRINITI PROPERTI TBK", true],
-            ["PT PANCA AGUNG GEMILANG", true],
-            ["DJONI", true],
-            ["VALTOS GLOBALINDO PT", false],
-            ["VINCENT YO", false],
+            "PT PERINTIS TRINITI PROPERTI TBK",
+            "PT PANCA AGUNG GEMILANG",
+            "DJONI",
+            "VALTOS GLOBALINDO PT",
+            "VINCENT YO",
           ]
         )
+        assert.isTrue(
+          (april?.holders ?? []).every((holder) => !("gap" in holder))
+        )
       })
-  )
-
-  it.effect("marks no holder the day lists", () =>
-    Effect.gen(function* () {
-      const bands = (yield* mapOf(yield* parsed, "TRUE")).focus?.bands ?? []
-      assert.isTrue(
-        bands.every(({ holders }) => holders.every(({ gap }) => !gap))
-      )
-    })
   )
 })
 
@@ -387,16 +381,12 @@ describe("Investor Harbor, band crossing", () => {
           since: WibDate.make("2026-11-20"),
         }
         assert.deepStrictEqual(
-          (above1?.holders ?? []).map(({ name, crossing, gap }) => [
-            name,
-            crossing,
-            gap,
-          ]),
+          (above1?.holders ?? []).map(({ name, crossing }) => [name, crossing]),
           [
-            ["PT AGUNG PERKASA INVESTINDO", down, true],
-            ["PT PERINTIS TRINITI PROPERTI TBK", down, true],
-            ["VALTOS GLOBALINDO PT", undefined, false],
-            ["VINCENT YO", undefined, false],
+            ["PT AGUNG PERKASA INVESTINDO", down],
+            ["PT PERINTIS TRINITI PROPERTI TBK", down],
+            ["VALTOS GLOBALINDO PT", undefined],
+            ["VINCENT YO", undefined],
           ]
         )
         assert.deepStrictEqual(

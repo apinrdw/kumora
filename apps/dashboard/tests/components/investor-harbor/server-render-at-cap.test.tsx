@@ -46,7 +46,6 @@ describe("Investor Harbor's server render at the read's cap", () => {
             origin: "local" as const,
             investorType: undefined,
             move: { kind: "up", shareChange: 1_000, percentageChange: 10 },
-            gap: false,
             crossing: undefined,
           })),
           hops: [],

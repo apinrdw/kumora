@@ -159,13 +159,11 @@ export function BandTiles({
 
 export function Band({
   band: { band, date, holders },
-  day,
   focus,
   nodes,
   onSelect,
 }: {
   band: BandSection
-  day: WibDate | undefined
   focus: FocusKind
   // The map's, by id.
   nodes: ReadonlyMap<string, MapNode>
@@ -198,7 +196,6 @@ export function Band({
               <Rung
                 key={`${holder.code} ${holder.holder}`}
                 holder={holder}
-                day={day}
                 focus={focus}
                 nodes={nodes}
                 onSelect={onSelect}
@@ -211,24 +208,13 @@ export function Band({
   )
 }
 
-// A gap holder's missing side of its mark, "≥5% at month-end".
-const absentText = Effect.fnUntraced(function* (
-  { gap }: BandHolder,
-  day: WibDate | undefined
-) {
-  return gap && day !== undefined
-    ? `not on ${yield* dayDateLabel(day)}'s above-5% list`
-    : undefined
-})
-
 // What a rung says on its second line. A crossing's other side comes first,
 // and the owner's mark, which its dot has too, last: the line's end is what is
 // cut off.
 const detailsOf = Effect.fnUntraced(function* (
   holder: BandHolder,
   focus: FocusKind,
-  owner: boolean,
-  absent: string | undefined
+  owner: boolean
 ) {
   // Never parted from its unit.
   const held = (yield* shares(holder.shares)).replaceAll(" ", "\u00a0")
@@ -248,7 +234,6 @@ const detailsOf = Effect.fnUntraced(function* (
     yield* crossingText(holder),
     ...about,
     held,
-    absent,
     owner ? "Ultimate beneficial owner" : undefined,
   ]
     .filter((each) => each !== undefined)
@@ -307,13 +292,11 @@ function RungName({
 // it, its node's dot, its name with its holder move, and its details.
 function Rung({
   holder,
-  day,
   focus,
   nodes,
   onSelect,
 }: {
   holder: BandHolder
-  day: WibDate | undefined
   focus: FocusKind
   nodes: ReadonlyMap<string, MapNode>
   onSelect: (id: string) => void
@@ -326,10 +309,9 @@ function Rung({
   const points = usePoints(id)
   const node = nodes.get(id)
   const move = holder.shownChange
-  const absent = Effect.runSync(absentText(holder, day))
   const value = Effect.runSync(valueText(holder))
   const details = Effect.runSync(
-    detailsOf(holder, focus, node?.owner !== undefined, absent)
+    detailsOf(holder, focus, node?.owner !== undefined)
   )
   return (
     <li
@@ -355,11 +337,6 @@ function Rung({
             onSelect={onSelect}
           />
           <ShownMoveChip move={holder.shownMove} />
-          {absent !== undefined && (
-            <span className="text-warning shrink-0 text-[11px] font-semibold whitespace-nowrap">
-              ≥5% at month-end
-            </span>
-          )}
         </div>
         <div className={cn(LINE, "text-[12px] text-muted-foreground")}>
           <span className="min-w-0 not-pointer-coarse:@min-[26rem]:flex">

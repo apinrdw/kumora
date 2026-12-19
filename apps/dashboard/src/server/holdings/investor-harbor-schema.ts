@@ -98,15 +98,12 @@ export const InvestorHarborLink = Schema.Struct({
   investorType: Schema.UndefinedOr(KseiType),
   // Undefined when it holds as it did, or nothing is compared.
   move: Schema.UndefinedOr(InvestorHarborMove),
-  // A gap holder: in the 1% band at 5% or more in the month, with no
-  // above-5% holder of its key on the day.
-  gap: Schema.Boolean,
   crossing: Schema.UndefinedOr(InvestorHarborCrossing),
 })
 export type InvestorHarborLink = typeof InvestorHarborLink.Type
 
 // A link before its changes are read.
-export type StockLink = Omit<InvestorHarborLink, "move" | "gap" | "crossing">
+export type StockLink = Omit<InvestorHarborLink, "move" | "crossing">
 
 // A holding the focus left: a stock focus's holder, or a holder focus's
 // stock, off the day's above-5% list or the month's ≥1% list.
