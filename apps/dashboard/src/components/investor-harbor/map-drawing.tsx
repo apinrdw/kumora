@@ -15,6 +15,7 @@ import {
   GROUND,
   KIND_COLOR,
   KIND_SHAPE,
+  LABEL_SCALE,
   LABEL_TYPE,
   LINK_COLOR,
   MARK_COLOR,
@@ -172,10 +173,10 @@ function Mark({ id, move }: { id: string; move: MoveMark }) {
   )
 }
 
-// A size of a label's type: `px` at the scale a fit sets in
-// `--harbor-label-scale`, never under the least.
+// A size of a label's type: `px` at the scale a frame writes on the names'
+// group as the map zooms (map-paint.ts), never under the least.
 const typeSize = (px: number) =>
-  `max(${LABEL_TYPE.least}px, calc(${px}px * var(--harbor-label-scale, 1)))`
+  `max(${LABEL_TYPE.least}px, calc(${px}px * var(${LABEL_SCALE}, 1)))`
 // Each line under the one before, in its own type's ems.
 const NAME_STEP = `${LABEL_TYPE.line / LABEL_TYPE.name}em`
 const STAKE_STEP = `${(LABEL_TYPE.line - 1) / LABEL_TYPE.stake}em`
@@ -390,7 +391,7 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
             )
         )}
       </g>
-      <g fontWeight={550} fill="var(--text-primary)" {...HALO}>
+      <g data-names fontWeight={550} fill="var(--text-primary)" {...HALO}>
         <Leavers of="label" />
         {/* The focus's over its neighbours', and theirs over the rest. */}
         {[...scene.nodes].reverse().map((node) => (

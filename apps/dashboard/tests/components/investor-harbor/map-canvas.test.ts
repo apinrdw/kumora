@@ -38,7 +38,7 @@ test("fits below what lies over its top", () => {
     {
       extent: EXTENT,
       size: { width, height },
-      over: { top: 50, corner: { width: 0, height: 0 } },
+      over: { top: 50 },
     },
     "<root><world></world></root>"
   )

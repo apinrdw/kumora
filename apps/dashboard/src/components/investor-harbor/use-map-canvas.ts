@@ -23,7 +23,7 @@ import { PointingContext } from "./pointing"
 // What a fit and a reveal keep clear of the map: its top's px, which a
 // search's note or the filters' lies over (investor-harbor-graph.tsx). The chip
 // bar is above the map, over none of it.
-const OVER = { top: 60, corner: { width: 0, height: 0 } }
+const OVER = { top: 60 }
 
 export function useMapCanvas({
   map,

@@ -18,7 +18,9 @@ import {
 import {
   codePrinted,
   dotRadius,
+  LABEL_SCALE,
   labelOpacity,
+  labelScale,
   linkWidth,
   type Scene,
   type SceneNode,
@@ -60,6 +62,8 @@ export interface MapParts {
   readonly shares?: ReadonlyMap<string, SVGElement>
   readonly moves?: ReadonlyMap<string, SVGElement>
   readonly labels: ReadonlyMap<string, SVGElement>
+  // The group of the names, which scale with the zoom (`labelScale`).
+  readonly names?: SVGElement | null
   readonly links: ReadonlyMap<string, SVGElement>
   // The one round the active node, and the one round the selected node.
   readonly ring: SVGElement | null
@@ -70,7 +74,8 @@ export interface MapParts {
 export const PLACED = 100
 // How far a code's baseline is under its dot's centre, in px.
 const CODE_DROP = 3.5
-// The gap between a dot and its label's middle, and its ring, in px.
+// The gap between a dot and its label's middle, at a label scale of 1, and its
+// ring, in px.
 const LABEL_GAP = 12
 const RING_GAP = 3
 const SELECTION_GAP = 7
@@ -101,6 +106,7 @@ export const mapParts = Effect.fnUntraced(function* (map: Element) {
     shares: yield* byKey(map, "share"),
     moves: yield* byKey(map, "move"),
     labels: yield* byKey(map, "label"),
+    names: map.querySelector<SVGElement>("[data-names]"),
     links: yield* byKey(map, "link"),
     ring: map.querySelector<SVGElement>("[data-ring]"),
     selection: map.querySelector<SVGElement>("[data-selection]"),
@@ -134,6 +140,14 @@ const lowerBy = (el: SVGElement | undefined, by: number) => {
   const value = by === 0 ? "" : `${by}%`
   if (el && el.style.getPropertyValue(LOWERED) !== value)
     el.style.setProperty(LOWERED, value)
+}
+
+// The names' scale, written only as it steps: a CSS variable changed has the
+// browser style every name again.
+const scaleNames = (el: SVGElement | null | undefined, scale: number) => {
+  const value = scale === 1 ? "" : `${scale}`
+  if (el && el.style.getPropertyValue(LABEL_SCALE) !== value)
+    el.style.setProperty(LABEL_SCALE, value)
 }
 
 // Places a dot of `radius` px at `at`, whatever the world's zoom, in an SVG of
@@ -224,6 +238,8 @@ export const paintNodes = (
 ) =>
   Effect.sync(() => {
     const { zoom, emphasis } = frame
+    const scale = labelScale(zoom)
+    scaleNames(parts.names, scale)
     for (const node of nodes) {
       const at = frame.places.get(node.id) ?? node
       const weight = emphasis.nodes.get(node.id) ?? 0
@@ -255,7 +271,7 @@ export const paintNodes = (
         write(label, "display", null)
         placeText(label?.firstElementChild, {
           x: at.x * zoom,
-          y: at.y * zoom + radius + LABEL_GAP,
+          y: at.y * zoom + radius + LABEL_GAP * scale,
         })
         writeOpacity(label, shown * labelFactor(weight) * presence)
       } else write(label, "display", "none")

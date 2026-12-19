@@ -42,8 +42,10 @@ import { isTyped } from "@/components/search-key"
 import type { InvestorHarborOffList } from "@/server/holdings/investor-harbor-schema"
 
 import { ControlBar } from "./control-bar"
+import { HoldingsSummary } from "./holdings-summary"
 import { HolderMoves } from "./holder-moves"
-import { Band, BandTiles, periodLabel } from "./ladder"
+import { HolderRows } from "./holder-rows"
+import { periodLabel } from "./ladder"
 import { NodeDetailsView } from "./node-details"
 import { Owners } from "./owners"
 import { usePanelPointing, usePoints } from "./pointing"
@@ -199,7 +201,7 @@ function Heading({
   )
 }
 
-// The Holders slot: a stock's holders or a holder's stocks by band, or the
+// The Holders slot: a stock's holders or a holder's stocks ranked, or the
 // holders through a custodian, or what the focus lacks.
 function Holders({
   focus,
@@ -214,15 +216,7 @@ function Holders({
 }) {
   if (Effect.runSync(isEmpty(focus))) return <Nothing focus={focus} day={day} />
   if (focus.kind === "custodian") return <Book book={focus.book} />
-  return focus.bands.map((band) => (
-    <Band
-      key={band.band}
-      band={band}
-      focus={focus.kind}
-      nodes={nodes}
-      onSelect={onSelect}
-    />
-  ))
+  return <HolderRows focus={focus} nodes={nodes} onSelect={onSelect} />
 }
 
 type PanelProps = {
@@ -385,30 +379,6 @@ type OverviewProps = Pick<
   onSelect: (id: string) => void
 }
 
-// A stock's or holder's figures: its bands' tiles and the day they are
-// valued at.
-function Figures({
-  focus,
-  day,
-}: {
-  focus: FocusView & { readonly kind: "stock" | "holder" }
-  day: WibDate | undefined
-}) {
-  const valued = focus.bands.some(({ value }) => value !== undefined)
-  return (
-    <div className="flex flex-col gap-2">
-      <BandTiles bands={focus.bands} focus={focus.kind} />
-      {day !== undefined && valued && (
-        // Decision: a stake is valued at the as-of day's close, and no other
-        // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
-        <p className="text-[12px] text-muted-foreground">
-          {`Values are at the close of ${Effect.runSync(dayDateLabel(day))}.`}
-        </p>
-      )}
-    </div>
-  )
-}
-
 // A section with nothing in it: its title and what it lacks, in a line.
 function OneLine({
   id,
@@ -432,12 +402,12 @@ function OneLine({
   )
 }
 
-// The lead slot, above the holders: a stock's Control bar, a holder's
-// figures.
+// The lead slot, above the holders: a stock's Control bar, or a holder's or
+// custodian's Holdings summary.
 function Lead({ focus, day }: { focus: FocusView; day: WibDate | undefined }) {
-  if (focus.kind === "custodian" || Effect.runSync(isEmpty(focus))) return null
+  if (Effect.runSync(isEmpty(focus))) return null
   if (focus.kind === "stock") return <ControlBar focus={focus} day={day} />
-  return <Figures focus={focus} day={day} />
+  return <HoldingsSummary focus={focus} day={day} />
 }
 
 // Whether a register report names any ultimate beneficial owner of the
@@ -448,7 +418,7 @@ const isOwned = ({ owners, ownerNotes, reported, reportedCut }: FocusView) =>
   reported.length > 0 ||
   reportedCut
 
-type Nodes = ComponentProps<typeof Band>["nodes"]
+type Nodes = ComponentProps<typeof HolderRows>["nodes"]
 
 // The Ultimate beneficial owners slot: a stock's, with the other stocks
 // they hold, or the stocks whose register report names a holder.
