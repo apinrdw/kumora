@@ -1455,7 +1455,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // day sealed since without one; written again by a seal run again.
   // Decision: a Day close is kept at the seal, in a D1 of its own
   // (apps/dashboard/docs/adr/0184-a-day-close-is-kept-at-the-seal-in-a-d1-of-its-own.md)
-  const closeDay = Effect.gen(function* () {
+  const sealDayClose = Effect.gen(function* () {
     if (options.dayCloseDb === undefined) return
     yield* writeDayClose({
       day: options.date,
@@ -1488,7 +1488,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     const due = options.brokerTotalsDb !== undefined && (yield* buildable)
     const trades = yield* store.storedTrades
     if (trades > 0) {
-      yield* closeDay
+      yield* sealDayClose
       yield* (options.recordDay ?? (() => Effect.void))({
         day: options.date,
         ...(yield* ihsgOf(yield* store.livePrice(IHSG))),

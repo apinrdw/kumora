@@ -25,11 +25,15 @@ export interface SeededDayClose {
 
 /** Replaces every Day close with `days`; none empties it. */
 export function seedDayClose(days: ReadonlyArray<SeededDayClose>) {
-  replaceTables("DayCloseDb", ["day_close", "closed_days"], (db) => {
+  replaceTables("DayCloseDb", ["day_close", "sealed_days"], (db) => {
     const row = db.prepare(
-      "INSERT INTO day_close VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO day_close (day, code, last, previous_close, open, high, " +
+        "low, value, volume, frequency, regular_value) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
-    const closed = db.prepare("INSERT INTO closed_days VALUES (?, ?)")
+    const sealed = db.prepare(
+      "INSERT INTO sealed_days (day, ihsg_close) VALUES (?, ?)"
+    )
     for (const { day, ihsgClose, closes } of days) {
       for (const {
         code,
@@ -53,7 +57,7 @@ export function seedDayClose(days: ReadonlyArray<SeededDayClose>) {
           frequency,
           regularValue
         )
-      closed.run(day, ihsgClose ?? null)
+      sealed.run(day, ihsgClose ?? null)
     }
   })
 }

@@ -27,7 +27,7 @@ CREATE TABLE day_close (
 -- A day whose Day close is whole, written in the same batch as its rows,
 -- with IHSG's close that day: the day index's row carries none, as an
 -- index's frames carry no previous close.
-CREATE TABLE closed_days (
+CREATE TABLE sealed_days (
   day TEXT PRIMARY KEY,
   ihsg_close REAL
 ) WITHOUT ROWID;

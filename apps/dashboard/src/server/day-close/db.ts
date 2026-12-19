@@ -47,7 +47,7 @@ export const dayCloseDbD1 = Layer.effect(
 
 // One sealed day's Day close: every traded code's row, and IHSG's close
 // that day when the day had an IHSG frame.
-export interface ClosedDay {
+export interface SealedDay {
   readonly day: WibDate
   readonly closes: ReadonlyArray<DayClose>
   readonly ihsgClose: number | undefined
@@ -69,11 +69,14 @@ const COLUMNS = [
 // Decision: a Day close is kept at the seal, in a D1 of its own
 // (apps/dashboard/docs/adr/0184-a-day-close-is-kept-at-the-seal-in-a-d1-of-its-own.md)
 //
+// Decision: D1 inserts go in json_each chunks under D1's statement limits
+// (apps/dashboard/docs/adr/0018-d1-inserts-go-in-json-each-chunks-under-statement-limits.md)
+//
 // The day's rows replace any a seal before wrote, in one batch, its
-// closed-days row with them, so a seal run again leaves one row a code.
-export const writeDayClose = Effect.fnUntraced(function* (closed: ClosedDay) {
+// sealed-days row with them, so a seal run again leaves one row a code.
+export const writeDayClose = Effect.fnUntraced(function* (sealed: SealedDay) {
   const chunks = yield* jsonChunks(
-    closed.closes.map((row) => [
+    sealed.closes.map((row) => [
       row.code,
       row.last,
       row.previousClose ?? null,
@@ -91,16 +94,16 @@ export const writeDayClose = Effect.fnUntraced(function* (closed: ClosedDay) {
     `SELECT ?, ${COLUMNS.map((_, index) => `value->>${index}`).join(", ")} ` +
     "FROM json_each(?)"
   yield* (yield* DayCloseDb).batch([
-    { sql: "DELETE FROM day_close WHERE day = ?", params: [closed.day] },
-    ...chunks.map((chunk) => ({ sql: insert, params: [closed.day, chunk] })),
+    { sql: "DELETE FROM day_close WHERE day = ?", params: [sealed.day] },
+    ...chunks.map((chunk) => ({ sql: insert, params: [sealed.day, chunk] })),
     {
-      sql: "INSERT OR REPLACE INTO closed_days (day, ihsg_close) VALUES (?, ?)",
-      params: [closed.day, closed.ihsgClose ?? null],
+      sql: "INSERT OR REPLACE INTO sealed_days (day, ihsg_close) VALUES (?, ?)",
+      params: [sealed.day, sealed.ihsgClose ?? null],
     },
   ])
 })
 
-const ClosedDayRow = Schema.Struct({
+const SealedDayRow = Schema.Struct({
   day: WibDate,
   ihsgClose: Schema.NullOr(Schema.Number),
 })
@@ -133,11 +136,11 @@ export const readLatestDayClose = Effect.gen(function* () {
     rows: [days = []],
   } = yield* db.batch([
     {
-      sql: "SELECT day, ihsg_close AS ihsgClose FROM closed_days ORDER BY day DESC LIMIT 2",
+      sql: "SELECT day, ihsg_close AS ihsgClose FROM sealed_days ORDER BY day DESC LIMIT 2",
       params: [],
     },
   ])
-  const [newest, before] = yield* decodeRows(ClosedDayRow)(days)
+  const [newest, before] = yield* decodeRows(SealedDayRow)(days)
   if (newest === undefined) return undefined
   const {
     rows: [rows = []],

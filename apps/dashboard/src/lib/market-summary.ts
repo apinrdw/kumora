@@ -435,7 +435,7 @@ export const topBrokersOf = Effect.fnUntraced(function* (
 
 /**
  * One part's state, on its own: ready with its figures, building (the
- * figures come later, as broker totals do after the close), or unavailable
+ * figures come later, as broker totals do after the seal), or unavailable
  * for this day. Built once a part at module scope, as a Layer is, so it
  * returns the Schema itself, not an Effect of it.
  */
@@ -462,7 +462,7 @@ export type SummaryParts = typeof SummaryParts.Type
 /**
  * The page's read: the latest day with a Day close and its parts, or none
  * before the first seal that wrote one. `todayPending` marks a day shown
- * while today's summary is still to come after its close. `refreshIn` is
+ * while today's summary is still to come after its seal. `refreshIn` is
  * the ms until 17:01 WIB, when the page reads again.
  */
 const MarketSummary = Schema.Union([
