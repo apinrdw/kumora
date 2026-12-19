@@ -66,10 +66,14 @@ const controlBar = async (map: InvestorHarborView) => {
     ...host.querySelectorAll("[data-scroll-restoration-id] h3"),
   ].find((h) => textOf(h) === "Control bar")
   const section = heading?.closest("section")
+  const items = [
+    ...(section?.querySelectorAll('[aria-label="Segments"] li') ?? []),
+  ]
   return {
-    segments: [
-      ...(section?.querySelectorAll('[aria-label="Segments"] li') ?? []),
-    ].map(textOf),
+    segments: items.map(textOf),
+    // Each segment's own classes: a padding there would widen it past its
+    // share.
+    padded: items.filter((li) => /(^|\s)p[xlr]?-/.test(li.className)),
     lines: [...(section?.querySelectorAll("p") ?? [])].map(textOf),
     aside: textOf(heading?.nextElementSibling),
   }
@@ -177,6 +181,24 @@ describe("The Control bar", () => {
     expect(lines[0]).toBe(
       "Largest holder PT DWIMURIA INVESTAMA ANDALAN 54.94%, worth Rp379,287.72 B. Held for Robert Budi Hartono, its ultimate beneficial owner by Nov 2026's register report. It names it its own too."
     )
+  })
+
+  test("draws a stock held whole by one holder as its one segment, padding none", async () => {
+    // BBCA's read, PT Dwimuria holding all of it: Under 1% is then none.
+    const read = readOf("bbca")
+    const { segments, padded, aside } = await controlBar(
+      Effect.runSync(
+        investorHarborView({
+          ...read,
+          links: read.links
+            .filter(({ name }) => name === "PT DWIMURIA INVESTAMA ANDALAN")
+            .map((link) => ({ ...link, percentageHundredths: 10_000 })),
+        })
+      )
+    )
+    expect(segments).toEqual(["PT DWIMURIA INVESTAMA ANDALAN 100.00%"])
+    expect(padded).toEqual([])
+    expect(aside).toBe("≥1% holders 100.00% · Under 1% 0.00%")
   })
 
   test("says when there's no register report, nor a close", async () => {
