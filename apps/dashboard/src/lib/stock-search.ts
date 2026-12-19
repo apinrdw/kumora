@@ -30,7 +30,8 @@ import {
   type SummarySort,
 } from "@/lib/broker-inventory"
 
-// The origin the panel or the chart shows: one, or all holdings.
+// The origin the panel or the chart shows: one, or combined (GLOSSARY.md
+// "Origin"), which the origin switch labels All.
 export type OriginShown = SplitOrigin | "all"
 
 // The chart's view; absent for bars.
@@ -236,7 +237,8 @@ const decodeOrigin = Schema.decodeUnknownOption(SplitOrigin)
 const firstOf = <A>(
   decode: (raw: unknown) => Option.Option<A>,
   ...raws: ReadonlyArray<unknown>
-) => Option.getOrUndefined(Option.firstSomeOf(raws.map(decode)))
+) =>
+  Effect.sync(() => Option.getOrUndefined(Option.firstSomeOf(raws.map(decode))))
 
 // The params each panel had before they shared a month and an origin.
 const LEGACY = [
@@ -252,33 +254,40 @@ const LEGACY = [
 // `origin` first, then Major holders', Holder size's and the composition's.
 // Decision: the Holdings tab's monthly panels share one month and one origin
 // (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
-const holdingsParams = (raw: Record<string, unknown>) =>
-  Effect.sync(
-    () =>
-      ({
-        month: firstOf(decodeMonth, raw.month, raw.holdersMonth, raw.sizeMonth),
-        origin: firstOf(
-          decodeOrigin,
-          raw.origin,
-          raw.panel,
-          raw.sizeOrigin,
-          raw.chart
-        ),
-        view: Option.getOrUndefined(
-          Schema.decodeUnknownOption(ChartView)(raw.view)
-        ),
-        sizeBase: Option.getOrUndefined(
-          Schema.decodeUnknownOption(SizeBase)(raw.sizeBase)
-        ),
-        sizeView: Option.getOrUndefined(
-          Schema.decodeUnknownOption(ChartView)(raw.sizeView)
-        ),
-        holdersDay: Option.getOrUndefined(
-          Schema.decodeUnknownOption(WibDate)(raw.holdersDay)
-        ),
-        ...Object.fromEntries(LEGACY.map((key) => [key, undefined])),
-      }) satisfies StockSearch
+const holdingsParams = Effect.fnUntraced(function* (
+  raw: Record<string, unknown>
+) {
+  const month = yield* firstOf(
+    decodeMonth,
+    raw.month,
+    raw.holdersMonth,
+    raw.sizeMonth
   )
+  const origin = yield* firstOf(
+    decodeOrigin,
+    raw.origin,
+    raw.panel,
+    raw.sizeOrigin,
+    raw.chart
+  )
+  return {
+    month,
+    origin,
+    view: Option.getOrUndefined(
+      Schema.decodeUnknownOption(ChartView)(raw.view)
+    ),
+    sizeBase: Option.getOrUndefined(
+      Schema.decodeUnknownOption(SizeBase)(raw.sizeBase)
+    ),
+    sizeView: Option.getOrUndefined(
+      Schema.decodeUnknownOption(ChartView)(raw.sizeView)
+    ),
+    holdersDay: Option.getOrUndefined(
+      Schema.decodeUnknownOption(WibDate)(raw.holdersDay)
+    ),
+    ...Object.fromEntries(LEGACY.map((key) => [key, undefined])),
+  } satisfies StockSearch
+})
 
 // Whether a raw search holds a panel's own month or origin from before they
 // shared one: its link is sent to the URL with the Holdings month and origin
