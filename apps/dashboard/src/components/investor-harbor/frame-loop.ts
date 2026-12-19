@@ -22,10 +22,9 @@ export const EMPHASIS_EASE = 200
 
 // The most nodes drawn that each of these eases is run at; over it, it jumps.
 // The viewport's have none, but a glide or a fade that jumps takes its fit
-// along. The
-// owner's, 29 Nov 2026, from `vp run bench:investor-harbor` on synthetic hubs, whose
-// figures are on apinrdw/kumora#777 and #798: about 30 frames a second, and at
-// least 3 frames an ease with the CPU 4x slower. The bench's build
+// along. The owner's, 29 Nov 2026, from `vp run bench:investor-harbor` on
+// synthetic hubs, whose figures are on apinrdw/kumora#777 and #798: about 30
+// frames a second, and at least 3 frames an ease with the CPU 4x slower. The bench's build
 // (apps/dashboard/bench/investor-harbor/vite.config.ts) rewrites its numbers by a
 // regex of this declaration.
 export const MOST_EASED = {
