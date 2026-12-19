@@ -69,6 +69,8 @@ export const everyMonth = Effect.fnUntraced(function* (
   const current = cells[at]
   // Listed in no month up to the selected one: a scan, not a set of every
   // holder, which the server render's heap can't spare.
+  // Decision: a stock's holders are read from its newest periods that fit a
+  // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
   const later = (holder: HolderId) => {
     for (let month = 0; month <= at; month++)
       if (cells[month]?.has(holder)) return false
