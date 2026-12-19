@@ -10,7 +10,13 @@ import { Context, Effect, Layer, Schema } from "effect"
 
 import type { DayClose, KeptIhsgClose } from "@/lib/market-summary"
 
-import { d1Batch, jsonChunks, type D1Batch, type Statement } from "../d1.ts"
+import {
+  d1Batch,
+  decodeRows,
+  jsonChunks,
+  type D1Batch,
+  type Statement,
+} from "../d1.ts"
 
 export class DayCloseDbError extends Schema.TaggedError<DayCloseDbError>()(
   "DayCloseDbError",
@@ -112,9 +118,6 @@ const DayCloseRow = Schema.Struct({
   regularValue: Schema.Number,
 })
 
-const decodeClosedDays = Schema.decodeUnknownEffect(Schema.Array(ClosedDayRow))
-const decodeRows = Schema.decodeUnknownEffect(Schema.Array(DayCloseRow))
-
 const ROW_COLUMNS =
   "code, last, previous_close AS previousClose, open, high, low, value, " +
   "volume, frequency, regular_value AS regularValue"
@@ -134,7 +137,7 @@ export const readLatestDayClose = Effect.gen(function* () {
       params: [],
     },
   ])
-  const [newest, before] = yield* decodeClosedDays(days).pipe(Effect.orDie)
+  const [newest, before] = yield* decodeRows(ClosedDayRow)(days)
   if (newest === undefined) return undefined
   const {
     rows: [rows = []],
@@ -144,7 +147,7 @@ export const readLatestDayClose = Effect.gen(function* () {
       params: [newest.day],
     },
   ])
-  const closes = yield* decodeRows(rows).pipe(Effect.orDie)
+  const closes = yield* decodeRows(DayCloseRow)(rows)
   return {
     day: newest.day,
     ihsgClose: newest.ihsgClose ?? undefined,
