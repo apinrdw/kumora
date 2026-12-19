@@ -312,7 +312,7 @@ describe("pages while impersonating", () => {
         viewer: {
           name: "ayu",
           email: MEMBER,
-          features: ["market-live", "stocks", "account"],
+          features: ["market-live", "market-summary", "stocks", "account"],
           impersonating: true,
         },
       })

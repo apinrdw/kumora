@@ -128,6 +128,29 @@ describe("decide", () => {
       }
     )
 
+    it("market-summary.view is allowed for every verified account that isn't suspended", () => {
+      const summary = { feature: "market-summary" } as const
+      for (const account of [member, admin, configAdmin, impersonated]) {
+        assert.deepStrictEqual(
+          decided(account, "market-summary.view", summary),
+          allow
+        )
+        assert.deepStrictEqual(decided(account, "page.view", summary), allow)
+      }
+      assert.deepStrictEqual(
+        decided(signedOut, "market-summary.view", summary),
+        deny("sign-in")
+      )
+      assert.deepStrictEqual(
+        decided({ ...member, verified: false }, "market-summary.view", summary),
+        deny("verify")
+      )
+      assert.deepStrictEqual(
+        decided({ ...member, suspended: true }, "market-summary.view", summary),
+        deny("suspended")
+      )
+    })
+
     it.each([
       "market-live.view-live",
       "market-live.view-recorded-day",
