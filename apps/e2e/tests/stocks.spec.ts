@@ -2319,6 +2319,25 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(control("Show YP [D] line")).toBeVisible()
   })
 
+  test("stopping one type's line of a bare code's chip under All leaves the other type's line plotted, as its pair's chip", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    // 1Y holds all 79 built days; AK traded for both investor types.
+    await page.goto(`${DASHBOARD}/stocks/WBSA?range=1Y&brokers=AK`)
+    await expect.poll(() => plotted(page)).toStrictEqual(["AK", "AK"])
+    const control = (name: string) =>
+      summaryTable(page).getByRole("button", { name, exact: true })
+    // Before hydration a click is lost: come back to it each try. The chip
+    // count stays one, AK for AK.D.
+    await expect(async () => {
+      await control("Stop plotting AK [F]").click()
+      await expect(page).toHaveURL(/[?&]brokers=AK\.D$/, { timeout: 1000 })
+    }).toPass()
+    await expect.poll(() => plottedLines(page)).toStrictEqual(["AK [D] −3,950"])
+  })
+
   test("lands an old ?tab=brokers link on the URL without it, its other params kept", async ({
     page,
   }) => {
