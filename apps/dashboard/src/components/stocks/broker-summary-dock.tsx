@@ -3,21 +3,118 @@
 // plot's right edge as a panel, open from 1100px of the tab's width and
 // collapsed below it to a "Broker summary" tab that opens it. Open beside
 // the plot, it narrows the plot; opened below 1100px, it lies over the
-// plot's right side instead, which has no width to give.
+// plot's right side instead, which has no width to give. Docked beside the
+// plot, a drag on its left edge sets its width (spec apinrdw/kumora#1065,
+// "Columns"), which this browser keeps.
 import { IconLayoutSidebarRightCollapse } from "@tabler/icons-react"
 import { cn } from "@workspace/ui/lib/utils"
-import { type ReactNode, useEffect, useId, useRef, useState } from "react"
+import { Effect } from "effect"
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 
 import { kFocus } from "@/components/k/styles"
+import { makeStoredValue } from "@/lib/stored-value"
+
+// The docked panel's width a drag can set, in px.
+const MIN_WIDTH = 380
+const MAX_WIDTH = 900
+// An arrow key's step.
+const KEY_STEP = 16
+
+const clampWidth = (width: number) =>
+  Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)))
+
+// Decision: each browser keeps its own settings in localStorage
+// (apps/dashboard/docs/adr/0021-each-browser-keeps-its-own-settings-in-localstorage.md)
+//
+// The width the member gave the docked panel, in px; none until they drag
+// it, and nothing in the URL.
+const storedWidth = Effect.runSync(
+  makeStoredValue<number | undefined>({
+    key: "kumora:stocks:broker-summary-width",
+    parse: (raw) =>
+      Effect.sync(() => {
+        const width = Number(raw ?? Number.NaN)
+        return Number.isFinite(width) ? clampWidth(width) : undefined
+      }),
+    serialize: (width) =>
+      Effect.succeed(width === undefined ? null : String(width)),
+  })
+)
+
+// The panel's width: the stored one, or the one a drag in progress gives
+// it, kept once the drag ends. A drag starts from the width the panel has.
+function useDockWidth() {
+  const stored = useSyncExternalStore(
+    storedWidth.subscribe,
+    storedWidth.snapshot,
+    () => undefined
+  )
+  const [dragged, setDragged] = useState<number>()
+  const drag = useRef<{ x: number; width: number }>(undefined)
+  const width = dragged ?? stored
+  const keep = (next: number) =>
+    Effect.runSync(storedWidth.write(clampWidth(next)))
+  return {
+    width,
+    grip: {
+      onPointerDown: (event: PointerEvent<HTMLElement>) => {
+        event.currentTarget.setPointerCapture?.(event.pointerId)
+        drag.current = {
+          x: event.clientX,
+          width:
+            width ??
+            event.currentTarget.parentElement?.getBoundingClientRect().width ??
+            MIN_WIDTH,
+        }
+      },
+      onPointerMove: (event: PointerEvent<HTMLElement>) => {
+        const from = drag.current
+        if (from !== undefined)
+          setDragged(clampWidth(from.width - (event.clientX - from.x)))
+      },
+      onPointerUp: () => {
+        drag.current = undefined
+        if (dragged !== undefined) keep(dragged)
+        setDragged(undefined)
+      },
+      onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+        const step =
+          event.key === "ArrowLeft"
+            ? KEY_STEP
+            : event.key === "ArrowRight"
+              ? -KEY_STEP
+              : 0
+        if (step === 0) return
+        event.preventDefault()
+        keep(
+          (width ??
+            event.currentTarget.parentElement?.getBoundingClientRect().width ??
+            MIN_WIDTH) + step
+        )
+      },
+    },
+  }
+}
 
 // Until the member opens or collapses it, the tab's width decides, in CSS,
 // so the server render and the first paint already agree.
 type Dock = "open" | "collapsed" | undefined
 
 // The panel at each width: over the plot below 1100px, beside it from
-// there, and 900px wide from 2600px.
+// there at 34rem, under the 600px its wide columns wait for, and 900px wide
+// from 2600px, unless the member gave it a width.
 const PANEL = {
-  base: "absolute inset-y-0 right-0 z-20 w-[min(100%,34rem)] border-l border-border bg-card shadow-[-12px_0_24px_-12px_rgb(0_0_0/0.5)] @min-[68.75rem]/inventory:relative @min-[68.75rem]/inventory:z-auto @min-[68.75rem]/inventory:w-[32rem] @min-[68.75rem]/inventory:shrink-0 @min-[68.75rem]/inventory:shadow-none @min-[162.5rem]/inventory:w-[56.25rem]",
+  base: "absolute inset-y-0 right-0 z-20 w-[min(100%,34rem)] border-l border-border bg-card shadow-[-12px_0_24px_-12px_rgb(0_0_0/0.5)] @min-[68.75rem]/inventory:relative @min-[68.75rem]/inventory:z-auto @min-[68.75rem]/inventory:w-[var(--dock-width,34rem)] @min-[68.75rem]/inventory:shrink-0 @min-[68.75rem]/inventory:shadow-none @min-[162.5rem]/inventory:w-[var(--dock-width,56.25rem)]",
   open: "block",
   collapsed: "hidden",
   auto: "hidden @min-[68.75rem]/inventory:block",
@@ -49,6 +146,7 @@ export function BrokerSummaryDock({
     if (dock === "collapsed") tab.current?.focus({ preventScroll: true })
   }, [dock])
   const state = dock ?? "auto"
+  const { width, grip } = useDockWidth()
   return (
     <div className="relative flex min-w-0">
       <div className="min-w-0 flex-1">{plot}</div>
@@ -66,7 +164,31 @@ export function BrokerSummaryDock({
       >
         <span className="[writing-mode:vertical-rl]">Broker summary</span>
       </button>
-      <div id={panel} className={cn(PANEL.base, PANEL[state])}>
+      <div
+        id={panel}
+        className={cn(PANEL.base, PANEL[state])}
+        style={
+          width === undefined
+            ? undefined
+            : ({ "--dock-width": `${width}px` } as CSSProperties)
+        }
+      >
+        {/* Its left edge, docked beside the plot: a drag or an arrow key
+            sets its width. */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize Broker summary"
+          aria-controls={panel}
+          aria-valuemin={MIN_WIDTH}
+          aria-valuemax={MAX_WIDTH}
+          aria-valuenow={width}
+          tabIndex={0}
+          {...grip}
+          className={cn(
+            "absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize touch-none hover:bg-[linear-gradient(90deg,transparent_3px,var(--ring)_3px,var(--ring)_5px,transparent_5px)] focus-visible:bg-[linear-gradient(90deg,transparent_3px,var(--ring)_3px,var(--ring)_5px,transparent_5px)] focus-visible:outline-none @min-[68.75rem]/inventory:block"
+          )}
+        />
         {/* The panel is as tall as the plot; its table scrolls within. */}
         {/* The summary's wide columns follow this box's width. */}
         <div className="@container/dock absolute inset-0 flex flex-col p-2 pl-3 @min-[68.75rem]/inventory:p-0 @min-[68.75rem]/inventory:pl-3">
