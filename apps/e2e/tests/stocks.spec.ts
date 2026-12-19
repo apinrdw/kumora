@@ -3410,10 +3410,17 @@ test.describe.serial("the Broker inventory tab", () => {
       name: "Broker summary",
     })
     const status = statusLine(page)
-    // Nothing plotted, so no row is pinned above the others.
-    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y&brokers=`)
-    // Over 1Y, YP's steady 100 a day leads; NI sold until the last 10 days.
-    await expect.poll(async () => (await summaryOrder(page))[0]).toBe("YP")
+    // The first row below the pinned Top 5 lines.
+    const firstUnpinned = async () =>
+      (await summaryOrder(page)).find(
+        (code) => code !== undefined && !TOP_3M.includes(code)
+      )
+    // Nothing plotted would leave the newest day at the canvas's edge,
+    // where `dayX` can't probe around it; the Top 5 lines stay plotted.
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    // Over 1Y, MG bought until the last 10 days and leads the unpinned rows;
+    // NI sold until then.
+    await expect.poll(firstUnpinned).toBe("MG")
     await expect(summaryRow(page, "NI")).toContainText("1,900")
     let [start, end, mid] = [0, 0, 0]
     const y = async () => hoverY(await chartArea(page))
@@ -3442,9 +3449,9 @@ test.describe.serial("the Broker inventory tab", () => {
       /^Selection.+10 days\s*O 9,000\s*H 9,900\s*L 9,000\s*C 9,900.+10\.00%.+Vol [\d,]+\s*Clear$/
     )
     // The summary's heading names the selected days, and its rows cover
-    // them: NI bought 500 a day, and leads.
+    // them: NI bought 500 a day, and leads the unpinned rows.
     await expect(summary).toContainText(`${named(from)} – ${named(to)}`)
-    await expect.poll(async () => (await summaryOrder(page))[0]).toBe("NI")
+    await expect.poll(firstUnpinned).toBe("NI")
     await expect(summaryRow(page, "NI")).toContainText("+5,000")
     // Each sparkline shades the selection.
     await expect(summaryRow(page, "NI").locator("svg rect")).toHaveCount(1)
@@ -3467,7 +3474,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await page.keyboard.press("Escape")
     await expect(status).toHaveText(/^Range/)
     await expect(page).not.toHaveURL(/selFrom/)
-    await expect.poll(async () => (await summaryOrder(page))[0]).toBe("YP")
+    await expect.poll(firstUnpinned).toBe("MG")
     await expect(summaryRow(page, "NI").locator("svg rect")).toHaveCount(0)
   })
 
