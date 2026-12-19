@@ -150,7 +150,7 @@ describe("The Control bar", () => {
       "Not broken down below 5% 77.79%",
     ])
     expect(bar.aside).toBe(
-      "≥5% holders 22.21% · Not broken down below 5% 77.79%"
+      "Above-5% holders 22.21% · Not broken down below 5% 77.79%"
     )
     drawn(bar).forEach((width, i) =>
       expect(width).toBeCloseTo(percents(bar.segments)[i]!, 6)
