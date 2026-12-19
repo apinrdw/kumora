@@ -47,15 +47,17 @@ export function IhsgLine({ candles }: { candles: ReadonlyArray<Candle> }) {
   const first = candles[0]
   const last = candles.at(-1)
   return (
-    <Chart
-      definition={definition}
-      height={HEIGHT}
-      ariaLabel="IHSG 1-minute line"
-      {...(first === undefined || last === undefined
-        ? {}
-        : {
-            ariaDescription: `${candles.length} one-minute closes, ${tickClock(DateTime.toEpochMillis(first.minute))} to ${tickClock(DateTime.toEpochMillis(last.minute))} WIB`,
-          })}
-    />
+    <figure className="flex flex-col gap-1">
+      <Chart
+        definition={definition}
+        height={HEIGHT}
+        ariaLabel="IHSG 1-minute line"
+      />
+      {first !== undefined && last !== undefined && (
+        <figcaption className="text-[12px] text-muted-foreground">
+          {`${candles.length} one-minute closes, ${tickClock(DateTime.toEpochMillis(first.minute))} to ${tickClock(DateTime.toEpochMillis(last.minute))} WIB`}
+        </figcaption>
+      )}
+    </figure>
   )
 }
