@@ -8,6 +8,7 @@ Sites:
 - `apps/dashboard/src/server/market-live/trading-day.ts`
 - `apps/dashboard/src/server/market-live/routes.ts`
 - `apps/dashboard/src/server/market-live/day-calls.ts`
+- `apps/dashboard/src/server/market-live/trading-day-object.ts`
 - `apps/dashboard/src/server/market-summary/market-summary.ts`
 
 Source: apinrdw/kumora#1045

@@ -275,6 +275,8 @@ const coldFetch = Effect.fnUntraced(function* (
     return yield* cold.post(yield* Effect.promise(() => request.text()))
   }
   if (url.pathname === ObjectPath.orderNumbers) return yield* orderNumbersMoved
+  // Decision: a sealed day records that it is unbuildable; Market Summary asks it
+  // (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
   if (url.pathname === ObjectPath.unbuildable)
     return yield* unbuildableAnswer(true)
   const poked: ReadonlyArray<string> = [
@@ -468,6 +470,9 @@ export class TradingDayObject {
           )
         )
       )
+    // Decision: a sealed day records that it is unbuildable; Market Summary asks it
+    // (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
+    //
     // Market Summary's ask whether the sealed day was found unbuildable.
     if (pathname === ObjectPath.unbuildable)
       return respond(

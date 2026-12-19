@@ -7,6 +7,7 @@ Market Summary reads again at the same minute, so the day it shows turns to toda
 Sites:
 
 - `apps/dashboard/src/components/market-live/day-strip.tsx`
+- `apps/dashboard/src/components/market-live/selected-code-day.tsx`
 - `apps/dashboard/src/routes/_app/market-ocean.tsx`
 - `apps/dashboard/src/routes/_app/market-summary.tsx`
 - `apps/dashboard/src/server/market-summary/market-summary.ts`

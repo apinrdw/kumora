@@ -43,7 +43,9 @@ const partOf = <A>(value: A | undefined) =>
 // When the reconcile passes `day`: 18:00 WIB that day, the build after the
 // seal long done.
 const reconcileOf = (day: WibDate) =>
-  DateTime.add(DateTime.makeUnsafe(day), { hours: RECONCILE_UTC_HOUR })
+  Effect.sync(() =>
+    DateTime.add(DateTime.makeUnsafe(day), { hours: RECONCILE_UTC_HOUR })
+  )
 
 // Decision: a sealed day records that it is unbuildable; Market Summary asks it
 // (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
@@ -74,7 +76,7 @@ const brokerTotalsPart = Effect.fnUntraced(function* <A, E, R, R2>(
   const totals = yield* read
   if (totals !== undefined) return yield* ready(totals)
   return (
-    DateTime.isLessThan(now, reconcileOf(day)) || !(yield* unbuildable)
+    DateTime.isLessThan(now, yield* reconcileOf(day)) || !(yield* unbuildable)
       ? { state: "building" }
       : { state: "unavailable" }
   ) satisfies Part<A>
@@ -97,7 +99,9 @@ const refreshInAt = Effect.fnUntraced(function* (
   let next = yield* nextSealSettled(now)
   if (building !== undefined) {
     next = DateTime.min(next, DateTime.addDuration(now, BUILDING_REREAD))
-    const reconciled = DateTime.add(reconcileOf(building), { minutes: 1 })
+    const reconciled = DateTime.add(yield* reconcileOf(building), {
+      minutes: 1,
+    })
     if (DateTime.isLessThan(now, reconciled))
       next = DateTime.min(next, reconciled)
   }
