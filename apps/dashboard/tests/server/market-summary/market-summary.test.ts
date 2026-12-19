@@ -2,6 +2,7 @@
 // each part's state, from the Day closes a memory DayCloseDb holds.
 import { assert, describe, it } from "@effect/vitest"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import { WorkerEnv } from "@workspace/server"
 import { DateTime, Effect, Layer } from "effect"
 
 import type { DayClose, SummaryParts } from "@/lib/market-summary"
@@ -13,15 +14,44 @@ import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.t
 import { memoryDayCloseDb } from "../day-close/memory-day-close-db.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
+// Each trading day's object, answering Market Summary's ask whether its day
+// is unbuildable with `unbuildable`, or failing; `asked` lists each ask.
+const tradingDays = (unbuildable: boolean | "fails") => {
+  const asked: Array<string> = []
+  const layer = Layer.succeed(WorkerEnv)({
+    TRADING_DAY: {
+      getByName: (day: string) => ({
+        fetch: (url: URL) => {
+          asked.push(`${day} ${url.pathname}`)
+          return Effect.runPromise(
+            unbuildable === "fails"
+              ? Effect.fail(new Error("Object reset"))
+              : Effect.succeed(Response.json({ unbuildable }))
+          )
+        },
+      }),
+    },
+  } as unknown as WorkerEnv["Service"])
+  return { asked, layer }
+}
+
 // A memory DayCloseDb, beside the HoldingsDb whose stock_sector the
-// sectors part reads and the BrokerTotalsDb Foreign flow reads.
-const memoryDbs = () => {
+// sectors part reads, the BrokerTotalsDb Foreign flow reads, and the trading
+// days' objects (`tradingDays`), each day unbuildable by default.
+const memoryDbs = (unbuildable: boolean | "fails" = true) => {
   const db = memoryDayCloseDb()
   const holdings = memoryHoldingsDb()
   const brokerTotals = memoryBrokerTotalsDb()
+  const days = tradingDays(unbuildable)
   return {
     holdings,
-    layer: Layer.mergeAll(db.layer, holdings.layer, brokerTotals.layer),
+    asked: days.asked,
+    layer: Layer.mergeAll(
+      db.layer,
+      holdings.layer,
+      brokerTotals.layer,
+      days.layer
+    ),
   }
 }
 
@@ -146,7 +176,8 @@ describe("Market Summary's day", () => {
                 },
               ],
             },
-            // Friday is unbuilt, and the reconcile passed it at 18:00 WIB.
+            // Friday is unbuilt, the reconcile passed it at 18:00 WIB, and
+            // its object says it is unbuildable.
             foreignFlow: { state: "unavailable" },
             topBrokers: { state: "unavailable" },
           },
@@ -277,11 +308,13 @@ const total = (
   sellFreq: 1,
 })
 
-// Monday's Day close, and a broker totals DB with `built` days built.
+// Monday's Day close, and a broker totals DB with `built` days built; each
+// day's object says whether it is `unbuildable`.
 const mondaySealed = Effect.fnUntraced(function* (
-  built: ReadonlyArray<WibDate>
+  built: ReadonlyArray<WibDate>,
+  unbuildable: boolean | "fails" = true
 ) {
-  const db = memoryDbs()
+  const db = memoryDbs(unbuildable)
   yield* sealed(MONDAY, 7_000, [close("BBCA", 8_100, 8_000)]).pipe(
     Effect.provide(db.layer)
   )
@@ -301,17 +334,17 @@ const mondaySealed = Effect.fnUntraced(function* (
       1,
       wib(day, "17:05:00")
     ).pipe(Effect.provide(db.layer))
-  return db.layer
+  return db
 })
 
 // Monday's `key` part, read at `time` WIB.
 const partAt = <K extends keyof SummaryParts>(
   key: K,
   time: string,
-  layers: ReturnType<typeof memoryDbs>["layer"]
+  db: ReturnType<typeof memoryDbs>
 ) =>
   marketSummaryRead(wib(MONDAY, time)).pipe(
-    Effect.provide(layers),
+    Effect.provide(db.layer),
     Effect.map((summary) =>
       summary._tag === "Day" ? summary.parts[key] : undefined
     )
@@ -320,8 +353,8 @@ const partAt = <K extends keyof SummaryParts>(
 describe("Market Summary's Foreign flow", () => {
   it.effect("on a built day, sums the day's foreign rows", () =>
     Effect.gen(function* () {
-      const layers = yield* mondaySealed([FRIDAY, MONDAY])
-      assert.deepStrictEqual(yield* partAt("foreignFlow", "17:30:00", layers), {
+      const db = yield* mondaySealed([FRIDAY, MONDAY])
+      assert.deepStrictEqual(yield* partAt("foreignFlow", "17:30:00", db), {
         state: "ready",
         value: {
           buy: 11e9,
@@ -340,24 +373,58 @@ describe("Market Summary's Foreign flow", () => {
 
   it.effect("on a sealed day not built yet, is building", () =>
     Effect.gen(function* () {
-      const layers = yield* mondaySealed([FRIDAY])
-      assert.deepStrictEqual(yield* partAt("foreignFlow", "17:30:00", layers), {
+      const db = yield* mondaySealed([FRIDAY])
+      assert.deepStrictEqual(yield* partAt("foreignFlow", "17:30:00", db), {
         state: "building",
       })
     })
   )
 
   it.effect(
-    "on a day the reconcile passed at 18:00 WIB unbuilt, is unavailable",
+    "on a day the reconcile passed at 18:00 WIB unbuilt, is unavailable once its object says it is unbuildable",
     () =>
       Effect.gen(function* () {
-        const layers = yield* mondaySealed([FRIDAY])
-        assert.deepStrictEqual(
-          yield* partAt("foreignFlow", "18:00:00", layers),
-          {
-            state: "unavailable",
-          }
-        )
+        const db = yield* mondaySealed([FRIDAY])
+        assert.deepStrictEqual(yield* partAt("foreignFlow", "18:00:00", db), {
+          state: "unavailable",
+        })
+        // Once for both broker parts.
+        assert.deepStrictEqual(db.asked, [`${MONDAY} /unbuildable`])
+      })
+  )
+
+  it.effect(
+    "on a day the reconcile passed unbuilt that can still build, is building",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* mondaySealed([FRIDAY], false)
+        assert.deepStrictEqual(yield* partAt("foreignFlow", "18:30:00", db), {
+          state: "building",
+        })
+      })
+  )
+
+  it.effect(
+    "on a day the reconcile passed unbuilt whose object can't answer, is building",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* mondaySealed([FRIDAY], "fails")
+        assert.deepStrictEqual(yield* partAt("foreignFlow", "18:30:00", db), {
+          state: "building",
+        })
+      })
+  )
+
+  it.effect(
+    "asks the day's object only past the reconcile, while the day is unbuilt",
+    () =>
+      Effect.gen(function* () {
+        const unbuilt = yield* mondaySealed([FRIDAY])
+        yield* partAt("foreignFlow", "17:59:59", unbuilt)
+        assert.deepStrictEqual(unbuilt.asked, [])
+        const built = yield* mondaySealed([MONDAY])
+        yield* partAt("foreignFlow", "18:30:00", built)
+        assert.deepStrictEqual(built.asked, [])
       })
   )
 })
@@ -367,34 +434,31 @@ describe("Market Summary's Top brokers", () => {
     "on a built day, ranks the day's brokers over every code, D and F apart",
     () =>
       Effect.gen(function* () {
-        const layers = yield* mondaySealed([FRIDAY, MONDAY])
-        assert.deepStrictEqual(
-          yield* partAt("topBrokers", "17:30:00", layers),
-          {
-            state: "ready",
-            value: [
-              {
-                broker: BrokerCode.make("AK"),
-                buy: { domestic: 0, foreign: 10e9 },
-                sell: { domestic: 0, foreign: 5e9 },
-                net: { domestic: 0, foreign: 5e9 },
-              },
-              {
-                broker: BrokerCode.make("YP"),
-                buy: { domestic: 5e9, foreign: 1e9 },
-                sell: { domestic: 5e9, foreign: 2e9 },
-                net: { domestic: 0, foreign: -1e9 },
-              },
-            ],
-          }
-        )
+        const db = yield* mondaySealed([FRIDAY, MONDAY])
+        assert.deepStrictEqual(yield* partAt("topBrokers", "17:30:00", db), {
+          state: "ready",
+          value: [
+            {
+              broker: BrokerCode.make("AK"),
+              buy: { domestic: 0, foreign: 10e9 },
+              sell: { domestic: 0, foreign: 5e9 },
+              net: { domestic: 0, foreign: 5e9 },
+            },
+            {
+              broker: BrokerCode.make("YP"),
+              buy: { domestic: 5e9, foreign: 1e9 },
+              sell: { domestic: 5e9, foreign: 2e9 },
+              net: { domestic: 0, foreign: -1e9 },
+            },
+          ],
+        })
       })
   )
 
   it.effect("on a sealed day not built yet, is building", () =>
     Effect.gen(function* () {
-      const layers = yield* mondaySealed([FRIDAY])
-      assert.deepStrictEqual(yield* partAt("topBrokers", "17:30:00", layers), {
+      const db = yield* mondaySealed([FRIDAY])
+      assert.deepStrictEqual(yield* partAt("topBrokers", "17:30:00", db), {
         state: "building",
       })
     })
@@ -404,11 +468,10 @@ describe("Market Summary's Top brokers", () => {
     "on a day the reconcile passed at 18:00 WIB unbuilt, is unavailable",
     () =>
       Effect.gen(function* () {
-        const layers = yield* mondaySealed([FRIDAY])
-        assert.deepStrictEqual(
-          yield* partAt("topBrokers", "18:00:00", layers),
-          { state: "unavailable" }
-        )
+        const db = yield* mondaySealed([FRIDAY])
+        assert.deepStrictEqual(yield* partAt("topBrokers", "18:00:00", db), {
+          state: "unavailable",
+        })
       })
   )
 })
@@ -416,9 +479,9 @@ describe("Market Summary's Top brokers", () => {
 describe("Market Summary's next read", () => {
   // Monday's summary read at `time` WIB.
   const refreshAt = (time: string, built: ReadonlyArray<WibDate>) =>
-    Effect.flatMap(mondaySealed(built), (layers) =>
+    Effect.flatMap(mondaySealed(built), (db) =>
       marketSummaryRead(wib(MONDAY, time)).pipe(
-        Effect.provide(layers),
+        Effect.provide(db.layer),
         Effect.map((summary) => summary.refreshIn)
       )
     )

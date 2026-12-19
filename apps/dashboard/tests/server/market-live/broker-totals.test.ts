@@ -1231,3 +1231,65 @@ describe("a held trade", () => {
     >()
   })
 })
+
+// Market Summary asks a sealed day unbuilt past the reconcile whether it can
+// still build (spec apinrdw/kumora#1045, "Late data"): the object answers
+// from what the reconcile or its last build found, never a scan of its
+// trades.
+describe("whether a sealed day is unbuildable", () => {
+  it.effect(
+    "says so once the reconcile finds it unbuildable, and no longer once a batch makes it buildable",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const day = yield* sealedDay(db)
+        yield* at("17:30:00")
+        yield* day.brokerCodes("Ajaib", CODES.slice(0, 6), 7)
+        yield* day.alarm
+        // Not yet decided: the reconcile hasn't passed it.
+        assert.isFalse(yield* day.unbuildable)
+
+        yield* at("18:00:00")
+        assert.isFalse(yield* day.reconcile)
+        assert.isTrue(yield* day.unbuildable)
+
+        yield* at("18:30:00")
+        yield* day.brokerCodes("Stockbit", CODES.slice(6))
+        assert.isFalse(yield* day.unbuildable)
+        yield* day.alarm
+        assert.deepStrictEqual(yield* builds(db), [
+          ["2026-11-09T11:30:00.000Z", 0],
+        ])
+        assert.isFalse(yield* day.unbuildable)
+      })
+  )
+
+  it.effect(
+    "says so once a built day a later end pushed past 0.1% missing loses its figures, and no longer once it rebuilds",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const day = yield* sealedDay(db)
+        yield* at("17:30:00")
+        yield* day.brokerCodes("Ajaib", [...CODES, ...walkRows(8, [N])], N - 1)
+        yield* day.alarm
+        assert.isFalse(yield* day.unbuildable)
+
+        yield* at("18:00:00")
+        yield* day.brokerCodes("Stockbit", [], N + 1)
+        yield* at("18:05:00")
+        yield* day.alarm
+        assert.deepStrictEqual(yield* builds(db), [])
+        assert.isTrue(yield* day.unbuildable)
+
+        yield* at("18:30:00")
+        yield* day.brokerCodes("Ajaib", [[N, "AK F CC D", WALKED]])
+        yield* at("18:35:00")
+        yield* day.alarm
+        assert.deepStrictEqual(yield* builds(db), [
+          ["2026-11-09T11:35:00.000Z", 1],
+        ])
+        assert.isFalse(yield* day.unbuildable)
+      })
+  )
+})
