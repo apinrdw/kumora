@@ -272,14 +272,14 @@ export const largestOf = (bands: ReadonlyArray<BandSection>) =>
       )
   )
 
-// What a stock's bands say of its listed shares: the stakes they list, and
-// whom those cover, every ≥1% holder with an above-1% month read, else only
-// the above-5%. Then either the rest, which no holder they cover holds
-// (Under 1%, or not broken down below 5%), or, when their stakes sum past
-// 100% as a day's and a month's reports overlap, that, with no rest.
 // All of a stock's listed shares, % × 100.
 export const ALL_SHARES = 10_000
 
+// What a stock's bands say of its listed shares: the stakes they list, and
+// whom those cover, every ≥1% holder with an above-1% month read, else only
+// the above-5%. Then either what they leave, which no holder they cover holds
+// (Under 1%, or not broken down below 5%), or, when their stakes sum past
+// 100% as a day's and a month's reports overlap, that, with nothing left.
 export type Coverage = {
   readonly from: Band
   readonly heldHundredths: number
