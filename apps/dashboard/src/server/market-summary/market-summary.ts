@@ -2,12 +2,7 @@
 // the latest sealed trading day's parts, each in its own state, open to
 // every signed-in member through the access policy's `market-summary`
 // feature.
-import {
-  isTradingDay,
-  sealInstant,
-  wibDateAt,
-  type WibDate,
-} from "@workspace/relay"
+import { isTradingDay, wibDateAt, type WibDate } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import {
@@ -31,6 +26,7 @@ import {
 } from "@/server/broker-totals/db"
 import { RECONCILE_UTC_HOUR } from "@/server/broker-totals/schedule"
 import { readLatestDayClose } from "@/server/day-close/db"
+import { nextSealSettled } from "@/server/market-live/day-index"
 import { withMarketClock } from "@/server/market-live/market-clock"
 import { readSectorMap } from "@/server/sectors/map"
 
@@ -60,22 +56,6 @@ const brokerTotalsPart = Effect.fnUntraced(function* <A, E, R>(
   ) satisfies Part<A>
 })
 
-// Decision: the day strip reloads past day-index.ts's 17:01 WIB cache
-// (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
-const SEAL_SETTLED_MS = 60_000
-
-// The ms from `now` to the next 17:01 WIB, a minute past a seal, when the
-// seal has written its Day close.
-const nextSealSettled = Effect.fnUntraced(function* (
-  now: DateTime.Utc,
-  today: WibDate
-) {
-  const at = DateTime.toEpochMillis(now)
-  const settled =
-    DateTime.toEpochMillis(yield* sealInstant(today)) + SEAL_SETTLED_MS
-  return settled > at ? settled - at : settled + 86_400_000 - at
-})
-
 // Whether today's summary is still to come: today trades and has no Day
 // close yet.
 const pendingToday = (today: WibDate, shown: WibDate) =>
@@ -90,7 +70,11 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
   now: DateTime.Utc
 ) {
   const today = yield* wibDateAt(now)
-  const refreshIn = yield* nextSealSettled(now, today)
+  // Decision: the day strip reloads past day-index.ts's 17:01 WIB cache
+  // (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
+  const refreshIn =
+    DateTime.toEpochMillis(yield* nextSealSettled(now)) -
+    DateTime.toEpochMillis(now)
   const latest = yield* readLatestDayClose
   if (latest === undefined)
     return { _tag: "NoDayClose", refreshIn } satisfies MarketSummary

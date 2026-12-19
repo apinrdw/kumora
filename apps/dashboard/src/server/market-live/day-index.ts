@@ -14,10 +14,11 @@ import { DateTime, Effect } from "effect"
 
 import type { Sql } from "./day-store.ts"
 
-// The strip is cached in the browser until a minute after the next
-// 17:00 WIB, when the next day seals and its row lands; a retried row can
-// land later and shows on the next day's load.
-const stripExpiresAfter = Effect.fnUntraced(function* (now: DateTime.Utc) {
+// The next 17:01 WIB after `now`, a minute past a seal, once the seal has
+// written its day's row (and its Day close). The strip is cached in the
+// browser until then; a retried row can land later and shows on the next
+// day's load.
+export const nextSealSettled = Effect.fnUntraced(function* (now: DateTime.Utc) {
   const today = DateTime.add(yield* sealInstant(yield* wibDateAt(now)), {
     minutes: 1,
   })
@@ -57,7 +58,7 @@ export const makeDayIndex = (sql: Sql) =>
         "SELECT CASE WHEN cold_days.day IS NULL THEN days.row ELSE json_set(days.row, '$.cold', json('true')) END AS row FROM days LEFT JOIN cold_days USING (day) ORDER BY days.day DESC"
       )
       const now = yield* DateTime.now
-      const expires = yield* stripExpiresAfter(now)
+      const expires = yield* nextSealSettled(now)
       const body = `{"days":[${rows.map((row) => String(row.row)).join(",")}]}`
       return new Response(body, {
         headers: {
