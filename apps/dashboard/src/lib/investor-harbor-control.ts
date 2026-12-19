@@ -14,7 +14,7 @@ import {
 import type { MapOwner } from "./investor-harbor-owners"
 
 // The 5% band's threshold, % × 100.
-const FIVE_PERCENT = REPORT_THRESHOLD.daily * 100
+export const FIVE_PERCENT = REPORT_THRESHOLD.daily * 100
 // The holders at 5% or more the bar draws a segment each: about 20 can be.
 // Any after them share one, as the stock page's ownership bar's do.
 //

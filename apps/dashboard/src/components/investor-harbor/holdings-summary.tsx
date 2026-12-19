@@ -74,7 +74,7 @@ function Figures({
   return (
     <>
       <Figure term="Value held" figure={value} note={at} />
-      <Figure term="Stocks" figure={stocks} note={`${above} at 5% and above`} />
+      <Figure term="Stocks" figure={stocks} note={`${above} at 5% or more`} />
       {largest !== undefined && (
         <Figure
           term="Largest stake"
