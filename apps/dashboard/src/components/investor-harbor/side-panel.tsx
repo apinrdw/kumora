@@ -41,8 +41,10 @@ import { isOneWord } from "@/domain/holdings"
 import { isTyped } from "@/components/search-key"
 import type { InvestorHarborOffList } from "@/server/holdings/investor-harbor-schema"
 
+import { HoldingsSummary } from "./holdings-summary"
 import { HolderMoves } from "./holder-moves"
-import { Band, BandTiles, periodLabel } from "./ladder"
+import { HolderRows } from "./holder-rows"
+import { BandTiles, periodLabel } from "./ladder"
 import { NodeDetailsView } from "./node-details"
 import { Owners } from "./owners"
 import { usePanelPointing, usePoints } from "./pointing"
@@ -198,7 +200,7 @@ function Heading({
   )
 }
 
-// The Holders slot: a stock's holders or a holder's stocks by band, or the
+// The Holders slot: a stock's holders or a holder's stocks ranked, or the
 // holders through a custodian, or what the focus lacks.
 function Holders({
   focus,
@@ -213,15 +215,7 @@ function Holders({
 }) {
   if (Effect.runSync(isEmpty(focus))) return <Nothing focus={focus} day={day} />
   if (focus.kind === "custodian") return <Book book={focus.book} />
-  return focus.bands.map((band) => (
-    <Band
-      key={band.band}
-      band={band}
-      focus={focus.kind}
-      nodes={nodes}
-      onSelect={onSelect}
-    />
-  ))
+  return <HolderRows focus={focus} nodes={nodes} onSelect={onSelect} />
 }
 
 type PanelProps = {
@@ -431,9 +425,11 @@ function OneLine({
   )
 }
 
-// The lead slot: a stock's or holder's figures, above its holders.
+// The lead slot: a stock's figures, or a holder's or custodian's Holdings
+// summary, above its holders.
 function Lead({ focus, day }: { focus: FocusView; day: WibDate | undefined }) {
-  if (focus.kind === "custodian" || Effect.runSync(isEmpty(focus))) return null
+  if (Effect.runSync(isEmpty(focus))) return null
+  if (focus.kind !== "stock") return <HoldingsSummary focus={focus} day={day} />
   return <Figures focus={focus} day={day} />
 }
 
@@ -445,7 +441,7 @@ const isOwned = ({ owners, ownerNotes, reported, reportedCut }: FocusView) =>
   reported.length > 0 ||
   reportedCut
 
-type Nodes = ComponentProps<typeof Band>["nodes"]
+type Nodes = ComponentProps<typeof HolderRows>["nodes"]
 
 // The Ultimate beneficial owners slot: a stock's, with the other stocks
 // they hold, or the stocks whose register report names a holder.
