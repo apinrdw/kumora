@@ -23,6 +23,7 @@ import {
   BAND_TITLE,
   type MapGraph,
   mapDrawn,
+  periodLabel,
   type Refocus,
 } from "@/lib/investor-harbor-graph"
 import { plain } from "@/lib/format"
@@ -31,7 +32,6 @@ import {
   type FocusMatch,
   pickOf,
 } from "@/lib/investor-harbor-search"
-import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 import { FocusPicker } from "./focus-picker"
 import { InvestorHarborGraph } from "./investor-harbor-graph"
@@ -80,22 +80,6 @@ const focusKey = (focus: FocusView) =>
       ].join(" of ")
     )
   )
-
-// The bands' dates: the 5% band's trading day and the 1% band's month.
-const datesLine = Effect.fnUntraced(function* (
-  day: WibDate | undefined,
-  month: WibDate | undefined
-) {
-  const parts = [
-    day === undefined
-      ? "No above-5% report parsed"
-      : `5% band as of ${yield* dayDateLabel(day)}`,
-    month === undefined
-      ? "no above-1% report on or before it"
-      : `1% band from ${yield* monthLabel(month)}'s report`,
-  ]
-  return parts.join(" · ")
-})
 
 export function InvestorHarborPage(props: InvestorHarborPageProps) {
   const [pointing] = useState(() => Effect.runSync(makePointing))
@@ -272,28 +256,18 @@ function Page({
   )
 }
 
-// The page's title, what the search lists and the bands' dates, with no map.
+// The page's title and, as the bar has them, the as-of strip and what the
+// search lists, with no map.
 function PageHeader({
   map,
   list,
 }: Pick<InvestorHarborPageProps, "map" | "list">) {
   return (
-    <header className="flex min-w-72 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <div className="flex flex-col gap-0.5">
-        <div className="flex flex-wrap items-baseline gap-x-3">
-          <h1 className="text-[22px] font-semibold tracking-tight">
-            Investor Harbor
-          </h1>
-          {list._tag === "Ready" && (
-            <p className="num text-[13px] text-muted-foreground">
-              {Effect.runSync(listedLine(list.list))}
-            </p>
-          )}
-        </div>
-        <p className="text-[13px] text-muted-foreground">
-          {Effect.runSync(datesLine(map.day, map.month))}
-        </p>
-      </div>
+    <header className="flex min-w-72 flex-1 flex-col gap-1.5">
+      <h1 className="text-[22px] font-semibold tracking-tight">
+        Investor Harbor
+      </h1>
+      <AsOf map={map} kind={map.focus?.kind} list={list} />
     </header>
   )
 }
@@ -324,7 +298,7 @@ function FocusBar({
             {Effect.runSync(kindLabel(focus))}
           </span>
         </div>
-        <AsOf map={map} focus={focus} list={list} />
+        <AsOf map={map} kind={focus.kind} list={list} />
       </div>
       {/* On a phone the stock page's link stays on the search's row, named
           shorter there to leave the search its placeholder. */}
@@ -362,22 +336,24 @@ const periodChip = Effect.fnUntraced(function* (
       ? band === "5%"
         ? "no above-5% report parsed"
         : "no above-1% report on or before it"
-      : yield* band === "5%" ? dayDateLabel(date) : monthLabel(date)
+      : yield* periodLabel(band, date)
   return `${BAND_TITLE[band]} · ${period}`
 })
 
 // The as-of strip: each band's period as a chip, a custodian's 5% band's
 // alone, as its book has no 1% band; and how many holders and stocks the
-// search lists.
+// search lists. With no focus, the bands are of holders.
 // Decision: Investor Harbor shows only the latest trading day
 // (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
 function AsOf({
   map,
-  focus,
+  kind = "stock",
   list,
-}: Pick<InvestorHarborPageProps, "map" | "list"> & { focus: FocusView }) {
+}: Pick<InvestorHarborPageProps, "map" | "list"> & {
+  kind: FocusView["kind"] | undefined
+}) {
   const bands: ReadonlyArray<readonly [Band, WibDate | undefined]> =
-    focus.kind === "custodian"
+    kind === "custodian"
       ? [["5%", map.day]]
       : [
           ["5%", map.day],
@@ -391,7 +367,7 @@ function AsOf({
             key={band}
             className="bg-surface text-secondary-text flex h-6 items-center gap-1.5 rounded-full border border-border px-2.5 text-[12px]"
           >
-            <Swatch dot={BAND_SWATCH[focus.kind][band]} className="size-3" />
+            <Swatch dot={BAND_SWATCH[kind][band]} className="size-3" />
             {Effect.runSync(periodChip(band, date))}
           </li>
         ))}

@@ -110,6 +110,21 @@ describe("Investor Harbor's header", () => {
     expect(header.asOf).toEqual(["5% and above · 17 Dec 2026"])
     expect(header.tools).toEqual(["search"])
   })
+
+  test("with no map, heads the page with the same as-of strip", async () => {
+    const { day, month } = viewOf("bbca")
+    const header = await headerOf({ day, month, focus: undefined })
+    expect(header.title).toBe("Investor Harbor")
+    expect(header.asOf).toEqual([
+      "5% and above · 17 Dec 2026",
+      "1% to 5% · Nov 2026",
+    ])
+    const none = await headerOf({ day, month: undefined, focus: undefined })
+    expect(none.asOf).toEqual([
+      "5% and above · 17 Dec 2026",
+      "1% to 5% · no above-1% report on or before it",
+    ])
+  })
 })
 
 describe("Investor Harbor's header search", () => {
