@@ -28,6 +28,8 @@ interface GridRow {
   readonly name: string
   // Listed in the selected month.
   readonly listed: boolean
+  // Listed only after the selected month.
+  readonly later: boolean
 }
 
 // `selected` is the panel's month's data date. Rows listed in it come
@@ -63,8 +65,15 @@ export const everyMonth = Effect.fnUntraced(function* (
   const newest = new Map<HolderId, Above1Holder>()
   for (const { listed } of moves)
     for (const { holder, now } of listed) newest.set(holder, now)
-  const current =
-    cells[months.findIndex(({ dataDate }) => dataDate === selected)]
+  const at = months.findIndex(({ dataDate }) => dataDate === selected)
+  const current = cells[at]
+  // Listed in no month up to the selected one: a scan, not a set of every
+  // holder, which the server render's heap can't spare.
+  const later = (holder: HolderId) => {
+    for (let month = 0; month <= at; month++)
+      if (cells[month]?.has(holder)) return false
+    return true
+  }
   const shown = new Map(
     moves
       .find(({ period }) => period === selected)
@@ -80,6 +89,7 @@ export const everyMonth = Effect.fnUntraced(function* (
           holder,
           name: (yield* largestRow(now)).name,
           listed: current?.has(holder) ?? false,
+          later: later(holder),
         } satisfies GridRow,
         hundredths: now.percentageHundredths,
       }

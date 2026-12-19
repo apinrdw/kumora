@@ -34,7 +34,6 @@ import {
 } from "@/components/stocks/holder-cells"
 import { NoMonth, PanelHead } from "@/components/stocks/panel-head"
 import { everyMonth } from "@/lib/every-month"
-import type { HolderId } from "@/lib/holder-identity"
 import { count, lotsOfShares } from "@/lib/format"
 import { atOrBefore } from "@/lib/holdings-month"
 import {
@@ -175,12 +174,6 @@ function ChangeChip({ line }: { line: HolderLine }) {
   )
 }
 
-// A table row: a holder of the month, the month before or an earlier one,
-// or one listed only in a later month.
-type Row =
-  | { readonly line: HolderLine }
-  | { readonly later: { readonly holder: HolderId; readonly name: string } }
-
 const STICKY =
   "sticky left-0 z-1 min-w-56 max-w-72 bg-surface [overflow-wrap:anywhere]"
 
@@ -202,13 +195,13 @@ function HoldersTable({
     })
   const { comparison, dataDate } = holders
   const grid = Effect.runSync(everyMonth(months, dataDate))
-  const lines = [...holders.listed, ...holders.offList, ...holders.history]
-  const inTable = new Set(lines.map(({ holder }) => holder))
-  const rows: ReadonlyArray<Row> = [
-    ...lines.map((line) => ({ line })),
-    ...grid.rows
-      .filter(({ holder }) => !inTable.has(holder))
-      .map(({ holder, name }) => ({ later: { holder, name } })),
+  // The month's holders, the month before's and earlier ones, then those
+  // listed only later.
+  const rows = [
+    ...holders.listed,
+    ...holders.offList,
+    ...holders.history,
+    ...grid.rows.filter(({ later }) => later),
   ]
   // The shown month's column in view, as the newest sits past the right edge.
   const scroller = useRef<HTMLDivElement>(null)
@@ -266,7 +259,7 @@ function HoldersTable({
             )}
           >
             {(row) => {
-              const holder = "line" in row ? row.line.holder : row.later.holder
+              const { holder } = row
               const cells = Effect.runSync(grid.cellsOf(holder))
               const monthCells = (
                 <MonthCells
@@ -276,10 +269,10 @@ function HoldersTable({
                   largest={grid.largest}
                 />
               )
-              return "line" in row ? (
+              return "change" in row ? (
                 <HolderRow
                   key={holder}
-                  line={row.line}
+                  line={row}
                   open={open.has(holder)}
                   onToggle={() => toggle(holder)}
                   months={monthCells}
@@ -287,7 +280,7 @@ function HoldersTable({
               ) : (
                 <LaterRow
                   key={holder}
-                  name={row.later.name}
+                  name={row.name}
                   first={months[cells.findIndex((cell) => cell !== undefined)]}
                   months={monthCells}
                 />

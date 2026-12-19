@@ -133,20 +133,17 @@ describe("the Major holders table's month columns", () => {
     expect(marks).toContainEqual(["•", "New, back after a month not listed"])
     expect(marks.filter(([text]) => text === "•")).toHaveLength(1)
   })
-  test("renders every row once hydrated, of many months", async () => {
+  test("renders every row once hydrated, past the server's 60 of 100 months", async () => {
+    // 100 months, the newest 61 each with a holder no other month has.
     const months = Array.from({ length: 100 }, (_, at) =>
-      month(new Date(Date.UTC(2020, at, 28)).toISOString().slice(0, 10), [
-        holder(`A${at}`, [row(`ALPHA ${at}`, 300, 300)]),
-        holder(`B${at}`, [row(`BETA ${at}`, 200, 200)]),
-      ])
+      month(
+        new Date(Date.UTC(2020, at, 28)).toISOString().slice(0, 10),
+        at < 39 ? [] : [holder(`A${at}`, [row(`ALPHA ${at}`, 300, 300)])]
+      )
     )
     await render("2028-04", months)
-    expect(
-      rows()
-        .slice(0, 2)
-        .map(([name]) => name)
-    ).toEqual(["ALPHA 99", "BETA 99"])
-    expect(rows()).toHaveLength(200)
+    expect(rows()[0]?.[0]).toBe("ALPHA 99")
+    expect(rows()).toHaveLength(61)
   })
   test("shades every cell the lightest when every holder holds 0%", async () => {
     await render("2026-10", [
