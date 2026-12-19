@@ -1,7 +1,14 @@
 // Market Summary (spec apinrdw/kumora#1045): the latest sealed trading day,
 // summed up part by part. Each part is one pure function of the day's Day
 // close (and, for the parts that read them, its broker totals).
-import { WibDate, isTradingDay, type StockCode } from "@workspace/relay"
+import {
+  UNCLASSIFIED,
+  WibDate,
+  isTradingDay,
+  type Sector,
+  type SectorName,
+  type StockCode,
+} from "@workspace/relay"
 import { Effect } from "effect"
 
 /**
@@ -47,6 +54,64 @@ export const breadthOf = (closes: ReadonlyArray<DayClose>) =>
     }
     return { up, down, unchanged } satisfies BreadthCounts
   })
+
+/**
+ * One sector's Sector change on the day: its codes' change % weighted by
+ * each one's day value (none when no code with a previous close traded),
+ * their total value, and their Breadth. Not IDX's sector index.
+ */
+interface SectorChange {
+  readonly sector: SectorName
+  readonly change?: number
+  readonly value: number
+  readonly breadth: BreadthCounts
+}
+
+/**
+ * Each sector with a code in `closes`, by `sectorOf`: highest Sector change
+ * first, sectors with none after them, and Unclassified, the codes with no
+ * sector, last.
+ */
+export const sectorsOf = Effect.fnUntraced(function* (
+  closes: ReadonlyArray<DayClose>,
+  sectorOf: (code: StockCode) => Sector | undefined
+) {
+  const groups = new Map<SectorName, Array<DayClose>>()
+  for (const close of closes) {
+    const sector = sectorOf(close.code) ?? UNCLASSIFIED
+    const group = groups.get(sector)
+    if (group === undefined) groups.set(sector, [close])
+    else group.push(close)
+  }
+  const sectors: Array<SectorChange> = []
+  for (const [sector, group] of groups) {
+    let value = 0
+    let weighted = 0
+    let weight = 0
+    for (const close of group) {
+      value += close.value
+      const { previousClose } = close
+      if (previousClose === undefined || previousClose === 0) continue
+      weighted +=
+        ((close.last - previousClose) / previousClose) * 100 * close.value
+      weight += close.value
+    }
+    sectors.push({
+      sector,
+      ...(weight === 0 ? {} : { change: weighted / weight }),
+      value,
+      breadth: yield* breadthOf(group),
+    })
+  }
+  const rank = ({ sector, change }: SectorChange) =>
+    sector === UNCLASSIFIED ? 2 : change === undefined ? 1 : 0
+  return sectors.sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      (b.change ?? 0) - (a.change ?? 0) ||
+      a.sector.localeCompare(b.sector)
+  )
+})
 
 /** IHSG's close, and its change from the trading day before when known. */
 export interface IhsgClose {

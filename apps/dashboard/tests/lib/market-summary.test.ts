@@ -1,8 +1,13 @@
 import { describe, expect, it } from "@effect/vitest"
-import { StockCode, WibDate } from "@workspace/relay"
+import { StockCode, WibDate, type Sector } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { breadthOf, ihsgOf, type DayClose } from "@/lib/market-summary"
+import {
+  breadthOf,
+  ihsgOf,
+  sectorsOf,
+  type DayClose,
+} from "@/lib/market-summary"
 
 // A Monday; the trading day before is Friday 2026-11-06.
 const DAY = WibDate.make("2026-11-09")
@@ -95,5 +100,128 @@ describe("Market Summary's IHSG", () => {
         yield* ihsgOf(DAY, undefined, { day: FRIDAY, ihsgClose: 7_000 })
       ).toBeUndefined()
     })
+  )
+})
+
+// A code's Day close at `last` against `previousClose`, with its day value.
+const traded = (
+  code: string,
+  last: number,
+  previousClose: number | undefined,
+  value: number
+): DayClose => ({
+  ...close(code, last, previousClose, value === 0 ? 0 : 10),
+  value,
+  regularValue: value,
+})
+
+const SECTORS = {
+  BBCA: "Financials",
+  BBRI: "Financials",
+  ADRO: "Energy",
+  MEDC: "Energy",
+  KLBF: "Healthcare",
+} as const
+
+const sectorOf = (code: StockCode) =>
+  (SECTORS as Record<string, Sector | undefined>)[code]
+
+describe("Market Summary's Sector change", () => {
+  it.effect(
+    "weights each sector's codes' change by their day value, with its total value and Breadth",
+    () =>
+      Effect.gen(function* () {
+        const sectors = yield* sectorsOf(
+          [
+            // +1.25% on Rp3 B and -2.5% on Rp1 B: +0.3125%.
+            traded("BBCA", 8_100, 8_000, 3e9),
+            traded("BBRI", 3_900, 4_000, 1e9),
+            // +5% and unchanged, on equal value: +2.5%.
+            traded("ADRO", 2_100, 2_000, 5e8),
+            traded("MEDC", 1_000, 1_000, 5e8),
+          ],
+          sectorOf
+        )
+        expect(sectors).toEqual([
+          {
+            sector: "Energy",
+            change: 2.5,
+            value: 1e9,
+            breadth: { up: 1, down: 0, unchanged: 1 },
+          },
+          {
+            sector: "Financials",
+            change: 0.3125,
+            value: 4e9,
+            breadth: { up: 1, down: 1, unchanged: 0 },
+          },
+        ])
+      })
+  )
+
+  it.effect(
+    "puts codes with no sector under Unclassified, last whatever its change",
+    () =>
+      Effect.gen(function* () {
+        const sectors = yield* sectorsOf(
+          [
+            traded("GOTO", 55, 50, 2e9),
+            traded("BBRI", 3_900, 4_000, 1e9),
+            traded("NEWS", 200, 160, 1e9),
+          ],
+          sectorOf
+        )
+        expect(sectors).toEqual([
+          {
+            sector: "Financials",
+            change: -2.5,
+            value: 1e9,
+            breadth: { up: 0, down: 1, unchanged: 0 },
+          },
+          {
+            sector: "Unclassified",
+            // +10% on Rp2 B and +25% on Rp1 B.
+            change: 15,
+            value: 3e9,
+            breadth: { up: 2, down: 0, unchanged: 0 },
+          },
+        ])
+      })
+  )
+
+  it.effect(
+    "leaves a code with no previous close out of the change and Breadth but in the value, and a sector with no change after the rest",
+    () =>
+      Effect.gen(function* () {
+        const sectors = yield* sectorsOf(
+          [
+            // A new listing: no previous close.
+            traded("KLBF", 1_500, undefined, 2e9),
+            traded("BBCA", 8_100, 8_000, 1e9),
+            traded("BBRI", 4_400, undefined, 3e9),
+            // Listed, no trade: no value, so no weight.
+            traded("ADRO", 2_000, 2_000, 0),
+          ],
+          sectorOf
+        )
+        expect(sectors).toEqual([
+          {
+            sector: "Financials",
+            change: 1.25,
+            value: 4e9,
+            breadth: { up: 1, down: 0, unchanged: 0 },
+          },
+          {
+            sector: "Energy",
+            value: 0,
+            breadth: { up: 0, down: 0, unchanged: 0 },
+          },
+          {
+            sector: "Healthcare",
+            value: 2e9,
+            breadth: { up: 0, down: 0, unchanged: 0 },
+          },
+        ])
+      })
   )
 })
