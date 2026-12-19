@@ -4,7 +4,6 @@ import { Effect } from "effect"
 
 import {
   BrokerPair,
-  DEFAULT_SUMMARY_SORT,
   nextSummarySort,
   type SummaryRow,
   sortSummary,
@@ -42,16 +41,20 @@ const brokers = (rows: ReadonlyArray<SummaryRow>) =>
 
 describe("sortSummary", () => {
   it.effect(
-    "sorts by default net buyers largest first, then net sellers most negative first",
+    "sorts with no column picked net buyers largest first, then net sellers most negative first",
     () =>
       Effect.gen(function* () {
-        expect(DEFAULT_SUMMARY_SORT).toEqual({ column: "net", dir: "desc" })
-        const sorted = yield* sortSummary(
-          [...ROWS].reverse(),
-          DEFAULT_SUMMARY_SORT
-        )
+        const sorted = yield* sortSummary([...ROWS].reverse(), undefined)
         expect(brokers(sorted)).toEqual(["AK", "BK", "CC", "YP"])
       })
+  )
+
+  it.effect("sorts by Net picked strictly highest first", () =>
+    Effect.gen(function* () {
+      expect(
+        brokers(yield* sortSummary(ROWS, { column: "net", dir: "desc" }))
+      ).toEqual(["AK", "YP", "CC", "BK"])
+    })
   )
 
   it.effect("sorts by a column either way", () =>
@@ -114,24 +117,25 @@ describe("sortSummary", () => {
 })
 
 describe("nextSummarySort", () => {
-  it.effect("flips the direction on the same header", () =>
-    Effect.gen(function* () {
-      const asc = yield* nextSummarySort(DEFAULT_SUMMARY_SORT, "net")
-      expect(asc).toEqual({ column: "net", dir: "asc" })
-      expect(yield* nextSummarySort(asc, "net")).toEqual({
-        column: "net",
-        dir: "desc",
+  it.effect(
+    "starts Net highest first from the default order, then flips it on the same header",
+    () =>
+      Effect.gen(function* () {
+        const desc = yield* nextSummarySort(undefined, "net")
+        expect(desc).toEqual({ column: "net", dir: "desc" })
+        const asc = yield* nextSummarySort(desc, "net")
+        expect(asc).toEqual({ column: "net", dir: "asc" })
+        expect(yield* nextSummarySort(asc, "net")).toEqual(desc)
       })
-    })
   )
 
   it.effect("starts a figure highest first and Broker from A", () =>
     Effect.gen(function* () {
-      expect(yield* nextSummarySort(DEFAULT_SUMMARY_SORT, "sellLots")).toEqual({
+      expect(yield* nextSummarySort(undefined, "sellLots")).toEqual({
         column: "sellLots",
         dir: "desc",
       })
-      expect(yield* nextSummarySort(DEFAULT_SUMMARY_SORT, "broker")).toEqual({
+      expect(yield* nextSummarySort(undefined, "broker")).toEqual({
         column: "broker",
         dir: "asc",
       })

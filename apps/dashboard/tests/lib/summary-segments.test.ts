@@ -31,7 +31,8 @@ const lineAt = (key: string): Line => {
   return { key: BrokerPair.make(key), broker, investorType }
 }
 
-const BY_DEFAULT: SummarySort = { column: "net", dir: "desc" }
+// No column picked: the default order.
+const BY_DEFAULT: SummarySort | undefined = undefined
 
 // The unpinned rows' keys under `segment`, each with its net read, or
 // undefined for a broker that didn't trade there.
@@ -40,7 +41,7 @@ const restOf = (
   range: ReadonlyArray<SummaryRow>,
   segment: Segment,
   lines: ReadonlyArray<Line> = [],
-  sort: SummarySort = BY_DEFAULT
+  sort: SummarySort | undefined = BY_DEFAULT
 ) =>
   Effect.map(pinSummary({ rows: read, range }, lines, sort, segment), (table) =>
     table.rest.map((each) => [each.line.key, each.row?.net])

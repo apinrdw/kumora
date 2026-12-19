@@ -2560,17 +2560,23 @@ test.describe.serial("the Broker inventory tab", () => {
       expect(all.slice(0, sellers.length)).toStrictEqual(sellers)
       return all.slice(sellers.length)
     }
-    await expect(header("Net lots")).toHaveAttribute("aria-sort", "descending")
+    // The default order, buyers then sellers, marks no header sorted.
+    await expect(header("Net lots")).toHaveAttribute("aria-sort", "none")
     await expect(header("Broker")).toHaveAttribute("aria-sort", "none")
     await expect.poll(async () => (await order())[0]).toBe("YP")
+    // Net picked runs highest first, then flips.
     await expect(async () => {
       await header("Net lots").getByRole("button").click()
       await expect(header("Net lots")).toHaveAttribute(
         "aria-sort",
-        "ascending",
+        "descending",
         { timeout: 1000 }
       )
     }).toPass()
+    await expect(page).toHaveURL(/[?&]sort=net(?:&|$)/)
+    await expect.poll(async () => (await order())[0]).toBe("YP")
+    await header("Net lots").getByRole("button").click()
+    await expect(header("Net lots")).toHaveAttribute("aria-sort", "ascending")
     await expect.poll(async () => (await order())[0]).toBe("NI")
     await header("Broker").getByRole("button").click()
     await expect(header("Broker")).toHaveAttribute("aria-sort", "ascending")

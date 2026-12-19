@@ -539,46 +539,58 @@ describe("the drag selection in the URL", () => {
 })
 
 describe("the Broker summary's sort in the URL", () => {
-  it.effect("keeps a column and direction, at their defaults left out", () =>
-    Effect.gen(function* () {
-      const sortOf = (raw: Record<string, unknown>) =>
-        Effect.flatMap(parseStockSearch(raw), (search) => summarySortOf(search))
-      expect(yield* sortOf({})).toEqual({ column: "net", dir: "desc" })
-      expect(yield* sortOf({ sort: "broker" })).toEqual({
-        column: "broker",
-        dir: "asc",
+  it.effect(
+    "keeps a column and direction, the column's first direction left out, and no column for the default order",
+    () =>
+      Effect.gen(function* () {
+        const sortOf = (raw: Record<string, unknown>) =>
+          Effect.flatMap(parseStockSearch(raw), (search) =>
+            summarySortOf(search)
+          )
+        expect(yield* sortOf({})).toBeUndefined()
+        expect(yield* sortOf({ sort: "net" })).toEqual({
+          column: "net",
+          dir: "desc",
+        })
+        expect(yield* sortOf({ sort: "broker" })).toEqual({
+          column: "broker",
+          dir: "asc",
+        })
+        expect(yield* sortOf({ sort: "avgSell", sortDir: "asc" })).toEqual({
+          column: "avgSell",
+          dir: "asc",
+        })
+        // A link from before Net could be picked: a direction alone is Net's.
+        expect(yield* sortOf({ sortDir: "asc" })).toEqual({
+          column: "net",
+          dir: "asc",
+        })
+        // A column or direction that doesn't parse is dropped.
+        for (const raw of [{ sort: "Net" }, { sort: "x" }, { sortDir: "up" }])
+          expect(yield* sortOf(raw)).toBeUndefined()
+        expect(stringifySearch(yield* summarySortSearch(undefined))).toBe("")
+        for (const [sort, url] of [
+          [{ column: "net", dir: "desc" }, "?sort=net"],
+          [{ column: "net", dir: "asc" }, "?sort=net&sortDir=asc"],
+          [{ column: "broker", dir: "asc" }, "?sort=broker"],
+          [{ column: "broker", dir: "desc" }, "?sort=broker&sortDir=desc"],
+          [{ column: "freq", dir: "desc" }, "?sort=freq"],
+        ] as const)
+          expect(stringifySearch(yield* summarySortSearch(sort))).toBe(url)
+        expect(
+          stringifySearch(
+            yield* parseStockSearch({ sort: "net", sortDir: "desc" })
+          )
+        ).toBe("?sort=net")
+        expect(
+          stringifySearch(yield* parseStockSearch({ sortDir: "asc" }))
+        ).toBe("?sort=net&sortDir=asc")
+        expect(
+          stringifySearch(
+            yield* parseStockSearch({ sort: "broker", sortDir: "asc" })
+          )
+        ).toBe("?sort=broker")
       })
-      expect(yield* sortOf({ sort: "avgSell", sortDir: "asc" })).toEqual({
-        column: "avgSell",
-        dir: "asc",
-      })
-      expect(yield* sortOf({ sortDir: "asc" })).toEqual({
-        column: "net",
-        dir: "asc",
-      })
-      // A column or direction that doesn't parse is dropped.
-      for (const raw of [{ sort: "Net" }, { sort: "x" }, { sortDir: "up" }])
-        expect(yield* sortOf(raw)).toEqual({ column: "net", dir: "desc" })
-      // Each at its default stays out of the URL.
-      for (const [sort, url] of [
-        [{ column: "net", dir: "desc" }, ""],
-        [{ column: "net", dir: "asc" }, "?sortDir=asc"],
-        [{ column: "broker", dir: "asc" }, "?sort=broker"],
-        [{ column: "broker", dir: "desc" }, "?sort=broker&sortDir=desc"],
-        [{ column: "freq", dir: "desc" }, "?sort=freq"],
-      ] as const)
-        expect(stringifySearch(yield* summarySortSearch(sort))).toBe(url)
-      expect(
-        stringifySearch(
-          yield* parseStockSearch({ sort: "net", sortDir: "desc" })
-        )
-      ).toBe("")
-      expect(
-        stringifySearch(
-          yield* parseStockSearch({ sort: "broker", sortDir: "asc" })
-        )
-      ).toBe("?sort=broker")
-    })
   )
 })
 

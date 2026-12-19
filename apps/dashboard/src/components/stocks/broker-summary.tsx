@@ -126,10 +126,10 @@ function SortHeader({
   column: SummaryColumn
   wide: boolean
   label: string
-  sort: SummarySort
+  sort: SummarySort | undefined
   onSort: (sort: SummarySort) => void
 }) {
-  const dir = sort.column === column ? sort.dir : undefined
+  const dir = sort?.column === column ? sort.dir : undefined
   return (
     <th
       scope="col"
@@ -438,8 +438,8 @@ export function BrokerSummary({
   onPlot: (line: Line) => void
   // The pointer on a row, or off it: the chart draws its Avg lines.
   onFocus: (key: LineKey | undefined) => void
-  // From the URL.
-  sort: SummarySort
+  // From the URL; none for the default order, which no header marks.
+  sort: SummarySort | undefined
   onSort: (sort: SummarySort) => void
   // Beside the heading: the day the rows read, when not the range.
   period?: ReactNode

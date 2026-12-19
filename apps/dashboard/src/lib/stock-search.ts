@@ -22,7 +22,6 @@ import {
   DEFAULT_RANGE,
   DEFAULT_SCALE,
   type InventoryWindow,
-  DEFAULT_SUMMARY_SORT,
   FIRST_DIR,
   isGroup,
   type Lens,
@@ -66,13 +65,6 @@ const InvestorParam = Schema.Literals(["foreign", "domestic"])
 // Shared; absent for Own range.
 const ScaleParam = Schema.Literals(["shared"])
 
-// The Broker summary's sort column; absent for net.
-const SortParam = Schema.Literals(
-  SummaryColumn.literals.filter(
-    (column) => column !== DEFAULT_SUMMARY_SORT.column
-  )
-)
-
 const decodeGroup = Schema.decodeUnknownOption(ChipGroup)
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
 const decodePair = Schema.decodeUnknownOption(BrokerPair)
@@ -111,9 +103,9 @@ export interface StockSearch {
   // hover day is never in the URL.
   readonly selFrom?: WibDate | undefined
   readonly selTo?: WibDate | undefined
-  // The Broker summary's sort column, and its direction, absent for the
-  // column's first.
-  readonly sort?: typeof SortParam.Type | undefined
+  // The Broker summary's sort column, absent for the default order, and its
+  // direction, absent for the column's first.
+  readonly sort?: SummaryColumn | undefined
   readonly sortDir?: SortDir | undefined
 }
 
@@ -219,21 +211,21 @@ export const parseStockSearch = (
     }
   })
 
-// A raw sort and direction as the sort they name, either that doesn't
-// parse at its default.
+// A raw sort and direction as the sort they name: no column for the default
+// order, a direction that doesn't parse at the column's first. A direction
+// alone, from a link made before Net could be picked, is Net's.
 const parseSummarySort = (raw: Record<string, unknown>) =>
-  Effect.sync((): SummarySort => {
+  Effect.sync((): SummarySort | undefined => {
+    const dir = Option.getOrUndefined(
+      Schema.decodeUnknownOption(SortDir)(raw.sortDir)
+    )
     const column = Option.getOrElse(
       Schema.decodeUnknownOption(SummaryColumn)(raw.sort),
-      () => DEFAULT_SUMMARY_SORT.column
+      () => (dir === undefined ? undefined : ("net" as const))
     )
-    return {
-      column,
-      dir: Option.getOrElse(
-        Schema.decodeUnknownOption(SortDir)(raw.sortDir),
-        () => FIRST_DIR[column]
-      ),
-    }
+    return column === undefined
+      ? undefined
+      : { column, dir: dir ?? FIRST_DIR[column] }
   })
 
 // The Holdings panels' params that parse, the others `undefined`.
@@ -375,19 +367,22 @@ export const scaleSearch = (scale: Scale) =>
     scale: scale === DEFAULT_SCALE ? undefined : scale,
   })
 
-// The Broker summary's sort.
+// The Broker summary's sort, or none for the default order.
 export const summarySortOf = (search: StockSearch) =>
-  Effect.succeed<SummarySort>({
-    column: search.sort ?? DEFAULT_SUMMARY_SORT.column,
-    dir:
-      search.sortDir ?? FIRST_DIR[search.sort ?? DEFAULT_SUMMARY_SORT.column],
-  })
+  Effect.succeed<SummarySort | undefined>(
+    search.sort === undefined
+      ? undefined
+      : { column: search.sort, dir: search.sortDir ?? FIRST_DIR[search.sort] }
+  )
 
 // The search params that name `sort`.
-export const summarySortSearch = ({ column, dir }: SummarySort) =>
+export const summarySortSearch = (sort: SummarySort | undefined) =>
   Effect.succeed<StockSearch>({
-    sort: column === DEFAULT_SUMMARY_SORT.column ? undefined : column,
-    sortDir: dir === FIRST_DIR[column] ? undefined : dir,
+    sort: sort?.column,
+    sortDir:
+      sort === undefined || sort.dir === FIRST_DIR[sort.column]
+        ? undefined
+        : sort.dir,
   })
 
 // The chips the tab plots, in order.

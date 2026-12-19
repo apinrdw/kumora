@@ -411,7 +411,8 @@ export const summaryRead = Effect.fnUntraced(function* (
 })
 
 // The Broker summary's sort (spec apinrdw/kumora#925): a column and its
-// direction, net highest first by default.
+// direction. With none picked, `undefined`, it runs in the default order,
+// by side (`bySide`), and no header shows a sort (spec apinrdw/kumora#1065).
 export const SummaryColumn = Schema.Literals([
   "broker",
   "buyLots",
@@ -431,7 +432,6 @@ export interface SummarySort {
   readonly column: SummaryColumn
   readonly dir: SortDir
 }
-export const DEFAULT_SUMMARY_SORT: SummarySort = { column: "net", dir: "desc" }
 
 // The direction a click on a column's new header starts it in: a figure
 // highest first, Broker from A.
@@ -485,32 +485,33 @@ export const runningNets = Effect.fnUntraced(function* (
 })
 
 // The sort after a click on `column`'s header: the same header flips it; a
-// new one starts in its first direction.
+// new one, or any from the default order, starts in its first direction.
 export const nextSummarySort = Effect.fnUntraced(function* (
-  sort: SummarySort,
+  sort: SummarySort | undefined,
   column: SummaryColumn
 ) {
-  if (sort.column === column)
+  if (sort?.column === column)
     return { column, dir: sort.dir === "asc" ? "desc" : "asc" } as const
   return { column, dir: FIRST_DIR[column] } as const
 })
 
 // Net buyers largest first, then Net sellers most negative first: the
-// order net highest first gives, spec apinrdw/kumora#1065.
+// default order, spec apinrdw/kumora#1065.
 const bySide = (a: SummaryRow, b: SummaryRow) =>
   Number(a.net <= 0) - Number(b.net <= 0) ||
   (a.net > 0 ? b.net - a.net : a.net - b.net)
 
 // A sorted copy of `summary`, Running net read from `running`. An average
 // of a side never traded, or a row with no running net, goes last either
-// way; ties keep the summary's order. Net highest first is the side order
+// way; ties keep the summary's order. With no sort, the side order
 // (`bySide`).
 export const sortSummary = Effect.fnUntraced(function* (
   summary: ReadonlyArray<SummaryRow>,
-  { column, dir }: SummarySort,
+  sort: SummarySort | undefined,
   running?: ReadonlyMap<LineKey, number>
 ) {
-  if (column === "net" && dir === "desc") return [...summary].sort(bySide)
+  if (sort === undefined) return [...summary].sort(bySide)
+  const { column, dir } = sort
   const flip = dir === "asc" ? 1 : -1
   const at = (row: SummaryRow) =>
     column === "runningNet" ? running?.get(row.key) : row[column]
@@ -667,7 +668,7 @@ export const pinSummary = Effect.fnUntraced(function* <L extends Line>(
     readonly range: ReadonlyArray<SummaryRow>
   },
   lines: ReadonlyArray<L>,
-  sort: SummarySort,
+  sort: SummarySort | undefined,
   segment: Segment,
   running?: ReadonlyMap<LineKey, number>
 ) {

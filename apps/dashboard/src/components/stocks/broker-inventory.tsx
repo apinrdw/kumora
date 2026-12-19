@@ -279,8 +279,8 @@ export function BrokerInventory({
   onLens: (lens: Lens) => void
   onChips: (chips: ReadonlyArray<Chip>) => void
   onSelection: (span: DaySpan | undefined) => void
-  // The Broker summary's sort, from the URL.
-  sort: SummarySort
+  // The Broker summary's sort, from the URL; none for the default order.
+  sort: SummarySort | undefined
   onSort: (sort: SummarySort) => void
   // How the plotted lines share the chart's height, from the URL.
   scale: Scale

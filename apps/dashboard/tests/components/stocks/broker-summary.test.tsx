@@ -10,6 +10,7 @@ import {
   type Line,
   type LineKey,
   type SummaryRow,
+  type SummarySort,
 } from "@/lib/broker-inventory"
 
 // React's `act` warns outside a test environment that declares itself.
@@ -80,12 +81,14 @@ const mount = (
     measure = "lots",
     running,
     selection,
+    sort,
   }: {
     rows?: ReadonlyArray<SummaryRow>
     marked?: number
     measure?: "lots" | "value"
     running?: ReadonlyMap<LineKey, number>
     selection?: readonly [number, number]
+    sort?: SummarySort
   } = {}
 ) => {
   const calls = {
@@ -119,7 +122,7 @@ const mount = (
         }}
         onPlot={calls.onPlot}
         onFocus={calls.onFocus}
-        sort={{ column: "net", dir: "desc" }}
+        sort={sort}
         onSort={() => undefined}
       />
     )
@@ -169,6 +172,20 @@ describe("BrokerSummary", () => {
     expect(rowOf("AK").querySelector("td:nth-of-type(2)")?.textContent).toBe(
       "−100"
     )
+  })
+
+  test("the default order marks no header sorted; a sort picked marks its header, Net included", () => {
+    const sorted = () =>
+      [...container.querySelectorAll("thead th")].flatMap((cell) => {
+        const dir = cell.getAttribute("aria-sort")
+        return dir === null || dir === "none" ? [] : [[cell.textContent, dir]]
+      })
+    mount()
+    expect(sorted()).toStrictEqual([])
+    mount(new Set(), { sort: { column: "net", dir: "desc" } })
+    expect(sorted()).toStrictEqual([["Net lots", "descending"]])
+    mount(new Set(), { sort: { column: "freq", dir: "asc" } })
+    expect(sorted()).toStrictEqual([["Freq", "ascending"]])
   })
 
   test("with a day marked, a Running net column shows each row's running net, a pinned line that didn't trade that day included; with none marked there is none", () => {
