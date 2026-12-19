@@ -1,7 +1,8 @@
 // How a move's step writes to R2 (apinrdw/kumora#1042): a put to R2 from the
 // day's object takes most of a second, so a step overlaps its writes, at
 // most a bounded number at once to keep within the isolate's memory; and a
-// refused write still fails the whole step, which a retry writes again.
+// refused write still fails the whole step, and its retry puts only what
+// the failed try didn't (apinrdw/kumora#1087).
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import type { WorkerEnv } from "@workspace/server"
@@ -28,22 +29,22 @@ const PER_CODE = ["Candles", "Sweeps", "SweepBrokers", "Heatmap"] as const
 // that tracks the most puts in flight at once.
 const slowBucket = () => {
   const days = memoryDayBucket()
-  const puts = { inFlight: 0, most: 0 }
+  const flight = { inFlight: 0, most: 0 }
   const bucket: DayBucket = {
     ...days.bucket,
     put: (key, body, options) =>
       Effect.runPromise(
         Effect.gen(function* () {
-          puts.inFlight += 1
-          puts.most = Math.max(puts.most, puts.inFlight)
+          flight.inFlight += 1
+          flight.most = Math.max(flight.most, flight.inFlight)
           yield* Effect.sleep("3 millis")
           return yield* Effect.promise(() =>
             days.bucket.put(key, body, options)
           )
-        }).pipe(Effect.ensuring(Effect.sync(() => (puts.inFlight -= 1))))
+        }).pipe(Effect.ensuring(Effect.sync(() => (flight.inFlight -= 1))))
       ),
   }
-  return { ...days, bucket, puts }
+  return { ...days, bucket, flight }
 }
 
 const unread = Effect.die("This step does not read it")
@@ -67,14 +68,16 @@ const MIB = 1024 * 1024
 const step = (
   bucket: DayBucket,
   progress: MoveProgress,
-  moving: DayToMove = day
+  moving: DayToMove = day,
+  retry = false
 ) =>
   (
     moveStep(
       DAY,
       { bucket, markCold: Effect.void },
       moving,
-      progress
+      progress,
+      retry
     ) as Effect.Effect<MoveProgress, unknown, WorkerEnv>
   ).pipe(Effect.provide(env))
 
@@ -89,13 +92,13 @@ describe("a move's step", () => {
       const next = yield* step(days.bucket, { _tag: "Answers" })
       assert.deepStrictEqual(next, { _tag: "Tape", tape: { segments: [] } })
       for (const key of yield* viewKeys) assert.isTrue(days.objects.has(key))
-      assert.isAbove(days.puts.most, 1)
-      assert.isAtMost(days.puts.most, 8)
+      assert.isAbove(days.flight.most, 1)
+      assert.isAtMost(days.flight.most, 8)
     })
   )
 
   it.live(
-    "fails whole when R2 refuses one write, and its retry writes every object",
+    "fails whole when R2 refuses one write, naming the step, and its retry puts only the objects the failed try didn't",
     () =>
       Effect.gen(function* () {
         const days = slowBucket()
@@ -103,17 +106,43 @@ describe("a move's step", () => {
         const refused = keys[keys.length / 2]!
         days.refused.add(refused)
         const failed = yield* Effect.flip(
-          step(days.bucket, { _tag: "Answers" })
+          step(days.bucket, { _tag: "Answers", after: CODES[0]! })
         )
-        assert.propertyVal(failed, "_tag", "ColdWriteFailed")
+        assert.propertyVal(failed, "_tag", "MoveStepFailed")
+        assert.match(
+          String((failed as { message: string }).message),
+          /^Answers after C000: \d+ written, 0 already stored, last days\/2026-11-09\//
+        )
         assert.isFalse(days.objects.has(refused))
+        const firstTry = days.puts.length
+        assert.isAbove(firstTry, 0)
 
         days.refused.clear()
-        const next = yield* step(days.bucket, { _tag: "Answers" })
+        const next = yield* step(
+          days.bucket,
+          { _tag: "Answers", after: CODES[0]! },
+          day,
+          true
+        )
         assert.deepStrictEqual(next, { _tag: "Tape", tape: { segments: [] } })
+        // Each key put once over both tries.
+        assert.strictEqual(new Set(days.puts).size, days.puts.length)
         const clean = slowBucket()
-        yield* step(clean.bucket, { _tag: "Answers" })
+        yield* step(clean.bucket, { _tag: "Answers", after: CODES[0]! })
         assert.deepStrictEqual(days.objects, clean.objects)
+        assert.deepStrictEqual([...days.puts].sort(), [...clean.puts].sort())
+      })
+  )
+
+  it.live(
+    "puts every object of a step that is not a retry, even one already stored",
+    () =>
+      Effect.gen(function* () {
+        const days = slowBucket()
+        yield* step(days.bucket, { _tag: "Answers", after: CODES[0]! })
+        const once = days.puts.length
+        yield* step(days.bucket, { _tag: "Answers", after: CODES[0]! })
+        assert.strictEqual(days.puts.length, 2 * once)
       })
   )
 

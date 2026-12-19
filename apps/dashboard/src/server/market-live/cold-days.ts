@@ -26,7 +26,7 @@ import {
   type WibDate,
 } from "@workspace/relay"
 import type { WorkerEnv } from "@workspace/server"
-import { DateTime, Effect, Option, Schema } from "effect"
+import { Cause, DateTime, Effect, Option, Schema } from "effect"
 
 import {
   answerKey,
@@ -175,37 +175,119 @@ const slice = (
     return { run: from.slice(0, limit), more: from.length > limit }
   })
 
+// A move's step failed: which step, from where, and what it had put.
+class MoveStepFailed extends Schema.TaggedError<MoveStepFailed>()(
+  "MoveStepFailed",
+  { message: Schema.String, cause: Schema.Defect() }
+) {}
+
+const describeStep = (progress: MoveProgress) => {
+  switch (progress._tag) {
+    case "Answers":
+    case "Books":
+      return progress.after === undefined
+        ? `${progress._tag} from the first code`
+        : `${progress._tag} after ${progress.after}`
+    case "Tape":
+      return `Tape after ${progress.tape.segments.length} segments`
+    case "OrderQueues":
+      return progress.after === undefined
+        ? "OrderQueues from the first level"
+        : `OrderQueues after ${progress.after.code} at ${progress.after.price}`
+    case "Finish":
+      return "Finish"
+  }
+}
+
+// What a step put, for its failure's message.
+interface StepTally {
+  written: number
+  present: number
+  last: string | undefined
+}
+
+// `bucket`, counting its puts into `tally`; on a `retry`, a key it already
+// holds is passed over. An earlier try of the same step wrote it, whole: an
+// R2 put lands whole or not at all, a step's progress is stored only once it
+// lands, and from the move's start a batch writes nothing, so its bytes are
+// what this try would put. A head is a Class B operation, a put Class A.
+// Decision: a retried cold move step puts only the objects its failed tries didn't
+// (apps/dashboard/docs/adr/0187-a-retried-cold-move-step-puts-only-what-its-failed-tries-didn-t.md)
+const tallied = (
+  bucket: DayBucket,
+  tally: StepTally,
+  retry: boolean
+): DayBucket => ({
+  ...bucket,
+  put: (key, body, options) => {
+    const write = () =>
+      bucket.put(key, body, options).then(() => {
+        tally.written += 1
+        tally.last = key
+      })
+    return retry
+      ? bucket.head(key).then((held) => {
+          if (held === null) return write()
+          tally.present += 1
+        })
+      : write()
+  },
+})
+
 // One step of a sealed day's move to R2 from `progress`, answering where
 // the next starts; "Cold" once the index marked it. The steps: the day's
 // answers and each code's views, the tape's blocks and index (cold-tape.ts),
 // each code's book (cold-books.ts), each Order queue level's snapshots,
 // then `status.json` and
 // `day-values.json`, then `manifest.json`, then the index marks the day
-// cold. Each step rewrites
-// the same keys, so a move that fails partway leaves the day hot, and a
-// retry is safe. An answer that isn't a 200 (a day with no code list) is
-// not written, so the cold read answers it 404.
+// cold. A move that fails partway leaves the day hot. A `retry`, a step
+// tried again after a try of it failed, puts only the keys the bucket
+// lacks; the last step puts its few objects again, so `manifest.json` is
+// still written last. An answer that isn't a 200 (a day with no code list)
+// is not written, so the cold read answers it 404.
 // Decision: a cold day stores views for each code listed, traded or booked
 // (apps/dashboard/docs/adr/0068-cold-views-are-stored-for-each-listed-traded-or-booked-code.md)
 export const moveStep = (
   date: WibDate,
   target: ColdTarget,
   day: DayToMove,
-  progress: MoveProgress
+  progress: MoveProgress,
+  retry: boolean
 ) => {
-  const step = { date, bucket: target.bucket, day }
-  switch (progress._tag) {
-    case "Answers":
-      return writeAnswers(step, progress.after)
-    case "Tape":
-      return writeTape(step, progress.tape)
-    case "Books":
-      return writeBooks(step, progress.after)
-    case "OrderQueues":
-      return writeOrderQueues(step, progress.after)
-    case "Finish":
-      return finish(step, target.markCold)
+  const tally: StepTally = { written: 0, present: 0, last: undefined }
+  const step = {
+    date,
+    bucket: tallied(target.bucket, tally, retry && progress._tag !== "Finish"),
+    day,
   }
+  const run = Effect.suspend(
+    (): Effect.Effect<MoveProgress | "Cold", unknown, WorkerEnv> => {
+      switch (progress._tag) {
+        case "Answers":
+          return writeAnswers(step, progress.after)
+        case "Tape":
+          return writeTape(step, progress.tape)
+        case "Books":
+          return writeBooks(step, progress.after)
+        case "OrderQueues":
+          return writeOrderQueues(step, progress.after)
+        case "Finish":
+          return finish(step, target.markCold)
+      }
+    }
+  )
+  return run.pipe(
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.failCause(cause)
+        : Effect.fail(
+            new MoveStepFailed({
+              message: `${describeStep(progress)}: ${tally.written} written, ${tally.present} already stored, last ${tally.last ?? "none"}`,
+              cause: Cause.squash(cause),
+            })
+          )
+    )
+  )
 }
 
 // What each step of a move writes from and to.

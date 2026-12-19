@@ -1754,6 +1754,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         const at = yield* outsideStreaming(now)
         if (DateTime.isLessThan(now, at)) return yield* wakes.defer("move", at)
       }
+      // Read before `tried` counts this try: a try of this step failed.
+      const retry = (yield* wakes.tries("move")) > 0
       yield* Effect.gen(function* () {
         const progress: MoveProgress =
           stored === undefined ? { _tag: "Answers" } : yield* decodeMove(stored)
@@ -1764,7 +1766,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
           options.date,
           { bucket: yield* cold.bucket, markCold: cold.markCold },
           dayToMove,
-          progress
+          progress,
+          retry
         )
         if (next === "Cold") {
           yield* cold.empty

@@ -14,7 +14,7 @@ import {
 import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
 
-import { answerKey } from "@/server/market-live/cold-bucket"
+import { answerKey, dayKeys } from "@/server/market-live/cold-bucket"
 import { makeDayIndex } from "@/server/market-live/day-index"
 
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db"
@@ -351,6 +351,46 @@ describe("a sealed day's move to R2", () => {
         days.refused.clear()
         yield* dueAlarms(day)
         assert.isTrue(yield* day.emptied)
+      })
+  )
+
+  // apinrdw/kumora#1087: a retried step rewrote every object its failed try
+  // had written, about 5 puts a key in Production.
+  it.effect(
+    "puts each object once over a move whose steps R2 refused partway and that were tried again",
+    () =>
+      Effect.gen(function* () {
+        const { day, days } = yield* sealedDay()
+        const gaps = (yield* answerKey(DAY, { _tag: "Gaps" }))!
+        const { bookEvents, tapeIndex, tapeSegment } = yield* dayKeys(DAY)
+        days.refused.add(bookEvents)
+        days.refused.add(tapeIndex)
+        yield* at("2026-11-24T00:00:00")
+        assert.isTrue(yield* day.move)
+
+        // The day's answers step stops at its book events, after its gaps.
+        yield* dueAlarms(day)
+        assert.isFalse(yield* day.emptied)
+        assert.deepStrictEqual(days.puts, [gaps])
+
+        days.refused.delete(bookEvents)
+        yield* at("2026-11-24T00:01:00")
+        // The answers step lands; the tape's stops at its index, after its
+        // segments.
+        yield* dueAlarms(day)
+        assert.isFalse(yield* day.emptied)
+        assert.isTrue(days.objects.has(tapeSegment("1")))
+        assert.isFalse(days.objects.has(tapeIndex))
+
+        days.refused.delete(tapeIndex)
+        yield* at("2026-11-24T00:02:00")
+        yield* dueAlarms(day)
+        assert.isTrue(yield* day.emptied)
+        assert.isTrue(days.objects.has(tapeIndex))
+        assert.deepStrictEqual(
+          days.puts.filter((key, index) => days.puts.indexOf(key) !== index),
+          []
+        )
       })
   )
 
