@@ -155,6 +155,13 @@ export const lineName = ({
 // A span of axis days, first and last, as indexes into a read's days.
 export type DaySpan = readonly [first: number, last: number]
 
+// What the chart marks: the axis day hovered, else pinned, and the drag
+// selection.
+export interface DayFocus {
+  readonly marked: number | undefined
+  readonly selection?: DaySpan | undefined
+}
+
 const pairOf = (broker: BrokerCode, investorType: InvestorType) =>
   Effect.succeed(BrokerPair.make(`${broker}.${investorType}`))
 
@@ -400,10 +407,7 @@ export const summaryRead = Effect.fnUntraced(function* (
     readonly rows: ReadonlyArray<SummaryRow>
     readonly footer: SummaryFooter
   },
-  focus: {
-    readonly marked: number | undefined
-    readonly selection?: DaySpan | undefined
-  }
+  focus: DayFocus
 ) {
   const span: DaySpan | undefined =
     focus.marked === undefined ? focus.selection : [focus.marked, focus.marked]
@@ -608,16 +612,18 @@ const chipsWithout = (
   line: Line,
   summary: ReadonlyArray<SummaryRow>
 ) =>
-  chips.flatMap((chip): ReadonlyArray<Chip> => {
-    if (chip === line.key) return []
-    if (chip !== line.broker) return [chip]
-    return summary
-      .filter(
-        ({ key, broker }) =>
-          broker === line.broker && key !== line.key && !chips.includes(key)
-      )
-      .map(({ key }) => key)
-  })
+  Effect.sync(() =>
+    chips.flatMap((chip): ReadonlyArray<Chip> => {
+      if (chip === line.key) return []
+      if (chip !== line.broker) return [chip]
+      return summary
+        .filter(
+          ({ key, broker }) =>
+            broker === line.broker && key !== line.key && !chips.includes(key)
+        )
+        .map(({ key }) => key)
+    })
+  )
 
 // The chips after a click on an unplotted row's line: its pair's chip
 // added under All, or under a filter its broker code's, as before the split.
@@ -637,7 +643,7 @@ export const removeLine = Effect.fnUntraced(function* (
   lens: Lens,
   summary: ReadonlyArray<SummaryRow>
 ) {
-  const kept = chipsWithout(chips, line, summary)
+  const kept = yield* chipsWithout(chips, line, summary)
   const plotted = yield* plottedLines(kept, summary, lens)
   return {
     chips: kept,
@@ -875,12 +881,19 @@ const priceChange = Effect.fnUntraced(function* (
 ) {
   const { candles } = read
   const inSpan = yield* candlesIn(read, first, last)
-  const open = candles.open[inSpan[0] ?? -1]
-  const close = candles.close[inSpan.at(-1) ?? -1]
-  return open === undefined || close === undefined || open === 0
-    ? undefined
-    : ((close - open) / open) * 100
+  return yield* percentChange(
+    candles.open[inSpan[0] ?? -1],
+    candles.close[inSpan.at(-1) ?? -1]
+  )
 })
+
+// The move from `from` to `to`, in %; none without both, or from 0.
+const percentChange = (from: number | undefined, to: number | undefined) =>
+  Effect.succeed(
+    from === undefined || to === undefined || from === 0
+      ? undefined
+      : ((to - from) / from) * 100
+  )
 
 // The candle axis days `first` to `last` make, its first open, highest
 // high, lowest low and last close, and the lots they traded. Neither with
@@ -974,24 +987,20 @@ export type StatusFigures =
 
 export const statusFigures = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
-  focus: {
-    readonly marked: number | undefined
-    readonly selection?: DaySpan | undefined
-  }
+  focus: DayFocus
 ) {
   const { candles, days } = read
   if (focus.marked !== undefined) {
     const k = candles.day.indexOf(focus.marked)
-    const before = candles.close[k - 1]
-    const close = candles.close[k]
     return {
       kind: "day",
       day: days[focus.marked] as WibDate,
       candle: k === -1 ? undefined : yield* candleAt(candles, k),
+      // None on a gap, whose index is -1, or on the range's first candle.
       change:
-        k < 1 || before === undefined || close === undefined || before === 0
+        k < 1
           ? undefined
-          : ((close - before) / before) * 100,
+          : yield* percentChange(candles.close[k - 1], candles.close[k]),
       volume: k === -1 ? undefined : candles.volume[k],
     } satisfies StatusFigures
   }

@@ -19,6 +19,7 @@ import { kFocus } from "@/components/k/styles"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
 import {
+  type DayFocus,
   type DaySpan,
   type Line,
   type LineKey,
@@ -156,31 +157,42 @@ export interface PinnedLines {
   readonly onRemove: (line: Line) => void
 }
 
-// One figure of a row, or a dash where it didn't trade.
-const figure = (
+// A figure cell's text, and its tone where its sign colours it.
+interface Shown {
+  readonly text: string
+  readonly tone?: string
+}
+
+// A net, a row's or its running net, by the Measure and toned by its sign.
+const netFigure = Effect.fnUntraced(function* (net: number, measure: Measure) {
+  return {
+    text: yield* netCell(net, measure),
+    tone: yield* toneClass(net),
+  } satisfies Shown
+})
+
+// One figure of a row.
+const figure = Effect.fnUntraced(function* (
   column: Exclude<SummaryColumn, "broker" | "runningNet">,
   row: SummaryRow,
   measure: Measure
-): { text: string; tone?: string } => {
+) {
   switch (column) {
     case "buyLots":
     case "sellLots":
-      return { text: Effect.runSync(lots(row[column])) }
+      return { text: yield* lots(row[column]) } satisfies Shown
     case "buyValue":
     case "sellValue":
-      return { text: Effect.runSync(rupiah(row[column])) }
+      return { text: yield* rupiah(row[column]) } satisfies Shown
     case "avgBuy":
     case "avgSell":
-      return { text: Effect.runSync(averageCell(row[column])) }
+      return { text: yield* averageCell(row[column]) } satisfies Shown
     case "net":
-      return {
-        text: Effect.runSync(netCell(row.net, measure)),
-        tone: Effect.runSync(toneClass(row.net)),
-      }
+      return yield* netFigure(row.net, measure)
     case "freq":
-      return { text: Effect.runSync(plain(row.freq)) }
+      return { text: yield* plain(row.freq) } satisfies Shown
   }
-}
+})
 
 // A row's cells after Broker: its Inventory sparkline, its figures, a dash
 // for each where it didn't trade, and its running net through the marked
@@ -201,15 +213,12 @@ function Figures({
   return columns.map(({ column, wide }) => {
     if (column === "broker") return null
     if (column === "inventory") return <td key={column}>{spark}</td>
-    const shown =
+    const shown: Shown | undefined =
       column === "runningNet"
         ? running === undefined
           ? undefined
-          : {
-              text: Effect.runSync(netCell(running, measure)),
-              tone: Effect.runSync(toneClass(running)),
-            }
-        : row && figure(column, row, measure)
+          : Effect.runSync(netFigure(running, measure))
+        : row && Effect.runSync(figure(column, row, measure))
     return (
       <td
         key={column}
@@ -229,10 +238,8 @@ const SPARK_H = 20
 
 // What each row's Inventory sparkline draws: every broker's inventory, day
 // by day over the range, the day the chart marks and the drag selection.
-export interface InventorySparks {
+export interface InventorySparks extends DayFocus {
   readonly values: ReadonlyMap<LineKey, ReadonlyArray<number>>
-  readonly marked: number | undefined
-  readonly selection?: DaySpan | undefined
 }
 
 // A one-day selection's shade, in px, so it shows.

@@ -4,8 +4,8 @@
 // running net, one point per day of the axis, tagged on the net axis, over
 // a zero line. A day that isn't built, a gap day, is an amber dashed band the
 // lines cross dotted. Over the lines, the code's daily candles on a
-// left-hand price axis, hollow when up; its daily volume in a pane of its
-// own underneath. Nothing lies over the plot: the Broker summary is its
+// left-hand price axis, hollow when up; its daily volume along the foot of
+// the same pane. Nothing lies over the plot: the Broker summary is its
 // legend. A candle's body opens that recorded day in Market Live
 // Waves. The pointer reads a day: hovering one, a click on empty space
 // pinning it, a drag selecting days, which the selection shades teal.

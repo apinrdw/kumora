@@ -27,4 +27,4 @@ Sites:
 - `apps/dashboard/src/components/stocks/broker-inventory.tsx`
 - `apps/dashboard/src/components/stocks/inventory-pointer.ts`
 
-Source: apinrdw/kumora#938
+Source: apinrdw/kumora#938, apinrdw/kumora#1065, apinrdw/kumora#1067, apinrdw/kumora#1069

@@ -26,7 +26,7 @@ const MAX_WIDTH = 900
 const KEY_STEP = 16
 
 const clampWidth = (width: number) =>
-  Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)))
+  Effect.succeed(Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width))))
 
 // Decision: each browser keeps its own settings in localStorage
 // (apps/dashboard/docs/adr/0021-each-browser-keeps-its-own-settings-in-localstorage.md)
@@ -36,11 +36,12 @@ const clampWidth = (width: number) =>
 const storedWidth = Effect.runSync(
   makeStoredValue<number | undefined>({
     key: "kumora:stocks:broker-summary-width",
-    parse: (raw) =>
-      Effect.sync(() => {
-        const width = Number(raw ?? Number.NaN)
-        return Number.isFinite(width) ? clampWidth(width) : undefined
-      }),
+    parse: (raw) => {
+      const width = Number(raw ?? Number.NaN)
+      return Number.isFinite(width)
+        ? clampWidth(width)
+        : Effect.succeed(undefined)
+    },
     serialize: (width) =>
       Effect.succeed(width === undefined ? null : String(width)),
   })
@@ -60,7 +61,10 @@ function useDockWidth() {
   const drag = useRef<{ x: number; from: number; to?: number }>(undefined)
   const width = dragged ?? stored
   const keep = (next: number) =>
-    Effect.runSync(storedWidth.write(clampWidth(next)))
+    Effect.runSync(Effect.flatMap(clampWidth(next), storedWidth.write))
+  // The width a drag or a key starts from: the panel's own, before any.
+  const current = (grip: HTMLElement) =>
+    width ?? grip.parentElement?.getBoundingClientRect().width ?? MIN_WIDTH
   // The drag ends, by release or cancel, keeping the width it gave.
   const end = () => {
     const to = drag.current?.to
@@ -75,18 +79,12 @@ function useDockWidth() {
         // No text selection or native drag, which would cancel the pointer.
         event.preventDefault()
         event.currentTarget.setPointerCapture?.(event.pointerId)
-        drag.current = {
-          x: event.clientX,
-          from:
-            width ??
-            event.currentTarget.parentElement?.getBoundingClientRect().width ??
-            MIN_WIDTH,
-        }
+        drag.current = { x: event.clientX, from: current(event.currentTarget) }
       },
       onPointerMove: (event: PointerEvent<HTMLElement>) => {
         const at = drag.current
         if (at === undefined) return
-        at.to = clampWidth(at.from - (event.clientX - at.x))
+        at.to = Effect.runSync(clampWidth(at.from - (event.clientX - at.x)))
         setDragged(at.to)
       },
       onPointerUp: end,
@@ -101,11 +99,7 @@ function useDockWidth() {
               : 0
         if (step === 0) return
         event.preventDefault()
-        keep(
-          (width ??
-            event.currentTarget.parentElement?.getBoundingClientRect().width ??
-            MIN_WIDTH) + step
-        )
+        keep(current(event.currentTarget) + step)
       },
     },
   }
