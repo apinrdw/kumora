@@ -37,9 +37,9 @@ export interface InvestorHarborSearch {
   readonly of?: StockCode | undefined
   // The focus custodian, by its broker code or its name's key.
   readonly custodian?: CustodianId | undefined
-  // Never set by the parse: a URL's day is dropped, so the route sends it on
-  // without one. Typed as the other routes' day is, as a navigation's search
-  // is theirs too.
+  // Always undefined: the router lays the parsed search over the raw one, so
+  // only a day set undefined drops a URL's, and the route sends it on
+  // without one (tests/routes/investor-harbor.test.tsx).
   readonly day?: WibDate | undefined
   // The Off list filter: `hide` hides the Off list's nodes and rows;
   // absent shows them.
