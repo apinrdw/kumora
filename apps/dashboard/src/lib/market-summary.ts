@@ -2,39 +2,41 @@
 // summed up part by part. Each part is one pure function of the day's Day
 // close (and, for the parts that read them, its broker totals).
 import {
+  BrokerCode,
+  SectorName,
+  StockCode,
   UNCLASSIFIED,
   WibDate,
   isTradingDay,
-  type BrokerCode,
   type InvestorType,
   type Sector,
-  type SectorName,
-  type StockCode,
 } from "@workspace/relay"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
-import { breadthGroupOf, type BreadthGroup } from "@/lib/market-strip"
+import { BreadthGroup, breadthGroupOf } from "@/lib/market-strip"
 
 /**
  * One traded stock code's Day close. Value is in rupiah and volume in lots,
  * over every board; `regularValue` is the regular board's value alone. The
  * previous close is the exchange's, absent when no frame carried it.
  */
-export interface DayClose {
-  readonly code: StockCode
-  readonly last: number
-  readonly previousClose?: number
-  readonly open: number
-  readonly high: number
-  readonly low: number
-  readonly value: number
-  readonly volume: number
-  readonly frequency: number
-  readonly regularValue: number
-}
+const DayClose = Schema.Struct({
+  code: StockCode,
+  last: Schema.Number,
+  previousClose: Schema.optionalKey(Schema.Number),
+  open: Schema.Number,
+  high: Schema.Number,
+  low: Schema.Number,
+  value: Schema.Number,
+  volume: Schema.Number,
+  frequency: Schema.Number,
+  regularValue: Schema.Number,
+})
+export type DayClose = typeof DayClose.Type
 
 /** Breadth's counts: how many codes are in each Breadth group. */
-export type BreadthCounts = Readonly<Record<BreadthGroup, number>>
+const BreadthCounts = Schema.Record(BreadthGroup, Schema.Number)
+export type BreadthCounts = typeof BreadthCounts.Type
 
 /**
  * Breadth over `closes`, under Market Ocean's rule (`breadthGroupOf`). Any
@@ -56,12 +58,13 @@ export const breadthOf = Effect.fnUntraced(function* (
  * each one's day value (none when no code with a previous close traded),
  * their total value, and their Breadth. Not IDX's sector index.
  */
-export interface SectorChange {
-  readonly sector: SectorName
-  readonly change?: number
-  readonly value: number
-  readonly breadth: BreadthCounts
-}
+const SectorChange = Schema.Struct({
+  sector: SectorName,
+  change: Schema.optionalKey(Schema.Number),
+  value: Schema.Number,
+  breadth: BreadthCounts,
+})
+export type SectorChange = typeof SectorChange.Type
 
 /**
  * Each sector with a code in `closes`, by `sectorOf`: highest Sector change
@@ -114,14 +117,15 @@ export const sectorsOf = Effect.fnUntraced(function* (
  * the exchange's previous close (none without one), and its day's value in
  * rupiah, volume in lots and frequency over every board.
  */
-export interface RankedCode {
-  readonly code: StockCode
-  readonly last: number
-  readonly changePercent?: number
-  readonly value: number
-  readonly volume: number
-  readonly frequency: number
-}
+const RankedCode = Schema.Struct({
+  code: StockCode,
+  last: Schema.Number,
+  changePercent: Schema.optionalKey(Schema.Number),
+  value: Schema.Number,
+  volume: Schema.Number,
+  frequency: Schema.Number,
+})
+export type RankedCode = typeof RankedCode.Type
 
 const rankedOf = ({
   code,
@@ -164,10 +168,11 @@ const topTen = (
 export const GAINERS_FLOOR = 1e9
 
 /** Top gainers and Top losers: ten codes each. */
-export interface GainersAndLosers {
-  readonly gainers: ReadonlyArray<RankedCode>
-  readonly losers: ReadonlyArray<RankedCode>
-}
+const GainersAndLosers = Schema.Struct({
+  gainers: Schema.Array(RankedCode),
+  losers: Schema.Array(RankedCode),
+})
+export type GainersAndLosers = typeof GainersAndLosers.Type
 
 /**
  * The ten codes that rose most and the ten that fell most by change %, ties
@@ -193,10 +198,12 @@ export const gainersAndLosersOf = (closes: ReadonlyArray<DayClose>) =>
   })
 
 /** What Most active can rank by: value, volume in lots, or frequency. */
-export type ActiveBy = "value" | "volume" | "frequency"
+const ActiveBy = Schema.Literals(["value", "volume", "frequency"])
+export type ActiveBy = typeof ActiveBy.Type
 
 /** Most active: ten codes under each ranking. */
-export type MostActive = Readonly<Record<ActiveBy, ReadonlyArray<RankedCode>>>
+const MostActive = Schema.Record(ActiveBy, Schema.Array(RankedCode))
+export type MostActive = typeof MostActive.Type
 
 /**
  * The ten codes with the most value, the most volume and the most
@@ -214,11 +221,12 @@ export const mostActiveOf = (closes: ReadonlyArray<DayClose>) =>
   })
 
 /** IHSG's close, and its change from the trading day before when known. */
-export interface IhsgClose {
-  readonly close: number
-  readonly change?: number
-  readonly changePercent?: number
-}
+const IhsgClose = Schema.Struct({
+  close: Schema.Number,
+  change: Schema.optionalKey(Schema.Number),
+  changePercent: Schema.optionalKey(Schema.Number),
+})
+export type IhsgClose = typeof IhsgClose.Type
 
 const DAY_MS = 86_400_000
 
@@ -278,25 +286,29 @@ export interface CodeTotal {
 }
 
 /** Foreign buy, sell and net value in rupiah: one code's, or the market's. */
-export interface ForeignValues {
-  readonly buy: number
-  readonly sell: number
-  readonly net: number
-}
+const ForeignValues = Schema.Struct({
+  buy: Schema.Number,
+  sell: Schema.Number,
+  net: Schema.Number,
+})
 
 /** One code's foreign values, for Foreign flow's lists. */
-export interface CodeForeignFlow extends ForeignValues {
-  readonly code: StockCode
-}
+const CodeForeignFlow = Schema.Struct({
+  ...ForeignValues.fields,
+  code: StockCode,
+})
+export type CodeForeignFlow = typeof CodeForeignFlow.Type
 
 /**
  * Foreign flow: the whole market's foreign values, and the codes with the
  * ten largest net buys and the ten largest net sells.
  */
-export interface ForeignFlow extends ForeignValues {
-  readonly netBuys: ReadonlyArray<CodeForeignFlow>
-  readonly netSells: ReadonlyArray<CodeForeignFlow>
-}
+const ForeignFlow = Schema.Struct({
+  ...ForeignValues.fields,
+  netBuys: Schema.Array(CodeForeignFlow),
+  netSells: Schema.Array(CodeForeignFlow),
+})
+export type ForeignFlow = typeof ForeignFlow.Type
 
 // Larger `by` first, ties by code A–Z.
 const largest = (
@@ -347,18 +359,20 @@ export interface BrokerDayTotal {
 }
 
 /** A figure's domestic and foreign parts, in rupiah. */
-export interface DomesticForeign {
-  readonly domestic: number
-  readonly foreign: number
-}
+const DomesticForeign = Schema.Struct({
+  domestic: Schema.Number,
+  foreign: Schema.Number,
+})
+export type DomesticForeign = typeof DomesticForeign.Type
 
 /** One of Top brokers: its buy, sell and net, each split into D and F. */
-export interface TopBroker {
-  readonly broker: BrokerCode
-  readonly buy: DomesticForeign
-  readonly sell: DomesticForeign
-  readonly net: DomesticForeign
-}
+const TopBroker = Schema.Struct({
+  broker: BrokerCode,
+  buy: DomesticForeign,
+  sell: DomesticForeign,
+  net: DomesticForeign,
+})
+export type TopBroker = typeof TopBroker.Type
 
 const adding = (
   split: DomesticForeign,
@@ -402,21 +416,27 @@ export const topBrokersOf = (totals: ReadonlyArray<BrokerDayTotal>) =>
  * figures come later, as broker totals do after the close), or unavailable
  * for this day.
  */
-export type Part<A> =
-  | { readonly state: "ready"; readonly value: A }
-  | { readonly state: "building" }
-  | { readonly state: "unavailable" }
+// A Schema built once a part at module scope, as a Layer's constructor is,
+// so it returns the Schema itself, not an Effect of it.
+const Part = <S extends Schema.Top>(value: S) =>
+  Schema.Union([
+    Schema.Struct({ state: Schema.Literal("ready"), value }),
+    Schema.Struct({ state: Schema.Literal("building") }),
+    Schema.Struct({ state: Schema.Literal("unavailable") }),
+  ])
+export type Part<A> = ReturnType<typeof Part<Schema.Codec<A>>>["Type"]
 
 /** Every part of the page, each in its own state. */
-export interface SummaryParts {
-  readonly ihsg: Part<IhsgClose>
-  readonly breadth: Part<BreadthCounts>
-  readonly gainersAndLosers: Part<GainersAndLosers>
-  readonly mostActive: Part<MostActive>
-  readonly sectors: Part<ReadonlyArray<SectorChange>>
-  readonly foreignFlow: Part<ForeignFlow>
-  readonly topBrokers: Part<ReadonlyArray<TopBroker>>
-}
+const SummaryParts = Schema.Struct({
+  ihsg: Part(IhsgClose),
+  breadth: Part(BreadthCounts),
+  gainersAndLosers: Part(GainersAndLosers),
+  mostActive: Part(MostActive),
+  sectors: Part(Schema.Array(SectorChange)),
+  foreignFlow: Part(ForeignFlow),
+  topBrokers: Part(Schema.Array(TopBroker)),
+})
+export type SummaryParts = typeof SummaryParts.Type
 
 /**
  * The page's read: the latest day with a Day close and its parts, or none
@@ -424,12 +444,13 @@ export interface SummaryParts {
  * while today's summary is still to come after its close. `refreshIn` is
  * the ms until 17:01 WIB, when the page reads again.
  */
-export type MarketSummary =
-  | { readonly _tag: "NoDayClose"; readonly refreshIn: number }
-  | {
-      readonly _tag: "Day"
-      readonly day: WibDate
-      readonly todayPending: boolean
-      readonly refreshIn: number
-      readonly parts: SummaryParts
-    }
+const MarketSummary = Schema.Union([
+  Schema.TaggedStruct("NoDayClose", { refreshIn: Schema.Number }),
+  Schema.TaggedStruct("Day", {
+    day: WibDate,
+    todayPending: Schema.Boolean,
+    refreshIn: Schema.Number,
+    parts: SummaryParts,
+  }),
+])
+export type MarketSummary = typeof MarketSummary.Type
