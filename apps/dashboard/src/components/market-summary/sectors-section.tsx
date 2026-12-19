@@ -4,7 +4,7 @@ import { KDataTable, type KColumn } from "@/components/k/data-table"
 import { Delta } from "@/components/k/delta"
 import { plain, rupiah } from "@/lib/format"
 import type { BreadthCounts, Part, SectorChange } from "@/lib/market-summary"
-import { BREADTH_GROUPS, type BreadthGroup } from "@/lib/market-strip"
+import { BREADTH_GROUPS, BreadthGroup } from "@/lib/market-strip"
 
 import { SummarySection } from "./summary-section"
 
@@ -13,13 +13,6 @@ interface SectorRow extends BreadthCounts {
   readonly change: number | undefined
   readonly value: number
 }
-
-const count = (key: BreadthGroup): KColumn<SectorRow> => ({
-  key,
-  label: BREADTH_GROUPS[key].name,
-  align: "right",
-  cell: (row) => Effect.runSync(plain(row[key])),
-})
 
 const COLUMNS: ReadonlyArray<KColumn<SectorRow>> = [
   { key: "sector", label: "Sector" },
@@ -37,22 +30,13 @@ const COLUMNS: ReadonlyArray<KColumn<SectorRow>> = [
     align: "right",
     cell: (row) => Effect.runSync(rupiah(row.value)),
   },
-  count("up"),
-  count("down"),
-  count("unchanged"),
+  ...BreadthGroup.literals.map((group): KColumn<SectorRow> => ({
+    key: group,
+    label: BREADTH_GROUPS[group].name,
+    align: "right",
+    cell: (row) => Effect.runSync(plain(row[group])),
+  })),
 ]
-
-const rowOf = ({
-  sector,
-  change,
-  value,
-  breadth,
-}: SectorChange): SectorRow => ({
-  sector,
-  change,
-  value,
-  ...breadth,
-})
 
 /**
  * Each IDX-IC sector's Sector change, value and Breadth on the day, led by
@@ -75,7 +59,14 @@ export function SectorsSection({
         <KDataTable
           label="Sector change by IDX-IC sector"
           columns={COLUMNS}
-          rows={sectors.map(rowOf)}
+          rows={sectors.map(
+            ({ sector, change, value, breadth }): SectorRow => ({
+              sector,
+              change,
+              value,
+              ...breadth,
+            })
+          )}
           getRowId={(row) => row.sector}
         />
       )}

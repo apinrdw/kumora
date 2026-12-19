@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 import { useState } from "react"
 
 import { KSegmentedControl } from "@/components/k/segmented-control"
@@ -6,13 +7,9 @@ import type { ActiveBy, MostActive, Part } from "@/lib/market-summary"
 import { RankedTable, rankedColumns } from "./ranked-table"
 import { SummarySection } from "./summary-section"
 
-const COLUMNS = rankedColumns([
-  "last",
-  "changePercent",
-  "value",
-  "volume",
-  "frequency",
-])
+const COLUMNS = Effect.runSync(
+  rankedColumns(["last", "changePercent", "value", "volume", "frequency"])
+)
 
 const RANKINGS: ReadonlyArray<{ value: ActiveBy; label: string }> = [
   { value: "value", label: "Value" },

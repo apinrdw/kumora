@@ -30,10 +30,14 @@ import { nextSealSettled } from "@/server/market-live/day-index"
 import { withMarketClock } from "@/server/market-live/market-clock"
 import { readSectorMap } from "@/server/sectors/map"
 
-const ready = <A>(value: A): Part<A> => ({ state: "ready", value })
+const ready = <A>(value: A) =>
+  Effect.succeed<Part<A>>({ state: "ready", value })
 
-const partOf = <A>(value: A | undefined): Part<A> =>
-  value === undefined ? { state: "unavailable" } : ready(value)
+// Ready with `value`, unavailable without one.
+const partOf = <A>(value: A | undefined) =>
+  value === undefined
+    ? Effect.succeed<Part<A>>({ state: "unavailable" })
+    : ready(value)
 
 // A part read from `day`'s broker totals (`read`, none unless a built day):
 // ready on a built day, building on a sealed day until the reconcile has
@@ -45,7 +49,7 @@ const brokerTotalsPart = Effect.fnUntraced(function* <A, E, R>(
   read: Effect.Effect<A | undefined, E, R>
 ) {
   const totals = yield* read
-  if (totals !== undefined) return ready(totals)
+  if (totals !== undefined) return yield* ready(totals)
   const reconciled = DateTime.add(DateTime.makeUnsafe(day), {
     hours: RECONCILE_UTC_HOUR,
   })
@@ -109,11 +113,11 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
     todayPending,
     refreshIn,
     parts: {
-      ihsg: partOf(ihsg),
-      breadth: ready(breadth),
-      gainersAndLosers: ready(gainersAndLosers),
-      mostActive: ready(mostActive),
-      sectors: ready(sectors),
+      ihsg: yield* partOf(ihsg),
+      breadth: yield* ready(breadth),
+      gainersAndLosers: yield* ready(gainersAndLosers),
+      mostActive: yield* ready(mostActive),
+      sectors: yield* ready(sectors),
       foreignFlow,
       topBrokers,
     },

@@ -10,7 +10,7 @@ import {
 import { RankedTable, rankedColumns } from "./ranked-table"
 import { SummarySection } from "./summary-section"
 
-const COLUMNS = rankedColumns(["last", "changePercent"])
+const COLUMNS = Effect.runSync(rankedColumns(["last", "changePercent"]))
 
 // The floor both lists keep, stated where a reader sees them.
 const FLOOR = `Codes with ${Effect.runSync(rupiah(GAINERS_FLOOR))}+ on the regular board`

@@ -62,10 +62,8 @@ const CODE: KColumn<RankedCode> = {
  * A ranked list's columns: its code, then the `figures` named. Build them
  * once, outside a render, so the table's rows keep from re-rendering.
  */
-export const rankedColumns = (figures: ReadonlyArray<RankedColumn>) => [
-  CODE,
-  ...figures.map((figure) => FIGURES[figure]),
-]
+export const rankedColumns = (figures: ReadonlyArray<RankedColumn>) =>
+  Effect.succeed([CODE, ...figures.map((figure) => FIGURES[figure])])
 
 /**
  * A ranked list of codes in the order given, each code a link to its stock

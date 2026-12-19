@@ -4,15 +4,14 @@ import { DateTime, Effect } from "effect"
 
 import { wibClock } from "@/lib/format"
 
-const clock = (at: DateTime.Utc) =>
-  Effect.runSync(wibClock(DateTime.toEpochMillis(at)))
-
 // A relay gap's WIB span: 10:05–10:20 WIB, or 15:40 WIB to the close for
 // one still open at the seal.
-const span = ({ from, to }: RelayGap) =>
-  to === undefined
-    ? `${clock(from)} WIB to the close`
-    : `${clock(from)}–${clock(to)} WIB`
+const span = Effect.fnUntraced(function* ({ from, to }: RelayGap) {
+  const start = yield* wibClock(DateTime.toEpochMillis(from))
+  return to === undefined
+    ? `${start} WIB to the close`
+    : `${start}–${yield* wibClock(DateTime.toEpochMillis(to))} WIB`
+})
 
 const spans = new Intl.ListFormat("en-US", { type: "conjunction" })
 
@@ -32,7 +31,7 @@ export function PartialDayBanner({ gaps }: { gaps: ReadonlyArray<RelayGap> }) {
       />
       <span>
         <b className="font-semibold">Partial day.</b>{" "}
-        {`The relay missed ${spans.format(gaps.map(span))}. `}
+        {`The relay missed ${spans.format(Effect.runSync(Effect.forEach(gaps, span)))}. `}
         {`The figures miss what traded during ${gaps.length === 1 ? "that gap" : "those gaps"}.`}
       </span>
     </output>

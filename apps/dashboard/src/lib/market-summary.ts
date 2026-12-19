@@ -154,12 +154,14 @@ const firstTen = <A>(
   by: (row: A) => number,
   name: (row: A) => string
 ) =>
-  [...rows]
-    .sort(
-      (a, b) =>
-        by(b) - by(a) || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0)
-    )
-    .slice(0, 10)
+  Effect.sync(() =>
+    [...rows]
+      .sort(
+        (a, b) =>
+          by(b) - by(a) || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0)
+      )
+      .slice(0, 10)
+  )
 
 // The first ten codes by `by`, ties by code A to Z.
 const topTen = (
@@ -191,11 +193,11 @@ export const gainersAndLosersOf = Effect.fnUntraced(function* (
   )
   const change = (row: RankedCode) => row.changePercent ?? 0
   return {
-    gainers: topTen(
+    gainers: yield* topTen(
       moved.filter((row) => change(row) > 0),
       change
     ),
-    losers: topTen(
+    losers: yield* topTen(
       moved.filter((row) => change(row) < 0),
       (row) => -change(row)
     ),
@@ -223,9 +225,9 @@ export const mostActiveOf = Effect.fnUntraced(function* (
     rankedOf
   )
   return {
-    value: topTen(traded, (row) => row.value),
-    volume: topTen(traded, (row) => row.volume),
-    frequency: topTen(traded, (row) => row.frequency),
+    value: yield* topTen(traded, (row) => row.value),
+    volume: yield* topTen(traded, (row) => row.volume),
+    frequency: yield* topTen(traded, (row) => row.frequency),
   } satisfies MostActive
 })
 
@@ -335,30 +337,31 @@ const largest = (
   )
 
 /** Foreign flow over one day's code totals; only the foreign rows count. */
-export const foreignFlowOf = (totals: ReadonlyArray<CodeTotal>) =>
-  Effect.sync(() => {
-    const flows: Array<CodeForeignFlow> = []
-    let buy = 0
-    let sell = 0
-    for (const { code, investorType, buyValue, sellValue } of totals) {
-      if (investorType !== "F") continue
-      buy += buyValue
-      sell += sellValue
-      flows.push({
-        code,
-        buy: buyValue,
-        sell: sellValue,
-        net: buyValue - sellValue,
-      })
-    }
-    return {
-      buy,
-      sell,
-      net: buy - sell,
-      netBuys: largest(flows, ({ net }) => net),
-      netSells: largest(flows, ({ net }) => -net),
-    } satisfies ForeignFlow
-  })
+export const foreignFlowOf = Effect.fnUntraced(function* (
+  totals: ReadonlyArray<CodeTotal>
+) {
+  const flows: Array<CodeForeignFlow> = []
+  let buy = 0
+  let sell = 0
+  for (const { code, investorType, buyValue, sellValue } of totals) {
+    if (investorType !== "F") continue
+    buy += buyValue
+    sell += sellValue
+    flows.push({
+      code,
+      buy: buyValue,
+      sell: sellValue,
+      net: buyValue - sellValue,
+    })
+  }
+  return {
+    buy,
+    sell,
+    net: buy - sell,
+    netBuys: yield* largest(flows, ({ net }) => net),
+    netSells: yield* largest(flows, ({ net }) => -net),
+  } satisfies ForeignFlow
+})
 
 /**
  * One broker code's day by one investor type, summed over every stock code
@@ -387,50 +390,55 @@ const TopBroker = Schema.Struct({
 })
 export type TopBroker = typeof TopBroker.Type
 
+// `split` with `value` added to its `investorType` part.
 const adding = (
   split: DomesticForeign,
   investorType: InvestorType,
   value: number
-): DomesticForeign =>
-  investorType === "D"
-    ? { ...split, domestic: split.domestic + value }
-    : { ...split, foreign: split.foreign + value }
-
-const traded = ({ buy, sell }: TopBroker) =>
-  buy.domestic + buy.foreign + sell.domestic + sell.foreign
+) =>
+  Effect.succeed<DomesticForeign>(
+    investorType === "D"
+      ? { ...split, domestic: split.domestic + value }
+      : { ...split, foreign: split.foreign + value }
+  )
 
 /**
  * Top brokers: the ten broker codes with the most value bought plus sold
  * over the day, ties by code A to Z.
  */
-export const topBrokersOf = (totals: ReadonlyArray<BrokerDayTotal>) =>
-  Effect.sync(() => {
-    const none: DomesticForeign = { domestic: 0, foreign: 0 }
-    const brokers = new Map<BrokerCode, TopBroker>()
-    for (const { broker, investorType, buyValue, sellValue } of totals) {
-      const row = brokers.get(broker) ?? {
-        broker,
-        buy: none,
-        sell: none,
-        net: none,
-      }
-      brokers.set(broker, {
-        broker,
-        buy: adding(row.buy, investorType, buyValue),
-        sell: adding(row.sell, investorType, sellValue),
-        net: adding(row.net, investorType, buyValue - sellValue),
-      })
+export const topBrokersOf = Effect.fnUntraced(function* (
+  totals: ReadonlyArray<BrokerDayTotal>
+) {
+  const none: DomesticForeign = { domestic: 0, foreign: 0 }
+  const brokers = new Map<BrokerCode, TopBroker>()
+  for (const { broker, investorType, buyValue, sellValue } of totals) {
+    const row = brokers.get(broker) ?? {
+      broker,
+      buy: none,
+      sell: none,
+      net: none,
     }
-    return firstTen([...brokers.values()], traded, ({ broker }) => broker)
-  })
+    brokers.set(broker, {
+      broker,
+      buy: yield* adding(row.buy, investorType, buyValue),
+      sell: yield* adding(row.sell, investorType, sellValue),
+      net: yield* adding(row.net, investorType, buyValue - sellValue),
+    })
+  }
+  return yield* firstTen(
+    [...brokers.values()],
+    ({ buy, sell }) =>
+      buy.domestic + buy.foreign + sell.domestic + sell.foreign,
+    ({ broker }) => broker
+  )
+})
 
 /**
  * One part's state, on its own: ready with its figures, building (the
  * figures come later, as broker totals do after the close), or unavailable
- * for this day.
+ * for this day. Built once a part at module scope, as a Layer is, so it
+ * returns the Schema itself, not an Effect of it.
  */
-// A Schema built once a part at module scope, as a Layer's constructor is,
-// so it returns the Schema itself, not an Effect of it.
 const Part = <S extends Schema.Top>(value: S) =>
   Schema.Union([
     Schema.Struct({ state: Schema.Literal("ready"), value }),
