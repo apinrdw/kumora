@@ -15,7 +15,6 @@ import {
   GROUND,
   KIND_COLOR,
   KIND_SHAPE,
-  LABEL_SCALE,
   LABEL_TYPE,
   LINK_COLOR,
   MARK_COLOR,
@@ -173,22 +172,19 @@ function Mark({ id, move }: { id: string; move: MoveMark }) {
   )
 }
 
-// A size of a label's type: `px` at the scale a frame writes on the names'
-// group as the map zooms (map-paint.ts), never under the least.
-const typeSize = (px: number) =>
-  `max(${LABEL_TYPE.least}px, calc(${px}px * var(${LABEL_SCALE}, 1)))`
 // Each line under the one before, in its own type's ems.
 const NAME_STEP = `${LABEL_TYPE.line / LABEL_TYPE.name}em`
 const STAKE_STEP = `${(LABEL_TYPE.line - 1) / LABEL_TYPE.stake}em`
 
-// A node's name in its lines, and under them its stake. A frame places its
-// SVG by its `viewBox`, its first line's middle at (0, 0), as a dot, and
-// hides its group: an SVG's `display` is the app's styles' (map-paint.ts).
+// A node's name in its lines, and under them its stake, in `LABEL_TYPE` at a
+// scale of 1. A frame places its SVG by its `viewBox`, its first line's
+// middle at (0, 0), as a dot, scales it with the zoom there, and hides its
+// group: an SVG's `display` is the app's styles' (map-paint.ts).
 function Label({ node }: { node: SceneNode }) {
   return (
     <g data-label={node.id}>
       <svg width={PLACED} height={PLACED} overflow="visible">
-        <text style={{ fontSize: typeSize(LABEL_TYPE.name) }}>
+        <text fontSize={LABEL_TYPE.name}>
           {node.lines.map((line, at) => (
             <tspan key={at} x={0} dy={at === 0 ? 0 : NAME_STEP}>
               {line}
@@ -200,7 +196,7 @@ function Label({ node }: { node: SceneNode }) {
               dy={STAKE_STEP}
               fill="var(--text-secondary)"
               fontWeight={500}
-              style={{ fontSize: typeSize(LABEL_TYPE.stake) }}
+              fontSize={LABEL_TYPE.stake}
             >
               {node.stake}
             </tspan>
@@ -391,7 +387,7 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
             )
         )}
       </g>
-      <g data-names fontWeight={550} fill="var(--text-primary)" {...HALO}>
+      <g fontWeight={550} fill="var(--text-primary)" {...HALO}>
         <Leavers of="label" />
         {/* The focus's over its neighbours', and theirs over the rest. */}
         {[...scene.nodes].reverse().map((node) => (

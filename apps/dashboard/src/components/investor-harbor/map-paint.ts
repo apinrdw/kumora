@@ -18,7 +18,6 @@ import {
 import {
   codePrinted,
   dotRadius,
-  LABEL_SCALE,
   labelOpacity,
   labelScale,
   linkWidth,
@@ -62,8 +61,6 @@ export interface MapParts {
   readonly shares?: ReadonlyMap<string, SVGElement>
   readonly moves?: ReadonlyMap<string, SVGElement>
   readonly labels: ReadonlyMap<string, SVGElement>
-  // The group of the names, which scale with the zoom (`labelScale`).
-  readonly names?: SVGElement | null
   readonly links: ReadonlyMap<string, SVGElement>
   // The one round the active node, and the one round the selected node.
   readonly ring: SVGElement | null
@@ -106,7 +103,6 @@ export const mapParts = Effect.fnUntraced(function* (map: Element) {
     shares: yield* byKey(map, "share"),
     moves: yield* byKey(map, "move"),
     labels: yield* byKey(map, "label"),
-    names: map.querySelector<SVGElement>("[data-names]"),
     links: yield* byKey(map, "link"),
     ring: map.querySelector<SVGElement>("[data-ring]"),
     selection: map.querySelector<SVGElement>("[data-selection]"),
@@ -142,14 +138,6 @@ const lowerBy = (el: SVGElement | undefined, by: number) => {
     el.style.setProperty(LOWERED, value)
 }
 
-// The names' scale, written only as it steps: a CSS variable changed has the
-// browser style every name again.
-const scaleNames = (el: SVGElement | null | undefined, scale: number) => {
-  const value = scale === 1 ? "" : `${scale}`
-  if (el && el.style.getPropertyValue(LABEL_SCALE) !== value)
-    el.style.setProperty(LABEL_SCALE, value)
-}
-
 // Places a dot of `radius` px at `at`, whatever the world's zoom, in an SVG of
 // its own. A `viewBox` is no CSS property, as a `transform` and an `r` are: a
 // browser matches every style rule of the app again for an element whose
@@ -174,10 +162,13 @@ const placeDot = (
 }
 
 // Places what an SVG of its own draws round its (0, 0) at `at` in px, by its
-// `viewBox`, as `placeDot` does a dot: a ring's name, a move's mark, a
-// node's label.
-const placeText = (el: Element | null | undefined, at: Place) => {
-  write(el, "viewBox", `${-at.x} ${-at.y} ${PLACED} ${PLACED}`)
+// `viewBox`, as `placeDot` does a dot, `scale` times its size: a ring's name,
+// a move's mark, a node's label, which grows with the zoom (`labelScale`).
+// A CSS variable or a `font-size` written instead has the browser style every
+// name again.
+const placeText = (el: Element | null | undefined, at: Place, scale = 1) => {
+  const size = PLACED / scale
+  write(el, "viewBox", `${-at.x / scale} ${-at.y / scale} ${size} ${size}`)
 }
 
 const CENTRE: Place = { x: 0, y: 0 }
@@ -239,7 +230,6 @@ export const paintNodes = (
   Effect.sync(() => {
     const { zoom, emphasis } = frame
     const scale = labelScale(zoom)
-    scaleNames(parts.names, scale)
     for (const node of nodes) {
       const at = frame.places.get(node.id) ?? node
       const weight = emphasis.nodes.get(node.id) ?? 0
@@ -269,10 +259,11 @@ export const paintNodes = (
       })
       if (shown > 0) {
         write(label, "display", null)
-        placeText(label?.firstElementChild, {
-          x: at.x * zoom,
-          y: at.y * zoom + radius + LABEL_GAP * scale,
-        })
+        placeText(
+          label?.firstElementChild,
+          { x: at.x * zoom, y: at.y * zoom + radius + LABEL_GAP * scale },
+          scale
+        )
         writeOpacity(label, shown * labelFactor(weight) * presence)
       } else write(label, "display", "none")
     }

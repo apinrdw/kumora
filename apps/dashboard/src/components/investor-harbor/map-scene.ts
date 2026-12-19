@@ -47,24 +47,22 @@ const RING_LABELS = 8
 const LABELS_APART = 120
 // The satellites round a node selected are named up to so many.
 const NAMED_TO = 40
-// A label's type in px, at the scale a fit may give it: a name's lines, at
-// least 12 px however small the scale, about how wide a letter of them is,
-// and the stake under them (spec apinrdw/kumora#1053, "Map labels").
+// A label's type in px at a scale of 1, which no zoom shrinks it under: a
+// name's lines, about how wide a letter of them is, and the stake under them
+// (spec apinrdw/kumora#1053, "Map labels").
 export const LABEL_TYPE = {
   name: 13,
   line: 16,
   letter: 8,
   stake: 12,
-  least: 12,
 } as const
 // How much larger than `LABEL_TYPE` the names are at `zoom`: as the dots
 // grow past their size at a zoom of 1, as on a sparse map fitted to a wide
-// screen, up to twice it, in sixteenths so a zoom's frames seldom restyle
-// them (map-canvas.ts). A map zoomed out keeps them at their size.
+// screen, up to twice it. A frame scales them by their `viewBox`
+// (map-paint.ts). A map zoomed out keeps them at their size.
 const MOST_LABEL_SCALE = 2
-export const LABEL_SCALE = "--harbor-label-scale"
 export const labelScale = (zoom: number) =>
-  Math.round(Math.min(MOST_LABEL_SCALE, Math.max(1, zoom)) * 16) / 16
+  Math.min(MOST_LABEL_SCALE, Math.max(1, zoom))
 // A name longer than so many letters wraps to two lines.
 const WRAP_FROM = 16
 // A link's narrowest, and a dashed one's always, in px.
@@ -620,7 +618,7 @@ export const labelReach = (
   scale = 1
 ) =>
   Effect.sync(() => {
-    const size = Math.max(LABEL_TYPE.least, LABEL_TYPE.name * scale)
+    const size = LABEL_TYPE.name * scale
     const letter = (LABEL_TYPE.letter * size) / LABEL_TYPE.name
     const widest = Math.max(
       ...lines.map((line) => line.length * letter),
