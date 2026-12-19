@@ -136,7 +136,7 @@ export function ControlBar({
           {`≥1% holders ${Effect.runSync(percentOf(bar.heldHundredths))} · Under 1% ${under}`}
         </span>
       </div>
-      <ol
+      <ul
         aria-label="Segments"
         className="flex h-7 gap-0.5 overflow-hidden rounded-sm"
       >
@@ -148,7 +148,7 @@ export function ControlBar({
             segment={segment}
           />
         ))}
-      </ol>
+      </ul>
       <div
         aria-hidden
         className="num grid grid-cols-3 text-[11px] text-muted-foreground"
