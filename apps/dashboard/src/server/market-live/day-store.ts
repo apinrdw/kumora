@@ -264,6 +264,13 @@ export const Fact = {
   // The day's broker totals build (broker-totals.ts): BROKER_TOTALS_DUE once
   // the sealed day is buildable, then the build version that wrote them.
   brokerTotals: "broker-totals",
+  // Decision: a sealed day records that it is unbuildable; Market Summary asks it
+  // (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
+  //
+  // When the reconcile poke or a build last found the sealed day
+  // unbuildable (an ISO instant); none once a batch arms its build or a
+  // build lands.
+  unbuildable: "unbuildable",
   // Every code's value on the previous trading day (previous-values.ts),
   // as its object answered it, once a day.
   previousValues: "previous-values",

@@ -26,6 +26,7 @@ import {
 } from "@/server/broker-totals/db"
 import { RECONCILE_UTC_HOUR } from "@/server/broker-totals/schedule"
 import { readLatestDayClose } from "@/server/day-close/db"
+import { askUnbuildable } from "@/server/market-live/day-calls"
 import { nextSealSettled } from "@/server/market-live/day-index"
 import { withMarketClock } from "@/server/market-live/market-clock"
 import { readSectorMap } from "@/server/sectors/map"
@@ -44,18 +45,36 @@ const partOf = <A>(value: A | undefined) =>
 const reconcileOf = (day: WibDate) =>
   DateTime.add(DateTime.makeUnsafe(day), { hours: RECONCILE_UTC_HOUR })
 
+// Decision: a sealed day records that it is unbuildable; Market Summary asks it
+// (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
+//
+// Whether `day`'s object says it is unbuildable. One that can't answer (an
+// object reset, a deploy) leaves its parts building, as a day not yet
+// decided does, and the next read, five minutes on, asks again.
+const dayUnbuildable = (day: WibDate) =>
+  askUnbuildable(day).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logError("Day not asked whether unbuildable", cause).pipe(
+        Effect.annotateLogs({ day }),
+        Effect.as(false)
+      )
+    )
+  )
+
 // A part read from `day`'s broker totals (`read`, none unless a built day):
-// ready on a built day, building on a sealed day until the reconcile has
-// passed it, and unavailable on a gap day past it.
-const brokerTotalsPart = Effect.fnUntraced(function* <A, E, R>(
+// ready on a built day; building on a sealed day until the reconcile has
+// passed it, then while its object (`unbuildable`, asked only then) says
+// it can still build; and unavailable once it says the day is a gap day.
+const brokerTotalsPart = Effect.fnUntraced(function* <A, E, R, R2>(
   day: WibDate,
   now: DateTime.Utc,
-  read: Effect.Effect<A | undefined, E, R>
+  read: Effect.Effect<A | undefined, E, R>,
+  unbuildable: Effect.Effect<boolean, never, R2>
 ) {
   const totals = yield* read
   if (totals !== undefined) return yield* ready(totals)
   return (
-    DateTime.isLessThan(now, reconcileOf(day))
+    DateTime.isLessThan(now, reconcileOf(day)) || !(yield* unbuildable)
       ? { state: "building" }
       : { state: "unavailable" }
   ) satisfies Part<A>
@@ -105,6 +124,8 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
       _tag: "NoDayClose",
       refreshIn: yield* refreshInAt(now),
     } satisfies MarketSummary
+  // Asked at most once a read, for both broker parts.
+  const unbuildable = yield* Effect.cached(dayUnbuildable(latest.day))
   const [ihsg, breadth, todayPending, sectors, foreignFlow, topBrokers] =
     yield* Effect.all([
       ihsgOf(latest.day, latest.ihsgClose, latest.before),
@@ -118,14 +139,16 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
         now,
         Effect.flatMap(readDayTotalsByCode(latest.day), (totals) =>
           totals === undefined ? Effect.undefined : foreignFlowOf(totals)
-        )
+        ),
+        unbuildable
       ),
       brokerTotalsPart(
         latest.day,
         now,
         Effect.flatMap(readDayTotalsByBroker(latest.day), (totals) =>
           totals === undefined ? Effect.undefined : topBrokersOf(totals)
-        )
+        ),
+        unbuildable
       ),
     ])
   const gainersAndLosers = yield* gainersAndLosersOf(latest.closes)

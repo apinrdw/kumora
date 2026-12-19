@@ -35,6 +35,7 @@ import {
   SessionEnd,
   SessionId,
   ViewerHeader,
+  unbuildableAnswer,
 } from "./routes.ts"
 import { makeTradingDay, type Peer, type PeerState } from "./trading-day.ts"
 
@@ -256,7 +257,7 @@ const movesAnyHour = Effect.map(
 
 // An emptied object's answer: recorded day GETs from R2, a broker codes
 // batch taken but not written, the status and the day's values as the move
-// stored them; to a poke
+// stored them; unbuildable, as it takes no more builds; to a poke
 // (a session end, the reconcile cron's build, a move) nothing to do; and no
 // socket.
 const coldFetch = Effect.fnUntraced(function* (
@@ -274,6 +275,8 @@ const coldFetch = Effect.fnUntraced(function* (
     return yield* cold.post(yield* Effect.promise(() => request.text()))
   }
   if (url.pathname === ObjectPath.orderNumbers) return yield* orderNumbersMoved
+  if (url.pathname === ObjectPath.unbuildable)
+    return yield* unbuildableAnswer(true)
   const poked: ReadonlyArray<string> = [
     ObjectPath.endSessions,
     ObjectPath.brokerTotals,
@@ -463,6 +466,13 @@ export class TradingDayObject {
             this.day.brokerTotals.reconcile,
             (builds) => new Response(null, { status: builds ? 202 : 204 })
           )
+        )
+      )
+    // Market Summary's ask whether the sealed day was found unbuildable.
+    if (pathname === ObjectPath.unbuildable)
+      return respond(
+        withMarketClock(
+          Effect.flatMap(this.day.brokerTotals.unbuildable, unbuildableAnswer)
         )
       )
     if (pathname === ObjectPath.ingest) {

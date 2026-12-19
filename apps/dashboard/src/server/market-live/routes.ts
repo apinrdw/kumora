@@ -32,7 +32,30 @@ export const ObjectPath = {
   // Decision: today's volume baselines fold at most 40 recorded days, once a day
   // (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
   dayVolumes: "/day-volumes",
+  // Whether the sealed day was found unbuildable (GET), asked by Market
+  // Summary while the day is unbuilt past the reconcile. No Worker route
+  // reaches it.
+  // Decision: a sealed day records that it is unbuildable; Market Summary asks it
+  // (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
+  unbuildable: "/unbuildable",
 } as const
+
+const Unbuildable = Schema.fromJsonString(
+  Schema.Struct({ unbuildable: Schema.Boolean })
+)
+
+// The day's answer to ObjectPath.unbuildable.
+export const unbuildableAnswer = Effect.fnUntraced(function* (
+  unbuildable: boolean
+) {
+  const body = yield* Schema.encodeEffect(Unbuildable)({ unbuildable })
+  return new Response(body, {
+    headers: { "Content-Type": "application/json" },
+  })
+})
+
+// An answer's body to ObjectPath.unbuildable, decoded.
+export const decodeUnbuildable = Schema.decodeUnknownEffect(Unbuildable)
 
 // The index Durable Object (day-index-object.ts): one, by this name. A day's
 // object POSTs its row to its path at the seal; the Worker GETs the strip
