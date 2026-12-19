@@ -16,6 +16,7 @@ import {
   hoverDay,
   type Lens,
   legendFigures,
+  statusFigures,
   type SummaryRow,
   summaryFooter,
   toggleRow,
@@ -1015,6 +1016,63 @@ describe("the hover day and the selection", () => {
       })
     })
   )
+  describe("the status line", () => {
+    it.effect(
+      "shows a marked day's candle, its change from the previous close and its volume",
+      () =>
+        Effect.gen(function* () {
+          // Tuesday closed at 1,100, up 10% on Monday's 1,000, on 100 lots.
+          expect(yield* statusFigures(week, { marked: 1 })).toStrictEqual({
+            kind: "day",
+            day: "2026-11-03",
+            candle: { open: 1000, high: 1110, low: 990, close: 1100 },
+            change: 10,
+            volume: 100,
+          })
+          // Friday's change is from Thursday's close, the gap between none.
+          expect(yield* statusFigures(week, { marked: 4 })).toMatchObject({
+            change: (50 / 1150) * 100,
+            volume: 50,
+          })
+        })
+    )
+
+    it.effect(
+      "shows no change for the range's first candle and no candle for a gap",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* statusFigures(week, { marked: 0 })).toMatchObject({
+            candle: { close: 1000 },
+            change: undefined,
+            volume: 100,
+          })
+          expect(yield* statusFigures(week, { marked: 2 })).toStrictEqual({
+            kind: "day",
+            day: "2026-11-04",
+            candle: undefined,
+            change: undefined,
+            volume: undefined,
+          })
+        })
+    )
+
+    it.effect(
+      "shows the range's first and last days, day count and change with nothing marked",
+      () =>
+        Effect.gen(function* () {
+          const status = yield* statusFigures(week, { marked: undefined })
+          // Monday opened at 990, Friday closed at 1,200.
+          expect(status).toMatchObject({
+            kind: "range",
+            from: "2026-11-02",
+            to: "2026-11-06",
+            days: 5,
+          })
+          expect(status.kind === "range" && status.change).toBeCloseTo(21.21, 2)
+        })
+    )
+  })
+
   describe("the Avg lines", () => {
     it.effect(
       "draw each line's Avg buy and Avg sell over the selection, as the legend reads them",

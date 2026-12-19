@@ -880,6 +880,57 @@ export const legendFigures = Effect.fnUntraced(function* (
   } satisfies LegendFigures
 })
 
+// The status line over the chart and the Broker summary: the marked day,
+// hovered or pinned, with its candle, its change in % from the close of the
+// candle before it and its volume in lots, none of them on a gap or, for the
+// change, on the range's first candle; or else the whole Range's first and
+// last days, how many days it covers and its price change in %.
+export type StatusFigures =
+  | {
+      readonly kind: "day"
+      readonly day: WibDate
+      readonly candle: DayCandle | undefined
+      readonly change: number | undefined
+      readonly volume: number | undefined
+    }
+  | {
+      readonly kind: "range"
+      readonly from: WibDate
+      readonly to: WibDate
+      readonly days: number
+      readonly change: number | undefined
+    }
+
+export const statusFigures = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  focus: { readonly marked: number | undefined }
+) {
+  const { candles, days } = read
+  if (focus.marked !== undefined) {
+    const k = candles.day.indexOf(focus.marked)
+    const before = candles.close[k - 1]
+    const close = candles.close[k]
+    return {
+      kind: "day",
+      day: days[focus.marked] as WibDate,
+      candle: k === -1 ? undefined : yield* candleAt(candles, k),
+      change:
+        k < 1 || before === undefined || close === undefined || before === 0
+          ? undefined
+          : ((close - before) / before) * 100,
+      volume: k === -1 ? undefined : candles.volume[k],
+    } satisfies StatusFigures
+  }
+  const last = days.length - 1
+  return {
+    kind: "range",
+    from: days[0] as WibDate,
+    to: days[last] as WibDate,
+    days: days.length,
+    change: yield* priceChange(read, 0, last),
+  } satisfies StatusFigures
+})
+
 // One of the Avg lines on the price axis: a broker's average buy or sell
 // price over a period, tagged `AK [F] avg buy 1,245`, or `AK [F] B 1,245`
 // where the plot can't hold the whole tag.
