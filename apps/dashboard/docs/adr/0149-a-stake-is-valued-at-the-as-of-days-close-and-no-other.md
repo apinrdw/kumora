@@ -6,6 +6,7 @@ Undoing it means a close that carries its own day through the read, a label of t
 
 Sites:
 
+- `apps/dashboard/src/components/investor-harbor/control-bar.tsx`
 - `apps/dashboard/src/components/investor-harbor/ladder.tsx`
 - `apps/dashboard/src/components/investor-harbor/side-panel.tsx`
 - `apps/dashboard/src/lib/investor-harbor.ts`

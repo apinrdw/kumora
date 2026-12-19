@@ -13,7 +13,7 @@ const band = (page: Page, name: "5% and above" | "1% to 5%") =>
   page.getByRole("list", { name, exact: true }).getByRole("listitem")
 
 // The side panel's tile of a band.
-const tile = (page: Page, name: "5% and above" | "1% to 5%" | "Value held") =>
+const tile = (page: Page, name: "1% to 5%") =>
   page.locator("dl > div").filter({ hasText: name })
 
 // The map, named by its focus and how many holders and Off list
@@ -170,13 +170,24 @@ test.describe.serial("Investor Harbor", () => {
     await expect(
       page.getByRole("region", { name: "5% and above" })
     ).toContainText("20 Nov 2026")
-    await expect(tile(page, "5% and above")).toContainText(
-      /59\.78%\s*2 holders/
-    )
     await expect(page.getByRole("region", { name: "1% to 5%" })).toContainText(
       "Oct 2026"
     )
-    await expect(tile(page, "1% to 5%")).toContainText(/4\.14%\s*2 holders/)
+    // The Control bar leads: both above-5% holders, the rest of the 1% to
+    // 5% band, then Under 1%, summing to 100%.
+    await expect(
+      page.getByRole("list", { name: "Segments" }).getByRole("listitem")
+    ).toHaveText([
+      "PT AGUNG PERKASA INVESTINDO 52.83%",
+      "PT PERINTIS TRINITI PROPERTI TBK 6.95%",
+      "Rest of 1% to 5%, 2 holders 4.14%",
+      "Under 1% 36.08%",
+    ])
+    await expect(
+      page.getByText(
+        "Largest holder PT AGUNG PERKASA INVESTINDO 52.83%. No register report by 20 Nov 2026 names its ultimate beneficial owner."
+      )
+    ).toBeVisible()
   })
 
   test("draws the focus and its holders as a map under its chip bar", async ({
@@ -507,6 +518,7 @@ test.describe.serial("Investor Harbor", () => {
     const panel = page.locator("[data-scroll-restoration-id]")
     const sections = panel.getByRole("heading", { level: 3 })
     const ORDER = [
+      "Control bar",
       "5% and above",
       "1% to 5%",
       "Ultimate beneficial owners",
@@ -515,7 +527,6 @@ test.describe.serial("Investor Harbor", () => {
     ]
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
-    await expect(tile(page, "Value held")).toBeVisible()
     await expect(sections).toHaveText(ORDER)
     await expect(page.getByRole("tablist")).toHaveCount(0)
     // Perintis is down on 19 Nov.
@@ -2386,7 +2397,15 @@ test.describe.serial("Investor Harbor", () => {
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     const map = mapOf(page, "TRUE", 4, 2)
     await expect(map).toBeVisible()
-    await expect(closeOf).toHaveCount(1)
+    // A stock's Control bar names the close, and its largest holder's value.
+    await expect(page.getByText(/at the close of 20 Nov 2026/i)).toHaveText([
+      "Values at the close of 20 Nov 2026, Rp150.",
+    ])
+    await expect(
+      page.getByText(
+        /^Largest holder PT AGUNG PERKASA INVESTINDO 52\.83%, worth Rp600 B\./
+      )
+    ).toBeVisible()
     await expect(band(page, "5% and above").first()).toContainText(
       /4\sB\sshares · Rp600\sB/
     )
