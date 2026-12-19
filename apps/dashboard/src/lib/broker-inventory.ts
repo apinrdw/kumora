@@ -93,6 +93,12 @@ export const DEFAULT_LENS = {
   investor: "all",
 } as const satisfies Lens
 
+// How the plotted lines share the chart's height: each stretched by its own
+// lowest and highest net over the range, or all on one net axis, to compare
+// sizes.
+export type Scale = "own" | "shared"
+export const DEFAULT_SCALE: Scale = "own"
+
 // The investor type a foreign or domestic filter keeps.
 const INVESTOR_TYPE = {
   foreign: "F",

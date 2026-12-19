@@ -14,6 +14,8 @@ import {
   lensSearch,
   parseStockSearch,
   pickerSearch,
+  scaleOf,
+  scaleSearch,
   selectionOf,
   stockHref,
   strayTab,
@@ -264,6 +266,7 @@ describe("the Broker inventory range in the URL", () => {
         measure: undefined,
         investor: undefined,
         brokers: undefined,
+        scale: undefined,
         sort: "avgBuy",
         sortDir: "asc",
       })
@@ -292,6 +295,7 @@ describe("the Broker inventory range in the URL", () => {
           measure: "value",
           investor: "foreign",
           brokers: ["sell"],
+          scale: undefined,
           sort: undefined,
           sortDir: undefined,
         })
@@ -574,6 +578,60 @@ describe("the Broker summary's sort in the URL", () => {
           yield* parseStockSearch({ sort: "broker", sortDir: "asc" })
         )
       ).toBe("?sort=broker")
+    })
+  )
+})
+
+describe("the Broker inventory Scale in the URL", () => {
+  const scaleIn = (raw: Record<string, unknown>) =>
+    Effect.flatMap(parseStockSearch(raw), (search) => scaleOf(search))
+
+  it.effect(
+    "opens on Own range for a link with no Scale, as one from before it",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* scaleIn({})).toBe("own")
+        expect(yield* scaleIn({ range: "1Y", measure: "value" })).toBe("own")
+      })
+  )
+
+  it.effect(
+    "keeps Shared, and opens on Own range for a value it doesn't know",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* scaleIn({ scale: "shared" })).toBe("shared")
+        for (const scale of ["own", "Shared", "log", "", 1])
+          expect(yield* scaleIn({ scale })).toBe("own")
+        expect(stringifySearch(yield* parseStockSearch({ scale: "log" }))).toBe(
+          ""
+        )
+      })
+  )
+
+  it.effect("writes Shared to the URL and leaves Own range out", () =>
+    Effect.gen(function* () {
+      expect(stringifySearch(yield* scaleSearch("shared"))).toBe(
+        "?scale=shared"
+      )
+      expect(stringifySearch(yield* scaleSearch("own"))).toBe("")
+      expect(
+        stringifySearch(yield* parseStockSearch({ scale: "shared" }))
+      ).toBe("?scale=shared")
+      // A URL's Scale reads back as it was written.
+      expect(
+        yield* scaleIn(
+          defaultParseSearch(stringifySearch(yield* scaleSearch("shared")))
+        )
+      ).toBe("shared")
+    })
+  )
+
+  it.effect("goes with the picker to the next stock", () =>
+    Effect.gen(function* () {
+      expect(
+        (yield* pickerSearch(yield* parseStockSearch({ scale: "shared" })))
+          .scale
+      ).toBe("shared")
     })
   )
 })
