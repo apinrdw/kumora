@@ -483,6 +483,11 @@ const textAt = (id: string) => {
   const [x, y] = (el?.getAttribute("viewBox") ?? "").split(" ").map(Number)
   return { x: left - (x ?? NaN), y: top - (y ?? NaN) }
 }
+// A label's lines as drawn, its stake last.
+const linesOf = (id: string) =>
+  [...host.querySelectorAll(`[data-label="${id}"] tspan`)].map(
+    (line) => line.textContent
+  )
 // A dot's radius on screen: a circle's, or how far a polygon's corners
 // reach, a rounded square's 1.0485 of it.
 const radiusOf = (id: string) => {
@@ -608,6 +613,32 @@ describe("InvestorHarborGraph's drawing", () => {
     // Too small for their codes, which their labels name beside them.
     expect(shownTexts("code")).toEqual([])
     expect(shownTexts("label")).toEqual([TRUE, BSDE, DJONI])
+  })
+
+  test("draws a name anew as its stake changes", async () => {
+    if (!focus) throw new Error("no focus")
+    await render(true)
+    for (let zoom = 0; zoom < 12; zoom++) await press("Zoom out")
+    expect(linesOf(BSDE)).toEqual(["BSDE", "2.00%"])
+    await render(true, {
+      ...focus,
+      graph: {
+        ...focus.graph,
+        nodes: nodes.map((node) =>
+          node.id === BSDE ? { ...node, stakeHundredths: 300 } : node
+        ),
+      },
+    })
+    expect(shownTexts("label")).toContain(BSDE)
+    expect(linesOf(BSDE)).toEqual(["BSDE", "3.00%"])
+  })
+
+  // A chip's colours ease as it is pressed: painted with the rest of the page,
+  // the map's every dot would be gone over again each frame of it.
+  test("paints its frame apart from the page", async () => {
+    await render(true)
+    const frame = host.querySelector('[data-slot="investor-harbor-canvas"]')
+    expect(frame?.classList.contains("contain-paint")).toBe(true)
   })
 
   test("draws an Off list dot's ring in 12 dashes, whatever its size", async () => {
@@ -3036,6 +3067,28 @@ describe("InvestorHarborGraph on demand", () => {
     await renderHiding(new Set(["local"]), ANI_HOP, undefined, BSDE)
     expect(opacity(nodeOf(ANI))).toBe(1)
     expect(shownTexts("label")).toContain(ANI)
+  })
+
+  // A map of 3,000 nodes names 24 at rest: the rest's lines would be four
+  // elements each to style for nothing.
+  test("draws a name's lines only once it shows, and keeps them", async () => {
+    mocks.layout = ON_DEMAND
+    await atRest()
+    const drawnIn = (id: string) =>
+      host.querySelector(`[data-label="${id}"]`)?.childElementCount
+    expect(shownTexts("label")).toContain(DJONI)
+    expect(linesOf(DJONI)).toEqual(["DJONI"])
+    expect(shownTexts("label")).not.toContain(ANI)
+    expect(drawnIn(ANI)).toBe(0)
+    await at("pointermove", onScreen(nodeOf(BSDE)))
+    expect(drawnIn(ANI)).toBe(0)
+    await at("pointermove", onScreen(nodeOf(ANI)))
+    expect(shownTexts("label")).toContain(ANI)
+    expect(linesOf(ANI)).toEqual(["ANI"])
+    expect(textAt(ANI).x).toBeCloseTo(onScreen(nodeOf(ANI)).x)
+    await at("pointermove", { x: 1, y: 1 })
+    expect(shownTexts("label")).not.toContain(ANI)
+    expect(drawnIn(ANI)).toBe(1)
   })
 
   test("draws it for all while its entry is shown, and fits it only then", async () => {
