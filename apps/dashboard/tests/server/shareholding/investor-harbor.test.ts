@@ -739,6 +739,39 @@ describe("Investor Harbor, custodians", () => {
   )
 
   it.effect(
+    "lists no custodian around a stock with no above-5% holder, though a ≥1% holder of it keeps accounts in another",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* parsed
+        // As BBCA: TLKM has ≥1% holders alone. Agung, above 5% of TRUE at
+        // Mirae, also holds 2.00% of TLKM in Oct.
+        assert.deepStrictEqual(
+          w.holdings.database
+            .prepare(
+              "SELECT 1 FROM above_5_holder WHERE stock_code = 'TLKM' LIMIT 1"
+            )
+            .all(),
+          []
+        )
+        w.holdings.database
+          .prepare(
+            `INSERT INTO above_1_holding VALUES ('2026-10-30', 'TLKM', 999,
+              'TELKOM INDONESIA (PERSERO) Tbk', 'AGUNG PERKASA INVESTINDO, PT',
+              ?, NULL, 'CP', 'local', NULL, NULL, NULL, 2000000, 0, 2000000,
+              200)`
+          )
+          .run(yield* holderKey("PT AGUNG PERKASA INVESTINDO"))
+        const read = yield* stockReadOf(w, "TLKM")
+        // TLKM's map reaches Agung's TRUE holding a hop beyond, but none of
+        // its accounts.
+        assert.includeDeepMembers(linksOf(read.hops), [
+          ["TRUE", "5%", "PT AGUNG PERKASA INVESTINDO", 5283],
+        ])
+        assert.deepStrictEqual(read.custodians, [])
+      })
+  )
+
+  it.effect(
     "links a stock focus's above-5% holders to their custodians by broker code",
     () =>
       Effect.gen(function* () {
