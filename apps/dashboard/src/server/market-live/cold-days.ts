@@ -157,13 +157,9 @@ const CODES_PER_RUN = 250
 const SEGMENTS_PER_RUN = 50
 const BOOKS_PER_RUN = 20
 const ORDER_QUEUE_LEVELS_PER_RUN = 100
-
-// A put to R2 from the day's object takes most of a second, so one at a
-// time kept a moving day awake for hours (apinrdw/kumora#1042). A step's
-// code views, nearly all of a day's objects, are written this many at once:
-// each streams into its own gzipped body, so a step holds at most this many
-// on the 128 MB isolate. Books and Order queues stay serial: each is packed
-// whole in memory, and they are a few dozen objects a day.
+// A put to R2 from the day's object takes most of a second, so a step
+// writes its code views, nearly all of a day's objects, this many at once.
+// Each holds its view's JSON and gzipped body until its put ends.
 const WRITES_AT_ONCE = 8
 
 // The codes after `after`, at most `limit`, and whether any is left past

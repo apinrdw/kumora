@@ -5,7 +5,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import type { WorkerEnv } from "@workspace/server"
-import { Effect, Exit } from "effect"
+import { Effect } from "effect"
 
 import { answerKey, type DayBucket } from "@/server/market-live/cold-bucket"
 import {
@@ -102,20 +102,22 @@ describe("a move's step", () => {
         const keys = yield* viewKeys
         const refused = keys[keys.length / 2]!
         days.refused.add(refused)
-        const failed = yield* Effect.exit(
+        const failed = yield* Effect.flip(
           step(days.bucket, { _tag: "Answers" })
         )
-        assert.isTrue(Exit.isFailure(failed))
+        assert.propertyVal(failed, "_tag", "ColdWriteFailed")
         assert.isFalse(days.objects.has(refused))
 
         days.refused.clear()
         const next = yield* step(days.bucket, { _tag: "Answers" })
         assert.deepStrictEqual(next, { _tag: "Tape", tape: { segments: [] } })
-        for (const key of keys) assert.isTrue(days.objects.has(key))
+        const clean = slowBucket()
+        yield* step(clean.bucket, { _tag: "Answers" })
+        assert.deepStrictEqual(days.objects, clean.objects)
       })
   )
 
-  // Decision in cold-days.ts: a step holds only the answers it is writing.
+  // Decision in cold-days.ts: a cold move takes one bounded step per alarm.
   it.live(
     "holds only the answers it is writing, never the whole run's",
     () =>
