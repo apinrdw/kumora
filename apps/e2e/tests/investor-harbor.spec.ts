@@ -27,8 +27,8 @@ const band = (page: Page, name: "5% and above" | "1% to 5%") =>
     ? holderRows(page).filter({ hasText: "5% and above" })
     : holderRows(page).filter({ hasNotText: /5% and above|Under 1%/ })
 
-// The side panel's tile of a band.
-const tile = (page: Page, name: "Value held" | "Stocks") =>
+// A figure of the Holdings summary that leads the side panel.
+const summaryFigure = (page: Page, name: "Value held" | "Stocks") =>
   page.locator("dl > div").filter({ hasText: name })
 
 // The map, named by its focus and how many holders and Off list
@@ -1029,7 +1029,9 @@ test.describe.serial("Investor Harbor", () => {
       /2\.40%.*TLKM\s*TELKOM INDONESIA \(PERSERO\) Tbk/
     )
     // Its Holdings summary leads the panel.
-    await expect(tile(page, "Stocks")).toContainText(/2\s*0 at 5% or more/)
+    await expect(summaryFigure(page, "Stocks")).toContainText(
+      /2\s*0 at 5% or more/
+    )
     // BSDE's six other ≥1% holders and TLKM's four.
     await expect(
       page.getByRole("group", {
@@ -2779,7 +2781,7 @@ test.describe.serial("Investor Harbor", () => {
       `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`
     )
     // Its Holdings summary sums the one with a close, and names the other.
-    await expect(tile(page, "Value held")).toContainText(
+    await expect(summaryFigure(page, "Value held")).toContainText(
       /Rp\S+ [BM]\s*At the close of 20 Nov 2026/
     )
     await expect(
