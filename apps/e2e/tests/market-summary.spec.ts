@@ -1,10 +1,19 @@
 // Market Summary (spec apinrdw/kumora#1045): the latest sealed trading day,
 // read from its seeded Day close, with its date, IHSG, Breadth, Top gainers,
 // Top losers, Most active and Sector change; Foreign flow from its broker
-// totals, or building before they are built; and the page before any seal
-// wrote one.
-import { isTradingDay } from "@workspace/relay"
-import { Effect } from "effect"
+// totals, or building before they are built; IHSG's 1-minute line and a
+// partial day's banner, from the day's recorded GETs; and the page before
+// any seal wrote one.
+import type { Page } from "@playwright/test"
+import {
+  IHSG,
+  WibDate,
+  encodeRecordedCandles,
+  isTradingDay,
+  recordedDayPath,
+  type RecordedResource,
+} from "@workspace/relay"
+import { DateTime, Effect } from "effect"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { seedBuiltDay, tradingDaysBeforeToday } from "../support/broker-totals"
 import { marketNow, wibDate } from "../support/clock"
@@ -266,6 +275,101 @@ test("lists Top gainers, Top losers and Most active, each code opening its stock
       .getByRole("radiogroup", { name: "Rank Most active by" })
       .getByRole("radio", { checked: true })
   ).toHaveText("Value")
+})
+
+// The pathname of `day`'s recorded GET of `resource`, without its query.
+const recordedPathname = (day: WibDate, resource: RecordedResource) =>
+  new URL(Effect.runSync(recordedDayPath(day, resource)), DASHBOARD).pathname
+
+// Answers `day`'s recorded GET of `resource` with what `body` gives then,
+// as its trading day's object would: e2e can't seed a past day's object, so
+// the browser's GET is answered here, as Market Ocean's recorded-day specs
+// do.
+const answerRecorded = (
+  page: Page,
+  day: WibDate,
+  resource: RecordedResource,
+  body: () => string
+) => {
+  const path = recordedPathname(day, resource)
+  return page.route(
+    (url) => url.pathname === path,
+    (route) =>
+      route.fulfill({
+        body: body(),
+        headers: { "Content-Type": "application/json" },
+      })
+  )
+}
+
+// An instant of `day` at a WIB clock time.
+const wib = (day: string, time: string) =>
+  DateTime.makeUnsafe(`${day}T${time}:00+07:00`)
+
+test("draws IHSG's 1-minute line, and names a partial day's relay gaps", async ({
+  page,
+}) => {
+  const [latest] = tradingDaysBeforeToday(1) as [string]
+  const day = WibDate.make(latest)
+  seedDayClose([
+    {
+      day: latest,
+      ihsgClose: 7_070,
+      closes: [{ code: "BBCA", last: 8_100, previousClose: 8_000 }],
+    },
+  ])
+  const minutes = ["09:00", "09:01", "09:02", "13:30", "15:49"]
+  await answerRecorded(page, day, { _tag: "Candles", code: IHSG }, () =>
+    Effect.runSync(
+      encodeRecordedCandles({
+        code: IHSG,
+        candles: minutes.map((time, at) => ({
+          code: IHSG,
+          minute: wib(latest, time),
+          open: 7_000 + at * 10,
+          high: 7_000 + at * 10,
+          low: 7_000 + at * 10,
+          close: 7_000 + at * 10,
+          volume: 0,
+          value: 0,
+          buyValue: 0,
+          sellValue: 0,
+          frequency: 0,
+        })),
+        footprints: [],
+      })
+    )
+  )
+  // First a day with no relay gap: no banner.
+  let gaps: ReadonlyArray<{ from: number; to?: number }> = []
+  await answerRecorded(page, day, { _tag: "Gaps" }, () =>
+    JSON.stringify({ gaps })
+  )
+  await page.goto(PAGE)
+  const ihsg = page.getByRole("region", { name: "IHSG" })
+  const line = ihsg.getByRole("img", { name: "IHSG 1-minute line" })
+  await expect(line).toBeVisible()
+  // The seeded candles' count and span, under the line.
+  await expect(
+    ihsg.getByRole("figure", {
+      name: "5 one-minute closes, 09:00 to 15:49 WIB",
+    })
+  ).toBeVisible()
+  await expect(page.getByRole("status")).toHaveCount(0)
+
+  // A partial day: two relay gaps, one still open at the seal.
+  const at = (time: string) => DateTime.toEpochMillis(wib(latest, time))
+  gaps = [{ from: at("10:05"), to: at("10:20") }, { from: at("15:40") }]
+  await page.reload()
+  const banner = page.getByRole("status")
+  await expect(banner).toContainText("Partial day.")
+  await expect(banner).toContainText(
+    "The relay missed 10:05–10:20 WIB and 15:40 WIB to the close."
+  )
+  await expect(banner).toContainText(
+    "The figures miss what traded during those gaps."
+  )
+  await expect(line).toBeVisible()
 })
 
 test("with no Day close yet, says the first summary comes after the next close", async ({

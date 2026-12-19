@@ -9,7 +9,9 @@ import { ForeignFlowSection } from "./foreign-flow-section"
 import { GainersAndLosersSections } from "./gainers-and-losers-sections"
 import { IhsgSection } from "./ihsg-section"
 import { MostActiveSection } from "./most-active-section"
+import { PartialDayBanner } from "./partial-day-banner"
 import { SectorsSection } from "./sectors-section"
+import { useRecordedSummary } from "./use-recorded-summary"
 
 /**
  * Market Summary: the latest sealed trading day, its parts in columns that
@@ -17,6 +19,9 @@ import { SectorsSection } from "./sectors-section"
  * of its own in the grid; a part that needs room passes `wide`.
  */
 export function MarketSummaryPage({ summary }: { summary: MarketSummary }) {
+  const recorded = useRecordedSummary(
+    summary._tag === "Day" ? summary.day : undefined
+  )
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <header className="flex min-w-0 flex-col gap-1.5">
@@ -42,7 +47,8 @@ export function MarketSummaryPage({ summary }: { summary: MarketSummary }) {
         />
       ) : (
         <div className="grid min-w-0 gap-4 min-[48rem]:grid-cols-2 min-[100rem]:grid-cols-3 min-[160rem]:grid-cols-4">
-          <IhsgSection part={summary.parts.ihsg} />
+          <PartialDayBanner gaps={recorded.gaps} />
+          <IhsgSection part={summary.parts.ihsg} line={recorded.ihsg} />
           <BreadthSection part={summary.parts.breadth} />
           <GainersAndLosersSections part={summary.parts.gainersAndLosers} />
           <MostActiveSection part={summary.parts.mostActive} />
