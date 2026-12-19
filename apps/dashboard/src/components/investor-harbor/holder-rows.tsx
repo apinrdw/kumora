@@ -2,8 +2,9 @@
 // stock's holders or a holder's stocks, both bands ranked by stake as one
 // list, each row with its own bar on a fixed 0–100% track. A stock's list
 // ends in its Under 1%.
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { Fragment, type ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { Delta } from "@/components/k/delta"
@@ -72,7 +73,9 @@ const metaOf = Effect.fnUntraced(function* (
     // Never parted from its unit.
     (yield* shares(holder.shares)).replaceAll(" ", "\u00a0"),
     owner ? "Ultimate beneficial owner" : undefined,
-  ].filter((each) => each !== undefined)
+  ]
+    .filter((each) => each !== undefined)
+    .join(" · ")
 })
 
 // Its stake on the stock's listed shares, ticked at 5% and 50%.
@@ -96,6 +99,10 @@ function Track({ hundredths, color }: { hundredths: number; color: string }) {
 const ROW =
   "grid grid-cols-[3.75rem_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 border-t border-(--border-subtle) py-2.5 first:border-t-0"
 const PERCENT = "num text-right text-[15px] leading-[22px] font-semibold"
+// Cut off, and reachable in the panel's tooltip (`cutOff` in pointing.ts),
+// where the panel has room; wrapped where it has less, or where the pointer is
+// a finger, which no tooltip shows for.
+const CUT = "min-w-0 wrap-anywhere not-pointer-coarse:@min-[26rem]:truncate"
 const META =
   "col-span-2 col-start-2 flex flex-wrap items-center gap-x-1.5 text-[12px] text-muted-foreground"
 
@@ -114,7 +121,7 @@ function RowName({
     <SelectButton
       node={node}
       onSelect={onSelect}
-      className="min-w-0 truncate font-semibold"
+      className={cn(CUT, "font-semibold")}
       cut
     >
       {holder.name}
@@ -124,7 +131,7 @@ function RowName({
       <SelectButton node={node} onSelect={onSelect} className="font-semibold">
         {holder.code}
       </SelectButton>
-      <span data-cut className="min-w-0 truncate">
+      <span data-cut className={CUT}>
         {holder.issuerName ?? "Issuer unknown"}
       </span>
     </>
@@ -196,21 +203,12 @@ function HolderRow({
         color={dot?.color ?? "var(--text-muted)"}
       />
       <div className={META}>
-        {meta.map((each) => (
-          <Fragment key={each}>
-            <span>{each}</span>
-            <Dot />
-          </Fragment>
-        ))}
+        <span>{`${meta} ·`}</span>
         <Move holder={holder} />
       </div>
       {/* An above-5% holder's account lines (#1063) go here, under its meta line. */}
     </li>
   )
-}
-
-function Dot() {
-  return <span aria-hidden>·</span>
 }
 
 // What no ≥1% holder holds: its %, and no value, the read having no count

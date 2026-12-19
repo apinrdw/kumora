@@ -9,8 +9,16 @@ const INVESTOR_HARBOR = `${DASHBOARD}/investor-harbor`
 
 const search = (page: Page) => page.getByRole("combobox", { name: "Focus" })
 
+// The Holders section's rows, ranked by stake, a stock's Under 1% last.
+const holderRows = (page: Page) =>
+  page.getByRole("list", { name: "Holders", exact: true }).getByRole("listitem")
+
+// Those of a band, in their rank: the above-5% holders' carry its tag, the
+// 1% to 5% band's none.
 const band = (page: Page, name: "5% and above" | "1% to 5%") =>
-  page.getByRole("list", { name, exact: true }).getByRole("listitem")
+  name === "5% and above"
+    ? holderRows(page).filter({ hasText: "5% and above" })
+    : holderRows(page).filter({ hasNotText: /5% and above|Under 1%/ })
 
 // The side panel's tile of a band.
 const tile = (page: Page, name: "5% and above" | "1% to 5%" | "Value held") =>
@@ -167,16 +175,50 @@ test.describe.serial("Investor Harbor", () => {
     await expect(band(page, "1% to 5%").nth(1)).toContainText(
       /1\.42%.*VINCENT YO.*Local · Individual/
     )
-    await expect(
-      page.getByRole("region", { name: "5% and above" })
-    ).toContainText("20 Nov 2026")
     await expect(tile(page, "5% and above")).toContainText(
       /59\.78%\s*2 holders/
     )
-    await expect(page.getByRole("region", { name: "1% to 5%" })).toContainText(
-      "Oct 2026"
-    )
     await expect(tile(page, "1% to 5%")).toContainText(/4\.14%\s*2 holders/)
+  })
+
+  test("ranks a stock's holders in one list, tags only the above-5% ones, and ends in Under 1%", async ({
+    page,
+  }) => {
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+    await expect(mapOf(page, "TRUE", 4, 2)).toBeVisible()
+    await expect(
+      page
+        .getByRole("region", { name: "Holders" })
+        .getByText("4 holders at 1% or more")
+    ).toBeVisible()
+    await expect(holderRows(page)).toHaveText([
+      /^52\.83%\s*PT AGUNG PERKASA INVESTINDO\s*5% and above.*Local · Corporate · in \d+ stocks? · [\d.]+\s[BM]\sshares ·\s*Unchanged$/,
+      /^6\.95%\s*PT PERINTIS TRINITI PROPERTI TBK\s*5% and above.*Local · Corporate · .*Down/,
+      /^2\.72%\s*VALTOS GLOBALINDO PT\s*Local · Type unknown · /,
+      /^1\.42%\s*VINCENT YO\s*Local · Individual · /,
+      /^36\.08%\s*Under 1%\s*What no ≥1% holder holds\. The reports list no one in it\.$/,
+    ])
+    // A row's name selects its holder, whose details take the panel.
+    await until(
+      () =>
+        holderRows(page)
+          .nth(2)
+          .getByRole("button", { name: "VALTOS GLOBALINDO PT" })
+          .click(),
+      () => expect(details(page)).toBeVisible({ timeout: 1000 })
+    )
+  })
+
+  test("ranks a holder's stocks in the same rows, with no Under 1%", async ({
+    page,
+  }) => {
+    await page.goto(
+      `${INVESTOR_HARBOR}?holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`
+    )
+    await expect(holderRows(page)).toHaveText([
+      /^2\.70%\s*BSDE\s*BUMI SERPONG DAMAI Tbk\s*.*shares ·\s*\S/,
+      /^2\.40%\s*TLKM\s*TELKOM INDONESIA \(PERSERO\) Tbk\s*.*shares ·\s*\S/,
+    ])
   })
 
   test("draws the focus and its holders as a map under its chip bar", async ({
@@ -507,8 +549,7 @@ test.describe.serial("Investor Harbor", () => {
     const panel = page.locator("[data-scroll-restoration-id]")
     const sections = panel.getByRole("heading", { level: 3 })
     const ORDER = [
-      "5% and above",
-      "1% to 5%",
+      "Holders",
       "Ultimate beneficial owners",
       "Holder moves",
       "Off list",
@@ -649,7 +690,7 @@ test.describe.serial("Investor Harbor", () => {
     // Perintis is down on 19 Nov; Agung holds as it did.
     await expect(band(page, "5% and above").nth(0)).toContainText("Unchanged")
     await expect(band(page, "5% and above").nth(1)).toContainText(
-      /▼ 0\.77% turun.*Down.* lots/
+      /Down\s*▼ 0\.77% turun\s*▼ [\d,]+ turun lots/
     )
 
     // Panca left Sep's ≥1% list and Djoni Aug's.
@@ -935,9 +976,6 @@ test.describe.serial("Investor Harbor", () => {
     )
     await expect(band(page, "1% to 5%").nth(1)).toContainText(
       /2\.40%.*TLKM\s*TELKOM INDONESIA \(PERSERO\) Tbk/
-    )
-    await expect(page.getByRole("region", { name: "1% to 5%" })).toContainText(
-      "Oct 2026"
     )
     await expect(tile(page, "1% to 5%")).toContainText(/2\s*stocks/)
     // BSDE's six other ≥1% holders and TLKM's four.
@@ -2388,11 +2426,11 @@ test.describe.serial("Investor Harbor", () => {
     await expect(map).toBeVisible()
     await expect(closeOf).toHaveCount(1)
     await expect(band(page, "5% and above").first()).toContainText(
-      /4\sB\sshares · Rp600\sB/
+      /Rp600\sB.*4\sB\sshares/
     )
     // The month's shares at the same day's close.
     await expect(band(page, "1% to 5%").first()).toContainText(
-      /205\.59\sM\sshares · Rp30\.84\sB/
+      /Rp30\.84\sB.*205\.59\sM\sshares/
     )
     await expect(
       nodeOf(map, /52\.83% of TRUE · Rp600 B, Local · Corporate/)
@@ -2406,8 +2444,9 @@ test.describe.serial("Investor Harbor", () => {
       /Rp\S+ [BM]\s*2 stocks, 1 without a close/
     )
     await expect(band(page, "1% to 5%").nth(0)).toContainText(
-      /BSDE.*shares · Rp/
+      /BSDE.*Rp.*shares/
     )
-    await expect(band(page, "1% to 5%").nth(1)).toContainText(/TLKM.*shares$/)
+    await expect(band(page, "1% to 5%").nth(1)).toContainText(/TLKM.*shares/)
+    await expect(band(page, "1% to 5%").nth(1)).not.toContainText("Rp")
   })
 })
