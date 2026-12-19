@@ -1138,10 +1138,16 @@ test.describe.serial("Investor Harbor", () => {
           names: [...svg.querySelectorAll("[data-label] text")]
             .filter(shown)
             .map(box),
+          // A name's type on screen: its size, times the scale its SVG's
+          // `viewBox` draws it at (map-paint.ts).
           size: Math.max(
-            ...[...svg.querySelectorAll("[data-label] text")]
+            ...[...svg.querySelectorAll<SVGTextElement>("[data-label] text")]
               .filter(shown)
-              .map((el) => parseFloat(getComputedStyle(el).fontSize))
+              .map(
+                (el) =>
+                  parseFloat(getComputedStyle(el).fontSize) *
+                  (el.getScreenCTM()?.a ?? 1)
+              )
           ),
         }
       })
