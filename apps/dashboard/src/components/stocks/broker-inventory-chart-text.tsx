@@ -1,6 +1,6 @@
 // The Broker inventory chart's text copy (spec apinrdw/kumora#938): what the
 // chart draws, visually hidden beside the drawing for a screen reader. The
-// plotted lines with their last values, the gap days, the days in view, the
+// plotted lines with their last values, the Scale, the gap days, the days in view, the
 // selection, the last close, the hovered or pinned day and the crosshair's price. It
 // reads the chart's props, never its drawing, so the SVG chart and the
 // canvas chart that replaces it carry the same copy, and e2e reads it.
@@ -23,7 +23,8 @@ import {
   lastClose,
   type Line,
   lineName,
-  type Measure,
+  type NetAxis,
+  type Scale,
 } from "@/lib/broker-inventory"
 import { count, price, shortDay } from "@/lib/format"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
@@ -52,6 +53,11 @@ function Days({
     </>
   )
 }
+
+const SCALE_COPY = {
+  own: "Own range, each line from its own low to its high",
+  shared: "Shared, every line on the net axis",
+} satisfies Record<Scale, string>
 
 /** O 9,150 H 9,400 L 9,100 C 9,350 */
 const ohlc = (candles: CandleColumns, k: number) =>
@@ -146,7 +152,7 @@ export function BrokerInventoryChartText({
   built,
   candles,
   lines,
-  measure,
+  netAxis,
   marked,
   pinned,
   selection,
@@ -159,7 +165,7 @@ export function BrokerInventoryChartText({
   built: ReadonlyArray<boolean>
   candles: CandleColumns
   lines: ReadonlyArray<PlottedLine>
-  measure: Measure
+  netAxis: NetAxis
   marked: number | undefined
   pinned: boolean
   selection: DaySpan | undefined
@@ -183,10 +189,13 @@ export function BrokerInventoryChartText({
           {lines.map((line) => (
             <li key={line.key}>
               {Effect.runSync(lineName(line))}{" "}
-              {Effect.runSync(netCell(line.values.at(-1) ?? 0, measure))}
+              {Effect.runSync(
+                netCell(line.values.at(-1) ?? 0, netAxis.measure)
+              )}
             </li>
           ))}
         </ul>
+        <p>Scale: {SCALE_COPY[netAxis.scale]}</p>
         <GapDays days={days} built={built} />
         {inView !== undefined && (
           <p>

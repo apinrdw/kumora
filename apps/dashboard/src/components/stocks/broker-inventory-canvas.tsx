@@ -1,7 +1,9 @@
 // The Broker inventory chart on Lightweight Charts (spec apinrdw/kumora#938):
-// pane 0 holds the lines on a right net scale and the candles, hollow when
-// up, on the left price scale; pane 1 holds the volume. Gap days stay on
-// the time axis, so a day's logical index is its axis index and a gap is a
+// one pane holds the lines on a right net scale (under Own range each line
+// is stretched by its own low and high, and the net scale's labels are
+// blank), the candles, hollow when up, on the left price scale, and the
+// volume along its foot on a scale of its own (#1067). Gap days stay on the
+// time axis, so a day's logical index is its axis index and a gap is a
 // band. The pointer reads days off the time scale: hovering one, a click on
 // empty space pinning it, a drag selecting days, a click on a candle's body
 // opening that day in Market Ocean. The wheel zooms in time, a
@@ -49,6 +51,8 @@ import {
   gapRuns,
   lastClose,
   type LineKey,
+  plottedValues,
+  type Scale,
 } from "@/lib/broker-inventory"
 import { type View, clampView, daysInView, showsAll } from "@/lib/days-in-view"
 import { shortDay } from "@/lib/format"
@@ -56,8 +60,12 @@ import { AXIS_FONT_SIZE, lineTag, signedNet } from "@/lib/line-tags"
 import { priceLabel } from "@/lib/price-axis"
 import type { CandleColumns } from "@/server/broker-totals/inventory"
 
-// The volume pane's share of the panes' height.
-const VOLUME = 0.15
+// The volume's share of the pane's height, along its foot, and the gap
+// between its tallest bar and the candles' and lines' lowest.
+const VOLUME = 1 / 6
+const VOLUME_GAP = 0.03
+// The candles' and the lines' margins, which keep them above the volume.
+const PLOT_MARGINS = { top: 0.06, bottom: VOLUME + VOLUME_GAP }
 // A candle's body takes clicks this far either side of its day, as a share
 // of the day's column, and at least this many px above and below it.
 const BODY = 0.4
@@ -115,6 +123,10 @@ const dayLabel = (time: Time) =>
 
 /** −1.2K, +350 */
 const netLabel = (net: number) => Effect.runSync(signedNet(net))
+// Under Own range the net axis' labels: a stretched line's value is no net.
+// Decision: Own range keeps the lines on the right scale, its labels blank
+// (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
+const blank = () => ""
 
 // A tag's padding and the axis' tick and border beside its text, in px.
 const TAG_PADDING = 22
@@ -166,10 +178,8 @@ interface Drawing {
   readonly volume: ISeriesApi<"Histogram", Time>
   // A hidden series with a value on every axis day, on a scale of its own.
   readonly timeline: ISeriesApi<"Line", Time>
-  readonly bands: ReadonlyArray<Effect.Success<ReturnType<typeof makeDayBands>>>
-  readonly markers: ReadonlyArray<
-    Effect.Success<ReturnType<typeof makeDayMarker>>
-  >
+  readonly bands: Effect.Success<ReturnType<typeof makeDayBands>>
+  readonly marker: Effect.Success<ReturnType<typeof makeDayMarker>>
   readonly palette: Palette
   // Puts the price axis on the IDX ticks of a price.
   readonly priceAxis: { readonly setPrice: (latest: number) => void }
@@ -191,9 +201,6 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
       // Decision: the logo is hidden only where ChartCredit is shown
       // (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md)
       attributionLogo: false,
-      // The panes keep their heights: a drag on the divider would pin a
-      // day, and the legend follows only the host's and the axis's size.
-      panes: { separatorColor: colors.border, enableResize: false },
     },
     // The candles stay above the lines, as the SVG chart drew them: the
     // library would raise a hovered line over them.
@@ -207,12 +214,12 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     leftPriceScale: {
       visible: true,
       borderColor: colors.border,
-      scaleMargins: { top: 0.06, bottom: 0.06 },
+      scaleMargins: PLOT_MARGINS,
     },
     rightPriceScale: {
       borderColor: colors.border,
       alignLabels: false,
-      scaleMargins: { top: 0.06, bottom: 0.06 },
+      scaleMargins: PLOT_MARGINS,
     },
     timeScale: {
       borderColor: colors.border,
@@ -267,16 +274,17 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     priceLineVisible: false,
     autoscaleInfoProvider: flatPad,
   })
-  const volume = chart.addSeries(
-    HistogramSeries,
-    {
-      priceScaleId: "left",
-      priceFormat: { type: "volume" },
-      lastValueVisible: false,
-      priceLineVisible: false,
-    },
-    1
-  )
+  // The volume's own scale carries no labels: the bars only show the days'
+  // sizes against one another.
+  const volume = chart.addSeries(HistogramSeries, {
+    priceScaleId: "volume",
+    priceFormat: { type: "volume" },
+    lastValueVisible: false,
+    priceLineVisible: false,
+  })
+  volume.priceScale().applyOptions({
+    scaleMargins: { top: 1 - VOLUME, bottom: 0 },
+  })
   // Lightweight Charts 5.2.1 holds a fixed right edge at the last day any
   // series has a value on: a whitespace day counts for none. With no line
   // plotted and no candle on the Range's last days, they would stay out of
@@ -289,9 +297,6 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     priceLineVisible: false,
     crosshairMarkerVisible: false,
   })
-  const [plot, strip] = chart.panes()
-  plot?.setStretchFactor(1 - VOLUME)
-  strip?.setStretchFactor(VOLUME)
   const bandColors = {
     gap: yield* withAlpha(colors.warning, 0.15),
     gapEdge: yield* withAlpha(colors.warning, 0.5),
@@ -305,16 +310,10 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     tag: colors.elevated,
     tagText: colors.text,
   }
-  // One of each per pane: the plot's labels its gaps and tags its date.
-  const bands = yield* Effect.forEach([true, false], (labelled) =>
-    makeDayBands(bandColors, labelled)
-  )
-  const markers = yield* Effect.forEach([true, false], (tagged) =>
-    makeDayMarker(markerColors, tagged)
-  )
-  for (const [pane, series] of [candles, volume].entries())
-    for (const primitive of [bands[pane], markers[pane]])
-      if (primitive !== undefined) series.attachPrimitive(primitive)
+  const bands = yield* makeDayBands(bandColors)
+  const marker = yield* makeDayMarker(markerColors)
+  candles.attachPrimitive(bands)
+  candles.attachPrimitive(marker)
   // The price axis labels IDX ticks and draws the grid at them, as Market
   // Live's do.
   const priceAxis = yield* idxPriceAxis(candles, {
@@ -328,7 +327,7 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     volume,
     timeline,
     bands,
-    markers,
+    marker,
     palette: colors,
     priceAxis,
     remove: () => {
@@ -408,7 +407,7 @@ function useBands(
 ) {
   useEffect(() => {
     const gaps = Effect.runSync(gapRuns(built))
-    for (const band of drawing?.bands ?? []) band.set(gaps, shaded)
+    drawing?.bands.set(gaps, shaded)
   }, [drawing, built, shaded])
 }
 
@@ -422,22 +421,26 @@ function useMarker(
   useEffect(() => {
     const day = marked === undefined ? undefined : days[marked]
     const label = day === undefined ? "" : Effect.runSync(shortDay(day))
-    for (const marker of drawing?.markers ?? [])
-      marker.set(day === undefined ? undefined : marked, pinned, label)
+    drawing?.marker.set(day === undefined ? undefined : marked, pinned, label)
   }, [drawing, days, marked, pinned])
 }
 
-// One line series per plotted line on the right net scale, a point a day.
-// A point's colour is its segment to the next day's: a segment that touches
+// One line series per plotted line on the right net scale, a point a day,
+// under Shared at its net, over a zero line, and under Own range stretched
+// by its own low and high, the axis' labels blank: no one net reads off it.
+// The tags print the raw nets either way. A point's colour is its segment to the next day's: a segment that touches
 // a gap day is transparent, and `GapCrossings` dots it.
 function useLines(
   drawing: Drawing | undefined,
   days: ReadonlyArray<WibDate>,
   built: ReadonlyArray<boolean>,
-  lines: ReadonlyArray<InventoryLine>
+  lines: ReadonlyArray<InventoryLine>,
+  scale: Scale
 ) {
   // The lines' tags, for the pointer to find one on the axis.
   const tags = useRef<LineTagsOf>(undefined)
+  // The series drawn, for the focus to restyle.
+  const lineSeries = useRef<ReadonlyArray<DrawnLine>>([])
   useEffect(() => {
     if (drawing === undefined) return
     const { chart, palette: colors } = drawing
@@ -471,8 +474,11 @@ function useLines(
     fitAxis()
     timeScale.subscribeVisibleLogicalRangeChange(fitAxis)
     const added: Array<ISeriesApi<SeriesType, Time>> = []
+    const shared = scale === "shared"
+    const drawn: Array<DrawnLine> = []
     const tagged = lines.map((line) => {
       const color = Effect.runSync(resolveColor(colors, line.color))
+      const plotted = Effect.runSync(plottedValues(line.values, scale))
       const series = chart.addSeries(LineSeries, {
         color,
         lineWidth: 2,
@@ -480,27 +486,30 @@ function useLines(
         lastValueVisible: false,
         priceLineVisible: false,
         crosshairMarkerVisible: false,
-        priceFormat: { type: "custom", minMove: 1, formatter: netLabel },
-        autoscaleInfoProvider: withZero,
+        priceFormat: shared
+          ? { type: "custom", minMove: 1, formatter: netLabel }
+          : { type: "custom", minMove: 1e-9, formatter: blank },
+        ...(shared && { autoscaleInfoProvider: withZero }),
       })
       series.setData(
         days.map((time, day) => ({
           time,
-          value: line.values[day] ?? 0,
-          color:
-            day === days.length - 1 || (built[day] && built[day + 1])
-              ? color
-              : "transparent",
+          value: plotted[day] ?? 0,
+          ...(day === days.length - 1 || (built[day] && built[day + 1])
+            ? {}
+            : { color: "transparent" }),
         }))
       )
       series.attachPrimitive(
-        Effect.runSync(makeGapCrossings(built, line.values, color))
+        Effect.runSync(makeGapCrossings(built, plotted, color))
       )
       added.push(series)
+      drawn.push({ key: line.key, series, color })
       return {
         key: line.key,
         tag: (net: number) => Effect.runSync(lineTag(line, net)),
         values: line.values,
+        plotted,
         color,
       }
     })
@@ -509,32 +518,66 @@ function useLines(
     // the pane's last place.
     drawing.candles.setSeriesOrder(Number.MAX_SAFE_INTEGER)
     const [first] = added
-    first?.createPriceLine({
-      price: 0,
-      color: Effect.runSync(withAlpha(colors.muted, 0.6)),
-      lineStyle: LineStyle.Solid,
-      lineWidth: 1,
-      axisLabelVisible: false,
-      title: "",
-    })
+    if (shared)
+      first?.createPriceLine({
+        price: 0,
+        color: Effect.runSync(withAlpha(colors.muted, 0.6)),
+        lineStyle: LineStyle.Solid,
+        lineWidth: 1,
+        axisLabelVisible: false,
+        title: "",
+      })
     tags.current = Effect.runSync(makeLineTags(tagged, colors.canvas))
     first?.attachPrimitive(tags.current)
+    lineSeries.current = drawn
     return () => {
       tags.current = undefined
+      lineSeries.current = []
       timeScale.unsubscribeVisibleLogicalRangeChange(fitAxis)
       if (drawing.removed()) return
       for (const series of added) chart.removeSeries(series)
     }
-  }, [drawing, days, built, lines])
-  return tags
+  }, [drawing, days, built, lines, scale])
+  return { tags, lineSeries }
 }
 
 type LineTagsOf = Effect.Success<ReturnType<typeof makeLineTags>>
 
+// A plotted line's series and its colour, resolved for the canvas.
+interface DrawnLine {
+  readonly key: LineKey
+  readonly series: ISeriesApi<"Line", Time>
+  readonly color: string
+}
+
+// The focused broker's line stands out, wider, and the others dim. A focus
+// with no line plotted, or none, draws every line alike. It runs after
+// `useLines` draws `plotted`.
+function useLineFocus(
+  drawing: Drawing | undefined,
+  drawn: RefObject<ReadonlyArray<DrawnLine>>,
+  plotted: ReadonlyArray<InventoryLine>,
+  focus: LineKey | undefined
+) {
+  useEffect(() => {
+    if (drawing === undefined || drawing.removed()) return
+    const lines = drawn.current
+    const focused = plotted.some(({ key }) => key === focus) ? focus : undefined
+    for (const { key, series, color } of lines)
+      series.applyOptions({
+        color:
+          focused === undefined || key === focused
+            ? color
+            : Effect.runSync(withAlpha(color, 0.3)),
+        lineWidth: key === focused ? 3 : 2,
+      })
+  }, [drawing, drawn, plotted, focus])
+}
+
 // The shown Avg lines: each a dashed price line on the candles at its
 // price, in its line's colour, and `AvgLabels` draws its label, whole,
 // `AK [F] avg buy 1,245`, where the pane holds it, else compact or counted
-// in a `+N more`: the legend and the text copy keep every whole figure.
+// in a `+N more`: the text copy keeps every whole figure.
 function useAvgLines(
   drawing: Drawing | undefined,
   avgLines: ReadonlyArray<ShownAvgLine>
@@ -705,7 +748,7 @@ const geometryOf = (
       if (logical === null) return undefined
       return Math.min(days - 1, Math.max(0, Math.round(logical)))
     }
-    // The pointer's y in the plot's pane, while it is over it.
+    // The pointer's y in the pane, while it is over it.
     const plotY = (clientY: number) => {
       const height = chart.panes()[0]?.getHeight() ?? 0
       const y = clientY - element.getBoundingClientRect().top
@@ -777,67 +820,23 @@ interface CanvasProps {
   readonly built: ReadonlyArray<boolean>
   readonly candles: CandleColumns
   readonly lines: ReadonlyArray<InventoryLine>
+  readonly scale: Scale
   readonly marked: number | undefined
   readonly pinned: boolean
   readonly selection: DaySpan | undefined
   readonly onHover: (day: number | undefined) => void
   readonly onPin: (day: number) => void
   readonly onSelect: (span: DaySpan) => void
-  // The price under the pointer while it is over the net plot, labelled.
+  // The price under the pointer while it is over the pane, labelled.
   readonly onPrice: (price: string | undefined) => void
   // The first and last day in view, as they change.
   readonly onView: (span: DaySpan) => void
-  // The plot's box, whenever it resizes.
-  readonly onPlot: (plot: PlotBox) => void
   // The Avg lines shown on the price axis.
   readonly avgLines: ReadonlyArray<ShownAvgLine>
   // The pointer on a line's tag, or off it.
   readonly onFocus: (key: LineKey | undefined) => void
-}
-
-/**
- * The plot pane's left edge, right of the price axis, its right inset, left
- * of the net axis, and its height, in px.
- */
-export interface PlotBox {
-  readonly left: number
-  readonly right: number
-  readonly height: number
-}
-
-// Reports the plot's box, where the legend lies. The net axis widens with
-// its tags, which resizes the time scale; the chart's own height moves the
-// plot pane's, which the library lays out before the next frame.
-function usePlotBox(
-  drawing: Drawing | undefined,
-  host: RefObject<HTMLDivElement | null>,
-  onPlot: (plot: PlotBox) => void
-) {
-  useEffect(() => {
-    const element = host.current
-    if (drawing === undefined || element === null) return
-    const { chart } = drawing
-    let frame = 0
-    const report = () =>
-      onPlot({
-        left: chart.priceScale("left").width(),
-        right: chart.priceScale("right").width(),
-        height: chart.panes()[0]?.getHeight() ?? 0,
-      })
-    const later = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(report)
-    }
-    const resized = new ResizeObserver(later)
-    resized.observe(element)
-    chart.timeScale().subscribeSizeChange(report)
-    report()
-    return () => {
-      cancelAnimationFrame(frame)
-      resized.disconnect()
-      chart.timeScale().unsubscribeSizeChange(report)
-    }
-  }, [drawing, host, onPlot])
+  // The focused broker, whose line stands out.
+  readonly focus: LineKey | undefined
 }
 
 // A zoom or pan moves the days under a pointer held still: once the library
@@ -907,7 +906,14 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
     return made.remove
   }, [])
   useCandles(drawing, days, candles)
-  const tags = useLines(drawing, days, props.built, props.lines)
+  const { tags, lineSeries } = useLines(
+    drawing,
+    days,
+    props.built,
+    props.lines,
+    props.scale
+  )
+  useLineFocus(drawing, lineSeries, props.lines, props.focus)
   useAvgLines(drawing, props.avgLines)
   useTagFocus(drawing, host, tags, props.onFocus)
   useBands(drawing, props.built, drag ?? props.selection)
@@ -918,7 +924,6 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
     days.length,
     props.onView
   )
-  usePlotBox(drawing, host, props.onPlot)
 
   return (
     <div

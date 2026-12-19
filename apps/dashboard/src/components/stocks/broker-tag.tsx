@@ -24,7 +24,7 @@ export function BrokerTag({
       {broker}
       <span
         title={TYPE_NAME[investorType]}
-        className={cn("text-[11px] font-medium", INVESTOR_TEXT[investorType])}
+        className={cn("text-[12px] font-medium", INVESTOR_TEXT[investorType])}
       >
         [{investorType}]
       </span>
