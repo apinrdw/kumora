@@ -1029,7 +1029,7 @@ test.describe.serial("Investor Harbor", () => {
       /2\.40%.*TLKM\s*TELKOM INDONESIA \(PERSERO\) Tbk/
     )
     // Its Holdings summary leads the panel.
-    await expect(tile(page, "Stocks")).toContainText(/2\s*0 at 5% and above/)
+    await expect(tile(page, "Stocks")).toContainText(/2\s*0 at 5% or more/)
     // BSDE's six other ≥1% holders and TLKM's four.
     await expect(
       page.getByRole("group", {

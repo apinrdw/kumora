@@ -306,7 +306,7 @@ describe("The side panel's Holdings summary", () => {
     await mount(holder)
     expect(figures()).toEqual([
       ["Value held", "—", "No close that day"],
-      ["Stocks", "3", "1 at 5% and above"],
+      ["Stocks", "3", "1 at 5% or more"],
       ["Largest stake", "6.95%", "TRUE"],
     ])
   })

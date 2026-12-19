@@ -82,7 +82,7 @@ describe("The Holdings summary", () => {
     expect(summary.first).toBe("Holdings summary")
     expect(summary.figures).toEqual([
       ["Value held", "Rp382,638.03 B", "At the close of 17 Dec 2026"],
-      ["Stocks", "6", "2 at 5% and above"],
+      ["Stocks", "6", "3 at 5% or more"],
       ["Largest stake", "54.94%", "BBCA"],
     ])
     expect(summary.ranked).toEqual([
