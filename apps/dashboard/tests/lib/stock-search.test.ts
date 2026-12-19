@@ -10,6 +10,7 @@ import {
   chipsOf,
   chipsSearch,
   inventoryWindow,
+  legacyHoldings,
   lensOf,
   lensSearch,
   parseStockSearch,
@@ -27,17 +28,72 @@ import {
   windowSearch,
 } from "@/lib/stock-search"
 
-describe("Major holders' month in the URL", () => {
-  it.effect("keeps a `YYYY-MM` and drops anything else", () =>
-    Effect.gen(function* () {
-      expect(
-        (yield* parseStockSearch({ holdersMonth: "2026-09" })).holdersMonth
-      ).toBe("2026-09")
-      for (const holdersMonth of ["2026-13", "2026-09-30", "Sep", 202609])
+describe("the Holdings month and origin in the URL", () => {
+  it.effect(
+    "keeps a `YYYY-MM` month and an origin, and drops anything else",
+    () =>
+      Effect.gen(function* () {
         expect(
-          (yield* parseStockSearch({ holdersMonth })).holdersMonth
-        ).toBeUndefined()
-    })
+          yield* parseStockSearch({ month: "2026-09", origin: "foreign" })
+        ).toMatchObject({ month: "2026-09", origin: "foreign" })
+        for (const month of ["2026-13", "2026-09-30", "Sep", 202609])
+          expect((yield* parseStockSearch({ month })).month).toBeUndefined()
+        for (const origin of ["all", "Local", "scripless", 1])
+          expect((yield* parseStockSearch({ origin })).origin).toBeUndefined()
+      })
+  )
+
+  it.effect(
+    "reads an old link's panel month and origin as the Holdings month and origin",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* parseStockSearch({ holdersMonth: "2026-09" })
+        ).toMatchObject({ tab: "holdings", month: "2026-09" })
+        expect((yield* parseStockSearch({ sizeMonth: "2026-03" })).month).toBe(
+          "2026-03"
+        )
+        // `month` first, then Major holders', then Holder size's.
+        expect(
+          (yield* parseStockSearch({
+            month: "2026-01",
+            holdersMonth: "2026-09",
+            sizeMonth: "2026-03",
+          })).month
+        ).toBe("2026-01")
+        expect(
+          (yield* parseStockSearch({
+            holdersMonth: "Sep",
+            sizeMonth: "2026-03",
+          })).month
+        ).toBe("2026-03")
+        for (const raw of [
+          { panel: "local" },
+          { sizeOrigin: "local" },
+          { chart: "local" },
+        ])
+          expect((yield* parseStockSearch(raw)).origin).toBe("local")
+        expect(
+          (yield* parseStockSearch({ panel: "foreign", chart: "local" })).origin
+        ).toBe("foreign")
+        // The old params leave the URL.
+        expect(
+          stringifySearch(
+            yield* parseStockSearch({
+              tab: "holdings",
+              holdersMonth: "2026-09",
+              panel: "local",
+              sizeOrigin: "foreign",
+              chart: "foreign",
+              sizeMonth: "2026-03",
+            })
+          )
+        ).toBe("?tab=holdings&month=2026-09&origin=local")
+        expect(yield* legacyHoldings({ holdersMonth: "2026-09" })).toBe(true)
+        expect(
+          yield* legacyHoldings({ month: "2026-09", origin: "local" })
+        ).toBe(false)
+      })
   )
 })
 
@@ -64,9 +120,9 @@ describe("the stock page's Broker inventory search params", () => {
       // The tab leads the URL, before the panels' params.
       expect(
         stringifySearch(
-          yield* parseStockSearch({ panel: "local", tab: "holdings" })
+          yield* parseStockSearch({ origin: "local", tab: "holdings" })
         )
-      ).toBe("?tab=holdings&panel=local")
+      ).toBe("?tab=holdings&origin=local")
       for (const range of ["2W", "1M", "6M", "YTD", "1Y"])
         expect((yield* parseStockSearch({ range })).range).toBe(range)
       expect(
@@ -119,6 +175,7 @@ describe("the stock page's Broker inventory search params", () => {
     Effect.gen(function* () {
       for (const raw of [
         { month: "2026-03" },
+        { origin: "local" },
         { panel: "local" },
         { chart: "foreign" },
         { view: "table" },

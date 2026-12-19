@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
 import { HoldingComposition } from "@/components/stocks/holding-composition"
+import { Month } from "@/domain/holdings"
+import type { MonthPick } from "@/lib/holdings-month"
 import type { ChartView, OriginShown } from "@/lib/stock-search"
 import type { SeriesMonth } from "@/server/holdings/stock-page"
 
@@ -23,7 +25,7 @@ const HELD = {
 }
 const SERIES: ReadonlyArray<SeriesMonth> = [
   {
-    month: "2026-10",
+    month: Month.make("2026-10"),
     holdings: { periodEnd: "2026-10-30", local: HELD, foreign: HELD },
   },
 ]
@@ -36,15 +38,18 @@ afterEach(() => act(() => root.render(null)))
 const render = (
   origin: OriginShown,
   series = SERIES,
-  view: ChartView = "table"
+  view: ChartView = "table",
+  holdingsMonth = Month.make("2099-12"),
+  pick: MonthPick = { months: [], onMonth: () => {} }
 ) =>
   act<void>(() =>
     root.render(
       <HoldingComposition
         series={series}
+        holdingsMonth={holdingsMonth}
         origin={origin}
         view={view}
-        onOrigin={() => {}}
+        pick={pick}
         onView={() => {}}
       />
     )
@@ -158,16 +163,16 @@ test("the Table points each share up or down from the month before, and not afte
   const moved = { ...HELD, ID: 50, CP: 30 }
   await render("local", [
     {
-      month: "2026-08",
+      month: Month.make("2026-08"),
       holdings: { periodEnd: "2026-08-31", local: HELD, foreign: HELD },
     },
     {
-      month: "2026-09",
+      month: Month.make("2026-09"),
       holdings: { periodEnd: "2026-09-30", local: moved, foreign: moved },
     },
-    { month: "2026-10", holdings: undefined },
+    { month: Month.make("2026-10"), holdings: undefined },
     {
-      month: "2026-11",
+      month: Month.make("2026-11"),
       holdings: { periodEnd: "2026-11-30", local: HELD, foreign: HELD },
     },
   ])
@@ -189,7 +194,7 @@ test("the origin summary is unavailable when the newest month holds no shares", 
   const none = Object.fromEntries(Object.keys(HELD).map((type) => [type, 0]))
   await render("all", [
     {
-      month: "2026-10",
+      month: Month.make("2026-10"),
       holdings: {
         periodEnd: "2026-10-30",
         local: none as typeof HELD,
@@ -212,16 +217,16 @@ const held = (local: number, foreign: number) => ({
 })
 const BARS: ReadonlyArray<SeriesMonth> = [
   {
-    month: "2026-08",
+    month: Month.make("2026-08"),
     holdings: {
       periodEnd: "2026-08-29",
       local: held(40, 0) as typeof HELD,
       foreign: held(0, 60) as typeof HELD,
     },
   },
-  { month: "2026-09", holdings: undefined },
+  { month: Month.make("2026-09"), holdings: undefined },
   {
-    month: "2026-10",
+    month: Month.make("2026-10"),
     holdings: {
       periodEnd: "2026-10-30",
       local: held(30, 0) as typeof HELD,
@@ -229,7 +234,7 @@ const BARS: ReadonlyArray<SeriesMonth> = [
     },
   },
   {
-    month: "2026-11",
+    month: Month.make("2026-11"),
     holdings: {
       periodEnd: "2026-11-30",
       local: held(25, 0) as typeof HELD,
@@ -286,7 +291,7 @@ test("the Bars tooltip shows no change for a share that prints the same as last 
     [
       ...BARS,
       {
-        month: "2026-12",
+        month: Month.make("2026-12"),
         holdings: {
           periodEnd: "2026-12-31",
           local: held(25.001, 0) as typeof HELD,
@@ -307,3 +312,38 @@ test("the Bars tooltip shows no change for a share that prints the same as last 
     )
   ).toBeNull()
 })
+
+test("says KSEI's report starts later for a Holdings month before its first month", async () => {
+  await render("all", SERIES, "bars", Month.make("2026-03"))
+  expect(container.querySelector("[data-no-month]")?.textContent).toBe(
+    "KSEI's Securities holdings report has no month at or before Mar 2026. It starts in Oct 2026."
+  )
+})
+
+test.each([
+  { gapIsHoldingsMonth: false, picked: ["2026-10"] },
+  { gapIsHoldingsMonth: true, picked: ["2026-10", "2026-09"] },
+])(
+  "a column sets the Holdings month only when its month is a Holdings month (gap a Holdings month: $gapIsHoldingsMonth)",
+  async ({ gapIsHoldingsMonth, picked }) => {
+    const set: Array<string> = []
+    const months = ["2026-08", "2026-09", "2026-10", "2026-11"]
+      .filter((month) => gapIsHoldingsMonth || month !== "2026-09")
+      .map((month) => Month.make(month))
+    await render("all", BARS, "bars", Month.make("2026-11"), {
+      months,
+      onMonth: (month) => set.push(month),
+    })
+    await act<void>(() => barsChart().focus())
+    await key("End")
+    await key("ArrowLeft")
+    await key("Enter")
+    // The gap still shows its data to a keyboard user.
+    await key("ArrowLeft")
+    expect(announced()).toBe(
+      "Sep 2026: No data, KSEI's report has no row for this month."
+    )
+    await key("Enter")
+    expect(set).toEqual(picked)
+  }
+)

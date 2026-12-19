@@ -4,6 +4,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, test } from "vitest"
 
+import { Month } from "@/domain/holdings"
 import {
   MajorHolders,
   type MajorHoldersProps,
@@ -115,8 +116,8 @@ const render = (props: Partial<MajorHoldersProps>) =>
     <MajorHolders
       code={StockCode.make("AADI")}
       months={MONTHS}
-      month={undefined}
-      onMonth={() => {}}
+      holdingsMonth={Month.make("2026-10")}
+      pick={{ months: [], onMonth: () => {} }}
       {...props}
     />
   ))
@@ -125,12 +126,17 @@ const text = () => container.textContent ?? ""
 
 const table = () => container.querySelector('table[aria-label="Major holders"]')
 
-// Each row's cells after the holder: chip, %, shares, in scrip.
+// Each row's cells after the holder: chip, %, shares, in scrip; not its
+// month cells, nor a row listed only later.
 const tableCells = () =>
-  [...(table()?.querySelectorAll("tbody tr") ?? [])].map((tr) => [
-    tr.querySelector("[data-holder-name]")?.textContent,
-    ...[...tr.querySelectorAll("td")].map((cell) => cell.textContent),
-  ])
+  [...(table()?.querySelectorAll("tbody tr:not([data-later])") ?? [])].map(
+    (tr) => [
+      tr.querySelector("[data-holder-name]")?.textContent,
+      ...[...tr.querySelectorAll("td:not([data-month])")].map(
+        (cell) => cell.textContent
+      ),
+    ]
+  )
 
 const meta = (name: string) =>
   [...(table()?.querySelectorAll("tbody tr") ?? [])]
@@ -156,9 +162,9 @@ describe("Major holders", () => {
     expect(text()).toContain(
       "3 holders hold 49.78% of listed shares · vs Sep 2026: 1 new, 1 up, 0 down, 1 off list"
     )
-    const header = [...(table()?.querySelectorAll("thead th") ?? [])].map(
-      (th) => th.textContent
-    )
+    const header = [
+      ...(table()?.querySelectorAll("thead th:not([data-month])") ?? []),
+    ].map((th) => th.textContent)
     expect(header).toEqual([
       "Holder",
       "vs Sep 26",
@@ -189,8 +195,16 @@ describe("Major holders", () => {
         ?.querySelector("tbody tr:last-child")
         ?.getAttribute("data-off-list")
     ).toBe("true")
-    expect(text()).toContain(
+    await act<void>(() =>
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="About Major holders"]')
+        ?.click()
+    )
+    expect(document.body.textContent).toContain(
       "Percent of listed shares, scrip included, as IDX publishes it. Holders under 1% are not listed."
+    )
+    expect(document.body.textContent).toContain(
+      "A dot is a month the holder was not listed: sold out or fell below 1%."
     )
   })
 
@@ -201,7 +215,10 @@ describe("Major holders", () => {
       ]),
       holder("PERMADI", [row("T PERMADI RACHMAT", 270_000_450, 348)]),
     ])
-    await render({ months: [...MONTHS, november] })
+    await render({
+      months: [...MONTHS, november],
+      holdingsMonth: Month.make("2026-11"),
+    })
     expect(tableCells()).toEqual([
       [
         "ADARO STRATEGIC INVESTMENTS",
@@ -243,7 +260,7 @@ describe("Major holders", () => {
       "Under 1% 50.22%",
       "Gold = controller or affiliate",
     ])
-    await render({ month: "2026-09" })
+    await render({ holdingsMonth: Month.make("2026-09") })
     expect(segments().map(([, width, tone]) => [width, tone])).toEqual([
       ["41%", "blue"],
       ["3.48%", "blue"],
@@ -310,7 +327,7 @@ describe("Major holders", () => {
       "Affiliate of controller·Individual·Local"
     )
     expect(meta("PT PARAGA ARTAMIDA")).toBe("Corporate·Foreign·SINGAPORE")
-    await render({ month: "2026-09" })
+    await render({ holdingsMonth: Month.make("2026-09") })
     expect(meta("T PERMADI RACHMAT")).toBe("Corporate·Local")
   })
 
@@ -328,68 +345,41 @@ describe("Major holders", () => {
   })
 
   test("shows no chips in the stock's first month", async () => {
-    await render({ month: "2026-09" })
+    await render({ holdingsMonth: Month.make("2026-09") })
     expect(text()).toContain(
       "3 holders hold 46.48% of listed shares · First month reported, nothing to compare"
     )
     expect(tableCells().map((cells) => cells[1])).toEqual(["", "", ""])
   })
 
-  test("picks a month from its tabs, a month without rows disabled", async () => {
-    const picked: Array<string> = []
-    await render({ onMonth: (dataDate) => picked.push(dataDate) })
-    const tabs = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[aria-label="Month"] button'
-      ),
-    ]
-    expect(tabs.map((tab) => tab.getAttribute("aria-disabled"))).toEqual([
-      "true",
-      "false",
-      "false",
-    ])
-    await act<void>(() => tabs[0]?.click())
-    await act<void>(() => tabs[1]?.click())
-    expect(picked).toEqual(["2026-09-30"])
-  })
-
-  // Two reports in October, the stock in the older one only: one tab a
-  // month, and October's opens the report that holds the stock.
-  test("offers one tab a month, opening its newest report that holds the stock", async () => {
+  // Two reports in October, the stock in the older one only, then none in
+  // November: November shows October's report that holds the stock, and
+  // says November isn't in it.
+  test("shows the newest report at or before the Holdings month that holds the stock, and says when it is earlier", async () => {
     const [, september, october] = MONTHS
-    const picked: Array<string> = []
-    await render({
-      months: [
-        month("2026-09-30", september?.holders ?? []),
-        month("2026-10-29", october?.holders ?? []),
-        month("2026-10-30", []),
-        month("2026-11-28", []),
-        month("2026-11-30", []),
-        month("2026-12-30", september?.holders ?? []),
-      ],
-      month: "2026-10",
-      onMonth: (dataDate) => picked.push(dataDate),
-    })
-    const tabs = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[aria-label="Month"] button'
-      ),
+    const months = [
+      month("2026-09-30", september?.holders ?? []),
+      month("2026-10-29", october?.holders ?? []),
+      month("2026-10-30", []),
+      month("2026-11-28", []),
+      month("2026-11-30", []),
+      month("2026-12-30", september?.holders ?? []),
     ]
-    expect(
-      tabs.map((tab) => [
-        tab.textContent,
-        tab.getAttribute("aria-disabled"),
-        tab.getAttribute("aria-pressed"),
-      ])
-    ).toEqual([
-      ["Sep 2026", "false", "false"],
-      ["Oct 2026", "false", "true"],
-      ["Nov 2026", "true", "false"],
-      ["Dec 2026", "false", "false"],
-    ])
+    await render({ months, holdingsMonth: Month.make("2026-11") })
+    expect(container.querySelector("[data-panel-month]")?.textContent).toBe(
+      "Oct 2026"
+    )
+    expect(text()).toContain("Nov 2026 not in this report")
     expect(text()).toContain("vs Sep 2026: 1 new, 1 up, 0 down, 1 off list")
-    for (const tab of tabs) await act<void>(() => tab.click())
-    expect(picked).toEqual(["2026-09-30", "2026-10-29", "2026-12-30"])
+    await render({ months, holdingsMonth: Month.make("2026-12") })
+    expect(container.querySelector("[data-panel-month]")?.textContent).toBe(
+      "Dec 2026"
+    )
+    expect(text()).not.toContain("not in this report")
+    await render({ months, holdingsMonth: Month.make("2026-08") })
+    expect(container.querySelector("[data-no-month]")?.textContent).toBe(
+      "IDX's above-1% report has no month at or before Aug 2026. It starts in Sep 2026."
+    )
   })
 
   test("says a stock in no above-1% report has no ≥1% holders", async () => {

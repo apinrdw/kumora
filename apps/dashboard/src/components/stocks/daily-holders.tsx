@@ -1,6 +1,6 @@
 // The stock page's Daily holders panel (apinrdw/kumora#677; spec
 // apinrdw/kumora#673's prototype, layout D): one parsed above-5% day, picked
-// by its own day picker, as the ownership bar and a table of the stock's
+// by its own day picker, not the Holdings month, as the ownership bar and a table of the stock's
 // above-5% holders, each against the trading day before by shares with its
 // securities accounts listed under it, the day's Off list greyed below them,
 // then every earlier holder as Off list since the day it left.
@@ -11,6 +11,7 @@ import { Effect } from "effect"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard } from "@/components/k/styles"
 import { DayPicker } from "@/components/stocks/day-picker"
+import { PanelHead } from "@/components/stocks/panel-head"
 import { Delta } from "@/components/k/delta"
 import {
   BrokerChip,
@@ -47,6 +48,29 @@ export type DailyHoldersProps = {
   onDay: (dataDate: WibDate) => void
 }
 
+const NOTES = (
+  <>
+    <p className="m-0">
+      IDX's daily above-5% report. Percent of listed shares as IDX publishes it
+      each trading day; holders under 5% are not listed. Moves follow shares.
+    </p>
+    <p className="m-0">
+      Lots: the change in shares, a New holder's whole holding in and an
+      Off-list holder's last out. Through: the broker codes of the accounts
+      whose shares changed, largest change first; Custodian for an account at a
+      bank or other custodian that is not an exchange member.
+    </p>
+    <p className="m-0">
+      Transfer: the holder's total is unchanged but shares moved from accounts
+      at some brokers to accounts at others, shown from → to with the lots that
+      moved. Trend: the change in lots on each of the last {TREND_PERIODS}{" "}
+      trading days up to the selected one, green up and red down on a
+      square-root scale, blue where the holder entered the list, grey where it
+      left, a tick where it transferred.
+    </p>
+  </>
+)
+
 export function DailyHolders({ code, days, day, onDay }: DailyHoldersProps) {
   const holders = Effect.runSync(dailyHolders(days, day))
   return (
@@ -54,22 +78,29 @@ export function DailyHolders({ code, days, day, onDay }: DailyHoldersProps) {
       aria-labelledby="daily-holders"
       className={cn(kCard, "flex flex-col gap-3")}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-baseline gap-3">
-            <h2 id="daily-holders" className="text-[15px] font-semibold">
-              Daily holders
-            </h2>
-            <OpenInvestorHarborLink search={{ stock: code }} />
-          </div>
-          {holders && (
-            <p className="text-[13px] text-muted-foreground">
-              {Effect.runSync(summary(holders))}
-            </p>
-          )}
-        </div>
+      <div className="flex flex-col gap-1">
+        <PanelHead
+          id="daily-holders"
+          title="Daily holders"
+          links={<OpenInvestorHarborLink search={{ stock: code }} />}
+          controls={
+            holders && (
+              <DayPicker
+                days={holders.days}
+                day={holders.dataDate}
+                onDay={onDay}
+              />
+            )
+          }
+          notes={NOTES}
+        />
         {holders && (
-          <DayPicker days={holders.days} day={holders.dataDate} onDay={onDay} />
+          <p
+            data-summary="daily-holders"
+            className="text-[13px] text-muted-foreground"
+          >
+            {Effect.runSync(summary(holders))}
+          </p>
         )}
       </div>
       {holders === undefined ? (
@@ -97,20 +128,6 @@ export function DailyHolders({ code, days, day, onDay }: DailyHoldersProps) {
             controllers={false}
           />
           <HoldersTable holders={holders} />
-          <p className="text-[12px] text-muted-foreground">
-            Percent of listed shares as IDX publishes it each trading day;
-            holders under 5% are not listed. Moves follow shares. Lots: the
-            change in shares, a New holder's whole holding in and an Off-list
-            holder's last out. Through: the broker codes of the accounts whose
-            shares changed, largest change first; Custodian for an account at a
-            bank or other custodian that is not an exchange member. Transfer:
-            the holder's total is unchanged but shares moved from accounts at
-            some brokers to accounts at others, shown from → to with the lots
-            that moved. Trend: the change in lots on each of the last{" "}
-            {TREND_PERIODS} trading days up to the selected one, green up and
-            red down on a square-root scale, blue where the holder entered the
-            list, grey where it left, a tick where it transferred.
-          </p>
         </>
       )}
     </section>

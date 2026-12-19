@@ -7,21 +7,28 @@ import { Effect } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
 import { StockCodePicker } from "@/components/market-live/stock-code-picker"
-import { monthOf } from "@/domain/holdings"
 import { BrokerInventory } from "@/components/stocks/broker-inventory"
 import { DailyHolders } from "@/components/stocks/daily-holders"
 import { HolderSize } from "@/components/stocks/holder-size"
 import { HoldingComposition } from "@/components/stocks/holding-composition"
+import { HoldingsBar } from "@/components/stocks/holdings-bar"
 import { MajorHolders } from "@/components/stocks/major-holders"
 import { ShareholdersComposition } from "@/components/stocks/shareholders-composition"
 import { StockHeader } from "@/components/stocks/stock-header"
 import { useStockList } from "@/components/stocks/use-stock-list"
+import type { Month } from "@/domain/holdings"
 import { headerQuote } from "@/lib/broker-inventory"
+import {
+  holdingsMonth,
+  holdingsMonths,
+  type MonthPick,
+} from "@/lib/holdings-month"
 import { rememberStock } from "@/lib/last-stock"
 import {
   chipsOf,
   chipsSearch,
   inventoryWindow,
+  legacyHoldings,
   lensOf,
   lensSearch,
   scaleOf,
@@ -29,6 +36,7 @@ import {
   parseStockSearch,
   pickerSearch,
   selectionOf,
+  type OriginShown,
   type StockSearch,
   strayTab,
   summarySegmentOf,
@@ -70,13 +78,27 @@ export const Route = createFileRoute("/_app/stocks/$code")({
   },
   validateSearch: (raw: Record<string, unknown>) =>
     Effect.runSync(parseStockSearch(raw)),
-  // An old `?tab=brokers` link opens Broker inventory on the URL without it.
-  // `location.search` is the raw search, before validateSearch.
+  // An old `?tab=brokers` link opens Broker inventory on the URL without it,
+  // and an old link's panel month or origin, read into the Holdings month and
+  // origin, leaves the URL the same way. `location.search` is the raw search,
+  // before validateSearch.
   // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
   // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
   beforeLoad: ({ location, params, search }) => {
-    if (Effect.runSync(strayTab(location.search)))
-      throw redirect({ to: "/stocks/$code", params, search, replace: true })
+    if (
+      Effect.runSync(strayTab(location.search)) ||
+      // Decision: the Holdings tab's monthly panels share one month and one origin
+      // (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+      Effect.runSync(legacyHoldings(location.search))
+    )
+      throw redirect({
+        to: "/stocks/$code",
+        params,
+        search,
+        // An old link's panel anchor, such as #major-holders, still scrolls.
+        hash: location.hash,
+        replace: true,
+      })
   },
   // Each tab's params only, so neither tab reloads for the other's.
   loaderDeps: ({ search }) =>
@@ -189,14 +211,10 @@ function StockPageView() {
     if (staleSelection) setSearch({ selFrom: undefined, selTo: undefined })
   }, [staleSelection, setSearch])
   return (
-    // The Broker inventory tab takes the page's full width, for a
-    // long range's days. See apinrdw/kumora#421, "Amended 2026-11-16".
-    <div
-      className={cn(
-        "mx-auto flex w-full flex-col gap-4 py-2",
-        tab === "holdings" && "max-w-[1080px]"
-      )}
-    >
+    // Both tabs take the page's full width: Broker inventory for a long
+    // range's days (apinrdw/kumora#421, "Amended 2026-11-16"), Holdings for
+    // its panels' grid.
+    <div className="mx-auto flex w-full flex-col gap-4 py-2">
       <StockHeader
         code={code}
         issuerName={issuerName}
@@ -277,7 +295,11 @@ function StockPageView() {
   )
 }
 
-// The Holdings tab: the stock's KSEI and IDX holdings panels.
+// The Holdings tab: its bar with the Holdings month and origin, then the
+// stock's KSEI and IDX holdings panels in a grid of one, two or three
+// columns, Major holders first.
+// Decision: the Holdings tab's monthly panels share one month and one origin
+// (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
 function Holdings({
   page,
   setSearch,
@@ -285,93 +307,86 @@ function Holdings({
   page: StockPage
   setSearch: (change: StockSearch) => void
 }) {
-  const { panel = "all", chart = "all", view = "bars" } = Route.useSearch()
-  const newest = page.months.filter(({ held }) => held).at(-1)?.dataDate
-  const newestSize = page.holderSize
-    .filter(({ holding }) => holding !== undefined)
-    .at(-1)?.dataDate
-  // A stock any source has, even one with no composition.
-  const known =
-    page.composition !== undefined ||
-    page.inKsei ||
-    newestSize !== undefined ||
-    page.majorHolders.some(({ holders }) => holders.length > 0) ||
-    page.dailyHolders.some(({ holders }) => holders.length > 0)
+  const search = Route.useSearch()
+  const { origin = "all", view = "bars" } = search
+  const months = useMemo(() => Effect.runSync(holdingsMonths(page)), [page])
+  const month = Effect.runSync(holdingsMonth(months, search.month))
+  // A stock in no monthly report may still be in IDX's daily one.
+  if (month === undefined)
+    return page.dailyHolders.some(({ holders }) => holders.length > 0) ? (
+      <StockDailyHolders page={page} setSearch={setSearch} />
+    ) : (
+      <p className="text-muted-foreground">
+        No holdings data for {page.code}. Pick another stock.
+      </p>
+    )
+  // The newest month is the default, left out of the URL.
+  const pick: MonthPick = {
+    months,
+    onMonth: (next) =>
+      setSearch({ month: next === months.at(-1) ? undefined : next }),
+  }
   return (
     <>
-      {page.composition === undefined ? (
-        <p className="text-muted-foreground">
-          {known
-            ? `${page.code} isn't in IDX's classification report, so its shareholders composition isn't shown.`
-            : `No holdings data for ${page.code}. Pick another stock.`}
-        </p>
-      ) : (
+      <HoldingsBar
+        pick={pick}
+        month={month}
+        origin={origin}
+        onOrigin={(next) => setSearch({ origin: next })}
+      />
+      <div className="grid grid-cols-1 items-start gap-4 min-[80rem]:grid-cols-2 min-[160rem]:grid-cols-3">
+        <div className="col-span-full min-[160rem]:col-span-2">
+          <StockMajorHolders page={page} month={month} pick={pick} />
+        </div>
         <ShareholdersComposition
-          page={{ ...page, composition: page.composition }}
-          origin={panel}
-          onMonth={(dataDate) =>
-            setSearch({
-              month:
-                dataDate === newest
-                  ? undefined
-                  : Effect.runSync(monthOf(dataDate)),
-            })
-          }
-          onOrigin={(origin) =>
-            setSearch({ panel: origin === "all" ? undefined : origin })
-          }
+          page={page}
+          origin={origin}
+          holdingsMonth={month}
         />
-      )}
-      {known && (
         <StockHolderSize
           page={page}
-          newest={newestSize}
+          month={month}
+          origin={origin}
           setSearch={setSearch}
         />
-      )}
-      {page.series.length > 0 && (
-        <HoldingComposition
-          key={page.code}
-          series={page.series}
-          origin={chart}
-          view={view}
-          onOrigin={(origin) =>
-            setSearch({ chart: origin === "all" ? undefined : origin })
-          }
-          onView={(next) =>
-            setSearch({ view: next === "bars" ? undefined : next })
-          }
-        />
-      )}
-      {known && <StockMajorHolders page={page} setSearch={setSearch} />}
-      {known && <StockDailyHolders page={page} setSearch={setSearch} />}
+        {page.series.length > 0 && (
+          <div className="col-span-full min-[160rem]:col-span-2">
+            <HoldingComposition
+              key={page.code}
+              series={page.series}
+              holdingsMonth={month}
+              origin={origin}
+              view={view}
+              pick={pick}
+              onView={(next) =>
+                setSearch({ view: next === "bars" ? undefined : next })
+              }
+            />
+          </div>
+        )}
+        <div className="col-span-full">
+          <StockDailyHolders page={page} setSearch={setSearch} />
+        </div>
+      </div>
     </>
   )
 }
 
-// Major holders with its month param, left out for its newest held month.
 function StockMajorHolders({
   page,
-  setSearch,
+  month,
+  pick,
 }: {
   page: StockPage
-  setSearch: (change: StockSearch) => void
+  month: Month
+  pick: MonthPick
 }) {
-  const { holdersMonth } = Route.useSearch()
-  const newest = page.majorHolders
-    .filter(({ holders }) => holders.length > 0)
-    .at(-1)?.dataDate
   return (
     <MajorHolders
       code={page.code}
       months={page.majorHolders}
-      month={holdersMonth}
-      onMonth={(dataDate) =>
-        setSearch({
-          holdersMonth:
-            dataDate === newest ? undefined : Effect.runSync(monthOf(dataDate)),
-        })
-      }
+      holdingsMonth={month}
+      pick={pick}
     />
   )
 }
@@ -400,39 +415,27 @@ function StockDailyHolders({
   )
 }
 
-// Holder size with its search params. `newest` is its newest held month.
+// Holder size with its denominator and view params.
 function StockHolderSize({
   page,
-  newest,
+  month,
+  origin,
   setSearch,
 }: {
   page: StockPage
-  newest: string | undefined
+  month: Month
+  origin: OriginShown
   setSearch: (change: StockSearch) => void
 }) {
-  const {
-    sizeMonth,
-    sizeOrigin = "all",
-    sizeBase = "outstanding",
-    sizeView = "bars",
-  } = Route.useSearch()
+  const { sizeBase = "outstanding", sizeView = "bars" } = Route.useSearch()
   return (
     <HolderSize
       code={page.code}
       months={page.holderSize}
-      month={sizeMonth}
-      origin={sizeOrigin}
+      holdingsMonth={month}
+      origin={origin}
       denominator={sizeBase}
       view={sizeView}
-      onMonth={(dataDate) =>
-        setSearch({
-          sizeMonth:
-            dataDate === newest ? undefined : Effect.runSync(monthOf(dataDate)),
-        })
-      }
-      onOrigin={(origin) =>
-        setSearch({ sizeOrigin: origin === "all" ? undefined : origin })
-      }
       onDenominator={(denominator) =>
         setSearch({
           sizeBase: denominator === "outstanding" ? undefined : denominator,
