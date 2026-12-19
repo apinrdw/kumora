@@ -4,11 +4,13 @@
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { tradingDaysBeforeToday } from "../support/broker-totals"
 import { seedDayClose } from "../support/day-close"
+import { seedStockSectors } from "../support/holdings"
+import { freshCode } from "../support/ingest"
 import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
 
-// Both cases replace the one DayCloseDb.
+// Every case replaces the one DayCloseDb.
 test.describe.configure({ mode: "serial" })
 
 const PAGE = `${DASHBOARD}/market-summary`
@@ -106,6 +108,49 @@ test("shows the latest sealed day's date, IHSG and Breadth", async ({
   await expect(
     page.getByRole("link", { name: "Market Summary" }).first()
   ).toBeVisible()
+})
+
+test("shows each sector's Sector change, value and Breadth, and Unclassified", async ({
+  page,
+}) => {
+  // Codes no other spec seeds, so their sector is this test's.
+  const rose = freshCode("MS")
+  const fell = freshCode("MS")
+  const unsorted = freshCode("MS")
+  seedStockSectors({ [rose]: "Basic Materials", [fell]: "Basic Materials" })
+  const [latest] = tradingDaysBeforeToday(1) as [string]
+  seedDayClose([
+    {
+      day: latest,
+      ihsgClose: 7_000,
+      closes: [
+        // +10% on Rp3 B and -10% on Rp1 B: +5% on Rp4 B.
+        { code: rose, last: 1_100, previousClose: 1_000, value: 3e9 },
+        { code: fell, last: 450, previousClose: 500, value: 1e9 },
+        { code: unsorted, last: 200, previousClose: 200, value: 1e9 },
+      ],
+    },
+  ])
+  await page.goto(PAGE)
+  const sectors = page.getByRole("region", { name: "Sector change" })
+  await expect(sectors).toContainText("not IDX's sector index")
+  await expect(
+    sectors.getByRole("row", { name: /Basic Materials/ }).getByRole("cell")
+  ).toHaveText(["Basic Materials", "▲ 5.00% naik", "Rp4 B", "1", "1", "0"])
+  await expect(
+    sectors.getByRole("row", { name: /Unclassified/ }).getByRole("cell")
+  ).toHaveText(["Unclassified", "0.00% tidak berubah", "Rp1 B", "0", "0", "1"])
+
+  // On a phone the table scrolls inside its own box, never the page.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(sectors.getByRole("table")).toBeVisible()
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth
+    )
+  ).toBe(true)
 })
 
 test("with no Day close yet, says the first summary comes after the next close", async ({
