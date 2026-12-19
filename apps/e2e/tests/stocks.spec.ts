@@ -2405,8 +2405,7 @@ test.describe.serial("the Broker inventory tab", () => {
     const rest = () => summaryOrder(page).then((codes) => codes.slice(1))
     const RANGE = ["Buyers 6", "Sellers 6", "All 12"]
     await expect.poll(() => segmentCounts(page)).toStrictEqual(RANGE)
-    // Both days' x measured before a click pins one: the crosshair stays
-    // on a pinned day.
+    // Both days' x measured up front.
     // Retried until hydration lets the pointer mark a day.
     let [gap, late] = [0, 0]
     await expect(async () => {
@@ -3136,7 +3135,7 @@ test.describe.serial("the Broker inventory tab", () => {
     }).toPass()
   })
 
-  test("hovering reads a day; a click on empty space pins it, Esc or another click unpins, and the URL never changes", async ({
+  test("hovering reads a day; a click on empty space pins it, another day hovered reads over it, Esc or another click unpins, and the URL never changes", async ({
     page,
   }) => {
     // Wide enough for the Broker summary to be docked open.
@@ -3164,7 +3163,7 @@ test.describe.serial("the Broker inventory tab", () => {
     ]
     await expect(async () => {
       // Measured each try: until the page hydrates, the chart is drawn at
-      // its default width. All before the pin, which holds the marked day.
+      // its default width.
       ;[elsewhere, last, empty] = [
         await at(second),
         await at(third),
@@ -3198,12 +3197,19 @@ test.describe.serial("the Broker inventory tab", () => {
     await page.mouse.click(empty.x, empty.y)
     await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
     expect(await markedDay(page)).toBe(first)
+    // Another day hovered reads while one is pinned; off the plot, the
+    // pinned day returns.
     await page.mouse.move(elsewhere.x, elsewhere.y)
-    await expect.poll(() => markedDay(page)).toBe(first)
-    await page.keyboard.press("Escape")
+    await expect.poll(() => markedDay(page)).toBe(second)
     await expect(copyLine(page, /day:/)).toHaveText(/^Hovered day:/)
+    await page.mouse.move(1, 1)
+    await expect.poll(() => markedDay(page)).toBe(first)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await page.keyboard.press("Escape")
+    await expect.poll(() => markedDay(page)).toBeUndefined()
     await page.mouse.move(elsewhere.x + 1, elsewhere.y)
     await expect.poll(() => markedDay(page)).toBe(second)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Hovered day:/)
     // Another click unpins too.
     await page.mouse.click(elsewhere.x, elsewhere.y)
     await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
@@ -3216,19 +3222,21 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(page).toHaveURL(url)
   })
 
-  test("the docked Broker summary reads the hovered day, keeps a pinned one, and the status line's Clear unpins it", async ({
+  test("the docked Broker summary reads the hovered day, over a pinned one, which it keeps off the plot until the status line's Clear unpins it", async ({
     page,
   }) => {
     // Wide enough for the Broker summary to be docked open.
     await page.setViewportSize({ width: 1440, height: 900 })
     const days = tradingDaysBeforeToday(80)
-    const day = days[60] ?? ""
-    const label = new Intl.DateTimeFormat("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      timeZone: "UTC",
-    }).format(new Date(`${day}T00:00:00Z`))
+    const [day, other] = [days[60] ?? "", days[65] ?? ""]
+    const labelOf = (date: string) =>
+      new Intl.DateTimeFormat("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(`${date}T00:00:00Z`))
+    const label = labelOf(day)
     await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
     const region = brokerInventory(page).getByRole("region", {
       name: "Broker summary",
@@ -3240,8 +3248,9 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(summaryRow(page, "YP")).toContainText("+7,900")
     await expect(region).toContainText("1 gap day skipped")
     await expect(region).not.toContainText(label)
-    let at = { x: 0, y: 0 }
+    let [at, otherX] = [{ x: 0, y: 0 }, 0]
     await expect(async () => {
+      otherX = await dayX(page, days, other)
       at = {
         x: await dayX(page, days, day),
         y: hoverY(await chartArea(page)),
@@ -3262,6 +3271,10 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(region).toContainText(label)
     await page.mouse.click(at.x, at.y)
     await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    // Another day hovered reads over the pinned one.
+    await page.mouse.move(otherX, at.y)
+    await expect(region).toContainText(labelOf(other))
+    await expect(region).not.toContainText(label)
     await summaryRow(page, "YP").hover()
     await expect(region).toContainText(label)
     await expect(summaryRow(page, "YP")).toContainText("+100")
@@ -3271,19 +3284,21 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
   })
 
-  test("the status line spans the chart and the Broker summary, reads the hovered day's candle, change and volume, keeps a pinned one with Clear, and the Range otherwise", async ({
+  test("the status line spans the chart and the Broker summary, reads the hovered day's candle, change and volume, over a pinned one, which it keeps with Clear, and the Range otherwise", async ({
     page,
   }) => {
     // Wide enough for the Broker summary to be docked open.
     await page.setViewportSize({ width: 1440, height: 900 })
     const days = tradingDaysBeforeToday(80)
     const [day, other] = [days[60] ?? "", days[65] ?? ""]
-    const label = new Intl.DateTimeFormat("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      timeZone: "UTC",
-    }).format(new Date(`${day}T00:00:00Z`))
+    const labelOf = (date: string) =>
+      new Intl.DateTimeFormat("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(`${date}T00:00:00Z`))
+    const label = labelOf(day)
     await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
     const status = statusLine(page)
     const clear = status.getByRole("button", { name: "Clear the pinned day" })
@@ -3312,7 +3327,6 @@ test.describe.serial("the Broker inventory tab", () => {
     }).toPass()
     let [at, otherX] = [{ x: 0, y: 0 }, 0]
     await expect(async () => {
-      // Both measured before the pin, which holds the marked day.
       otherX = await dayX(page, days, other)
       at = {
         x: await dayX(page, days, day),
@@ -3332,7 +3346,8 @@ test.describe.serial("the Broker inventory tab", () => {
     // Off the plot, it reads the Range again.
     await page.mouse.move(1, 1)
     await expect(status).toHaveText(/^Range/)
-    // A pinned day stays while the pointer reads another, with Clear.
+    // Another day hovered reads over a pinned one; off the plot, the pinned
+    // day returns, with Clear.
     await page.mouse.move(at.x, at.y)
     await expect(status).toContainText(label)
     await page.mouse.click(at.x, at.y)
@@ -3340,8 +3355,12 @@ test.describe.serial("the Broker inventory tab", () => {
       new RegExp(`^Pinned\\s*${label}\\s*O 9,000`)
     )
     await page.mouse.move(otherX, at.y)
-    await expect.poll(() => markedDay(page)).toBe(day)
-    await expect(status).toContainText(label)
+    await expect.poll(() => markedDay(page)).toBe(other)
+    await expect(status).toHaveText(new RegExp(`^Hovered\\s*${labelOf(other)}`))
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(
+      new RegExp(`^Pinned\\s*${label}\\s*O 9,000`)
+    )
     await clear.click()
     await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
     await page.mouse.move(1, 1)
@@ -3443,7 +3462,7 @@ test.describe.serial("the Broker inventory tab", () => {
     let [start, end, mid] = [0, 0, 0]
     const y = async () => hoverY(await chartArea(page))
     await expect(async () => {
-      // Measured each try, as the page hydrates, and all before the pin.
+      // Measured each try, as the page hydrates.
       ;[start, mid, end] = [
         await dayX(page, days, from ?? ""),
         await dayX(page, days, inside ?? ""),

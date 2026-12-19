@@ -673,11 +673,14 @@ function ChartAndSummary({
   children: ReactNode
 }) {
   // The hovered and the pinned day, each of the read it indexes, so a new
-  // read drops them.
+  // read drops them. The hovered day wins (spec apinrdw/kumora#1065, "What
+  // the summary reads"): off the plot, the pinned day returns.
   const [hovered, setHovered] = useState<DayOf>()
   const [pin, setPin] = useState<DayOf>()
   const pinned = pin?.read === read ? pin.day : undefined
-  const marked = pinned ?? (hovered?.read === read ? hovered.day : undefined)
+  const marked = (hovered?.read === read ? hovered.day : undefined) ?? pinned
+  // Whether the marked day is the pinned one.
+  const showsPin = marked !== undefined && marked === pinned
   // Escape undoes the last thing marked: the pinned day, then the selection.
   const selected = selection !== undefined
   useEffect(() => {
@@ -700,7 +703,7 @@ function ChartAndSummary({
       <BrokerStatusLine
         code={code}
         status={status}
-        pinned={pinned !== undefined}
+        pinned={showsPin}
         onUnpin={() => setPin(undefined)}
         onClearSelection={() => onSelection(undefined)}
       />
@@ -715,7 +718,7 @@ function ChartAndSummary({
             lines={view.lines}
             netAxis={netAxis}
             marked={marked}
-            pinned={pinned !== undefined}
+            pinned={showsPin}
             selection={selection}
             onHover={(day) =>
               setHovered(day === undefined ? undefined : { read, day })
