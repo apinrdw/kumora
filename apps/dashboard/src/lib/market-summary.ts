@@ -34,6 +34,15 @@ const DayClose = Schema.Struct({
 })
 export type DayClose = typeof DayClose.Type
 
+// A code's change % on the day against the exchange's previous close; none
+// without one.
+const changePercentOf = ({ last, previousClose }: DayClose) =>
+  Effect.succeed(
+    previousClose === undefined || previousClose === 0
+      ? undefined
+      : ((last - previousClose) / previousClose) * 100
+  )
+
 /** Breadth's counts: how many codes are in each Breadth group. */
 const BreadthCounts = Schema.Record(BreadthGroup, Schema.Number)
 export type BreadthCounts = typeof BreadthCounts.Type
@@ -89,10 +98,9 @@ export const sectorsOf = Effect.fnUntraced(function* (
     let weight = 0
     for (const close of group) {
       value += close.value
-      const { previousClose } = close
-      if (previousClose === undefined || previousClose === 0) continue
-      weighted +=
-        ((close.last - previousClose) / previousClose) * 100 * close.value
+      const change = yield* changePercentOf(close)
+      if (change === undefined) continue
+      weighted += change * close.value
       weight += close.value
     }
     sectors.push({
@@ -127,22 +135,17 @@ const RankedCode = Schema.Struct({
 })
 export type RankedCode = typeof RankedCode.Type
 
-const rankedOf = ({
-  code,
-  last,
-  previousClose,
-  value,
-  volume,
-  frequency,
-}: DayClose): RankedCode => ({
-  code,
-  last,
-  ...(previousClose === undefined || previousClose === 0
-    ? {}
-    : { changePercent: ((last - previousClose) / previousClose) * 100 }),
-  value,
-  volume,
-  frequency,
+const rankedOf = Effect.fnUntraced(function* (close: DayClose) {
+  const { code, last, value, volume, frequency } = close
+  const changePercent = yield* changePercentOf(close)
+  return {
+    code,
+    last,
+    ...(changePercent === undefined ? {} : { changePercent }),
+    value,
+    volume,
+    frequency,
+  } satisfies RankedCode
 })
 
 // The first ten of `rows` by `by`, largest first, ties by `name` A to Z.
@@ -179,23 +182,25 @@ export type GainersAndLosers = typeof GainersAndLosers.Type
  * by code A to Z, among codes that traded at least `GAINERS_FLOOR` on the
  * regular board, so an illiquid code jumping on a few lots stays out.
  */
-export const gainersAndLosersOf = (closes: ReadonlyArray<DayClose>) =>
-  Effect.sync(() => {
-    const moved = closes
-      .filter(({ regularValue }) => regularValue >= GAINERS_FLOOR)
-      .map(rankedOf)
-    const change = (row: RankedCode) => row.changePercent ?? 0
-    return {
-      gainers: topTen(
-        moved.filter((row) => change(row) > 0),
-        change
-      ),
-      losers: topTen(
-        moved.filter((row) => change(row) < 0),
-        (row) => -change(row)
-      ),
-    } satisfies GainersAndLosers
-  })
+export const gainersAndLosersOf = Effect.fnUntraced(function* (
+  closes: ReadonlyArray<DayClose>
+) {
+  const moved = yield* Effect.forEach(
+    closes.filter(({ regularValue }) => regularValue >= GAINERS_FLOOR),
+    rankedOf
+  )
+  const change = (row: RankedCode) => row.changePercent ?? 0
+  return {
+    gainers: topTen(
+      moved.filter((row) => change(row) > 0),
+      change
+    ),
+    losers: topTen(
+      moved.filter((row) => change(row) < 0),
+      (row) => -change(row)
+    ),
+  } satisfies GainersAndLosers
+})
 
 /** What Most active can rank by: value, volume in lots, or frequency. */
 const ActiveBy = Schema.Literals(["value", "volume", "frequency"])
@@ -210,15 +215,19 @@ export type MostActive = typeof MostActive.Type
  * frequency over every board, ties by code A to Z; a code that didn't trade
  * is in none.
  */
-export const mostActiveOf = (closes: ReadonlyArray<DayClose>) =>
-  Effect.sync(() => {
-    const traded = closes.filter(({ frequency }) => frequency > 0).map(rankedOf)
-    return {
-      value: topTen(traded, (row) => row.value),
-      volume: topTen(traded, (row) => row.volume),
-      frequency: topTen(traded, (row) => row.frequency),
-    } satisfies MostActive
-  })
+export const mostActiveOf = Effect.fnUntraced(function* (
+  closes: ReadonlyArray<DayClose>
+) {
+  const traded = yield* Effect.forEach(
+    closes.filter(({ frequency }) => frequency > 0),
+    rankedOf
+  )
+  return {
+    value: topTen(traded, (row) => row.value),
+    volume: topTen(traded, (row) => row.volume),
+    frequency: topTen(traded, (row) => row.frequency),
+  } satisfies MostActive
+})
 
 /** IHSG's close, and its change from the trading day before when known. */
 const IhsgClose = Schema.Struct({
