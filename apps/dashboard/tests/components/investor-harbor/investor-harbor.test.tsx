@@ -53,6 +53,12 @@ describe("InvestorHarborPage's header", () => {
   test("counts nothing until the list loads", async () => {
     expect(await at(unfocused, { _tag: "Loading" })).not.toMatch(/\d holders ·/)
   })
+
+  test("draws no date picker, the latest trading day alone", async () => {
+    const html = await at(unfocused, listed)
+    expect(html).not.toMatch(/trading day/i)
+    expect(html).not.toContain("<select")
+  })
 })
 
 const throughCustodian = Effect.runSync(
