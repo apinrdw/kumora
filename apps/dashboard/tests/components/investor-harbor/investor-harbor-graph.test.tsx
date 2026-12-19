@@ -1144,7 +1144,7 @@ describe("InvestorHarborGraph's keyboard", () => {
   test("reveals the node focused, and zooms and fits from it", async () => {
     await render(true)
     await tabIn()
-    for (let zoom = 0; zoom < 4; zoom++) await key("+")
+    for (let zoom = 0; zoom < 6; zoom++) await key("+")
     const inView = () => {
       const { x } = onScreen(nodeOf(TRUE))
       return x > 0 && x < width

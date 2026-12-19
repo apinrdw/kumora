@@ -18,6 +18,7 @@ import {
   ORIGIN_LABEL,
 } from "@/lib/investor-harbor-graph"
 import {
+  annuliOf,
   hubsOf,
   type Layout,
   type Ring,
@@ -56,6 +57,14 @@ export const LABEL_TYPE = {
   stake: 12,
   least: 12,
 } as const
+// How much larger than `LABEL_TYPE` the names are at `zoom`: as the dots
+// grow past their size at a zoom of 1, as on a sparse map fitted to a wide
+// screen, up to twice it, in sixteenths so a zoom's frames seldom restyle
+// them (map-canvas.ts). A map zoomed out keeps them at their size.
+const MOST_LABEL_SCALE = 2
+export const LABEL_SCALE = "--harbor-label-scale"
+export const labelScale = (zoom: number) =>
+  Math.round(Math.min(MOST_LABEL_SCALE, Math.max(1, zoom)) * 16) / 16
 // A name longer than so many letters wraps to two lines.
 const WRAP_FROM = 16
 // A link's narrowest, and a dashed one's always, in px.
@@ -357,13 +366,6 @@ const RING_LABEL: Record<Ring, string> = {
   "off list": MOVE_LABEL["off list"],
 }
 
-// Where a band's annulus meets the next, as a part of the way between their
-// rings; and the least room of the outermost beyond its ring, and of the
-// innermost inside it, in layout units.
-const BAND_EDGE = 0.5
-const OUTER_ROOM = 60
-const INNER_PART = 0.42
-
 // The orbits of the hubs drawn that a satellite drawn circles: round the
 // focus where they are its own, which moves alone.
 // Decision: Investor Harbor's holders keep band rings and their satellites circle them
@@ -416,49 +418,31 @@ const ringLabel = Effect.fnUntraced(function* (
   return parts.join(" · ")
 })
 
-// The bands' annuli round the rings drawn, `rows` of each band from the
-// centre out: from the outside in, each a disc under the next, then the hole
-// round the focus.
-const annuliOf = (
-  bands: ReadonlyArray<{ readonly ring: Ring; readonly rows: Array<number> }>
-) =>
-  Effect.sync(() => {
-    const spans = bands.map(({ ring, rows }) => ({
-      ring,
-      inside: Math.min(...rows),
-      outside: Math.max(...rows),
-    }))
-    const edges = spans.map(({ inside }, at) => {
-      const before = spans[at - 1]
-      return before === undefined
-        ? inside * INNER_PART
-        : before.outside + (inside - before.outside) * BAND_EDGE
-    })
-    const last = spans.at(-1)
-    const lastEdge = edges.at(-1) ?? 0
-    if (last === undefined) return []
-    const outside = [
-      ...edges.slice(1),
-      last.outside + Math.max(OUTER_ROOM, last.inside - lastEdge),
-    ]
-    const discs = spans.map(({ ring }, at): SceneRing => ({
+// The bands' annuli round the rings drawn (`annuliOf`): from the outside in,
+// each a disc under the next, then the hole round the focus.
+const discsOf = Effect.fnUntraced(function* (
+  rings: ReadonlyArray<Layout["rings"][number]>
+) {
+  const annuli = yield* annuliOf(rings)
+  const first = annuli[0]
+  if (first === undefined) return []
+  return [
+    ...[...annuli].reverse().map(({ ring, outer }): SceneRing => ({
       id: `band ${ring}`,
       x: 0,
-      y: -(outside[at] ?? 0),
+      y: -outer,
       fill: BAND_FILL[ring],
       label: "",
-    }))
-    return [
-      ...discs.reverse(),
-      {
-        id: "band hole",
-        x: 0,
-        y: -(edges[0] ?? 0),
-        fill: GROUND,
-        label: "",
-      } satisfies SceneRing,
-    ]
-  })
+    })),
+    {
+      id: "band hole",
+      x: 0,
+      y: -first.inner,
+      fill: GROUND,
+      label: "",
+    } satisfies SceneRing,
+  ]
+})
 
 // The nodes on each ring, and the rings with one of them drawn.
 const onRings = Effect.fnUntraced(function* (
@@ -491,25 +475,23 @@ const ringsOf = Effect.fnUntraced(function* (
   const banded = drawn.has("5%") || drawn.has("1%")
   const stock = nodes.some(({ focus, kind }) => focus && kind === "stock")
   const rings: Array<SceneRing> = []
-  const bands: Array<{ ring: Ring; rows: Array<number> }> = []
+  const rows = new Map<Ring, number>()
   const shown = layout.rings.filter(
     ({ ring, empty }) => drawn.has(ring) || (empty && banded)
   )
   for (const { ring, radius, empty } of shown) {
-    const band = bands.find((each) => each.ring === ring)
-    const rows = band?.rows.push(radius) ?? 0
-    if (band === undefined) bands.push({ ring, rows: [radius] })
+    const row = rows.get(ring) ?? 0
+    rows.set(ring, row + 1)
     rings.push({
-      id: rows === 0 ? `ring ${ring}` : `ring ${ring} ${rows - 1}`,
+      id: row === 0 ? `ring ${ring}` : `ring ${ring} ${row}`,
       x: 0,
       y: -radius,
-      label:
-        rows === 0 ? yield* ringLabel(ring, on.get(ring) ?? [], stock) : "",
+      label: row === 0 ? yield* ringLabel(ring, on.get(ring) ?? [], stock) : "",
       ...(empty ? { note: "No holder in this band" } : {}),
     })
   }
   return [
-    ...(yield* annuliOf(bands)),
+    ...(yield* discsOf(shown)),
     ...rings,
     ...(yield* orbitsOf(layout, hubs, dots)),
   ]

@@ -1099,6 +1099,84 @@ test.describe.serial("Investor Harbor", () => {
     await expect(ekacentra).toBeHidden()
   })
 
+  test("fits its drawing to the map's area: a sparse stock's rings fill a 5120 px screen, larger named, and a 1280 px one shows every node and name", async ({
+    page,
+  }) => {
+    // Boxes on screen of the outermost band's disc, the dots and the names
+    // shown.
+    const boxesOf = (map: Locator) =>
+      map.evaluate((svg) => {
+        const box = (el: Element) => {
+          const { left, right, top, bottom } = el.getBoundingClientRect()
+          return { left, right, top, bottom }
+        }
+        const shown = (el: Element) =>
+          el.getBoundingClientRect().width > 0 &&
+          getComputedStyle(el).display !== "none" &&
+          el.closest('[display="none"]') === null
+        const discs = [...svg.querySelectorAll('[data-circle^="band "]')]
+          .filter((el) => el.getAttribute("data-circle") !== "band hole")
+          .map(box)
+          .sort(
+            (one, other) => other.right - other.left - (one.right - one.left)
+          )
+        return {
+          frame: box(svg),
+          disc: discs[0],
+          dots: [...svg.querySelectorAll("[data-node]")].filter(shown).map(box),
+          names: [...svg.querySelectorAll("[data-label] text")]
+            .filter(shown)
+            .map(box),
+          size: Math.max(
+            ...[...svg.querySelectorAll("[data-label] text")]
+              .filter(shown)
+              .map((el) => parseFloat(getComputedStyle(el).fontSize))
+          ),
+        }
+      })
+    type Box = { left: number; right: number; top: number; bottom: number }
+    const outside = (boxes: ReadonlyArray<Box | undefined>, frame: Box) =>
+      boxes.filter(
+        (box) =>
+          box === undefined ||
+          box.left < frame.left - 1 ||
+          box.right > frame.right + 1 ||
+          box.top < frame.top - 1 ||
+          box.bottom > frame.bottom + 1
+      )
+
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+    const sparse = mapOf(page, "TRUE", 4)
+    await expect(sparse).toBeVisible()
+    await atRest(sparse)
+    const wide = await boxesOf(sparse)
+    expect(outside([wide.disc], wide.frame)).toEqual([])
+    const { disc } = wide
+    // Its height or its width, but the notes' room along the top.
+    expect(
+      Math.max(
+        (disc.bottom - disc.top) / (wide.frame.bottom - wide.frame.top - 60),
+        (disc.right - disc.left) / (wide.frame.right - wide.frame.left)
+      )
+    ).toBeGreaterThan(0.97)
+    // Larger than a name's 13 px at a zoom of 1.
+    expect(wide.size).toBeGreaterThan(13)
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
+    const dense = mapOf(page, "BSDE", 7)
+    await expect(dense).toBeVisible()
+    await atRest(dense)
+    const narrow = await boxesOf(dense)
+    expect(narrow.dots.length).toBeGreaterThan(7)
+    expect(narrow.names.length).toBeGreaterThan(0)
+    expect(
+      outside([narrow.disc, ...narrow.dots, ...narrow.names], narrow.frame)
+    ).toEqual([])
+    expect(narrow.size).toBeLessThan(14)
+  })
+
   test("refocuses from a holder to its stocks and back through the side panel and the URL", async ({
     page,
   }) => {

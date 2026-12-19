@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 
 import {
+  annuliOf,
   fitExtent,
   investorHarborLayout,
   type Layout,
@@ -107,6 +108,9 @@ const circles = (layout: Layout, id: string) => {
 }
 const radiusOf = (layout: Layout, ring: string) =>
   layout.rings.find((each) => each.ring === ring)?.radius ?? NaN
+// How far out the outermost band's annulus, drawn round `rings`, reaches.
+const discOf = (rings: Layout["rings"]) =>
+  Effect.runSync(annuliOf(rings)).at(-1)?.outer ?? NaN
 
 describe("investorHarborLayout", () => {
   it.effect(
@@ -719,7 +723,7 @@ describe("layoutInputOf", () => {
 })
 
 describe("fitExtent", () => {
-  it.effect("bounds every node shown, and its ring", () =>
+  it.effect("bounds every node shown, and its band's annulus", () =>
     Effect.gen(function* () {
       const all = hub(60)
       const layout = yield* investorHarborLayout(all)
@@ -736,12 +740,14 @@ describe("fitExtent", () => {
       }
       const ringed = yield* investorHarborLayout(one)
       const radius = radiusOf(ringed, "5%")
+      const disc = discOf(ringed.rings)
+      // Past the dot at the bottom, outside the ring, and its label's margin.
+      expect(disc).toBeGreaterThan(radius + 8 + 40)
       expect(yield* fitExtent(ringed, one.nodes)).toEqual({
-        left: -radius - 40,
-        top: -radius - 40,
-        right: radius + 40,
-        // The dot at the bottom, outside the ring.
-        bottom: radius + 8 + 40,
+        left: -disc,
+        top: -disc,
+        right: disc,
+        bottom: disc,
       })
       // A band's empty ring, which says so, with the other.
       const banded = yield* investorHarborLayout({
@@ -750,8 +756,30 @@ describe("fitExtent", () => {
       })
       expect(
         (yield* fitExtent(banded, [focus(), held("holder:A", "5%", 900)])).right
-      ).toBe(radiusOf(banded, "1%") + 40)
+      ).toBe(discOf(banded.rings))
+      expect(discOf(banded.rings)).toBeGreaterThan(radiusOf(banded, "1%") + 40)
     })
+  )
+
+  it.effect(
+    "reaches each band's annulus out to the next's, and the last's 60 past its ring at least",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* annuliOf([
+            { ring: "5%", radius: 200 },
+            { ring: "1%", radius: 300 },
+            { ring: "1%", radius: 340 },
+          ])
+        ).toEqual([
+          { ring: "5%", inner: 84, outer: 250 },
+          { ring: "1%", inner: 250, outer: 400 },
+        ])
+        expect(yield* annuliOf([{ ring: "off list", radius: 100 }])).toEqual([
+          { ring: "off list", inner: 42, outer: 160 },
+        ])
+        expect(yield* annuliOf([])).toEqual([])
+      })
   )
 
   it.effect("leaves a focus shown alone the room of a ring", () =>
@@ -777,11 +805,13 @@ describe("fitExtent", () => {
           nodes: [...listed, left],
           links: [],
         })
-        // Each alone on its ring, at its bottom.
+        // To the outermost band shown.
+        const bands = layout.rings.filter(({ ring }) => ring !== "off list")
         const extent = yield* fitExtent(layout, listed)
-        expect(extent.bottom).toBe(radiusOf(layout, "1%") + 8 + 40)
+        expect(extent.bottom).toBe(discOf(bands))
         const all = yield* fitExtent(layout, [...listed, left])
-        expect(all.bottom).toBe(radiusOf(layout, "off list") + 8 + 40)
+        expect(all.bottom).toBe(discOf(layout.rings))
+        expect(all.bottom).toBeGreaterThan(extent.bottom)
       })
   )
 
@@ -801,12 +831,12 @@ describe("fitExtent", () => {
           ["holder:LEFT", { x: 0, y: 9_000 }],
         ])
       )
-      const radius = radiusOf(layout, "5%")
+      const disc = discOf(layout.rings.filter(({ ring }) => ring === "5%"))
       expect(extent).toEqual({
-        left: -radius - 40,
-        top: -radius - 40,
+        left: -disc,
+        top: -disc,
         right: 5_000 + 8 + 40,
-        bottom: radius + 40,
+        bottom: disc,
       })
     })
   )
