@@ -196,4 +196,26 @@ describe("the Major holders table's month columns", () => {
       await act<void>(() => button.click())
     expect(picked).toEqual(["2026-07", "2026-08", "2026-09", "2026-10"])
   })
+  test("offer only the Holdings months: another month's header is plain text", async () => {
+    // Jul has no rows for the stock, so no report makes it a Holdings month.
+    const picked: Array<string> = []
+    await render(
+      "2026-10",
+      MONTHS,
+      (picks) => picked.push(picks),
+      EVERY.slice(1)
+    )
+    const jul = table()?.querySelector<HTMLElement>(
+      'thead th[data-month="2026-07-31"]'
+    )
+    expect(jul?.textContent).toBe("Jul 26")
+    expect(jul?.querySelector("button, [tabindex]")).toBeNull()
+    expect(jul?.outerHTML).not.toContain("cursor-pointer")
+    await act<void>(() => jul?.click())
+    for (const button of table()?.querySelectorAll<HTMLButtonElement>(
+      "thead th[data-month] button"
+    ) ?? [])
+      await act<void>(() => button.click())
+    expect(picked).toEqual(["2026-08", "2026-09", "2026-10"])
+  })
 })
