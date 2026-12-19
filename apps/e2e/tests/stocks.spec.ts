@@ -3260,6 +3260,100 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(statusLine(page)).toContainText(/Range.+\d+ days/)
   })
 
+  test("the Broker summary and the status line read a drag's selection, a hovered day winning, until Escape clears a pinned day then the selection", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    const [from, inside, to] = [days[70], days[75], days[79]]
+    // The days as the summary's heading names them: Nov 3.
+    const named = (day: string | undefined) =>
+      new Intl.DateTimeFormat("en-US", {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(`${day}T00:00:00Z`))
+    const summary = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    const status = statusLine(page)
+    // Nothing plotted, so no row is pinned above the others.
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y&brokers=`)
+    // Over 1Y, YP's steady 100 a day leads; NI sold until the last 10 days.
+    await expect.poll(async () => (await summaryOrder(page))[0]).toBe("YP")
+    await expect(summaryRow(page, "NI")).toContainText("1,900")
+    let [start, end, mid] = [0, 0, 0]
+    const y = async () => hoverY(await chartArea(page))
+    await expect(async () => {
+      // Measured each try, as the page hydrates, and all before the pin.
+      ;[start, mid, end] = [
+        await dayX(page, days, from ?? ""),
+        await dayX(page, days, inside ?? ""),
+        await dayX(page, days, to ?? ""),
+      ]
+      await page.mouse.move(start, await y())
+      await page.mouse.down()
+      await page.mouse.move(end, await y(), { steps: 8 })
+      await page.mouse.up()
+      await expect(page).toHaveURL(
+        new RegExp(`[?&]selFrom=${from}&selTo=${to}`),
+        { timeout: 1000 }
+      )
+    }).toPass()
+    // Letting go never pins a day.
+    await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
+    await page.mouse.move(1, 1)
+    // The selection's span: its first open, highest high, lowest low and
+    // last close, its change and its volume, with Clear.
+    await expect(status).toHaveText(
+      /^Selection.+10 days\s*O 9,000\s*H 9,900\s*L 9,000\s*C 9,900.+10\.00%.+Vol [\d,]+\s*Clear$/
+    )
+    // The summary's heading names the selected days, and its rows cover
+    // them: NI bought 500 a day, and leads.
+    await expect(summary).toContainText(`${named(from)} – ${named(to)}`)
+    await expect.poll(async () => (await summaryOrder(page))[0]).toBe("NI")
+    await expect(summaryRow(page, "NI")).toContainText("+5,000")
+    // Each sparkline shades the selection.
+    await expect(summaryRow(page, "NI").locator("svg rect")).toHaveCount(1)
+    // A day hovered inside it wins, and moving off returns to the selection.
+    await page.mouse.move(mid, await y())
+    await expect(status).toHaveText(/^Hovered/)
+    await expect.poll(() => markedDay(page)).toBe(inside)
+    await expect(summaryRow(page, "NI")).toContainText("+500")
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(/^Selection/)
+    await expect(summaryRow(page, "NI")).toContainText("+5,000")
+    // Escape clears a pinned day first, then the selection.
+    await page.mouse.click(mid, await y())
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(/^Pinned/)
+    await page.keyboard.press("Escape")
+    await expect(status).toHaveText(/^Selection/)
+    await expect(page).toHaveURL(new RegExp(`[?&]selFrom=${from}`))
+    await page.keyboard.press("Escape")
+    await expect(status).toHaveText(/^Range/)
+    await expect(page).not.toHaveURL(/selFrom/)
+    await expect.poll(async () => (await summaryOrder(page))[0]).toBe("YP")
+    await expect(summaryRow(page, "NI").locator("svg rect")).toHaveCount(0)
+  })
+
+  test("the Broker summary's segments and counts follow the selection", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const gap = tradingDaysBeforeToday(80)[55]
+    // A selection of the gap day alone: nobody traded in it.
+    await page.goto(
+      `${DASHBOARD}/stocks/BBCA?range=1Y&brokers=&selFrom=${gap}&selTo=${gap}`
+    )
+    await expect(statusLine(page)).toHaveText(/^Selection.+1 day\s*No candle/)
+    await expect
+      .poll(() => segmentCounts(page))
+      .toStrictEqual(["Buyers 0", "Sellers 0", "All 12"])
+    await expect(summaryRow(page, "YP").locator("td").nth(1)).toHaveText("–")
+  })
+
   test("a screen reader reaches a candle's day as a link to it in Market Ocean", async ({
     page,
   }) => {
