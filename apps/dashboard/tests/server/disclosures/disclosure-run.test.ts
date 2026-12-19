@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { createHash } from "node:crypto"
 import { WibDate } from "@workspace/relay"
 import { DateTime, Effect, Option } from "effect"
 
@@ -144,7 +145,7 @@ describe("a disclosure run", () => {
           replyOf(NAV, "en")
         )
         assert.strictEqual(
-          bucket.objects.get(`${encoded(NAV)}/files${pathOf("nav.pdf")}`)?.body,
+          bucket.fileAt(`${encoded(NAV)}/files${pathOf("nav.pdf")}`)?.body,
           bodyOf(pathOf("nav.pdf"))
         )
         // Both versions list both files: each is downloaded once.
@@ -364,7 +365,7 @@ describe("a disclosure run", () => {
           notStored: [],
         })
         assert.strictEqual(
-          bucket.objects.get(`${encoded(NAV)}/files${pathOf("nav_lamp1.pdf")}`)
+          bucket.fileAt(`${encoded(NAV)}/files${pathOf("nav_lamp1.pdf")}`)
             ?.bytes?.length,
           large.length
         )
@@ -509,7 +510,7 @@ describe("a disclosure run", () => {
           ]
         )
         assert.strictEqual(
-          bucket.objects.get(`${encoded(OLDER)}/files${pathOf("a.pdf")}`)?.body,
+          bucket.fileAt(`${encoded(OLDER)}/files${pathOf("a.pdf")}`)?.body,
           bodyOf(pathOf("a.pdf"))
         )
       })
@@ -1610,5 +1611,131 @@ describe("a disclosure run whose bucket refuses a file", () => {
         attachmentsWaiting: 1,
       })
     })
+  )
+})
+
+// The SHA-256 of `body`'s UTF-8 bytes, by Node's hash of the whole.
+const sha256Of = (body: string) =>
+  createHash("sha256").update(new TextEncoder().encode(body)).digest("hex")
+
+describe("a disclosure attachment's file", () => {
+  it.effect(
+    "is stored once at its SHA-256 first, then its path holds an empty pointer that names it",
+    () =>
+      Effect.gen(function* () {
+        const { idx, bucket, db, run } = world()
+        publish(idx, OLDER)
+
+        yield* run(new Date("2026-11-19T03:00:00Z"))
+
+        const body = bodyOf(pathOf("a.pdf"))
+        const blob = `blobs/${sha256Of(body)}`
+        const pointer = `${encoded(OLDER)}/files${pathOf("a.pdf")}`
+        assert.strictEqual(bucket.objects.get(blob)?.body, body)
+        assert.deepInclude(bucket.objects.get(pointer), {
+          body: "",
+          customMetadata: {
+            sha256: sha256Of(body),
+            bytes: String(body.length),
+          },
+        })
+        assert.isBelow(bucket.puts.indexOf(blob), bucket.puts.indexOf(pointer))
+        assert.deepStrictEqual(
+          db.database
+            .prepare("SELECT object_key, bytes FROM disclosure_attachment")
+            .all(),
+          [{ object_key: blob, bytes: body.length }]
+        )
+      })
+  )
+
+  it.effect(
+    "is stored once when two paths, or two disclosures, list the same bytes",
+    () =>
+      Effect.gen(function* () {
+        const { idx, bucket, db, run } = world()
+        const again: Published = {
+          ...OLDER,
+          number: `${OLDER.number}A`,
+          files: ["b.pdf"],
+        }
+        publish(idx, { ...OLDER, files: ["a.pdf", "a-copy.pdf"] })
+        publish(idx, again)
+        for (const file of ["a.pdf", "a-copy.pdf", "b.pdf"])
+          idx.files.set(pathOf(file), { body: "%PDF-1.4 the same" })
+
+        yield* run(new Date("2026-11-19T03:00:00Z"))
+
+        const blob = `blobs/${sha256Of("%PDF-1.4 the same")}`
+        assert.deepStrictEqual(
+          [...bucket.objects.keys()].filter((key) => key.startsWith("blobs/")),
+          [blob]
+        )
+        const pointers = [...bucket.objects].filter(([key]) =>
+          key.includes("/files/")
+        )
+        assert.strictEqual(pointers.length, 3)
+        for (const [key, object] of pointers) {
+          assert.strictEqual(object.body, "", key)
+          assert.strictEqual(bucket.fileAt(key)?.body, "%PDF-1.4 the same")
+        }
+        assert.deepStrictEqual(
+          db.database
+            .prepare("SELECT DISTINCT object_key FROM disclosure_attachment")
+            .all(),
+          [{ object_key: blob }]
+        )
+      })
+  )
+
+  it.effect(
+    "already held at its path as a whole copy, from before pointers, is indexed as that copy and not downloaded",
+    () =>
+      Effect.gen(function* () {
+        const { idx, bucket, db, run } = world()
+        publish(idx, OLDER)
+        const copy = `${encoded(OLDER)}/files${pathOf("a.pdf")}`
+        bucket.objects.set(copy, {
+          body: "held",
+          contentType: "application/pdf",
+          customMetadata: {},
+        })
+
+        yield* run(new Date("2026-11-19T03:00:00Z"))
+
+        assert.deepStrictEqual(filesOf(idx), [])
+        assert.strictEqual(bucket.objects.get(copy)?.body, "held")
+        assert.deepStrictEqual(
+          db.database
+            .prepare("SELECT object_key, bytes FROM disclosure_attachment")
+            .all(),
+          [{ object_key: copy, bytes: 4 }]
+        )
+      })
+  )
+
+  it.effect(
+    "already pointed to at its path is indexed as the blob, and not downloaded",
+    () =>
+      Effect.gen(function* () {
+        const { idx, bucket, db, run } = world()
+        publish(idx, OLDER)
+        const pointer = `${encoded(OLDER)}/files${pathOf("a.pdf")}`
+        bucket.objects.set(pointer, {
+          body: "",
+          contentType: "application/pdf",
+          customMetadata: { sha256: "ab".repeat(32), bytes: "12" },
+        })
+
+        yield* run(new Date("2026-11-19T03:00:00Z"))
+
+        assert.deepStrictEqual(filesOf(idx), [])
+        assert.deepStrictEqual(
+          db.database
+            .prepare("SELECT object_key, bytes FROM disclosure_attachment")
+            .all(),
+          [{ object_key: `blobs/${"ab".repeat(32)}`, bytes: 12 }]
+        )
+      })
   )
 })

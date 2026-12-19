@@ -3,8 +3,8 @@
 // panel shows, the Holding composition chart's view, the Holder size panel's
 // denominator and view (spec apinrdw/kumora#402), the Daily holders panel's
 // day (apinrdw/kumora#677), and the open tab and the
-// Broker inventory tab's range, measure, investor filter, chips and drag
-// selection (spec apinrdw/kumora#437, "Dashboard: the stock page"). Each is
+// Broker inventory tab's range, measure, investor filter, chips, Scale,
+// drag selection and its Broker summary's sort and segment (spec apinrdw/kumora#437, "Dashboard: the stock page"). Each is
 // left out at its default, so a plain link stays short.
 import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
@@ -19,12 +19,14 @@ import {
   DEFAULT_CHIPS,
   DEFAULT_LENS,
   DEFAULT_RANGE,
+  DEFAULT_SCALE,
   type InventoryWindow,
-  DEFAULT_SUMMARY_SORT,
   FIRST_DIR,
   isGroup,
   type Lens,
   RANGE_PRESETS,
+  type Scale,
+  type Segment,
   SortDir,
   SummaryColumn,
   type SummarySort,
@@ -61,12 +63,11 @@ const MeasureParam = Schema.Literals(["value"])
 // Foreign or domestic sides only; absent for all.
 const InvestorParam = Schema.Literals(["foreign", "domestic"])
 
-// The Broker summary's sort column; absent for net.
-const SortParam = Schema.Literals(
-  SummaryColumn.literals.filter(
-    (column) => column !== DEFAULT_SUMMARY_SORT.column
-  )
-)
+// Shared; absent for Own range.
+const ScaleParam = Schema.Literals(["shared"])
+
+// The Broker summary's Buyers or Sellers; absent for All.
+const SegmentParam = Schema.Literals(["buyers", "sellers"])
 
 const decodeGroup = Schema.decodeUnknownOption(ChipGroup)
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
@@ -104,14 +105,16 @@ export interface StockSearch {
   // Empty for no chips; absent for both groups. The URL
   // holds them comma-separated (lib/search-url.ts).
   readonly brokers?: ReadonlyArray<Chip> | undefined
+  readonly scale?: typeof ScaleParam.Type | undefined
   // The drag selection's first and last days, both or neither. The pinned
   // hover day is never in the URL.
   readonly selFrom?: WibDate | undefined
   readonly selTo?: WibDate | undefined
-  // The Broker summary's sort column, and its direction, absent for the
-  // column's first.
-  readonly sort?: typeof SortParam.Type | undefined
+  // The Broker summary's sort column, absent for the default order, and its
+  // direction, absent for the column's first.
+  readonly sort?: SummaryColumn | undefined
   readonly sortDir?: SortDir | undefined
+  readonly segment?: typeof SegmentParam.Type | undefined
 }
 
 const decodeDate = Schema.decodeUnknownOption(WibDate)
@@ -207,27 +210,33 @@ export const parseStockSearch = (
         Schema.decodeUnknownOption(InvestorParam)(raw.investor)
       ),
       brokers: yield* parseChips(raw.brokers),
+      scale: Option.getOrUndefined(
+        Schema.decodeUnknownOption(ScaleParam)(raw.scale)
+      ),
       selFrom: selection?.from,
       selTo: selection?.to,
       ...(yield* summarySortSearch(yield* parseSummarySort(raw))),
+      segment: Option.getOrUndefined(
+        Schema.decodeUnknownOption(SegmentParam)(raw.segment)
+      ),
     }
   })
 
-// A raw sort and direction as the sort they name, either that doesn't
-// parse at its default.
+// A raw sort and direction as the sort they name: no column for the default
+// order, a direction that doesn't parse at the column's first. A direction
+// alone, from a link made before Net could be picked, is Net's.
 const parseSummarySort = (raw: Record<string, unknown>) =>
-  Effect.sync((): SummarySort => {
+  Effect.sync((): SummarySort | undefined => {
+    const dir = Option.getOrUndefined(
+      Schema.decodeUnknownOption(SortDir)(raw.sortDir)
+    )
     const column = Option.getOrElse(
       Schema.decodeUnknownOption(SummaryColumn)(raw.sort),
-      () => DEFAULT_SUMMARY_SORT.column
+      () => (dir === undefined ? undefined : ("net" as const))
     )
-    return {
-      column,
-      dir: Option.getOrElse(
-        Schema.decodeUnknownOption(SortDir)(raw.sortDir),
-        () => FIRST_DIR[column]
-      ),
-    }
+    return column === undefined
+      ? undefined
+      : { column, dir: dir ?? FIRST_DIR[column] }
   })
 
 const decodeMonth = Schema.decodeUnknownOption(Month)
@@ -386,19 +395,42 @@ export const lensSearch = ({ measure, investor }: Lens) =>
     investor: investor === DEFAULT_LENS.investor ? undefined : investor,
   })
 
-// The Broker summary's sort.
-export const summarySortOf = (search: StockSearch) =>
-  Effect.succeed<SummarySort>({
-    column: search.sort ?? DEFAULT_SUMMARY_SORT.column,
-    dir:
-      search.sortDir ?? FIRST_DIR[search.sort ?? DEFAULT_SUMMARY_SORT.column],
+// How the plotted lines share the chart's height.
+export const scaleOf = (search: StockSearch) =>
+  Effect.succeed<Scale>(search.scale ?? DEFAULT_SCALE)
+
+// The search param that names `scale`.
+export const scaleSearch = (scale: Scale) =>
+  Effect.succeed<StockSearch>({
+    scale: scale === DEFAULT_SCALE ? undefined : scale,
   })
 
+// The Broker summary's sort, or none for the default order.
+export const summarySortOf = (search: StockSearch) =>
+  Effect.succeed<SummarySort | undefined>(
+    search.sort === undefined
+      ? undefined
+      : { column: search.sort, dir: search.sortDir ?? FIRST_DIR[search.sort] }
+  )
+
 // The search params that name `sort`.
-export const summarySortSearch = ({ column, dir }: SummarySort) =>
+export const summarySortSearch = (sort: SummarySort | undefined) =>
   Effect.succeed<StockSearch>({
-    sort: column === DEFAULT_SUMMARY_SORT.column ? undefined : column,
-    sortDir: dir === FIRST_DIR[column] ? undefined : dir,
+    sort: sort?.column,
+    sortDir:
+      sort === undefined || sort.dir === FIRST_DIR[sort.column]
+        ? undefined
+        : sort.dir,
+  })
+
+// The Broker summary's segment.
+export const summarySegmentOf = (search: StockSearch) =>
+  Effect.succeed<Segment>(search.segment ?? "all")
+
+// The search param that names `segment`.
+export const summarySegmentSearch = (segment: Segment) =>
+  Effect.succeed<StockSearch>({
+    segment: segment === "all" ? undefined : segment,
   })
 
 // The chips the tab plots, in order.
@@ -406,9 +438,9 @@ export const chipsOf = (search: StockSearch) =>
   Effect.succeed(search.brokers ?? DEFAULT_CHIPS)
 
 // What the Stock picker carries to the next stock: the tab, the range, the
-// measure, the filter, the group chips and the summary's sort. Single
-// brokers, the selection and the holdings panels' months are the stock's
-// own.
+// measure, the filter, the group chips, the Scale and the summary's sort
+// and segment. Single brokers, the selection and the holdings panels'
+// months are the stock's own.
 export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
   const groups = (yield* chipsOf(search)).filter(isGroup)
   return {
@@ -419,7 +451,9 @@ export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
     measure: search.measure,
     investor: search.investor,
     brokers: (yield* chipsSearch(groups)).brokers,
+    scale: search.scale,
     sort: search.sort,
     sortDir: search.sortDir,
+    segment: search.segment,
   } satisfies StockSearch
 })

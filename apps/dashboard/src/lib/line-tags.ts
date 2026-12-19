@@ -7,15 +7,18 @@ import { Effect } from "effect"
 import { type Line, lineName } from "@/lib/broker-inventory"
 import { compact, sign } from "@/lib/format"
 
-/** The chart's axis type, px: its axes' labels and the lines' tags. */
-export const AXIS_FONT_SIZE = 11
+/**
+ * The chart's axis type, px: its axes' labels and the lines' tags, no
+ * smaller than 11.5 so they read on a 5120 px screen.
+ */
+export const AXIS_FONT_SIZE = 12
 
 /**
  * How tall, in px, Lightweight Charts 5.2.1 draws a line's tag on the net
  * axis at `ratio` device pixels a px: the axis type with 2.5/12 of it
  * padding above and below (dist/lightweight-charts.development.mjs:312) and
  * 2/12 more for a primitive's label (:3285), rounded to device pixels and
- * made even or odd as its tick is (:874-877). 19 px at a ratio of 1, 20 at 2.
+ * made even or odd as its tick is (:874-877). 21 px at a ratio of 1 and at 2.
  */
 export const lineTagHeight = (ratio: number) =>
   Effect.sync(() => {

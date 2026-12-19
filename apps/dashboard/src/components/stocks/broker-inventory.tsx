@@ -1,10 +1,10 @@
 // The stock page's Broker inventory tab (spec apinrdw/kumora#437, "Dashboard:
 // the stock page"; laid out as variant A of spec apinrdw/kumora#925): the
 // filter strip of range, measure, investor and plotted-brokers chips over
-// the chart, its legend on the plot (the hovered day, the drag selection or
-// the Range) and its Net buy / Net sell key under it, the Broker summary
-// docked on the plot's right edge, and the Net buyers and Net sellers under
-// the chart, all from one read.
+// the status line and the chart, the Broker summary docked on the plot's
+// right edge as its legend, with the Buyers / Sellers / All segments that
+// replaced the Net buyers and Net sellers tables (spec apinrdw/kumora#1065),
+// all from one read.
 import { IconPlus, IconX } from "@tabler/icons-react"
 import { type StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
@@ -25,17 +25,18 @@ import {
   type InventoryLine,
   type ShownAvgLine,
 } from "@/components/stocks/broker-inventory-chart"
-import { BrokerInventoryLegend } from "@/components/stocks/broker-inventory-legend"
-import { BrokerSummary } from "@/components/stocks/broker-summary"
+import {
+  BrokerSummary,
+  type PinnedLines,
+} from "@/components/stocks/broker-summary"
+import { BrokerStatusLine } from "@/components/stocks/broker-status-line"
 import { BrokerSummaryDock } from "@/components/stocks/broker-summary-dock"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
-import { NetTables } from "@/components/stocks/net-tables"
 import {
   avgLines,
   brokersToDate,
   brokerSummary,
-  daySummary,
   type Chip,
   type ChipGroup,
   type DaySpan,
@@ -44,18 +45,22 @@ import {
   type Lens,
   type Line,
   type LineKey,
-  type SummaryRow,
-  type SummarySort,
   isGroup,
-  legendFigures,
   lineOf,
   type Measure,
+  type NetAxis,
   plottedLines,
-  pressedRows,
+  plotRow,
   RANGE_PRESETS,
   type RangePreset,
+  type Scale,
+  type Segment,
+  type SummarySort,
+  removeLine,
+  runningNets,
+  statusFigures,
   summaryFooter,
-  toggleRow,
+  summaryRead,
 } from "@/lib/broker-inventory"
 import { count, dayLabel, shortDay } from "@/lib/format"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
@@ -103,11 +108,9 @@ interface DayOf {
   readonly day: number
 }
 
-// The axis day the chart marks, hovered or pinned, and how to unpin it.
+// The axis day the chart marks, hovered or pinned.
 interface MarkedDay {
   readonly day: number
-  readonly pinned: boolean
-  readonly unpin: () => void
 }
 
 const RANGES: ReadonlyArray<{ value: RangeChoice; label: string }> = [
@@ -126,11 +129,16 @@ const INVESTORS: ReadonlyArray<{ value: Investor; label: string }> = [
   { value: "domestic", label: "Domestic" },
 ]
 
+const SCALES: ReadonlyArray<{ value: Scale; label: string }> = [
+  { value: "own", label: "Own range" },
+  { value: "shared", label: "Shared" },
+]
+
 const decodeDate = Schema.decodeUnknownOption(WibDate)
 
 // Everything the tab shows under `lens` with `chips` plotted: the summary
-// and its footer, the plotted lines' sums to date, and the lines, each a
-// colour and a side of the legend.
+// and its footer, the plotted lines' and the summary's pairs' sums to date,
+// and the lines, each in its colour.
 const inventoryView = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   lens: Lens,
@@ -138,14 +146,11 @@ const inventoryView = Effect.fnUntraced(function* (
 ) {
   const summary = yield* brokerSummary(read, lens)
   const plotted = yield* plottedLines(chips, summary, lens)
-  const toDate = yield* brokersToDate(
-    read,
-    lens,
-    plotted.map(({ line }) => line)
-  )
-  const netOf = new Map<LineKey, number>(
-    summary.map(({ key, net }) => [key, net])
-  )
+  const plottedKeys = new Set(plotted.map(({ line }) => line.key))
+  const toDate = yield* brokersToDate(read, lens, [
+    ...plotted.map(({ line }) => line),
+    ...summary.filter(({ key }) => !plottedKeys.has(key)),
+  ])
   const singleLines = plotted.filter(({ chip }) => !isGroup(chip))
   const lines = plotted.map(({ line, chip, rank }) => ({
     ...line,
@@ -157,13 +162,17 @@ const inventoryView = Effect.fnUntraced(function* (
               SINGLE_COLORS.length
           ]) ?? "currentColor",
     values: toDate.get(line.key)?.net ?? [],
-    // The legend's side: a line that didn't trade is under Net buy.
-    buyer: (netOf.get(line.key) ?? 0) >= 0,
-  })) satisfies ReadonlyArray<InventoryLine & { buyer: boolean }>
+  })) satisfies ReadonlyArray<InventoryLine>
   return {
     summary,
     footer: yield* summaryFooter(read, summary),
-    toDate,
+    // Each summary row's and plotted line's Inventory sparkline.
+    inventory: new Map(
+      [...toDate].map(([key, { net }]): [LineKey, ReadonlyArray<number>] => [
+        key,
+        net,
+      ])
+    ),
     lines,
     colors: new Map<LineKey, string>(
       lines.map(({ key, color }) => [key, color])
@@ -177,9 +186,74 @@ const inventoryView = Effect.fnUntraced(function* (
           .map(({ color }) => color),
       ])
     ),
-    pressed: yield* pressedRows(chips, summary),
   }
 })
+
+// The plotted lines hidden from the chart, their chips kept, and what the
+// Broker summary's pinned rows do with them.
+function usePinnedLines(
+  view: InventoryView,
+  chips: ReadonlyArray<Chip>,
+  lens: Lens,
+  onChips: (chips: ReadonlyArray<Chip>) => void
+) {
+  const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(new Set())
+  // Decision: the Broker summary is the chart's legend; nothing lies over the plot
+  // (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
+  //
+  // A plotted line's summary row hides or shows its line, or stops plotting
+  // it: a line a Top 5 chip still plots is hidden.
+  const plotted: PinnedLines = {
+    lines: view.lines,
+    hidden,
+    onHide: (key) => setHidden(Effect.runSync(flip(hidden, key))),
+    onRemove: (line) => {
+      const removed = Effect.runSync(
+        removeLine(chips, line, lens, view.summary)
+      )
+      const next = new Set(hidden)
+      if (removed.hide) next.add(line.key)
+      else next.delete(line.key)
+      setHidden(next)
+      // Always applied: a count can't tell AK from the AK.D left in its
+      // place, and the same chips rewrite the URL to itself.
+      onChips(removed.chips)
+    },
+  }
+  const visible = useMemo(
+    () => ({
+      ...view,
+      lines: view.lines.filter(({ key }) => !hidden.has(key)),
+    }),
+    [view, hidden]
+  )
+  // A click on an unplotted row plots it, shown.
+  const plot = (line: Line) => {
+    setHidden(Effect.runSync(flip(hidden, line.key, false)))
+    onChips(Effect.runSync(plotRow(chips, line, lens)))
+  }
+  return { plotted, visible, plot }
+}
+
+// The line a summary row or a line's tag has the pointer, "Avg lines:
+// all", neither in the URL, and the Avg lines they show.
+function useShownAvg(
+  read: BrokerInventoryRead,
+  lens: Lens,
+  visible: InventoryView,
+  selection: DaySpan | undefined
+) {
+  const [focus, setFocus] = useState<LineKey>()
+  const [allAvg, setAllAvg] = useState(false)
+  const shown = useMemo(
+    () =>
+      Effect.runSync(
+        shownAvgLines(read, lens, visible, { focus, all: allAvg }, selection)
+      ),
+    [read, lens, visible, focus, allAvg, selection]
+  )
+  return { shown, focus, setFocus, allAvg, setAllAvg }
+}
 
 export function BrokerInventory({
   code,
@@ -192,8 +266,9 @@ export function BrokerInventory({
   onLens,
   onChips,
   onSelection,
-  sort,
-  onSort,
+  order,
+  scale,
+  onScale,
 }: {
   code: StockCode
   read: BrokerInventoryRead
@@ -206,26 +281,22 @@ export function BrokerInventory({
   onLens: (lens: Lens) => void
   onChips: (chips: ReadonlyArray<Chip>) => void
   onSelection: (span: DaySpan | undefined) => void
-  // The Broker summary's sort, from the URL.
-  sort: SummarySort
-  onSort: (sort: SummarySort) => void
+  // The Broker summary's sort and segment, from the URL.
+  order: SummaryOrder
+  // How the plotted lines share the chart's height, from the URL.
+  scale: Scale
+  onScale: (scale: Scale) => void
 }) {
   const view = useMemo(
     () => Effect.runSync(inventoryView(read, lens, chips)),
     [read, lens, chips]
   )
-  const toggle = (row: SummaryRow) =>
-    onChips(Effect.runSync(toggleRow(chips, row, lens, view.summary)))
-  // The line a summary row, a legend row or a line's tag has the pointer,
-  // and "Avg lines: all": neither is in the URL.
-  const [focus, setFocus] = useState<LineKey>()
-  const [allAvg, setAllAvg] = useState(false)
-  const shown = useMemo(
-    () =>
-      Effect.runSync(
-        shownAvgLines(read, lens, view, { focus, all: allAvg }, selection)
-      ),
-    [read, lens, view, focus, allAvg, selection]
+  const { plotted, visible, plot } = usePinnedLines(view, chips, lens, onChips)
+  const { shown, focus, setFocus, allAvg, setAllAvg } = useShownAvg(
+    read,
+    lens,
+    visible,
+    selection
   )
   const strip = (
     <FilterStrip
@@ -239,6 +310,8 @@ export function BrokerInventory({
       onChips={onChips}
       allAvg={allAvg}
       onAllAvg={setAllAvg}
+      scale={scale}
+      onScale={onScale}
     />
   )
   return (
@@ -259,114 +332,115 @@ export function BrokerInventory({
           </p>
         </div>
       ) : (
-        <ChartAndLegend
+        <ChartAndSummary
           code={code}
           read={read}
-          view={view}
-          measure={lens.measure}
+          view={visible}
+          netAxis={{ measure: lens.measure, scale }}
           selection={selection}
           onSelection={onSelection}
           avgLines={shown}
-          onFocus={setFocus}
-          summary={(collapse, marked) => (
-            // Over the marked day, else the Range; never the drag selection.
+          focus={{ key: focus, set: setFocus }}
+          summary={(marked) => (
+            // Over what `summaryRead` picks: the marked day, else the drag
+            // selection, else the Range.
             <DockedSummary
               read={read}
               lens={lens}
               view={view}
               marked={marked}
-              colors={view.colors}
-              pressed={view.pressed}
-              onToggle={toggle}
+              selection={selection}
+              plotted={plotted}
+              onPlot={plot}
               onFocus={setFocus}
-              sort={sort}
-              onSort={onSort}
-              action={collapse}
+              {...order}
             />
           )}
-          netTables={
-            <NetTables
-              read={read}
-              lens={lens}
-              summary={view.summary}
-              colors={view.colors}
-              pressed={view.pressed}
-              onToggle={toggle}
-            />
-          }
         >
           {strip}
-        </ChartAndLegend>
+        </ChartAndSummary>
       )}
     </section>
   )
 }
 
-// The docked Broker summary: the marked day's rows and footer, else the
-// Range's. The plotted lines and a row click's chips stay the Range's.
+// The docked Broker summary over what it reads (`summaryRead`), its
+// segments split by that, its sparklines the Range's with the marked day
+// and the drag selection on them, its heading naming the days it reads,
+// and each row's running net through the marked day. The plotted lines and
+// a row click's chips stay the Range's.
 function DockedSummary({
   read,
   lens,
   view,
   marked,
+  selection,
   ...props
 }: {
   read: BrokerInventoryRead
   lens: Lens
   view: InventoryView
   marked: MarkedDay | undefined
+  selection: DaySpan | undefined
 } & Omit<
   ComponentProps<typeof BrokerSummary>,
-  "rows" | "footer" | "measure" | "period"
+  "figures" | "measure" | "running" | "period" | "inventory"
 >) {
   const day = marked?.day
   const { summary, footer } = view
-  const figures = useMemo(
+  const figures = useMemo(() => {
+    const range = { rows: summary, footer }
+    return {
+      ...Effect.runSync(
+        summaryRead(read, lens, range, { marked: day, selection })
+      ),
+      range: summary,
+    }
+  }, [read, lens, summary, footer, day, selection])
+  const running = useMemo(
     () =>
       day === undefined
-        ? { rows: summary, footer }
-        : Effect.runSync(daySummary(read, lens, day)),
-    [read, lens, summary, footer, day]
+        ? undefined
+        : Effect.runSync(runningNets(read, lens, day)),
+    [read, lens, day]
   )
-  const date = day === undefined ? undefined : read.days[day]
+  const period = Effect.runSync(
+    periodLabel(read, day === undefined ? selection : [day, day])
+  )
   return (
     <BrokerSummary
       {...props}
-      rows={figures.rows}
-      footer={figures.footer}
+      figures={figures}
+      inventory={{ values: view.inventory, marked: day, selection }}
       measure={lens.measure}
+      running={running}
       period={
-        marked !== undefined &&
-        date !== undefined && (
-          <span className="flex items-baseline gap-2 text-[12px]">
-            <span className="font-semibold">
-              {Effect.runSync(dayLabel(date))}
-            </span>
-            {marked.pinned && (
-              <button
-                type="button"
-                onClick={marked.unpin}
-                aria-label="Show the Range in the Broker summary"
-                className={cn(
-                  "hover:bg-elevated rounded-sm px-1 text-muted-foreground underline underline-offset-2 hover:text-foreground",
-                  kFocus
-                )}
-              >
-                Range
-              </button>
-            )}
-          </span>
+        period !== undefined && (
+          <span className="text-[12px] font-semibold">{period}</span>
         )
       }
     />
   )
 }
 
+// The days the Broker summary reads, when not the Range: one day, `Tue,
+// Nov 3`, or a span, `Nov 3 – Nov 14`.
+const periodLabel = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  span: DaySpan | undefined
+) {
+  const [from, to] =
+    span === undefined ? [] : [read.days[span[0]], read.days[span[1]]]
+  if (from === undefined || to === undefined) return undefined
+  if (from === to) return yield* dayLabel(from)
+  return `${yield* shortDay(from)} – ${yield* shortDay(to)}`
+})
+
 // A filter's small caps label over its control.
 function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+      <span className="text-[12px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
         {label}
       </span>
       {children}
@@ -374,8 +448,9 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   )
 }
 
-// The Range, with the days it covers, the Measure, the Investor and the
-// plotted-brokers chips, over the chart.
+// The data filters, the Range with the days it covers, the Measure, the
+// Investor and the plotted-brokers chips, then the view switches, the Scale
+// and "Avg lines: all", over the chart.
 function FilterStrip({
   read,
   window,
@@ -387,6 +462,8 @@ function FilterStrip({
   onChips,
   allAvg,
   onAllAvg,
+  scale,
+  onScale,
 }: {
   read: BrokerInventoryRead
   window: InventoryWindow
@@ -399,6 +476,8 @@ function FilterStrip({
   // "Avg lines: all": every plotted line's Avg lines on the price axis.
   allAvg: boolean
   onAllAvg: (all: boolean) => void
+  scale: Scale
+  onScale: (scale: Scale) => void
 }) {
   const choice: RangeChoice = "range" in window ? window.range : "custom"
   // A picked date that parses, From kept before To.
@@ -427,6 +506,7 @@ function FilterStrip({
               label="Range"
               options={RANGES}
               value={choice}
+              className={TARGET}
               onPick={(next) =>
                 onWindow(
                   next === "custom"
@@ -463,6 +543,7 @@ function FilterStrip({
             label="Measure"
             options={MEASURES}
             value={lens.measure}
+            className={TARGET}
             onPick={(measure) => onLens({ ...lens, measure })}
           />
         </Field>
@@ -471,15 +552,27 @@ function FilterStrip({
             label="Investor"
             options={INVESTORS}
             value={lens.investor}
+            className={TARGET}
             onPick={(investor) => onLens({ ...lens, investor })}
           />
         </Field>
         <Field label="Brokers plotted">
-          <div className="flex flex-wrap items-center gap-2">
-            <Chips chips={chips} colors={colors} onChips={onChips} />
-            <AllAvgSwitch on={allAvg} onSwitch={onAllAvg} />
-          </div>
+          <Chips chips={chips} colors={colors} onChips={onChips} />
         </Field>
+        {/* The view switches, apart from the data filters: at the row's end
+            while it holds them, under the filters once they wrap. */}
+        <div className="flex flex-wrap items-end gap-x-3 gap-y-3 @min-[37.5rem]/inventory:ml-auto">
+          <Field label="Scale">
+            <Picks
+              label="Scale"
+              options={SCALES}
+              value={scale}
+              onPick={onScale}
+              className={TARGET}
+            />
+          </Field>
+          <AllAvgSwitch on={allAvg} onSwitch={onAllAvg} />
+        </div>
       </div>
       {read.pending !== undefined && (
         <p className="text-warning text-[12px]">
@@ -500,9 +593,31 @@ const rangeSpan = Effect.fnUntraced(function* (read: BrokerInventoryRead) {
 
 type InventoryView = Effect.Success<ReturnType<typeof inventoryView>>
 
-// The Avg lines shown over `selection`, else the Range: every plotted
-// line's with "Avg lines: all", and the focused line's, plotted or not. A
-// line not plotted draws in the text's colour.
+// The Broker summary's sort, none for the default order, and its segment,
+// and what changes each.
+interface SummaryOrder {
+  readonly sort: SummarySort | undefined
+  readonly onSort: (sort: SummarySort) => void
+  readonly segment: Segment
+  readonly onSegment: (segment: Segment) => void
+}
+
+// `keys` with `key` in it or out of it: flipped, unless `into` says which.
+const flip = (
+  keys: ReadonlySet<LineKey>,
+  key: LineKey,
+  into = !keys.has(key)
+) =>
+  Effect.sync(() => {
+    const next = new Set(keys)
+    if (into) next.add(key)
+    else next.delete(key)
+    return next
+  })
+
+// The Avg lines shown over `selection`, else the Range: every shown
+// plotted line's with "Avg lines: all", and the focused line's, plotted or
+// not. A line not plotted draws in the text's colour.
 const shownAvgLines = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   lens: Lens,
@@ -525,126 +640,105 @@ const shownAvgLines = Effect.fnUntraced(function* (
   )
 })
 
-// Variant A: the filter strip and the chart, its legend on the plot, the
-// Broker summary docked on its right edge and its Net buy / Net sell key
-// and the library's credit under it, in one card, the Net buyers and Net sellers tables under that.
-function ChartAndLegend({
+// Variant A: the filter strip, the status line across the chart and the
+// Broker summary, and the chart, the Broker summary docked on its right
+// edge (under it below 1100px) and the library's credit under them, in one
+// card.
+function ChartAndSummary({
   code,
   read,
   view,
-  measure,
+  netAxis,
   selection,
   onSelection,
   avgLines: shownAvg,
-  onFocus,
+  focus,
   summary,
-  netTables,
   children,
 }: {
   code: StockCode
   read: BrokerInventoryRead
   view: InventoryView
-  measure: Measure
+  // The Measure the net axis plots, and how the lines share its height.
+  netAxis: NetAxis
   selection: DaySpan | undefined
   onSelection: (span: DaySpan | undefined) => void
-  // The Avg lines shown, and the line a legend row or tag has the pointer.
+  // The Avg lines shown, and the focused broker and how a line's tag sets it.
   avgLines: ReadonlyArray<ShownAvgLine>
-  onFocus: (key: LineKey | undefined) => void
-  // The Broker summary, given its dock's collapse button and the marked day.
-  summary: (collapse: ReactNode, marked: MarkedDay | undefined) => ReactNode
-  // The Net buyers and Net sellers tables.
-  netTables: ReactNode
+  focus: {
+    readonly key: LineKey | undefined
+    readonly set: (key: LineKey | undefined) => void
+  }
+  // The Broker summary, given the marked day.
+  summary: (marked: MarkedDay | undefined) => ReactNode
   // The filter strip.
   children: ReactNode
 }) {
   // The hovered and the pinned day, each of the read it indexes, so a new
-  // read drops them.
+  // read drops them. The hovered day wins (spec apinrdw/kumora#1065, "What
+  // the summary reads"): off the plot, the pinned day returns.
   const [hovered, setHovered] = useState<DayOf>()
   const [pin, setPin] = useState<DayOf>()
   const pinned = pin?.read === read ? pin.day : undefined
-  const marked = pinned ?? (hovered?.read === read ? hovered.day : undefined)
+  const marked = (hovered?.read === read ? hovered.day : undefined) ?? pinned
+  // Whether the marked day is the pinned one.
+  const showsPin = marked !== undefined && marked === pinned
+  // Escape undoes the last thing marked: the pinned day, then the selection.
+  const selected = selection !== undefined
   useEffect(() => {
-    if (pinned === undefined) return
-    const unpin = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPin(undefined)
+    if (pinned === undefined && !selected) return
+    const clear = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      if (pinned === undefined) onSelection(undefined)
+      else setPin(undefined)
     }
-    document.addEventListener("keydown", unpin)
-    return () => document.removeEventListener("keydown", unpin)
-  }, [pinned])
-  const legend = useMemo(
-    () =>
-      Effect.runSync(legendFigures(read, view.toDate, { marked, selection })),
-    [read, view, marked, selection]
+    document.addEventListener("keydown", clear)
+    return () => document.removeEventListener("keydown", clear)
+  }, [pinned, selected, onSelection])
+  const status = useMemo(
+    () => Effect.runSync(statusFigures(read, { marked, selection })),
+    [read, marked, selection]
   )
   return (
-    <div className="flex min-w-0 flex-col gap-3.5">
-      <div className={cn(kCard, "flex min-w-0 flex-col gap-3")}>
-        {children}
-        {/* Decision: the rail folds into the chart's legend
-            (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md) */}
-        <BrokerSummaryDock
-          plot={
-            <BrokerInventoryChart
-              code={code}
-              days={read.days}
-              range={[read.from, read.to]}
-              built={read.built}
-              candles={read.candles}
-              lines={view.lines}
-              measure={measure}
-              marked={marked}
-              pinned={pinned !== undefined}
-              selection={selection}
-              onHover={(day) =>
-                setHovered(day === undefined ? undefined : { read, day })
-              }
-              onPin={(day) =>
-                setPin(pinned === undefined ? { read, day } : undefined)
-              }
-              onSelect={onSelection}
-              avgLines={shownAvg}
-              onFocus={onFocus}
-              legend={
-                <BrokerInventoryLegend
-                  code={code}
-                  legend={legend}
-                  lines={view.lines}
-                  measure={measure}
-                  pinned={pinned !== undefined}
-                  onClear={() => onSelection(undefined)}
-                  onFocus={onFocus}
-                />
-              }
-            />
-          }
-          summary={(collapse) =>
-            summary(
-              collapse,
-              marked === undefined
-                ? undefined
-                : {
-                    day: marked,
-                    pinned: pinned !== undefined,
-                    unpin: () => setPin(undefined),
-                  }
-            )
-          }
-        />
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px]">
-          <Legend
-            label="Net buy"
-            lines={view.lines.filter(({ buyer }) => buyer)}
+    <div className={cn(kCard, "flex min-w-0 flex-col gap-3")}>
+      {children}
+      <BrokerStatusLine
+        code={code}
+        status={status}
+        pinned={showsPin}
+        onUnpin={() => setPin(undefined)}
+        onClearSelection={() => onSelection(undefined)}
+      />
+      <BrokerSummaryDock
+        plot={
+          <BrokerInventoryChart
+            code={code}
+            days={read.days}
+            range={[read.from, read.to]}
+            built={read.built}
+            candles={read.candles}
+            lines={view.lines}
+            netAxis={netAxis}
+            marked={marked}
+            pinned={showsPin}
+            selection={selection}
+            onHover={(day) =>
+              setHovered(day === undefined ? undefined : { read, day })
+            }
+            onPin={(day) =>
+              setPin(pinned === undefined ? { read, day } : undefined)
+            }
+            onSelect={onSelection}
+            avgLines={shownAvg}
+            focus={focus.key}
+            onFocus={focus.set}
           />
-          <Legend
-            label="Net sell"
-            lines={view.lines.filter(({ buyer }) => !buyer)}
-          />
-        </div>
-        {/* Decision: the logo is hidden only where ChartCredit is shown
+        }
+        summary={summary(marked === undefined ? undefined : { day: marked })}
+      />
+      {/* Decision: the logo is hidden only where ChartCredit is shown
             (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md) */}
-        <ChartCredit />
-      </div>
-      {netTables}
+      <ChartCredit />
     </div>
   )
 }
@@ -682,8 +776,12 @@ function AllAvgSwitch({
   )
 }
 
+// A toolbar target's height: 30 px, so it reads and takes a click on a
+// 5120 px screen as on a laptop.
+const TARGET = "h-[30px]"
+
 const chipClass =
-  "inline-flex h-7 items-center gap-1.5 rounded-full border border-strong bg-surface pr-1 pl-3 text-[13px] whitespace-nowrap"
+  "inline-flex h-[30px] items-center gap-1.5 rounded-full border border-strong bg-surface pr-1 pl-3 text-[13px] whitespace-nowrap"
 
 // A chip's name: a group's label, a broker code, or a pair's code and type.
 const chipLabel = (chip: Chip) =>
@@ -734,7 +832,7 @@ function Chips({
               aria-label={`Remove ${label}`}
               onClick={() => onChips(chips.filter((other) => other !== chip))}
               className={cn(
-                "hover:bg-elevated grid size-5 place-items-center rounded-full text-muted-foreground hover:text-foreground",
+                "hover:bg-elevated grid size-[22px] place-items-center rounded-full text-muted-foreground hover:text-foreground",
                 kFocus
               )}
             >
@@ -760,33 +858,5 @@ function Chips({
         </li>
       ))}
     </ul>
-  )
-}
-
-// One side of the legend: its lines, each by its colour.
-function Legend({
-  label,
-  lines,
-}: {
-  label: string
-  lines: ReadonlyArray<InventoryLine>
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span className="text-muted-foreground">{label}</span>
-      <ul aria-label={label} className="flex flex-wrap gap-x-3 gap-y-1">
-        {lines.map(({ key, broker, investorType, color }) => (
-          <li key={key} className="inline-flex items-center gap-1.5">
-            <span
-              aria-hidden
-              style={{ background: color }}
-              className="size-2 rounded-full"
-            />
-            <BrokerTag broker={broker} investorType={investorType} />
-          </li>
-        ))}
-        {lines.length === 0 && <li className="text-muted-foreground">–</li>}
-      </ul>
-    </div>
   )
 }

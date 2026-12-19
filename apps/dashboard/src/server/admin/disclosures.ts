@@ -1,8 +1,9 @@
 // The disclosure archive's admin page, /admin/disclosures: the Disclosure
 // status and what needs an admin, Run now, the recent days and runs, the
 // coverage by disclosure day, the unavailable attachments (specs
-// apinrdw/kumora#715 and #854) and the register-report parse runs (#849), whose
-// Parse now and coverage are register-reports.ts's.
+// apinrdw/kumora#715 and #854), the register-report parse runs (#849), whose
+// Parse now and coverage are register-reports.ts's, and the attachment
+// migration runs (#1088), whose Migrate now is attachment-migration.ts's.
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
@@ -14,6 +15,10 @@ import {
 import { timePart } from "@/server/admin/part-timing"
 import { RUN_IN_PROGRESS, startNow } from "@/server/admin/start-now"
 import { readPage } from "@/server/archive/page-read"
+import {
+  lastAttachmentMigrationRuns,
+  recentAttachmentMigrationRuns,
+} from "@/server/attachment-migration/runs"
 import { disclosureCoverage } from "@/server/disclosures/coverage"
 import { unavailableAttachmentsRead } from "@/server/disclosures/disclosure-index"
 import { recentDisclosureDays } from "@/server/disclosures/recent-days"
@@ -58,6 +63,8 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         unavailable: unavailableAttachmentsRead(now),
         lastRegisterReportRuns,
         recentRegisterReportRuns: recentRegisterReportRuns(now),
+        lastAttachmentMigrationRuns,
+        recentAttachmentMigrationRuns: recentAttachmentMigrationRuns(now),
       },
       timed
     ).pipe(timed("reads"), importingAsConflict)
@@ -90,6 +97,11 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
       },
       // Of the past 30 days.
       recentRegisterReportRuns: read.recentRegisterReportRuns,
+      attachmentMigrationRun: {
+        lastRun: read.lastAttachmentMigrationRuns.last,
+      },
+      // Of the past 30 days.
+      recentAttachmentMigrationRuns: read.recentAttachmentMigrationRuns,
     }
   }
 )

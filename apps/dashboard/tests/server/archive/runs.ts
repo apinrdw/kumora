@@ -30,6 +30,10 @@ export const REGISTER_REPORT_PARSE: ArchiveRunKind = {
   archive: "disclosure",
   runKind: "parse-register-report",
 }
+export const ATTACHMENT_MIGRATION: ArchiveRunKind = {
+  archive: "disclosure",
+  runKind: "migrate-attachments",
+}
 export type ShareholdingParseKind =
   | "investor-classification"
   | "investor-type"

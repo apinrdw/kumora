@@ -72,10 +72,10 @@ export const invocationLimits = (stores: {
                 over(1, false)
                   ? Effect.fail(bucketFailure("exists", key))
                   : inner.exists(key),
-              size: (key) =>
+              head: (key) =>
                 over(1, false)
-                  ? Effect.fail(bucketFailure("size", key))
-                  : inner.size(key),
+                  ? Effect.fail(bucketFailure("head", key))
+                  : inner.head(key),
               get: (key) =>
                 over(1, false)
                   ? Effect.fail(bucketFailure("get", key))

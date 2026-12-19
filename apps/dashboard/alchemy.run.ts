@@ -316,6 +316,13 @@ export const Website = Cloudflare.Website.Vite(
           "RegisterReportParse",
           { className: "RegisterReportParse" }
         ),
+        // The attachment migration run, which moves the disclosure archive's
+        // attachments stored before pointers onto their blobs. Only an admin
+        // starts one, on every stage.
+        ATTACHMENT_MIGRATION: Cloudflare.Workflow<RunParams>(
+          "AttachmentMigration",
+          { className: "AttachmentMigration" }
+        ),
         // The weekly profile snapshot run, which keeps each company's board,
         // shareholder and subsidiary lists in ArchiveDb, on every stage like
         // the archive runs.

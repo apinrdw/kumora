@@ -2,16 +2,24 @@
 // bucket (DISCLOSURE_ARCHIVE_BUCKET in alchemy.run.ts):
 //
 //   disclosures/<key>/<language>.json        a disclosure version, as listed
-//   disclosures/<key>/files/<path>           an attachment, once per path
+//   disclosures/<key>/files/<path>           an attachment, once per path: an
+//                                            empty pointer to its blob
+//                                            (attachment-file.ts), or a whole
+//                                            copy stored before pointers
+//   blobs/<sha256>                           each distinct file, once
 //   runs/                                    never written: ArchiveDb holds
 //                                            the runs from the first
-//   staging/<id>                             an attachment over 8 MiB, until
-//                                            it is copied to its key
+//   staging/<id>                             a file over 8 MiB, until it is
+//                                            copied to its blob
 //                                            (../archive/bucket.ts)
 //
 // `<key>` is the disclosure key, URI-encoded (it holds slashes), and
 // `<path>` the attachment's path on IDX's site without its leading slash.
-// Nothing under disclosures/ is ever overwritten or deleted.
+// Nothing under disclosures/ or blobs/ is ever deleted, and only the
+// attachment migration run overwrites anything: a whole copy, with its
+// pointer once the blob is written.
+// Decision: a disclosure attachment points to its file, stored once by SHA-256
+// (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
 import { WibDate } from "@workspace/relay"
 import { DateTime, Effect, Option, Schema } from "effect"
 
