@@ -83,7 +83,14 @@ export const Route = createFileRoute("/_app/stocks/$code")({
       // (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
       Effect.runSync(legacyHoldings(location.search))
     )
-      throw redirect({ to: "/stocks/$code", params, search, replace: true })
+      throw redirect({
+        to: "/stocks/$code",
+        params,
+        search,
+        // An old link's panel anchor, such as #major-holders, still scrolls.
+        hash: location.hash,
+        replace: true,
+      })
   },
   // Each tab's params only, so neither tab reloads for the other's.
   loaderDeps: ({ search }) =>
