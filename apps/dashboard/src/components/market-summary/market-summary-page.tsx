@@ -5,6 +5,7 @@ import { dayLabel } from "@/lib/format"
 import type { MarketSummary } from "@/lib/market-summary"
 
 import { BreadthSection } from "./breadth-section"
+import { ForeignFlowSection } from "./foreign-flow-section"
 import { GainersAndLosersSections } from "./gainers-and-losers-sections"
 import { IhsgSection } from "./ihsg-section"
 import { MostActiveSection } from "./most-active-section"
@@ -46,6 +47,7 @@ export function MarketSummaryPage({ summary }: { summary: MarketSummary }) {
           <GainersAndLosersSections part={summary.parts.gainersAndLosers} />
           <MostActiveSection part={summary.parts.mostActive} />
           <SectorsSection part={summary.parts.sectors} />
+          <ForeignFlowSection part={summary.parts.foreignFlow} />
         </div>
       )}
     </div>

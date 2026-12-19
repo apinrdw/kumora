@@ -4,10 +4,12 @@ import { Effect } from "effect"
 
 import {
   breadthOf,
+  foreignFlowOf,
   gainersAndLosersOf,
   ihsgOf,
   mostActiveOf,
   sectorsOf,
+  type CodeTotal,
   type DayClose,
 } from "@/lib/market-summary"
 
@@ -402,5 +404,83 @@ describe("Market Summary's Most active", () => {
         ])
       expect((yield* mostActiveOf([active("SLPT", 0, 0, 0)])).value).toEqual([])
     })
+  )
+})
+
+// One code's day with one investor type, in rupiah.
+const flow = (
+  code: string,
+  investorType: "D" | "F",
+  buyValue: number,
+  sellValue: number
+): CodeTotal => ({
+  code: StockCode.make(code),
+  investorType,
+  buyValue,
+  sellValue,
+})
+
+describe("Market Summary's Foreign flow", () => {
+  it.effect(
+    "sums the foreign rows into buy, sell and net, for the market and per code",
+    () =>
+      Effect.gen(function* () {
+        const flowed = yield* foreignFlowOf([
+          flow("BBCA", "F", 900, 400),
+          flow("BBCA", "D", 5_000, 5_000),
+          flow("TLKM", "F", 100, 300),
+          // Domestic only: no foreign row, in neither list.
+          flow("ASII", "D", 70, 10),
+          // Foreign, bought and sold alike: in neither list.
+          flow("GOTO", "F", 50, 50),
+        ])
+        expect(flowed).toStrictEqual({
+          buy: 1_050,
+          sell: 750,
+          net: 300,
+          netBuys: [{ code: "BBCA", buy: 900, sell: 400, net: 500 }],
+          netSells: [{ code: "TLKM", buy: 100, sell: 300, net: -200 }],
+        })
+      })
+  )
+
+  it.effect(
+    "lists the ten largest net buys and net sells, ties by code A to Z",
+    () =>
+      Effect.gen(function* () {
+        // B01..B12 net-buy 1..12; S01..S12 net-sell 1..12; BX ties B12.
+        const nets = Array.from({ length: 12 }, (_, at) => at + 1)
+        const pad = (n: number) => String(n).padStart(2, "0")
+        const flowed = yield* foreignFlowOf([
+          ...nets.map((n) => flow(`B${pad(n)}`, "F", n, 0)),
+          ...nets.map((n) => flow(`S${pad(n)}`, "F", 0, n)),
+          flow("BX", "F", 12, 0),
+          flow("AX", "F", 0, 12),
+        ])
+        expect(flowed.netBuys.map(({ code }) => code)).toStrictEqual([
+          "B12",
+          "BX",
+          "B11",
+          "B10",
+          "B09",
+          "B08",
+          "B07",
+          "B06",
+          "B05",
+          "B04",
+        ])
+        expect(flowed.netSells.map(({ code }) => code)).toStrictEqual([
+          "AX",
+          "S12",
+          "S11",
+          "S10",
+          "S09",
+          "S08",
+          "S07",
+          "S06",
+          "S05",
+          "S04",
+        ])
+      })
   )
 })

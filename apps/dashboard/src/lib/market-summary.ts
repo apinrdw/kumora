@@ -5,6 +5,7 @@ import {
   UNCLASSIFIED,
   WibDate,
   isTradingDay,
+  type InvestorType,
   type Sector,
   type SectorName,
   type StockCode,
@@ -265,6 +266,80 @@ export const ihsgOf = Effect.fnUntraced(function* (
 })
 
 /**
+ * One stock code's day by one investor type, summed over its brokers from
+ * the day's broker totals: regular-board trades and auction matches, never
+ * negotiated crossings. Values are in rupiah.
+ */
+export interface CodeTotal {
+  readonly code: StockCode
+  readonly investorType: InvestorType
+  readonly buyValue: number
+  readonly sellValue: number
+}
+
+/** Foreign buy, sell and net value in rupiah: one code's, or the market's. */
+export interface ForeignValues {
+  readonly buy: number
+  readonly sell: number
+  readonly net: number
+}
+
+/** One code's foreign values, for Foreign flow's lists. */
+export interface CodeForeignFlow extends ForeignValues {
+  readonly code: StockCode
+}
+
+/**
+ * Foreign flow: the whole market's foreign values, and the codes with the
+ * ten largest net buys and the ten largest net sells.
+ */
+export interface ForeignFlow extends ForeignValues {
+  readonly netBuys: ReadonlyArray<CodeForeignFlow>
+  readonly netSells: ReadonlyArray<CodeForeignFlow>
+}
+
+const LISTED = 10
+
+// Larger `by` first, ties by code A–Z.
+const largest = (
+  flows: ReadonlyArray<CodeForeignFlow>,
+  by: (flow: CodeForeignFlow) => number
+) =>
+  flows
+    .filter((flow) => by(flow) > 0)
+    .sort(
+      (a, b) =>
+        by(b) - by(a) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
+    )
+    .slice(0, LISTED)
+
+/** Foreign flow over one day's code totals; only the foreign rows count. */
+export const foreignFlowOf = (totals: ReadonlyArray<CodeTotal>) =>
+  Effect.sync(() => {
+    const flows: Array<CodeForeignFlow> = []
+    let buy = 0
+    let sell = 0
+    for (const { code, investorType, buyValue, sellValue } of totals) {
+      if (investorType !== "F") continue
+      buy += buyValue
+      sell += sellValue
+      flows.push({
+        code,
+        buy: buyValue,
+        sell: sellValue,
+        net: buyValue - sellValue,
+      })
+    }
+    return {
+      buy,
+      sell,
+      net: buy - sell,
+      netBuys: largest(flows, ({ net }) => net),
+      netSells: largest(flows, ({ net }) => -net),
+    } satisfies ForeignFlow
+  })
+
+/**
  * One part's state, on its own: ready with its figures, building (the
  * figures come later, as broker totals do after the close), or unavailable
  * for this day.
@@ -281,6 +356,7 @@ export interface SummaryParts {
   readonly gainersAndLosers: Part<GainersAndLosers>
   readonly mostActive: Part<MostActive>
   readonly sectors: Part<ReadonlyArray<SectorChange>>
+  readonly foreignFlow: Part<ForeignFlow>
 }
 
 /**

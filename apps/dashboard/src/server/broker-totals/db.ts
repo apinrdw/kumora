@@ -5,12 +5,7 @@
 // by range. Code reaches it only through `batch`, which runs its statements
 // in order as one transaction, as D1's `batch` does. Tests provide an
 // in-memory SQLite one.
-import {
-  BrokerCode,
-  InvestorType,
-  WibDate,
-  type StockCode,
-} from "@workspace/relay"
+import { BrokerCode, InvestorType, StockCode, WibDate } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
 import { Context, DateTime, Effect, Layer, Schema } from "effect"
 
@@ -311,4 +306,52 @@ export const readBrokerTotals = Effect.fnUntraced(function* (
     },
   ])
   return yield* decodeRange({ builtDays, candles, totals }).pipe(Effect.orDie)
+})
+
+const decodeDay = <Key extends typeof StockCode | typeof BrokerCode>(
+  Key: Key
+) =>
+  Schema.decodeUnknownEffect(
+    Schema.Struct({
+      builtDays: Schema.Array(Schema.Struct({ day: WibDate })),
+      totals: Schema.Array(
+        Schema.Struct({
+          key: Key,
+          investorType: InvestorType,
+          buyValue: Schema.Number,
+          sellValue: Schema.Number,
+        })
+      ),
+    })
+  )
+
+const decodeDayByCode = decodeDay(StockCode)
+
+// One day's totals summed over every row of `column` and investor type, in
+// one batch, so a day rebuilt meanwhile reads whole or as a gap: none
+// unless `day` is a built day. `column` is a column name, never input.
+const readDayTotals = Effect.fnUntraced(function* (
+  day: WibDate,
+  column: "code" | "broker"
+) {
+  const {
+    rows: [builtDays, totals],
+  } = yield* (yield* BrokerTotalsDb).batch([
+    { sql: "SELECT day FROM built_days WHERE day = ?", params: [day] },
+    {
+      sql: `SELECT ${column} AS key, investor_type AS investorType, SUM(buy_value) AS buyValue, SUM(sell_value) AS sellValue FROM totals WHERE day = ? AND day IN (SELECT day FROM built_days WHERE day = ?) GROUP BY ${column}, investor_type ORDER BY ${column}, investor_type`,
+      params: [day, day],
+    },
+  ])
+  return { builtDays, totals }
+})
+
+// The whole market's day of broker totals, one row per code and investor
+// type; undefined unless `day` is a built day. It reads by totals_by_day.
+export const readDayTotalsByCode = Effect.fnUntraced(function* (day: WibDate) {
+  const read = yield* decodeDayByCode(yield* readDayTotals(day, "code")).pipe(
+    Effect.orDie
+  )
+  if (read.builtDays.length === 0) return undefined
+  return read.totals.map(({ key, ...total }) => ({ code: key, ...total }))
 })
