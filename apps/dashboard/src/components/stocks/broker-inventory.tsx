@@ -1,7 +1,7 @@
 // The stock page's Broker inventory tab (spec apinrdw/kumora#437, "Dashboard:
 // the stock page"; laid out as variant A of spec apinrdw/kumora#925): the
 // filter strip of range, measure, investor and plotted-brokers chips over
-// the chart, its legend on the plot (the hovered day, the drag selection or
+// the status line and the chart, its legend on the plot (the hovered day, the drag selection or
 // the Range) and its Net buy / Net sell key under it, the Broker summary
 // docked on the plot's right edge, and the Net buyers and Net sellers under
 // the chart, all from one read.
@@ -27,6 +27,7 @@ import {
 } from "@/components/stocks/broker-inventory-chart"
 import { BrokerInventoryLegend } from "@/components/stocks/broker-inventory-legend"
 import { BrokerSummary } from "@/components/stocks/broker-summary"
+import { BrokerStatusLine } from "@/components/stocks/broker-status-line"
 import { BrokerSummaryDock } from "@/components/stocks/broker-summary-dock"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
@@ -54,6 +55,7 @@ import {
   pressedRows,
   RANGE_PRESETS,
   type RangePreset,
+  statusFigures,
   summaryFooter,
   toggleRow,
 } from "@/lib/broker-inventory"
@@ -525,7 +527,8 @@ const shownAvgLines = Effect.fnUntraced(function* (
   )
 })
 
-// Variant A: the filter strip and the chart, its legend on the plot, the
+// Variant A: the filter strip, the status line across the chart and the
+// Broker summary, and the chart, its legend on the plot, the
 // Broker summary docked on its right edge and its Net buy / Net sell key
 // and the library's credit under it, in one card, the Net buyers and Net sellers tables under that.
 function ChartAndLegend({
@@ -576,10 +579,20 @@ function ChartAndLegend({
       Effect.runSync(legendFigures(read, view.toDate, { marked, selection })),
     [read, view, marked, selection]
   )
+  const status = useMemo(
+    () => Effect.runSync(statusFigures(read, { marked })),
+    [read, marked]
+  )
   return (
     <div className="flex min-w-0 flex-col gap-3.5">
       <div className={cn(kCard, "flex min-w-0 flex-col gap-3")}>
         {children}
+        <BrokerStatusLine
+          code={code}
+          status={status}
+          pinned={pinned !== undefined}
+          onUnpin={() => setPin(undefined)}
+        />
         {/* Decision: the rail folds into the chart's legend
             (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md) */}
         <BrokerSummaryDock

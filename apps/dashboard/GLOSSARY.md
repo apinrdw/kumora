@@ -357,6 +357,10 @@ _Avoid_: Broker ranking, done summary
 The broker summary's rows, each a broker code and investor type, split by their net over the range: a net above 0 is a net buyer, largest first; a net of 0 or below is a net seller, most negative first.
 _Avoid_: Top buyers, Top sellers (those are the chart's Top 5 chips)
 
+**Status line**:
+The row across the top of the Broker inventory chart and the docked Broker summary that names what they read. With a day hovered or pinned it shows that day's open, high, low and close, its change from the close before and its volume in lots, with Clear for a pinned day; otherwise the range's first and last days, how many days it holds and its price change.
+_Avoid_: Header, legend heading, tooltip
+
 **Broker inventory legend**:
 The figures over the Broker inventory chart's plot, a row per plotted line: its net, average buy and sell price, and Freq. While a day is hovered or pinned they are that day's: the running net, the day's own net, the averages from the start of the range through that day, and that day's Freq. Otherwise they cover the drag selection, or the whole range with none, with its first and last days and how many days it holds.
 _Avoid_: Rail, Day row, Selection row (the column beside the chart it replaced), tooltip
