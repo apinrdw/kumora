@@ -84,7 +84,7 @@ export const Route = createFileRoute("/_app/stocks/$code")({
     if (
       Effect.runSync(strayTab(location.search)) ||
       // Decision: the Holdings tab's monthly panels share one month and one origin
-      // (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+      // (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
       Effect.runSync(legacyHoldings(location.search))
     )
       throw redirect({
@@ -285,7 +285,7 @@ function StockPageView() {
 // stock's KSEI and IDX holdings panels in a grid of one, two or three
 // columns, Major holders first.
 // Decision: the Holdings tab's monthly panels share one month and one origin
-// (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+// (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
 function Holdings({
   page,
   setSearch,

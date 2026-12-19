@@ -162,7 +162,7 @@ const KINDS: Record<
         search: {
           ...(yield* tabSearch("holdings")),
           // Decision: the Holdings tab's monthly panels share one month and one origin
-          // (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+          // (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
           month: yield* monthOf(period),
         },
         hash: "major-holders",
