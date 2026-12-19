@@ -9,7 +9,7 @@ import { kindParams, OF_KIND } from "../archive/run-rows.ts"
 import { importedKind } from "../archive/run-import.ts"
 import { decodeRows, type Statement } from "../d1.ts"
 import { recentFromOn, UNAVAILABLE_AFTER } from "./disclosure-day.ts"
-import { FIRST_FAILURE, WAITING } from "./disclosure-index.ts"
+import { FIRST_FAILURE, NOT_FOUND, WAITING } from "./disclosure-index.ts"
 import { DisclosureKey } from "./key.ts"
 import { DISCLOSURE_RUNS, keptFrom } from "./runs.ts"
 
@@ -93,20 +93,26 @@ export interface StuckDay {
 const stuckBefore = (now: DateTime.DateTime) =>
   DateTime.formatIso(DateTime.subtractDuration(now, STUCK_AFTER))
 
-// The waiting attachments that failed first at `?1` or before. Every read of
-// them names the index of the waiting ones: a few thousand rows at most, as a
-// run lists no older day past its budget, where SQLite might choose to
-// scan the ~600k others.
+// A download that first failed at `?1` or before, unless IDX last answered
+// that the file is not found.
+// Decision: a not found attachment never asks for attention
+// (apps/dashboard/docs/adr/0183-a-not-found-attachment-never-asks-for-attention.md)
+const DOWNLOAD_STUCK = `first_failed_at <= ?1 AND last_status IS NOT ${NOT_FOUND}`
+
+// The waiting attachments whose download or storing failed first at `?1` or
+// before. Every read of them names the index of the waiting ones: a few
+// thousand rows at most, as a run lists no older day past its budget, where
+// SQLite might choose to scan the ~600k others.
 const FROM_STUCK =
   "FROM disclosure_attachment INDEXED BY disclosure_attachment_waiting " +
-  `WHERE ${WAITING} AND (first_failed_at <= ?1 OR storage_first_failed_at <= ?1)`
+  `WHERE ${WAITING} AND ((${DOWNLOAD_STUCK}) OR storage_first_failed_at <= ?1)`
 
 // Of every day, or of `day` alone.
 const attachmentsStatement = (before: string, day?: WibDate): Statement => ({
   sql:
     `SELECT day, COUNT(*) AS total, MIN(${FIRST_FAILURE}) AS since, ` +
-    "MIN(first_failed_at) FILTER (WHERE first_failed_at <= ?1) AS downloadSince, " +
-    "COUNT(*) FILTER (WHERE first_failed_at <= ?1) AS downloads " +
+    `MIN(first_failed_at) FILTER (WHERE ${DOWNLOAD_STUCK}) AS downloadSince, ` +
+    `COUNT(*) FILTER (WHERE ${DOWNLOAD_STUCK}) AS downloads ` +
     `${FROM_STUCK}${day === undefined ? "" : " AND day = ?3"} GROUP BY day ` +
     "ORDER BY day DESC LIMIT ?2",
   params: [before, MAX_STUCK_DAYS, ...(day === undefined ? [] : [day])],

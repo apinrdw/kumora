@@ -235,6 +235,38 @@ describe("trying an unavailable attachment again", () => {
               firstFailedAt: iso(FIRST_FAILED),
               unavailableAt: iso(UNAVAILABLE),
               lastError: "IDX answered 503",
+              lastStatus: 503,
+            },
+          ],
+        })
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "keeps a file IDX still answers 404 for listed, asking for no attention",
+    () => {
+      const { layer, signedIn } = archive()
+      return Effect.gen(function* () {
+        const admin = yield* signedIn
+
+        const outcome = yield* retryUnavailableAttachment(admin, GONE)
+
+        assert.deepStrictEqual(outcome, {
+          stored: false,
+          reason: "IDX answered 404",
+        })
+        assert.deepStrictEqual(yield* listed(admin), {
+          total: 1,
+          newly: 0,
+          attachments: [
+            {
+              ...GONE,
+              day: WibDate.make("2026-11-26"),
+              firstFailedAt: iso(FIRST_FAILED),
+              unavailableAt: iso(UNAVAILABLE),
+              lastError: "IDX answered 404",
+              lastStatus: 404,
             },
           ],
         })
@@ -412,6 +444,7 @@ describe("trying an unavailable attachment again", () => {
               firstFailedAt: iso(FIRST_FAILED),
               unavailableAt: iso(UNAVAILABLE),
               lastError: refused,
+              lastStatus: null,
             },
           ],
         })

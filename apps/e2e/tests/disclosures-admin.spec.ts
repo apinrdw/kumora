@@ -419,7 +419,7 @@ test.describe.serial("an admin's Disclosures page", () => {
     )
     await expect(
       item.getByRole("list", { name: "Stuck attachments" })
-    ).toContainText("/StaticData/e2e/1.pdf: IDX answered 404")
+    ).toContainText("/StaticData/e2e/1.pdf: IDX answered 503")
     const row = page
       .getByRole("region", { name: "Last 7 days", exact: true })
       .getByRole("button", { name: new RegExp(`${dayName(recentDay)}: Stuck`) })
@@ -459,6 +459,37 @@ test.describe.serial("an admin's Disclosures page", () => {
     await expect(
       page.getByRole("heading", { name: "Disclosures", level: 1 })
     ).toBeFocused()
+  })
+
+  test("an attachment IDX answers 404 for asks for nothing, and stays listed", async ({
+    page,
+  }) => {
+    seedFailedDownloads(
+      recentDay,
+      new Date(Date.now() - DAY - 60_000).toISOString(),
+      404
+    )
+    const disclosure = `${wibDate(8).replaceAll("-", "")}090000-E2E-GONE`
+    const path = "/StaticData/e2e/gone.pdf"
+    seedUnavailableAttachment(
+      disclosure,
+      path,
+      new Date(Date.now() - DAY).toISOString(),
+      404
+    )
+    await page.goto(DISCLOSURES)
+    await expect(header(page)).not.toContainText("stuck")
+    await expect(
+      problem(page, `2 attachments of ${dayName(recentDay)} are stuck`)
+    ).toHaveCount(0)
+    await expect(
+      problem(
+        page,
+        `An attachment of ${dayName(wibDate(8))} became unavailable`
+      )
+    ).toHaveCount(0)
+    await openUnavailable(page)
+    await expect(unavailableRow(page, path)).toContainText("IDX answered 404")
   })
 
   // The other tests seed their own days into an archive not yet backfilled.
@@ -1102,7 +1133,7 @@ test.describe("an admin's disclosure run history", () => {
     await expect(row).toBeHidden()
     await openUnavailable(page)
     await expect(row).toContainText("20261101090000-E2E/UNAVAILABLE")
-    await expect(row).toContainText("IDX answered 404")
+    await expect(row).toContainText("IDX answered 503")
     await expect(card).toContainText("No run tries these again.")
     const link = row.getByRole("link", { name: "/StaticData/e2e/gone.pdf" })
     await expect(link).toHaveAttribute(

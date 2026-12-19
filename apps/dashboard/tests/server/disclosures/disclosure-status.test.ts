@@ -151,15 +151,20 @@ const STUCK: StuckDay = {
   unlisted: null,
 }
 
+// IDX's last answer for it is `lastStatus`; null when its download failed
+// with no answer.
 const unavailable = (
-  unavailableAgo: number
+  unavailableAgo: number,
+  lastStatus: number | null = 503
 ): DisclosureFacts["unavailable"]["attachments"][number] => ({
   disclosure: DisclosureKey.make("20261102090000-B/2"),
   path: "/StaticData/d.pdf",
   day: WibDate.make("2026-11-02"),
   firstFailedAt: ago(unavailableAgo + 7 * DAY),
   unavailableAt: ago(unavailableAgo),
-  lastError: "IDX answered 404",
+  lastError:
+    lastStatus === null ? "IDX couldn't be read" : `IDX answered ${lastStatus}`,
+  lastStatus,
 })
 
 // The newest unavailable attachments, as the page's read counts them.
@@ -270,6 +275,29 @@ const CASES: ReadonlyArray<Case> = [
     name: "an attachment became unavailable 7 days ago",
     facts: unavailables(0, 7 * DAY),
     state: "current",
+  },
+  {
+    name: "an attachment IDX last answered 404 became unavailable just under 7 days ago",
+    facts: {
+      unavailable: {
+        total: 1,
+        newly: 0,
+        attachments: [unavailable(7 * DAY - 1, 404)],
+      },
+    },
+    state: "current",
+  },
+  {
+    name: "an attachment whose last download got no answer became unavailable just under 7 days ago",
+    facts: {
+      unavailable: {
+        total: 1,
+        newly: 1,
+        attachments: [unavailable(7 * DAY - 1, null)],
+      },
+    },
+    state: "needs-attention",
+    attention: ["Unavailable"],
   },
   {
     name: "the last finished run skipped an entry",
