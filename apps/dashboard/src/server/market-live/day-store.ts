@@ -268,8 +268,8 @@ export const Fact = {
   // (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
   //
   // When the reconcile poke or a build last found the sealed day
-  // unbuildable (an ISO instant); none once a batch arms its build or a
-  // build lands.
+  // unbuildable (an ISO instant); none once a build lands. It stands only
+  // while no build is armed (trading-day.ts, `unbuildable`).
   unbuildable: "unbuildable",
   // Every code's value on the previous trading day (previous-values.ts),
   // as its object answered it, once a day.

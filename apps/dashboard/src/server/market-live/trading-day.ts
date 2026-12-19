@@ -475,13 +475,20 @@ const sealWakeAtStart = Effect.fnUntraced(function* (
 // and built at once, as `totalsWritten` does: a day sealed before its gate
 // let it build (apinrdw/kumora#464) has no fact. An older version waits for
 // the reconcile poke. See apinrdw/kumora#457.
+//
+// Decision: a sealed day records that it is unbuildable; Market Summary asks it
+// (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
+//
+// A day `foundUnbuildable` arms nothing: its build wake was dropped for
+// that, and a start brings no trade. A batch or the reconcile poke arms it.
 const buildWakeAtStart = Effect.fnUntraced(function* (
   builds: boolean,
   fact: string | undefined,
+  foundUnbuildable: boolean,
   buildable: Effect.Effect<boolean>,
   markDue: Effect.Effect<void>
 ) {
-  if (!builds) return undefined
+  if (!builds || foundUnbuildable) return undefined
   if (fact === BROKER_TOTALS_STALE)
     return DateTime.addDuration(yield* DateTime.now, REBUILD_QUIET)
   if (fact === undefined && (yield* buildable)) yield* markDue
@@ -1632,6 +1639,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     buildWakeAtStart(
       sealed && options.brokerTotalsDb !== undefined,
       yield* store.fact(Fact.brokerTotals),
+      (yield* store.fact(Fact.unbuildable)) !== undefined,
       buildable,
       store.markBrokerTotals(BROKER_TOTALS_DUE)
     )
@@ -1806,6 +1814,15 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     )
   })
 
+  // Whether the sealed day is unbuildable: found so, and no build armed. The
+  // build wake's own deadline is read, so whatever arms a build (a batch, the
+  // reconcile poke, the seal, a failed build's next try) leaves the day
+  // undecided until that build lands or finds it unbuildable again.
+  const unbuildable = Effect.gen(function* () {
+    if ((yield* wakes.deadline("build")) !== undefined) return false
+    return (yield* store.fact(Fact.unbuildable)) !== undefined
+  })
+
   // The day's broker totals and candles, built and written to the broker
   // totals DB, then the build version marked, its figures logged as the
   // first real day's sizes. See spec apinrdw/kumora#437, "Further Notes".
@@ -1862,7 +1879,6 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     if ((yield* wakes.deadline("build")) !== undefined) return
     if (!(yield* buildable)) return
     if (fact === undefined) yield* store.markBrokerTotals(BROKER_TOTALS_DUE)
-    yield* foundUnbuildable(false)
     yield* wakes.set("build", yield* DateTime.now)
   })
 
@@ -2479,14 +2495,11 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     brokerTotals: {
       reconcile: turned(reconcile, () => Effect.succeed(false)),
       // Market Summary's ask: whether the reconcile or the last build found
-      // the sealed day unbuildable, from their fact, never a scan. A day
-      // moved to R2 takes no more builds.
+      // the sealed day unbuildable and no build is armed, from their fact and
+      // the build wake, never a scan. A day moved to R2 takes no more builds.
       // Decision: a sealed day records that it is unbuildable; Market Summary asks it
       // (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
-      unbuildable: turned(
-        Effect.map(store.fact(Fact.unbuildable), (at) => at !== undefined),
-        () => Effect.succeed(true)
-      ),
+      unbuildable: turned(unbuildable, () => Effect.succeed(true)),
     },
   }
 })

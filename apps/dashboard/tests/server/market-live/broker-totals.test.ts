@@ -1326,4 +1326,172 @@ describe("whether a sealed day is unbuildable", () => {
         assert.deepStrictEqual(yield* builds(db), [])
       })
   )
+
+  it.effect(
+    "stays undecided while the armed rebuild fails, until its next try lands",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const day = yield* lostDay(db)
+        yield* at("18:30:00")
+        yield* day.brokerCodes("Ajaib", [[N, "AK F CC D", WALKED]])
+
+        yield* at("18:35:00")
+        db.failBatch = () => true
+        yield* day.alarm
+        db.failBatch = undefined
+        assert.deepStrictEqual(day.alarms.at(-1), wib("18:36:00"))
+        assert.isFalse(yield* day.unbuildable)
+
+        yield* at("18:36:00")
+        yield* day.alarm
+        assert.deepStrictEqual(yield* builds(db), [
+          ["2026-11-09T11:36:00.000Z", 1],
+        ])
+        assert.isFalse(yield* day.unbuildable)
+      })
+  )
+
+  it.effect(
+    "stays undecided while a rebuild is armed, though the reconcile finds it unbuildable, until that rebuild finds the same",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const day = yield* sealedDay(db)
+        yield* at("17:30:00")
+        yield* day.brokerCodes("Ajaib", [...CODES, ...walkRows(8, [N])], N - 1)
+        yield* day.alarm
+        yield* at("17:58:00")
+        yield* day.brokerCodes("Stockbit", [], N + 1)
+        assert.deepStrictEqual(day.alarms.at(-1), wib("18:03:00"))
+
+        yield* at("18:00:00")
+        assert.isFalse(yield* day.reconcile)
+        assert.isFalse(yield* day.unbuildable)
+
+        yield* at("18:03:00")
+        yield* day.alarm
+        assert.deepStrictEqual(yield* builds(db), [])
+        assert.isTrue(yield* day.unbuildable)
+      })
+  )
+
+  it.effect(
+    "is undecided once the reconcile poke arms the build of a day found unbuildable",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const day = yield* lostDay(db)
+        yield* at("18:30:00")
+        yield* day.brokerCodes("Ajaib", [[N, "AK F CC D", WALKED]])
+
+        yield* at("18:31:00")
+        assert.isTrue(yield* day.reconcile)
+        assert.deepStrictEqual(day.alarms.at(-1), wib("18:31:00"))
+        assert.isFalse(yield* day.unbuildable)
+        yield* day.alarm
+        assert.deepStrictEqual(yield* builds(db), [
+          ["2026-11-09T11:31:00.000Z", 1],
+        ])
+        assert.isFalse(yield* day.unbuildable)
+      })
+  )
+
+  // A day found unbuildable, by what it holds: `fact` is its broker totals
+  // fact then.
+  const FOUND_UNBUILDABLE = [
+    {
+      fact: "none",
+      // Never buildable, as the reconcile found it.
+      found: Effect.fnUntraced(function* (
+        db: ReturnType<typeof memoryBrokerTotalsDb>,
+        sql: ReturnType<typeof memorySql>
+      ) {
+        const day = yield* sealedDay(db, sql)
+        yield* at("17:30:00")
+        yield* day.brokerCodes("Ajaib", CODES.slice(0, 6), 7)
+        yield* at("18:00:00")
+        assert.isFalse(yield* day.reconcile)
+        return day
+      }),
+      repair: CODES.slice(6),
+      missing: 0,
+    },
+    {
+      fact: "due",
+      // Buildable at the batch that armed its build, not at the build: an
+      // end raised N first.
+      found: Effect.fnUntraced(function* (
+        db: ReturnType<typeof memoryBrokerTotalsDb>,
+        sql: ReturnType<typeof memorySql>
+      ) {
+        const day = yield* sealedDay(db, sql)
+        yield* at("17:30:00")
+        yield* day.brokerCodes("Ajaib", CODES, 7)
+        yield* day.brokerCodes("Stockbit", [[8, "AK F CC D"]], 8)
+        yield* day.alarm
+        return day
+      }),
+      repair: [[8, "AK F CC D", WALKED]] as const,
+      missing: 0,
+    },
+    {
+      fact: "stale",
+      found: lostDay,
+      repair: [[N, "AK F CC D", WALKED]] as const,
+      missing: 1,
+    },
+  ]
+
+  it.effect.each(FOUND_UNBUILDABLE)(
+    "still says so once the object restarts, arming no build, its broker totals fact $fact, until a batch arms one",
+    ({ found, repair, missing }) =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const sql = memorySql()
+        const day = yield* found(db, sql)
+        assert.isTrue(yield* day.unbuildable)
+        yield* day.evicted
+
+        yield* at("19:00:00")
+        const restarted = yield* tradingDay(sql, [], db.layer)
+        assert.deepStrictEqual(restarted.alarms, [])
+        assert.isTrue(yield* restarted.unbuildable)
+
+        yield* restarted.brokerCodes("Ajaib", repair)
+        assert.lengthOf(restarted.alarms, 1)
+        assert.isFalse(yield* restarted.unbuildable)
+        yield* at("19:05:00")
+        yield* restarted.alarm
+        assert.deepStrictEqual(
+          (yield* builds(db)).map(([, missed]) => missed),
+          [missing]
+        )
+        assert.isFalse(yield* restarted.unbuildable)
+      })
+  )
+
+  it.effect(
+    "is undecided still once the object restarts with the rebuild armed",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const sql = memorySql()
+        const day = yield* lostDay(db, sql)
+        yield* at("18:30:00")
+        yield* day.brokerCodes("Ajaib", [[N, "AK F CC D", WALKED]])
+        yield* day.evicted
+
+        yield* at("18:32:00")
+        const restarted = yield* tradingDay(sql, [], db.layer)
+        assert.deepStrictEqual(restarted.alarms, [wib("18:35:00")])
+        assert.isFalse(yield* restarted.unbuildable)
+        yield* at("18:35:00")
+        yield* restarted.alarm
+        assert.deepStrictEqual(yield* builds(db), [
+          ["2026-11-09T11:35:00.000Z", 1],
+        ])
+        assert.isFalse(yield* restarted.unbuildable)
+      })
+  )
 })
