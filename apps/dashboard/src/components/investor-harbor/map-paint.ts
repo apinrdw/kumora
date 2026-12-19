@@ -160,7 +160,8 @@ const placeDot = (
 }
 
 // Places what an SVG of its own draws round its (0, 0) at `at` in px, by its
-// `viewBox`, as `placeDot` does a dot: a ring's name, a move's mark.
+// `viewBox`, as `placeDot` does a dot: a ring's name, a move's mark, a
+// node's label.
 const placeText = (el: Element | null | undefined, at: Place) => {
   write(el, "viewBox", `${-at.x} ${-at.y} ${PLACED} ${PLACED}`)
 }
@@ -248,12 +249,14 @@ export const paintNodes = (
       const shown = labelOpacity(node, zoom, {
         active: emphasis.active.get(node.id) ?? 0,
         searched: emphasis.searched.get(node.id) ?? 0,
-        revealed,
+        named: emphasis.named.get(node.id) ?? 0,
       })
       if (shown > 0) {
         write(label, "display", null)
-        write(label, "x", `${at.x * zoom}`)
-        write(label, "y", `${at.y * zoom + radius + LABEL_GAP}`)
+        placeText(label?.firstElementChild, {
+          x: at.x * zoom,
+          y: at.y * zoom + radius + LABEL_GAP,
+        })
         writeOpacity(label, shown * labelFactor(weight) * presence)
       } else write(label, "display", "none")
     }

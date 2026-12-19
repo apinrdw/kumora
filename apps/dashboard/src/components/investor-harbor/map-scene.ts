@@ -44,8 +44,20 @@ const FOCUS_CODE_RADIUS = 22
 // (apinrdw/kumora#893, "Labels").
 const RING_LABELS = 8
 const LABELS_APART = 120
-// The satellites round a node emphasised are named up to so many.
+// The satellites round a node selected are named up to so many.
 const NAMED_TO = 40
+// A label's type in px, at the scale a fit may give it: a name's lines, at
+// least 12 px however small the scale, about how wide a letter of them is,
+// and the stake under them (spec apinrdw/kumora#1053, "Map labels").
+export const LABEL_TYPE = {
+  name: 13,
+  line: 16,
+  letter: 8,
+  stake: 12,
+  least: 12,
+} as const
+// A name longer than so many letters wraps to two lines.
+const WRAP_FROM = 16
 // A link's narrowest, and a dashed one's always, in px.
 const MIN_LINK_WIDTH = 0.5
 const DASHED_WIDTH = 1
@@ -214,7 +226,11 @@ export interface SceneNode {
   readonly shares?: number
   // What the dot prints inside.
   readonly code: string | undefined
+  // Its name, whole, and as its label prints it: in at most two lines, with
+  // the stake of the focus's own under them.
   readonly label: string
+  readonly lines: ReadonlyArray<string>
+  readonly stake?: string
   // At rest: the focus, a ring's largest stakes and every holder that moved
   // (`labelledOf`). Any is while it is active or searched.
   readonly labelled: boolean
@@ -572,6 +588,65 @@ const hiddenOf = (
     })
   )
 
+// A name in at most two lines: one where it is short, else split between
+// two words where its longer line is shortest. A name is never cut.
+const linesOf = (name: string): ReadonlyArray<string> => {
+  const words = name.split(/\s+/)
+  if (name.length <= WRAP_FROM || words.length < 2) return [name]
+  let best: [string, string] = [name, ""]
+  for (let at = 1; at < words.length; at++) {
+    const split: [string, string] = [
+      words.slice(0, at).join(" "),
+      words.slice(at).join(" "),
+    ]
+    if (
+      best[1] === "" ||
+      Math.max(split[0].length, split[1].length) <
+        Math.max(best[0].length, best[1].length)
+    )
+      best = split
+  }
+  return best
+}
+
+// What a node's label names: a holder focus's stock by its code and issuer.
+const labelText = (node: MapNode) =>
+  node.kind === "stock" && node.hop === 1 && node.issuerName !== undefined
+    ? `${node.name} ${node.issuerName}`
+    : node.label
+
+// The stake under a label: one of the focus's own, a custodian focus's with
+// the stock it is of.
+const stakeLine = Effect.fnUntraced(function* (
+  node: MapNode,
+  custodian: boolean
+) {
+  if (node.hop !== 1 || node.stakeHundredths === undefined) return undefined
+  const stake = yield* percentOf(node.stakeHundredths)
+  return custodian && node.holding !== undefined
+    ? `${node.holding.code} · ${stake}`
+    : stake
+})
+
+// About how far a label reaches at `scale`, in px: half its widest line's
+// width, and from its first line's middle to its last's (map-fit.ts).
+export const labelReach = (
+  { lines, stake }: Pick<SceneNode, "lines" | "stake">,
+  scale = 1
+) => {
+  const size = (px: number) => Math.max(LABEL_TYPE.least, px * scale)
+  const letter = (LABEL_TYPE.letter * size(LABEL_TYPE.name)) / LABEL_TYPE.name
+  const widest = Math.max(
+    ...lines.map((line) => line.length * letter),
+    (stake?.length ?? 0) * letter
+  )
+  const step = (LABEL_TYPE.line * size(LABEL_TYPE.name)) / LABEL_TYPE.name
+  return {
+    half: widest / 2,
+    below: (lines.length - 1 + (stake === undefined ? 0 : 1)) * step,
+  }
+}
+
 // A node's least radius in px: the focus's, a stock's code's, and a stock's
 // of the hop beyond, whose code is all it shows.
 const minRadiusOf = (node: MapNode, kind: MapKind) =>
@@ -596,12 +671,14 @@ const sceneNodeOf = Effect.fnUntraced(function* (
     labelled,
     named,
     dormant,
+    custodian,
   }: {
     readonly hangs: string | undefined
     readonly sharers: ReadonlyArray<MapNode> | undefined
     readonly labelled: boolean
     readonly named: boolean
     readonly dormant: boolean
+    readonly custodian: boolean
   }
 ) {
   const kind = yield* mapKindOf(node)
@@ -609,6 +686,8 @@ const sceneNodeOf = Effect.fnUntraced(function* (
   const text = yield* tooltipText(node)
   const move =
     node.hop === 1 ? MARK_OF[node.move?.kind ?? "unchanged"] : undefined
+  const label = labelText(node)
+  const stake = yield* stakeLine(node, custodian)
   return {
     id: node.id,
     x: at.x,
@@ -617,7 +696,9 @@ const sceneNodeOf = Effect.fnUntraced(function* (
     minRadius: yield* minRadiusOf(node, kind),
     ...(yield* dotOf(node)),
     code: node.inside,
-    label: node.label,
+    label,
+    lines: linesOf(label),
+    ...(stake === undefined ? {} : { stake }),
     ...(sharers === undefined ? {} : { shares: sharers.length }),
     labelled,
     ...(move === undefined ? {} : { move }),
@@ -714,6 +795,9 @@ export const mapScene = Effect.fnUntraced(function* (
   const sharers = yield* sharersOf(shown, linksShown)
   const labelled = yield* labelledOf(shown, layout)
   const named = yield* namedOf(shown, hubs)
+  const custodian = graph.nodes.some(
+    (node) => node.focus && node.kind === "custodian"
+  )
   const nodes: Array<SceneNode> = []
   for (const node of shown) {
     const at = layout.positions[node.id]
@@ -725,6 +809,7 @@ export const mapScene = Effect.fnUntraced(function* (
         labelled: labelled.has(node.id),
         named: node.hop >= 2 && named(node.id),
         dormant: dormant.has(node.id),
+        custodian,
       })
     )
   }
@@ -808,7 +893,7 @@ export const codePrinted = (
 
 // How far the node's label is shown under its dot, from 0 to 1: a labelled
 // node's always, another's as far as it is the active, and a satellite named
-// as far as it is shown round what it circles (`revealed`). A stock whose
+// as far as what it circles is selected (`named`, map-emphasis.ts). A stock whose
 // code is printed inside needs no label, but the node a search picked is
 // labelled whatever it prints, to be found.
 export const labelOpacity = (
@@ -820,15 +905,15 @@ export const labelOpacity = (
   {
     active,
     searched,
-    revealed = 0,
+    named = 0,
   }: {
     readonly active: number
     readonly searched: number
-    readonly revealed?: number
+    readonly named?: number
   }
 ) =>
   node.label === node.code && codePrinted(node, zoom)
     ? searched
     : node.labelled
       ? 1
-      : Math.max(active, searched, node.named ? revealed : 0)
+      : Math.max(active, searched, node.named ? named : 0)

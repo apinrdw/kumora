@@ -204,7 +204,8 @@ const renderOpening = (
 const renderHiding = (
   hidden: ReadonlySet<Filter>,
   graphFocus: typeof focus = focus,
-  searched?: string
+  searched?: string,
+  selected?: string
 ) =>
   act(async () =>
     root.render(
@@ -217,6 +218,7 @@ const renderHiding = (
           onSelect={onSelect}
           searched={searched}
           onClearSearched={() => undefined}
+          selected={selected}
         />
       )
     )
@@ -473,14 +475,13 @@ const onScreen = (el: Element | null) => {
 }
 // A label's, under the texts' transform, which isn't zoomed.
 const textAt = (id: string) => {
-  const el = host.querySelector(`[data-label="${id}"]`)
+  const el = host.querySelector(`[data-label="${id}"] > svg`)
   const layer = host.querySelector('[data-slot="investor-harbor-canvas-texts"]')
   expect(layer?.getAttribute("style")).not.toContain("scale")
   const { x: left, y: top } = drawn()
-  return {
-    x: left + Number(el?.getAttribute("x")),
-    y: top + Number(el?.getAttribute("y")),
-  }
+  // Placed by its viewBox, its first line's middle at its (0, 0).
+  const [x, y] = (el?.getAttribute("viewBox") ?? "").split(" ").map(Number)
+  return { x: left - (x ?? NaN), y: top - (y ?? NaN) }
 }
 // A dot's radius on screen: a circle's, or how far a polygon's corners
 // reach, a rounded square's 1.0485 of it.
@@ -689,7 +690,7 @@ describe("InvestorHarborGraph's drawing", () => {
     // and a move's mark placed by their `viewBox`es.
     expect(
       new Set([...written].filter((each) => !each?.includes(":")))
-    ).toEqual(new Set(["viewBox", "x", "y", "points"]))
+    ).toEqual(new Set(["viewBox", "points"]))
   })
 
   test("draws the same picture when it is drawn again", async () => {
@@ -1461,6 +1462,9 @@ describe("InvestorHarborGraph's morph", () => {
   })
 
   test("glides the nodes of both with their link, fading the rest out and in", async () => {
+    // Tall enough for BSDE's names and stakes under its dots, fitted by its
+    // extent alone.
+    height = 560
     await render(true)
     const x = LAYOUT.positions[BSDE]?.x ?? NaN
     const bsdeEl = nodeOf(BSDE)
@@ -1619,6 +1623,8 @@ describe("InvestorHarborGraph's morph", () => {
 
   test("jumps under reduced motion", async () => {
     prefersReducedMotion(true)
+    // As the glide's.
+    height = 560
     await render(true)
     await laidOut()
     for (const id of [BSDE, DJONI, ANI])
@@ -2811,7 +2817,8 @@ describe("InvestorHarborGraph's emphasis", () => {
     await render(true, many)
     await render(true, many, "stock:CROWD5")
     const label = partOf("label", "stock:CROWD5")
-    expect(label.textContent).toBe("BSDE")
+    // Its name, and its stake under it.
+    expect(label.textContent).toBe("BSDE2.00%")
     const shownAs = () =>
       label.getAttribute("display") === "none" ? 0 : opacity(label)
     expectEase(await through(shownAs), 0, 1)
@@ -3011,18 +3018,24 @@ describe("InvestorHarborGraph on demand", () => {
     expect(opacity(link())).toBe(0)
     await at("pointermove", onScreen(nodeOf(ANI)))
     expect(tooltip() ?? "").not.toContain("ANI")
-    // Round BSDE hovered, with its name.
+    // Round BSDE hovered, unnamed: named only while BSDE is selected
+    // (spec apinrdw/kumora#1053, "Map labels").
     await at("pointermove", onScreen(nodeOf(BSDE)))
     expect(opacity(nodeOf(ANI))).toBe(1)
     expect(opacity(link())).toBe(1)
-    expect(shownTexts("label")).toContain(ANI)
-    // And while it is hovered itself.
+    expect(shownTexts("label")).not.toContain(ANI)
+    // And while it is hovered itself, named.
     await at("pointermove", onScreen(nodeOf(ANI)))
     expect(tooltip()).toContain("ANI")
     expect(opacity(nodeOf(ANI))).toBe(1)
+    expect(shownTexts("label")).toContain(ANI)
     await at("pointermove", { x: 1, y: 1 })
     expect(opacity(nodeOf(ANI))).toBe(0)
     expect(shownTexts("label")).not.toContain(ANI)
+    // Round BSDE selected, with its name.
+    await renderHiding(new Set(["local"]), ANI_HOP, undefined, BSDE)
+    expect(opacity(nodeOf(ANI))).toBe(1)
+    expect(shownTexts("label")).toContain(ANI)
   })
 
   test("draws it for all while its entry is shown, and fits it only then", async () => {
