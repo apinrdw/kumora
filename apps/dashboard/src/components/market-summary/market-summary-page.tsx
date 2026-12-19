@@ -5,6 +5,7 @@ import { dayLabel } from "@/lib/format"
 import type { MarketSummary } from "@/lib/market-summary"
 
 import { BreadthSection } from "./breadth-section"
+import { ForeignFlowSection } from "./foreign-flow-section"
 import { IhsgSection } from "./ihsg-section"
 
 /**
@@ -40,6 +41,7 @@ export function MarketSummaryPage({ summary }: { summary: MarketSummary }) {
         <div className="grid min-w-0 gap-4 min-[48rem]:grid-cols-2 min-[100rem]:grid-cols-3 min-[160rem]:grid-cols-4">
           <IhsgSection part={summary.parts.ihsg} />
           <BreadthSection part={summary.parts.breadth} />
+          <ForeignFlowSection part={summary.parts.foreignFlow} />
         </div>
       )}
     </div>

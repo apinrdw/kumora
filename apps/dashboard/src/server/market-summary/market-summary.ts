@@ -12,6 +12,7 @@ import { DateTime, Effect } from "effect"
 
 import {
   breadthOf,
+  foreignFlowOf,
   ihsgOf,
   type MarketSummary,
   type Part,
@@ -20,6 +21,8 @@ import { Auth } from "@/server/auth/auth"
 import { decide } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
+import { readDayTotalsByCode } from "@/server/broker-totals/db"
+import { RECONCILE_UTC_HOUR } from "@/server/broker-totals/schedule"
 import { readLatestDayClose } from "@/server/day-close/db"
 import { withMarketClock } from "@/server/market-live/market-clock"
 
@@ -27,6 +30,27 @@ const ready = <A>(value: A): Part<A> => ({ state: "ready", value })
 
 const partOf = <A>(value: A | undefined): Part<A> =>
   value === undefined ? { state: "unavailable" } : ready(value)
+
+// A part read from `day`'s broker totals (`read`, none unless a built day):
+// ready on a built day, building on a sealed day until the reconcile has
+// passed it (18:00 WIB that day, the build after the seal long done), and
+// unavailable on a gap day past it. Top brokers reads this way too.
+const brokerTotalsPart = Effect.fnUntraced(function* <A, E, R>(
+  day: WibDate,
+  now: DateTime.Utc,
+  read: Effect.Effect<A | undefined, E, R>
+) {
+  const totals = yield* read
+  if (totals !== undefined) return ready(totals)
+  const reconciled = Date.parse(
+    `${day}T${String(RECONCILE_UTC_HOUR).padStart(2, "0")}:00:00Z`
+  )
+  return (
+    DateTime.toEpochMillis(now) < reconciled
+      ? { state: "building" }
+      : { state: "unavailable" }
+  ) satisfies Part<A>
+})
 
 // Decision: the day strip reloads past day-index.ts's 17:01 WIB cache
 // (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
@@ -62,17 +86,24 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
   const latest = yield* readLatestDayClose
   if (latest === undefined)
     return { _tag: "NoDayClose", refreshIn } satisfies MarketSummary
-  const [ihsg, breadth, todayPending] = yield* Effect.all([
+  const [ihsg, breadth, todayPending, foreignFlow] = yield* Effect.all([
     ihsgOf(latest.day, latest.ihsgClose, latest.before),
     breadthOf(latest.closes),
     pendingToday(today, latest.day),
+    brokerTotalsPart(
+      latest.day,
+      now,
+      Effect.flatMap(readDayTotalsByCode(latest.day), (totals) =>
+        totals === undefined ? Effect.undefined : foreignFlowOf(totals)
+      )
+    ),
   ])
   return {
     _tag: "Day",
     day: latest.day,
     todayPending,
     refreshIn,
-    parts: { ihsg: partOf(ihsg), breadth: ready(breadth) },
+    parts: { ihsg: partOf(ihsg), breadth: ready(breadth), foreignFlow },
   } satisfies MarketSummary
 })
 
