@@ -20,22 +20,17 @@ interface RecordedSummary {
 
 const NOTHING: RecordedSummary = { gaps: [] }
 
-// Reads `day`'s relay gaps and IHSG candles, then hands them to `done`.
-const loadSummary = Effect.fnUntraced(function* (
-  day: WibDate,
-  done: (summary: RecordedSummary) => void
-) {
-  const [gaps, candles] = yield* Effect.all(
-    [fetchRecordedGaps(day), fetchRecordedCandles(day, IHSG)],
-    { concurrency: 2 }
+// `day`'s IHSG candles, none when the day didn't record IHSG.
+const ihsgCandles = (day: WibDate) =>
+  Effect.map(
+    fetchRecordedCandles(day, IHSG),
+    (candles) => Option.getOrUndefined(candles)?.candles
   )
-  const ihsg = Option.getOrUndefined(candles)?.candles
-  yield* Effect.sync(() => done(ihsg === undefined ? { gaps } : { gaps, ihsg }))
-})
 
 /**
  * `day`'s relay gaps and IHSG candles, from the recorded day GETs, once the
- * page is in the browser. A day sealed with a gap has its gaps fact
+ * page is in the browser. Each GET lands on its own, so one that fails
+ * costs only its own figures. A day sealed with a gap has its gaps fact
  * non-empty, as its day index row's gap flag says, so the gaps alone
  * decide a partial day.
  */
@@ -46,7 +41,27 @@ export function useRecordedSummary(day: WibDate | undefined) {
   }>()
   useEffect(() => {
     if (day === undefined) return
-    return runLoad(loadSummary(day, (summary) => setHeld({ day, summary })))
+    const land = (figures: Partial<RecordedSummary>) =>
+      Effect.sync(() =>
+        setHeld((last) => ({
+          day,
+          summary: {
+            ...(last?.day === day ? last.summary : NOTHING),
+            ...figures,
+          },
+        }))
+      )
+    const stops = [
+      runLoad(Effect.flatMap(fetchRecordedGaps(day), (gaps) => land({ gaps }))),
+      runLoad(
+        Effect.flatMap(ihsgCandles(day), (ihsg) =>
+          ihsg === undefined ? Effect.void : land({ ihsg })
+        )
+      ),
+    ]
+    return () => {
+      for (const stop of stops) stop()
+    }
   }, [day])
   return held !== undefined && held.day === day ? held.summary : NOTHING
 }
