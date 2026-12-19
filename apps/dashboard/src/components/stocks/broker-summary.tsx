@@ -5,15 +5,18 @@
 // It is the chart's legend too (spec apinrdw/kumora#1065, "Broker summary
 // as legend"): each plotted line is pinned on top in plotted order, in its
 // colour, with a control to hide or show its line and one to stop plotting
-// it. A click on any other row plots it.
+// it. A click on any other row plots it. Its Buyers / Sellers / All
+// segments split the rows by the net it reads, and each row's Inventory
+// sparkline draws its broker inventory over the range.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { IconEye, IconEyeOff, IconX } from "@tabler/icons-react"
-import { type ReactNode, useMemo } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 
 import { SortButton } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
 import { BrokerTag } from "@/components/stocks/broker-tag"
+import { Picks } from "@/components/stocks/choice"
 import {
   type Line,
   type LineKey,
@@ -21,6 +24,7 @@ import {
   type Measure,
   nextSummarySort,
   pinSummary,
+  type Segment,
   type SummaryColumn,
   type SummaryFooter,
   type SummaryRow,
@@ -32,6 +36,7 @@ import {
   count,
   lots,
   plain,
+  SIGN_INK,
   sign,
   toneClass,
 } from "@/lib/format"
@@ -47,10 +52,10 @@ export const netCell = Effect.fnUntraced(function* (
 })
 
 // A Net column's header, by the Measure.
-export const netHeader = (measure: Measure) =>
+const netHeader = (measure: Measure) =>
   Effect.succeed(measure === "lots" ? "Net lots" : "Net value")
 
-export const averageCell = (average: number | undefined) =>
+const averageCell = (average: number | undefined) =>
   average === undefined ? Effect.succeed("–") : plain(average)
 
 // The footer's line: what the figures cover.
@@ -67,9 +72,9 @@ const footerLine = Effect.fnUntraced(function* (footer: SummaryFooter) {
   ].join(" · ")
 })
 
-// The headers, in column order; Net's label follows the Measure.
+// The sortable headers, in column order, after Broker and Inventory;
+// Net's label follows the Measure.
 const COLUMNS: ReadonlyArray<{ column: SummaryColumn; label: string }> = [
-  { column: "broker", label: "Broker" },
   { column: "buyLots", label: "Buy lots" },
   { column: "avgBuy", label: "Avg buy" },
   { column: "sellLots", label: "Sell lots" },
@@ -128,7 +133,7 @@ function Figures({
   measure: Measure
 }) {
   if (row === undefined)
-    return Array.from({ length: COLUMNS.length - 1 }, (_, at) => (
+    return Array.from({ length: COLUMNS.length }, (_, at) => (
       <td key={at} className="text-muted-foreground">
         –
       </td>
@@ -147,6 +152,85 @@ function Figures({
   )
 }
 
+const SPARK_W = 64
+const SPARK_H = 20
+
+// What each row's Inventory sparkline draws: every broker's inventory, day
+// by day over the range, and the day the chart marks.
+export interface InventorySparks {
+  readonly values: ReadonlyMap<LineKey, ReadonlyArray<number>>
+  readonly marked: number | undefined
+}
+
+// A broker's broker inventory over the range against a dashed 0, in its
+// line's colour or by the sign it ends on, with a dot on the marked day.
+function Spark({
+  values,
+  marked,
+  color,
+}: {
+  values: ReadonlyArray<number>
+  marked: number | undefined
+  color: string | undefined
+}) {
+  const low = Math.min(0, ...values)
+  const high = Math.max(0, ...values)
+  const y = (value: number) =>
+    SPARK_H - 2 - ((value - low) / (high - low || 1)) * (SPARK_H - 4)
+  const x = (k: number) => (k / (values.length - 1 || 1)) * SPARK_W
+  const path = values
+    .map(
+      (value, k) =>
+        `${k === 0 ? "M" : "L"}${x(k).toFixed(1)},${y(value).toFixed(1)}`
+    )
+    .join("")
+  const ink =
+    color === undefined
+      ? SIGN_INK[(values.at(-1) ?? 0) > 0 ? "positive" : "negative"]
+      : undefined
+  const mark = marked === undefined ? undefined : values[marked]
+  return (
+    <svg
+      aria-hidden
+      width={SPARK_W}
+      height={SPARK_H}
+      viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
+      className="block"
+    >
+      <line
+        x1={0}
+        x2={SPARK_W}
+        y1={y(0)}
+        y2={y(0)}
+        stroke="var(--border-strong)"
+        strokeDasharray="2 2"
+      />
+      <path
+        d={path}
+        fill="none"
+        stroke={color}
+        className={ink?.stroke}
+        strokeWidth={1.5}
+      />
+      {marked !== undefined && mark !== undefined && (
+        <circle
+          cx={x(marked)}
+          cy={y(mark)}
+          r={2.5}
+          fill={color}
+          className={ink?.fill}
+        />
+      )}
+    </svg>
+  )
+}
+
+const SEGMENTS: ReadonlyArray<{ value: Segment; label: string }> = [
+  { value: "buyers", label: "Buyers" },
+  { value: "sellers", label: "Sellers" },
+  { value: "all", label: "All" },
+]
+
 const control = cn(
   "hover:bg-elevated grid size-7 place-items-center rounded-sm text-muted-foreground hover:text-foreground",
   kFocus
@@ -162,11 +246,14 @@ function PinnedRow({
   last,
   plotted,
   onFocus,
+  spark,
 }: {
   line: PinnedLines["lines"][number]
   row: SummaryRow | undefined
   measure: Measure
   hidden: boolean
+  // Its Inventory cell.
+  spark: ReactNode
   // The last pinned row, ruled off from the rows below.
   last: boolean
   plotted: PinnedLines
@@ -216,14 +303,14 @@ function PinnedRow({
           </span>
         </span>
       </th>
+      <td>{spark}</td>
       <Figures row={row} measure={measure} />
     </tr>
   )
 }
 
 export function BrokerSummary({
-  rows,
-  footer,
+  figures,
   measure,
   plotted,
   onPlot,
@@ -232,13 +319,19 @@ export function BrokerSummary({
   onSort,
   period,
   action,
+  inventory,
 }: {
-  rows: ReadonlyArray<SummaryRow>
-  footer: SummaryFooter
+  // The rows and footer over what it reads, and the range's rows, those
+  // that didn't trade there among them.
+  figures: {
+    readonly rows: ReadonlyArray<SummaryRow>
+    readonly range: ReadonlyArray<SummaryRow>
+    readonly footer: SummaryFooter
+  }
   measure: Measure
   plotted: PinnedLines
   // A click on an unplotted row.
-  onPlot: (row: SummaryRow) => void
+  onPlot: (line: Line) => void
   // The pointer on a row, or off it: the chart draws its Avg lines.
   onFocus: (key: LineKey | undefined) => void
   // From the URL.
@@ -248,10 +341,19 @@ export function BrokerSummary({
   period?: ReactNode
   // At the heading row's end: the dock's collapse button.
   action?: ReactNode
+  inventory: InventorySparks
 }) {
+  const [segment, setSegment] = useState<Segment>("all")
   const table = useMemo(
-    () => Effect.runSync(pinSummary(rows, plotted.lines, sort)),
-    [rows, plotted.lines, sort]
+    () => Effect.runSync(pinSummary(figures, plotted.lines, sort, segment)),
+    [figures, plotted.lines, sort, segment]
+  )
+  const spark = (key: LineKey, color?: string) => (
+    <Spark
+      values={inventory.values.get(key) ?? []}
+      marked={inventory.marked}
+      color={color}
+    />
   )
   return (
     <section
@@ -271,16 +373,33 @@ export function BrokerSummary({
         </div>
         {action}
       </div>
+      <Picks
+        label="Segment"
+        options={SEGMENTS.map(({ value, label }) => ({
+          value,
+          label: `${label} ${table.counts[value]}`,
+        }))}
+        value={segment}
+        onPick={setSegment}
+        className="h-[30px]"
+      />
       {/* Docked beside the plot, it scrolls within the plot's height. Its
           figures are 12 px until 2600px, so its columns fit the dock, and
           14 px in the wider dock past it; its rows are 30 px targets. */}
       <div className="min-h-0 flex-1 overflow-auto">
         <table
           aria-label="Broker summary"
-          className="w-full text-[12px] whitespace-nowrap @min-[162.5rem]/inventory:text-[14px] [&_td]:h-[30px] [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right @min-[162.5rem]/inventory:[&_td]:px-2 [&_td:last-child]:pr-0 [&_th]:h-[30px] [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground @min-[162.5rem]/inventory:[&_th]:px-2 [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_th:last-child]:pr-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-card [&_tr]:border-b [&_tr]:border-border"
+          className="w-full text-[12px] whitespace-nowrap @min-[162.5rem]/inventory:text-[14px] [&_td]:h-[30px] [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right @min-[162.5rem]/inventory:[&_td]:px-2 [&_td:last-child]:pr-0 [&_th]:h-[30px] [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground @min-[162.5rem]/inventory:[&_th]:px-2 [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_th:last-child]:pr-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-card [&_thead_th:nth-child(2)]:text-left [&_tr]:border-b [&_tr]:border-border"
         >
           <thead>
             <tr>
+              <SortHeader
+                column="broker"
+                label="Broker"
+                sort={sort}
+                onSort={onSort}
+              />
+              <th scope="col">Inventory</th>
               {COLUMNS.map(({ column, label }) => (
                 <SortHeader
                   key={column}
@@ -307,20 +426,21 @@ export function BrokerSummary({
                 last={at === table.pinned.length - 1}
                 plotted={plotted}
                 onFocus={onFocus}
+                spark={spark(line.key, line.color)}
               />
             ))}
-            {table.rest.map((row) => (
+            {table.rest.map(({ line, row }) => (
               <tr
-                key={row.key}
-                onClick={() => onPlot(row)}
-                onPointerEnter={() => onFocus(row.key)}
+                key={line.key}
+                onClick={() => onPlot(line)}
+                onPointerEnter={() => onFocus(line.key)}
                 onPointerLeave={() => onFocus(undefined)}
                 className="hover:bg-elevated cursor-pointer"
               >
                 <th scope="row" className="font-sans">
                   <button
                     type="button"
-                    title={`Plot ${Effect.runSync(lineName(row))}`}
+                    title={`Plot ${Effect.runSync(lineName(line))}`}
                     className={cn("inline-flex items-center gap-1.5", kFocus)}
                   >
                     <span
@@ -329,19 +449,29 @@ export function BrokerSummary({
                       className="h-4 w-1 shrink-0 rounded-[2px]"
                     />
                     <BrokerTag
-                      broker={row.broker}
-                      investorType={row.investorType}
+                      broker={line.broker}
+                      investorType={line.investorType}
                     />
                   </button>
                 </th>
+                <td>{spark(line.key)}</td>
                 <Figures row={row} measure={measure} />
               </tr>
             ))}
+            {table.rest.length === 0 && segment !== "all" && (
+              <tr>
+                <td colSpan={COLUMNS.length + 2}>
+                  <span className="block text-left text-muted-foreground">
+                    No other net {segment}
+                  </span>
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
       <p className="text-[12px] text-muted-foreground">
-        {Effect.runSync(footerLine(footer))}
+        {Effect.runSync(footerLine(figures.footer))}
       </p>
     </section>
   )

@@ -29,8 +29,22 @@ const row = (key: string, net: number): SummaryRow => ({
   freq: 5,
 })
 
-// AK and YP trade; BK is plotted but didn't trade, so it has no row.
-const ROWS = [row("YP.D", 300), row("PD.D", 200), row("AK.F", -100)]
+// YP, PD, AK and CC trade; BK is plotted but didn't trade, so it has no
+// row.
+const ROWS = [
+  row("YP.D", 300),
+  row("PD.D", 200),
+  row("CC.D", -50),
+  row("AK.F", -100),
+]
+// Each one's broker inventory over the range's three days.
+const INVENTORY = new Map<LineKey, ReadonlyArray<number>>([
+  [BrokerPair.make("YP.D"), [100, 250, 300]],
+  [BrokerPair.make("PD.D"), [0, 50, 200]],
+  [BrokerPair.make("CC.D"), [-10, -20, -50]],
+  [BrokerPair.make("AK.F"), [-100, -100, -100]],
+  [BrokerPair.make("BK.F"), [0, 0, 0]],
+])
 const BK: Line & { color: string } = {
   key: BrokerPair.make("BK.F"),
   broker: BrokerCode.make("BK"),
@@ -58,9 +72,15 @@ afterEach(() => {
   container.remove()
 })
 
-const mount = (hidden: ReadonlySet<LineKey> = new Set()) => {
+const mount = (
+  hidden: ReadonlySet<LineKey> = new Set(),
+  {
+    rows = ROWS,
+    marked,
+  }: { rows?: ReadonlyArray<SummaryRow>; marked?: number } = {}
+) => {
   const calls = {
-    onPlot: vi.fn<(row: SummaryRow) => void>(),
+    onPlot: vi.fn<(line: Line) => void>(),
     onHide: vi.fn<(key: LineKey) => void>(),
     onRemove: vi.fn<(line: Line) => void>(),
     onFocus: vi.fn<(key: LineKey | undefined) => void>(),
@@ -68,14 +88,18 @@ const mount = (hidden: ReadonlySet<LineKey> = new Set()) => {
   act(() =>
     root.render(
       <BrokerSummary
-        rows={ROWS}
-        footer={{
-          brokers: 3,
-          lots: 600,
-          trades: 0,
-          missingTrades: 0,
-          gapDays: 0,
+        figures={{
+          rows,
+          range: ROWS,
+          footer: {
+            brokers: 4,
+            lots: 650,
+            trades: 0,
+            missingTrades: 0,
+            gapDays: 0,
+          },
         }}
+        inventory={{ values: INVENTORY, marked }}
         measure="lots"
         plotted={{
           lines: [AK, BK],
@@ -120,7 +144,7 @@ describe("BrokerSummary", () => {
     mount()
     expect(
       bodyRows().map((each) => each.querySelector("th")?.textContent)
-    ).toStrictEqual(["AK[F]", "BK[F]", "YP[D]", "PD[D]"])
+    ).toStrictEqual(["AK[F]", "BK[F]", "YP[D]", "PD[D]", "CC[D]"])
     const swatch = (broker: string) =>
       rowOf(broker).querySelector<HTMLElement>("[data-swatch]")?.style
         .background
@@ -131,8 +155,8 @@ describe("BrokerSummary", () => {
     expect(swatch("YP")).toBe("")
     expect(
       [...rowOf("BK").querySelectorAll("td")].map((cell) => cell.textContent)
-    ).toStrictEqual(["–", "–", "–", "–", "–", "–"])
-    expect(rowOf("AK").querySelector("td:nth-of-type(5)")?.textContent).toBe(
+    ).toStrictEqual(["", "–", "–", "–", "–", "–", "–"])
+    expect(rowOf("AK").querySelector("td:nth-of-type(6)")?.textContent).toBe(
       "−100"
     )
   })
@@ -183,5 +207,74 @@ describe("BrokerSummary", () => {
       })
       expect(onFocus).toHaveBeenLastCalledWith(undefined)
     }
+  })
+
+  test("Buyers, Sellers and All filter the unpinned rows by the net read, each with its count, the plotted rows pinned under each", () => {
+    mount()
+    const segment = (name: RegExp) => {
+      const found = [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          '[role="group"][aria-label="Segment"] button'
+        ),
+      ].find((each) => name.test(each.textContent ?? ""))
+      if (found === undefined) throw new Error(`no ${name} segment`)
+      return found
+    }
+    expect(
+      [
+        ...container.querySelectorAll(
+          '[role="group"][aria-label="Segment"] button'
+        ),
+      ].map((each) => each.textContent)
+    ).toStrictEqual(["Buyers 2", "Sellers 2", "All 4"])
+    const order = () =>
+      bodyRows().map((each) => each.querySelector("th")?.textContent)
+    click(segment(/^Buyers/))
+    expect(order()).toStrictEqual(["AK[F]", "BK[F]", "YP[D]", "PD[D]"])
+    click(segment(/^Sellers/))
+    expect(order()).toStrictEqual(["AK[F]", "BK[F]", "CC[D]"])
+    click(segment(/^All/))
+    expect(order()).toStrictEqual(["AK[F]", "BK[F]", "YP[D]", "PD[D]", "CC[D]"])
+  })
+
+  test("over a day, a broker that didn't trade is in neither count and shows a dash under All", () => {
+    mount(new Set(), { rows: [row("CC.D", 20), row("AK.F", -5)], marked: 1 })
+    expect(
+      [
+        ...container.querySelectorAll(
+          '[role="group"][aria-label="Segment"] button'
+        ),
+      ].map((each) => each.textContent)
+    ).toStrictEqual(["Buyers 1", "Sellers 1", "All 4"])
+    expect(
+      bodyRows().map((each) => each.querySelector("th")?.textContent)
+    ).toStrictEqual(["AK[F]", "BK[F]", "CC[D]", "YP[D]", "PD[D]"])
+    expect(
+      [...rowOf("YP").querySelectorAll("td")]
+        .slice(1)
+        .map((cell) => cell.textContent)
+    ).toStrictEqual(["–", "–", "–", "–", "–", "–"])
+    expect(rowOf("CC").textContent).toContain("+20")
+  })
+
+  test("each row's Inventory sparkline draws its course over the range and marks the marked day", () => {
+    mount()
+    const spark = (broker: string) =>
+      rowOf(broker).querySelector("td:first-of-type svg")
+    expect(spark("YP")?.querySelector("path")?.getAttribute("d")).toMatch(
+      /^M0[.\d]*,[.\d]+L[.\d]+,[.\d]+L[.\d]+,[.\d]+$/
+    )
+    expect(spark("BK")).not.toBeNull()
+    expect(spark("YP")?.querySelector("circle")).toBeNull()
+    mount(new Set(), { marked: 1 })
+    const mark = spark("YP")?.querySelector("circle")
+    // The middle of three days sits halfway across.
+    expect(Number(mark?.getAttribute("cx"))).toBeCloseTo(
+      Number(spark("YP")?.getAttribute("viewBox")?.split(" ")[2]) / 2
+    )
+    const header = [...container.querySelectorAll("thead th")].map(
+      (each) => each.textContent
+    )
+    expect(header.slice(0, 2)).toStrictEqual(["Broker", "Inventory"])
   })
 })

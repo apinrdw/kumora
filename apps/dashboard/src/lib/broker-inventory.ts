@@ -342,7 +342,7 @@ export const brokerSummary = Effect.fnUntraced(function* (
 
 // The broker codes `rows` name: a broker with a row for each investor type
 // counts once.
-export const brokerCount = (rows: ReadonlyArray<SummaryRow>) =>
+const brokerCount = (rows: ReadonlyArray<SummaryRow>) =>
   Effect.succeed(new Set(rows.map(({ broker }) => broker)).size)
 
 // Lots traded counts each lot once under All, as the day's
@@ -381,7 +381,7 @@ export const summaryFooter = Effect.fnUntraced(function* (
 })
 
 // The Broker summary's rows and footer over one axis day.
-export const daySummary = Effect.fnUntraced(function* (
+const daySummary = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   lens: Lens,
   day: number
@@ -389,6 +389,21 @@ export const daySummary = Effect.fnUntraced(function* (
   const span: DaySpan = [day, day]
   const rows = yield* brokerSummary(read, lens, span)
   return { rows, footer: yield* summaryFooter(read, rows, span) }
+})
+
+// What the Broker summary reads (spec apinrdw/kumora#1065): the marked
+// day, hovered or pinned, else the range, whose rows and footer `range`
+// already holds.
+export const summaryRead = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  lens: Lens,
+  range: {
+    readonly rows: ReadonlyArray<SummaryRow>
+    readonly footer: SummaryFooter
+  },
+  { marked }: { readonly marked: number | undefined }
+) {
+  return marked === undefined ? range : yield* daySummary(read, lens, marked)
 })
 
 // The Broker summary's sort (spec apinrdw/kumora#925): a column and its
@@ -434,12 +449,20 @@ export const nextSummarySort = Effect.fnUntraced(function* (
   return { column, dir: FIRST_DIR[column] } as const
 })
 
+// Net buyers largest first, then Net sellers most negative first: the
+// order net highest first gives, spec apinrdw/kumora#1065.
+const bySide = (a: SummaryRow, b: SummaryRow) =>
+  Number(a.net <= 0) - Number(b.net <= 0) ||
+  (a.net > 0 ? b.net - a.net : a.net - b.net)
+
 // A sorted copy of `summary`. An average of a side never traded goes last
-// either way; ties keep the summary's order.
+// either way; ties keep the summary's order. Net highest first is the
+// side order (`bySide`).
 export const sortSummary = Effect.fnUntraced(function* (
   summary: ReadonlyArray<SummaryRow>,
   { column, dir }: SummarySort
 ) {
+  if (column === "net" && dir === "desc") return [...summary].sort(bySide)
   const flip = dir === "asc" ? 1 : -1
   return [...summary].sort((a, b) => {
     const x = a[column]
@@ -471,21 +494,6 @@ export const topBrokers = Effect.fnUntraced(function* (
       .slice(0, TOP)
       .map(({ key }) => key),
   } satisfies TopBrokers
-})
-
-// The Net buyers and Net sellers tables: every pair with a net above 0,
-// largest first, and every other one, most negative first; ties in code
-// order. A pair that netted 0 is a seller.
-export const netSides = Effect.fnUntraced(function* (
-  summary: ReadonlyArray<SummaryRow>
-) {
-  const byCode = [...summary].sort((a, b) =>
-    a.key < b.key ? -1 : a.key > b.key ? 1 : 0
-  )
-  return {
-    buyers: byCode.filter(({ net }) => net > 0).sort((a, b) => b.net - a.net),
-    sellers: byCode.filter(({ net }) => net <= 0).sort((a, b) => a.net - b.net),
-  }
 })
 
 // One plotted line, the chip that plots it and its rank in that chip.
@@ -542,23 +550,6 @@ export const plottedLines = Effect.fnUntraced(function* (
   return plotted
 })
 
-// The summary rows a single-broker chip plots: its pair's, or each of its
-// broker code's.
-export const pressedRows = (
-  chips: ReadonlyArray<Chip>,
-  summary: ReadonlyArray<SummaryRow>
-) =>
-  Effect.sync(
-    () =>
-      new Set(
-        summary
-          .filter(({ key, broker }) =>
-            chips.some((chip) => chip === key || chip === broker)
-          )
-          .map(({ key }) => key)
-      )
-  )
-
 // The chips without the single-broker chips that plot `line`: a broker
 // code's other pairs in `summary` are kept as chips of their own.
 const chipsWithout = (
@@ -577,21 +568,13 @@ const chipsWithout = (
       .map(({ key }) => key)
   })
 
-// The chips after a click on `row`: one a single-broker chip plots loses
-// its line, a broker code's other pairs kept as chips of their own; any
-// other gains its pair's chip under All, or under a filter its broker
-// code's, as before the split.
-export const toggleRow = (
-  chips: ReadonlyArray<Chip>,
-  row: SummaryRow,
-  lens: Lens,
-  summary: ReadonlyArray<SummaryRow>
-) =>
-  Effect.sync((): ReadonlyArray<Chip> =>
-    chips.some((chip) => chip === row.key || chip === row.broker)
-      ? chipsWithout(chips, row, summary)
-      : [...chips, lens.investor === "all" ? row.key : row.broker]
-  )
+// The chips after a click on an unplotted row's line: its pair's chip
+// added under All, or under a filter its broker code's, as before the split.
+export const plotRow = (chips: ReadonlyArray<Chip>, line: Line, lens: Lens) =>
+  Effect.succeed<ReadonlyArray<Chip>>([
+    ...chips,
+    lens.investor === "all" ? line.key : line.broker,
+  ])
 
 // What Remove on a plotted line's pinned Broker summary row does: the
 // single-broker chips that plot it go, a broker code's other pairs kept as
@@ -611,22 +594,53 @@ export const removeLine = Effect.fnUntraced(function* (
   }
 })
 
-// The Broker summary's rows: each plotted line pinned on top in plotted
-// order, with its row in `rows`, or none where it didn't trade, then every
-// other row by `sort`.
+// The Broker summary's segments (spec apinrdw/kumora#1065): over what it
+// reads, a Net buyer has a net above 0, a Net seller traded and has a net
+// of 0 or below, and All holds every pair of the range, those that didn't
+// trade there too.
+export type Segment = "buyers" | "sellers" | "all"
+
+const segmentOf = (row: SummaryRow) =>
+  Effect.succeed<Exclude<Segment, "all">>(row.net > 0 ? "buyers" : "sellers")
+
+// The Broker summary's rows over what it reads, `rows`, from the range's
+// pairs, `range`: each plotted line pinned on top in plotted order, with
+// its row, or none where it didn't trade, then the others in `segment` by
+// `sort`, under All those that didn't trade last. Each segment's count
+// counts the pinned rows too.
 export const pinSummary = Effect.fnUntraced(function* <L extends Line>(
-  rows: ReadonlyArray<SummaryRow>,
+  {
+    rows,
+    range,
+  }: {
+    readonly rows: ReadonlyArray<SummaryRow>
+    readonly range: ReadonlyArray<SummaryRow>
+  },
   lines: ReadonlyArray<L>,
-  sort: SummarySort
+  sort: SummarySort,
+  segment: Segment
 ) {
   const byKey = new Map<LineKey, SummaryRow>(rows.map((row) => [row.key, row]))
   const plotted = new Set(lines.map(({ key }) => key))
+  const counts = { buyers: 0, sellers: 0, all: range.length }
+  const shown: Array<SummaryRow> = []
+  for (const row of rows) {
+    const side = yield* segmentOf(row)
+    counts[side]++
+    if (!plotted.has(row.key) && (segment === "all" || segment === side))
+      shown.push(row)
+  }
+  const absent =
+    segment === "all"
+      ? range.filter(({ key }) => !byKey.has(key) && !plotted.has(key))
+      : []
   return {
     pinned: lines.map((line) => ({ line, row: byKey.get(line.key) })),
-    rest: yield* sortSummary(
-      rows.filter(({ key }) => !plotted.has(key)),
-      sort
-    ),
+    rest: [
+      ...(yield* sortSummary(shown, sort)).map((row) => ({ line: row, row })),
+      ...absent.map((line) => ({ line, row: undefined })),
+    ],
+    counts,
   }
 })
 

@@ -1771,17 +1771,19 @@ const openSummary = async (page: Page) => {
   }).toPass()
 }
 
-// A Net buyers or Net sellers table.
-const netTable = (page: Page, side: "Net buyers" | "Net sellers") =>
-  brokerInventory(page).getByRole("table", { name: side })
+// One of the Broker summary's Buyers / Sellers / All segments, by its
+// label before the count.
+const segment = (page: Page, label: "Buyers" | "Sellers" | "All") =>
+  brokerInventory(page)
+    .getByRole("group", { name: "Segment" })
+    .getByRole("button", { name: new RegExp(`^${label} \\d+$`) })
 
-// A Net buyers or Net sellers table's brokers, in its order: each row header's code, without
-// its [F] or [D].
-const ranked = (page: Page, side: "Net buyers" | "Net sellers") =>
-  netTable(page, side)
-    .locator("tbody th")
-    .allInnerTexts()
-    .then((codes) => codes.map((code) => code.replace(/\W*\[[FD]\]$/, "")))
+// The segments' labels with their counts: `["Buyers 6", "Sellers 6", "All 12"]`.
+const segmentCounts = (page: Page) =>
+  brokerInventory(page)
+    .getByRole("group", { name: "Segment" })
+    .getByRole("button")
+    .allTextContents()
 
 // A table row's last cell: its Freq.
 const freqCell = (row: Locator) => row.locator("td").last()
@@ -2106,6 +2108,11 @@ test.describe.serial("the Broker inventory tab", () => {
         expect((await boxOf(target)).height).toBeGreaterThanOrEqual(30)
       if (width < 1440) continue
       await openSummary(page)
+      for (const chip of await brokerInventory(page)
+        .getByRole("group", { name: "Segment" })
+        .getByRole("button")
+        .all())
+        expect((await boxOf(chip)).height).toBeGreaterThanOrEqual(30)
       const sizes = await summaryTable(page)
         .locator("th, td, th *, td *")
         .evaluateAll((cells) =>
@@ -2324,80 +2331,133 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
   })
 
-  test("ranks Net buyers above 0 and Net sellers at or below it, and re-ranks for the Range and the Investor filter", async ({
+  test("the Broker summary's Buyers rank nets above 0 and its Sellers those at or below it, and re-rank for the Range and the Investor filter", async ({
     page,
   }) => {
-    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    // Wide enough for the Broker summary to be docked open, and nothing
+    // plotted, so no row is pinned above the segment's.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${DASHBOARD}/stocks/BBCA?brokers=`)
+    const ranked = async (label: "Buyers" | "Sellers") => {
+      await segment(page, label).click()
+      return summaryOrder(page)
+    }
     // Over 3M, as in the Top 5 chips, then MG a buyer and NI a seller.
     await expect
-      .poll(() => ranked(page, "Net buyers"))
+      .poll(() => ranked("Buyers"))
       .toStrictEqual(["YP", "PD", "CC", "KZ", "AK", "MG"])
     await expect
-      .poll(() => ranked(page, "Net sellers"))
+      .poll(() => ranked("Sellers"))
       .toStrictEqual(["BK", "ZP", "RX", "CS", "DX", "NI"])
+    await expect
+      .poll(() => segmentCounts(page))
+      .toStrictEqual(["Buyers 6", "Sellers 6", "All 12"])
+    // All: the buyers largest first, then the sellers most negative first.
+    await segment(page, "All").click()
+    await expect
+      .poll(() => summaryOrder(page))
+      .toStrictEqual(
+        ["YP", "PD", "CC", "KZ", "AK", "MG"].concat([
+          "BK",
+          "ZP",
+          "RX",
+          "CS",
+          "DX",
+          "NI",
+        ])
+      )
     // KZ trades for foreign investors, YP for domestic ones; a net keeps
     // its sign and never takes a triangle.
-    const kz = netTable(page, "Net buyers").getByRole("row", {
-      name: /^KZ/,
-    })
-    await expect(kz.getByRole("rowheader")).toHaveText("KZ[F]")
-    await expect(kz).toContainText(/\+[\d,]+/)
-    await expect(kz).not.toContainText(/[▲▼]/)
-    await expect(
-      netTable(page, "Net buyers").getByRole("rowheader", { name: /^YP/ })
-    ).toHaveText("YP[D]")
-    await expect(
-      netTable(page, "Net sellers").getByRole("row", { name: /^BK/ })
-    ).toContainText(/−[\d,]+/)
+    await expect(summaryRow(page, "KZ").getByRole("rowheader")).toHaveText(
+      "KZ[F]"
+    )
+    await expect(summaryRow(page, "KZ")).toContainText(/\+[\d,]+/)
+    await expect(summaryRow(page, "KZ")).not.toContainText(/[▲▼]/)
+    await expect(summaryRow(page, "YP").getByRole("rowheader")).toHaveText(
+      "YP[D]"
+    )
+    await expect(summaryRow(page, "BK")).toContainText(/−[\d,]+/)
     // Over 2W, NI's late buying and MG's late selling swap their sides.
     await expect(async () => {
       await rangePreset(page, "2W").click()
       await expect(page).toHaveURL(/[?&]range=2W/, { timeout: 1000 })
     }).toPass()
     await expect
-      .poll(() => ranked(page, "Net buyers"))
+      .poll(() => ranked("Buyers"))
       .toStrictEqual(["NI", "YP", "PD", "CC", "KZ", "AK"])
     await expect
-      .poll(() => ranked(page, "Net sellers"))
+      .poll(() => ranked("Sellers"))
       .toStrictEqual(["MG", "BK", "ZP", "RX", "CS", "DX"])
     await lensPick(page, "Investor", "Foreign").click()
     await expect(page).toHaveURL(/[?&]investor=foreign/)
-    await expect.poll(() => ranked(page, "Net buyers")).toStrictEqual(["KZ"])
-    await expect.poll(() => ranked(page, "Net sellers")).toStrictEqual(["BK"])
+    await expect.poll(() => ranked("Buyers")).toStrictEqual(["KZ"])
+    await expect.poll(() => ranked("Sellers")).toStrictEqual(["BK"])
   })
 
-  test("shows each Net buyers and Net sellers table's Freq whole at 1440 and on the foldables", async ({
+  test("the Broker summary's segments and counts follow the hovered or pinned day, a broker that didn't trade in neither, and return to the Range's", async ({
     page,
   }) => {
-    for (const [width, height] of [
-      [1440, 900],
-      [1224, 924],
-      [984, 1092],
-      [884, 1028],
-      [626, 890],
-    ] as const) {
-      await page.setViewportSize({ width, height })
-      await page.goto(`${DASHBOARD}/stocks/BBCA`)
-      for (const side of ["Net buyers", "Net sellers"] as const) {
-        const table = netTable(page, side)
-        const freq = table.getByRole("columnheader", { name: "Freq" })
-        await freq.scrollIntoViewIfNeeded()
-        await expect(freq, `${side} at ${width}`).toBeInViewport({ ratio: 1 })
-        // The table fits its card: nothing scrolls sideways out of sight.
-        await expect
-          .poll(
-            () =>
-              table.evaluate((element) => {
-                const scroller = element.parentElement
-                return scroller === null
-                  ? false
-                  : scroller.scrollWidth <= scroller.clientWidth
-              }),
-            { message: `${side} at ${width}` }
-          )
-          .toBe(true)
-      }
-    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    // ZZ never traded: its flat line is pinned on top with no figures, and
+    // the rows below are the segment's.
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y&brokers=ZZ`)
+    const rest = () => summaryOrder(page).then((codes) => codes.slice(1))
+    const RANGE = ["Buyers 6", "Sellers 6", "All 12"]
+    await expect.poll(() => segmentCounts(page)).toStrictEqual(RANGE)
+    // Both days' x measured before a click pins one: the crosshair stays
+    // on a pinned day.
+    // Retried until hydration lets the pointer mark a day.
+    let [gap, late] = [0, 0]
+    await expect(async () => {
+      gap = await dayX(page, days, days[55] ?? "")
+      late = await dayX(page, days, days[75] ?? "")
+    }).toPass()
+    const y = hoverY(await chartArea(page))
+    // The gap day: nobody traded, so neither count holds anyone.
+    await expect(async () => {
+      await page.mouse.move(gap, y)
+      await expect
+        .poll(() => segmentCounts(page), { timeout: 1000 })
+        .toStrictEqual(["Buyers 0", "Sellers 0", "All 12"])
+    }).toPass()
+    // Off the plot, the Range's again.
+    await page.mouse.move(1, 1)
+    await expect.poll(() => segmentCounts(page)).toStrictEqual(RANGE)
+    // A late day pinned: NI the biggest buyer, MG the biggest seller.
+    await page.mouse.move(late, y)
+    await page.mouse.click(late, y)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await segment(page, "Buyers").click()
+    await expect
+      .poll(() => rest())
+      .toStrictEqual(["NI", "YP", "PD", "CC", "KZ", "AK"])
+    await segment(page, "Sellers").click()
+    await expect
+      .poll(() => rest())
+      .toStrictEqual(["MG", "BK", "ZP", "RX", "CS", "DX"])
+    // Cleared, the Range's sellers, most negative first.
+    await statusLine(page)
+      .getByRole("button", { name: "Clear the pinned day" })
+      .click()
+    await expect
+      .poll(() => rest())
+      .toStrictEqual(["BK", "ZP", "RX", "CS", "DX", "NI"])
+    // The gap day pinned: every broker under All, with a dash for each
+    // figure, and none under Buyers.
+    await page.mouse.move(gap, y)
+    await page.mouse.click(gap, y)
+    await expect(copyLine(page, /day:/)).toHaveText(/^Pinned day:/)
+    await expect
+      .poll(() => segmentCounts(page))
+      .toStrictEqual(["Buyers 0", "Sellers 0", "All 12"])
+    await segment(page, "All").click()
+    await expect.poll(() => rest()).toHaveLength(12)
+    await expect(summaryRow(page, "YP").locator("td").nth(1)).toHaveText("–")
+    await expect(summaryRow(page, "YP").locator("td").last()).toHaveText("–")
+    await segment(page, "Buyers").click()
+    await expect.poll(() => rest()).toStrictEqual([])
+    await expect(summaryTable(page)).toContainText("No other net buyers")
   })
 
   test("the investor filter and measure reshape the summary and lines, and a reload keeps them", async ({
@@ -2549,7 +2609,7 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual([...sellers, "MG"])
   })
 
-  test("from 1100px the Broker summary is docked open on the chart's right edge, beside the plot, the Net buyers and Net sellers below", async ({
+  test("from 1100px the Broker summary is docked open on the chart's right edge, beside the plot, with no tables below", async ({
     page,
   }) => {
     for (const [width, height] of [
@@ -2561,7 +2621,7 @@ test.describe.serial("the Broker inventory tab", () => {
       await expect(summaryTable(page), `at ${width}`).toBeVisible()
       await expect(summaryTab(page), `at ${width}`).toBeHidden()
       // Right of the plot, inside the chart's card, from the plot's top
-      // down to its bottom; the tables below the plot.
+      // down to its bottom.
       await expect
         .poll(
           async () => {
@@ -2569,18 +2629,18 @@ test.describe.serial("the Broker inventory tab", () => {
             const box = await brokerInventory(page)
               .getByRole("region", { name: "Broker summary" })
               .boundingBox()
-            const buyers = await netTable(page, "Net buyers").boundingBox()
-            if (!chartBox || !box || !buyers) return "hidden"
+            if (!chartBox || !box) return "hidden"
             return {
               right: box.x >= chartBox.x + chartBox.width,
               top: Math.abs(box.y - chartBox.y) <= 24,
               tall: box.y + box.height <= chartBox.y + chartBox.height + 24,
-              below: buyers.y >= chartBox.y + chartBox.height,
             }
           },
           { message: `at ${width}` }
         )
-        .toStrictEqual({ right: true, top: true, tall: true, below: true })
+        .toStrictEqual({ right: true, top: true, tall: true })
+      // No Net buyers or Net sellers tables under the chart any more.
+      await expect(brokerInventory(page).getByRole("table")).toHaveCount(1)
     }
     // Collapsed, the plot takes its width back; opened, it narrows again.
     const plotWidth = async () =>
@@ -2663,15 +2723,10 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(brokerInventory(page)).toContainText(
       "2 brokers · 3.95 K lots traded"
     )
+    // AK's foreign row and YP buy, AK's domestic row sells.
     await expect
-      .poll(() => ranked(page, "Net buyers"))
-      .toStrictEqual(["AK", "YP"])
-    await expect(
-      netTable(page, "Net buyers").getByRole("rowheader").first()
-    ).toHaveText("AK[F]")
-    await expect(
-      netTable(page, "Net sellers").getByRole("rowheader")
-    ).toHaveText(["AK[D]"])
+      .poll(() => segmentCounts(page))
+      .toStrictEqual(["Buyers 2", "Sellers 1", "All 3"])
     // Top 5 net buy plots AK's foreign line, Top 5 net sell its domestic.
     const lines = () =>
       plottedLines(page).then((each) =>
@@ -2691,7 +2746,9 @@ test.describe.serial("the Broker inventory tab", () => {
       "YP[D]",
       "AK[D]",
     ])
+    // Each row's first cell is its Inventory sparkline, which has no text.
     await expect(row("AK[F]").getByRole("cell")).toHaveText([
+      "",
       "2,370",
       "1,175",
       "0",
@@ -2700,6 +2757,7 @@ test.describe.serial("the Broker inventory tab", () => {
       "474",
     ])
     await expect(row("AK[D]").getByRole("cell")).toHaveText([
+      "",
       "0",
       "–",
       "3,950",
