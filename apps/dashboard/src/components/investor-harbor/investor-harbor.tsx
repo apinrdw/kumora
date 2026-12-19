@@ -150,9 +150,8 @@ function useSearched(
   }
 }
 
-// The node selected on the focus's map, kept across a day picked while the
-// map still draws it, and dropped on a refocus; and Esc, outside a field,
-// selecting none.
+// The node selected on the focus's map, kept while the map still draws it,
+// and dropped on a refocus; and Esc, outside a field, selecting none.
 // Decision: a click on Investor Harbor selects a node, and a refocus is asked for
 // (apps/dashboard/docs/adr/0169-a-click-on-investor-harbor-selects-a-node-and-a-refocus-is-asked-for.md)
 function useSelected(

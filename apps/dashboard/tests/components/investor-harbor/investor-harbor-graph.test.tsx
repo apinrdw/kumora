@@ -3006,7 +3006,7 @@ describe("InvestorHarborGraph on demand", () => {
   const opacity = (el: Element | null) =>
     Number(el?.getAttribute("opacity") ?? 1)
   const link = () => host.querySelector(`[data-link="${BSDE}->${ANI}"]`)
-  // As the legend starts: ANI's entry, Local, of the hop beyond alone.
+  // As the chip bar starts: ANI's chip, Local, of the hop beyond alone.
   const atRest = () => renderHiding(new Set(["local"]), ANI_HOP)
 
   test("draws a satellite only round the node emphasised, its name and link with it", async () => {

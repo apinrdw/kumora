@@ -20,9 +20,9 @@ const LOADING: FocusListState = { _tag: "Loading" }
 // arrives as the router's redirect, and sends them there, the list still
 // loading. A failed load keeps the search loading, with a warning logged;
 // the page itself still shows.
-// `day` is the map's as-of day, undefined for the newest. A list loaded for
-// another day is never shown: the search loads until its own day's list
-// arrives.
+// `day` is the day the map was read as of, the latest trading day then
+// (ADR 0184), undefined with none. A list loaded for another day is never
+// shown: the search loads until its own day's list arrives.
 export function useFocusList(
   href: string,
   day: WibDate | undefined

@@ -499,7 +499,7 @@ describe("pickOf", () => {
     })
   )
 
-  it.effect("refocuses on a match the legend's filters hide", () =>
+  it.effect("refocuses on a match the chip bar's filters hide", () =>
     Effect.gen(function* () {
       expect(yield* pick(holder("ABADI"), ["off list"])).toEqual({
         refocus: { holder: "ABADI" },

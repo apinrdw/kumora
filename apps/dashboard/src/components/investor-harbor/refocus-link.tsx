@@ -9,7 +9,7 @@ import { refocused } from "@/lib/investor-harbor-search"
 
 import { TAP } from "./phone"
 
-// A link to the map refocused, keeping the day picked.
+// A link to the map refocused, keeping its filters.
 export function RefocusLink({
   to,
   children,
