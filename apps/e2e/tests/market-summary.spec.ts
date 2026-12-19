@@ -1,14 +1,19 @@
 // Market Summary (spec apinrdw/kumora#1045): the latest sealed trading day,
-// read from its seeded Day close, with its date, IHSG and Breadth; and the
+// read from its seeded Day close, with its date, IHSG and Breadth; Foreign
+// flow from its broker totals, or building before they are built; and the
 // page before any seal wrote one.
+import { isTradingDay } from "@workspace/relay"
+import { Effect } from "effect"
+
 import { DASHBOARD, MEMBER } from "../support/accounts"
-import { tradingDaysBeforeToday } from "../support/broker-totals"
+import { seedBuiltDay, tradingDaysBeforeToday } from "../support/broker-totals"
+import { marketNow, wibDate } from "../support/clock"
 import { seedDayClose } from "../support/day-close"
 import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
 
-// Both cases replace the one DayCloseDb.
+// The cases replace the one DayCloseDb.
 test.describe.configure({ mode: "serial" })
 
 const PAGE = `${DASHBOARD}/market-summary`
@@ -117,4 +122,103 @@ test("with no Day close yet, says the first summary comes after the next close",
     page.getByText("The first summary comes after the next close.")
   ).toBeVisible()
   await expect(page.getByRole("region", { name: "Breadth" })).toHaveCount(0)
+})
+
+const DAY = 86_400_000
+
+// The first trading day after today on the Test stage's market clock. Its
+// broker totals sit past every day the stocks spec reads, which reads up to
+// today and keeps today unbuilt.
+const nextTradingDay = () => {
+  for (let ahead = 1; ; ahead++) {
+    const day = wibDate(marketNow() + ahead * DAY)
+    if (Effect.runSync(isTradingDay(day))) return day
+  }
+}
+
+test("on a built day, shows Foreign flow's figures and its largest net buys and sells", async ({
+  page,
+}) => {
+  const day = nextTradingDay()
+  seedDayClose([
+    {
+      day,
+      ihsgClose: 7_100,
+      closes: [{ code: "BBCA", last: 8_100, previousClose: 8_000 }],
+    },
+  ])
+  const flow = page.getByRole("region", { name: "Foreign flow" })
+  // The stocks spec's seed replaces every built day: seed again until the
+  // page reads this one.
+  await expect(async () => {
+    seedBuiltDay(day, [
+      {
+        code: "BBCA",
+        broker: "AK",
+        investorType: "F",
+        buyValue: 12e9,
+        sellValue: 2e9,
+      },
+      // Domestic: not in Foreign flow.
+      {
+        code: "BBCA",
+        broker: "YP",
+        investorType: "D",
+        buyValue: 50e9,
+        sellValue: 50e9,
+      },
+      {
+        code: "TLKM",
+        broker: "AK",
+        investorType: "F",
+        buyValue: 1e9,
+        sellValue: 4e9,
+      },
+    ])
+    await page.goto(PAGE)
+    await expect(
+      flow.locator("dt", { hasText: "Buy" }).locator("+ dd")
+    ).toHaveText("Rp13 B", { timeout: 2_000 })
+  }).toPass()
+  await expect(
+    flow.locator("dt", { hasText: "Sell" }).locator("+ dd")
+  ).toHaveText("Rp6 B")
+  await expect(
+    flow.locator("dt", { hasText: "Net" }).locator("+ dd")
+  ).toHaveText("+Rp7 Bnet buy")
+
+  const buys = flow.getByRole("table", { name: "Largest net buys" })
+  await expect(buys.getByRole("row")).toHaveCount(2)
+  await expect(buys.getByRole("row").nth(1)).toContainText("+Rp10 B")
+  await expect(buys.getByRole("link", { name: "BBCA" })).toHaveAttribute(
+    "href",
+    "/stocks/BBCA"
+  )
+  const sells = flow.getByRole("table", { name: "Largest net sells" })
+  await expect(sells.getByRole("row").nth(1)).toContainText("−Rp3 B")
+  await sells.getByRole("link", { name: "TLKM" }).click()
+  await expect(page).toHaveURL(/\/stocks\/TLKM/)
+})
+
+test("on a sealed day not built yet, Foreign flow is building while the price parts show", async ({
+  page,
+}) => {
+  // Today, sealed early on the Test stage's clock: no other spec builds it.
+  const today = wibDate(marketNow())
+  seedDayClose([
+    {
+      day: today,
+      ihsgClose: 7_200,
+      closes: [{ code: "BBCA", last: 8_100, previousClose: 8_000 }],
+    },
+  ])
+  await page.goto(PAGE)
+  await expect(
+    page
+      .getByRole("region", { name: "IHSG" })
+      .getByText("7,200", { exact: true })
+  ).toBeVisible()
+  await expect(
+    page.getByRole("region", { name: "Foreign flow" })
+  ).toContainText("Building after the close")
 })

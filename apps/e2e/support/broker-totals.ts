@@ -127,3 +127,42 @@ export function seedCloses(
     ).run(day, BROKER_TOTALS_VERSION)
   })
 }
+
+/** One broker's day in one stock code by one investor type, in rupiah. */
+export interface SeededTotal {
+  readonly code: string
+  readonly broker: string
+  readonly investorType: "D" | "F"
+  readonly buyValue: number
+  readonly sellValue: number
+}
+
+/**
+ * Makes `day` a built day of `totals` alone, beside the days there, for
+ * Market Summary's whole-day reads. The stocks spec replaces every built
+ * day, so a caller retries when its day is gone.
+ */
+export function seedBuiltDay(day: string, totals: ReadonlyArray<SeededTotal>) {
+  writeTo("BrokerTotalsDb", (db) => {
+    for (const table of ["totals", "candles", "built_days"])
+      db.prepare(`DELETE FROM ${table} WHERE day = ?`).run(day)
+    const total = db.prepare(
+      "INSERT INTO totals VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1)"
+    )
+    // At Rp1,000 a share, a lot is Rp100,000.
+    for (const { code, broker, investorType, buyValue, sellValue } of totals)
+      total.run(
+        code,
+        day,
+        broker,
+        investorType,
+        buyValue / 100_000,
+        buyValue,
+        sellValue / 100_000,
+        sellValue
+      )
+    db.prepare(
+      "INSERT INTO built_days VALUES (?, ?, '2026-11-20T10:00:00.000Z', 0)"
+    ).run(day, BROKER_TOTALS_VERSION)
+  })
+}
