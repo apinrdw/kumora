@@ -285,13 +285,10 @@ const hrefsOf = (el: Element) =>
   [...el.querySelectorAll("a")].map((a) => a.getAttribute("href"))
 
 describe("The side panel's tiles", () => {
-  test("show a stock focus's total % and holders by band", async () => {
+  test("are none around a stock, whose Control bar leads instead", async () => {
     await mount(stock)
-    expect(tiles()).toEqual([
-      ["5% and above", "64.88%", "3 holders · 20 Nov 2026"],
-      ["1% to 5%", "9.70%", "2 holders · Oct 2026"],
-      ["Value held", "—", "No close that day"],
-    ])
+    expect(tiles()).toEqual([])
+    expect(panel()?.querySelector("h3")?.textContent).toBe("Control bar")
   })
 
   test("show how many stocks a holder focus holds by band", async () => {
@@ -303,7 +300,7 @@ describe("The side panel's tiles", () => {
     ])
   })
 
-  test("draw the swatch that the chip bar's bands do, by what the focus's are", async () => {
+  test("draw a holder focus's swatch as the chip bar's bands do", async () => {
     const swatch = (of: Element | undefined) => {
       const dot = of?.querySelector("svg > *")
       return [dot?.tagName, dot?.getAttribute("stroke")]
@@ -319,11 +316,7 @@ describe("The side panel's tiles", () => {
       expect(swatch(one)).toEqual(swatch(entry("1% to 5%")))
       return swatch(one)
     }
-    // A holder's circle, of no one origin; a stock's square, neutral.
-    expect(await swatches(stock)).toEqual([
-      "circle",
-      expect.stringContaining("var(--text-secondary)"),
-    ])
+    // A stock's square, neutral.
     expect(await swatches(holder)).toEqual([
       "polygon",
       expect.stringContaining("var(--text-secondary)"),
@@ -742,11 +735,6 @@ describe("The side panel's values", () => {
     expect(textOf(rung("1% to 5%", "FALLEN"))).toContain(
       "490 M shares · Rp73.5 B"
     )
-    expect(tiles()[0]).toEqual([
-      "5% and above",
-      "64.88%",
-      "3 holders · 20 Nov 2026",
-    ])
     expect(named()).toBe(1)
   })
 

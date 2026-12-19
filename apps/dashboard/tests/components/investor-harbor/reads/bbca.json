@@ -1,0 +1,310 @@
+{
+  "day": "2026-12-17",
+  "month": "2026-11-30",
+  "focus": {
+    "kind": "stock",
+    "code": "BBCA",
+    "issuerName": "BANK CENTRAL ASIA Tbk"
+  },
+  "links": [
+    {
+      "code": "BBCA",
+      "band": "1%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 5494,
+      "shares": 67729950000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BBCA",
+      "band": "1%",
+      "holder": "CATURGUWIRATNA SUMAPALA",
+      "name": "PT CATURGUWIRATNA SUMAPALA",
+      "percentageHundredths": 102,
+      "shares": 1261750000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BBCA",
+      "band": "1%",
+      "holder": "GUMILANG MANDHALA TRICIPTA",
+      "name": "PT TRICIPTA MANDHALA GUMILANG",
+      "percentageHundredths": 107,
+      "shares": 1313250000,
+      "origin": "local",
+      "investorType": "CP"
+    },
+    {
+      "code": "BBCA",
+      "band": "1%",
+      "holder": "ANTHONI SALIM",
+      "name": "ANTHONI SALIM",
+      "percentageHundredths": 115,
+      "shares": 1416306835,
+      "origin": "local",
+      "investorType": "ID"
+    }
+  ],
+  "hops": [
+    {
+      "code": "DCII",
+      "band": "5%",
+      "holder": "ANTHONI SALIM",
+      "name": "ANTHONI SALIM",
+      "percentageHundredths": 1112,
+      "shares": 265033461,
+      "origin": "local",
+      "investorType": "ID",
+      "move": {
+        "kind": "transfer",
+        "shareChange": 0,
+        "percentageChange": 0
+      },
+      "gap": false
+    },
+    {
+      "code": "DNET",
+      "band": "5%",
+      "holder": "ANTHONI SALIM",
+      "name": "ANTHONI SALIM",
+      "percentageHundredths": 2530,
+      "shares": 3588278023,
+      "origin": "local",
+      "investorType": "ID",
+      "move": {
+        "kind": "transfer",
+        "shareChange": 0,
+        "percentageChange": 0
+      },
+      "gap": false
+    },
+    {
+      "code": "EMTK",
+      "band": "5%",
+      "holder": "ANTHONI SALIM",
+      "name": "ANTHONI SALIM",
+      "percentageHundredths": 897,
+      "shares": 5510302220,
+      "origin": "local",
+      "investorType": "ID",
+      "gap": false
+    },
+    {
+      "code": "HEAL",
+      "band": "1%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 364,
+      "shares": 559185300,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "SSIA",
+      "band": "5%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 1024,
+      "shares": 482000000,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "TOWR",
+      "band": "5%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 745,
+      "shares": 4401224985,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "WOOD",
+      "band": "1%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 109,
+      "shares": 70144800,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    },
+    {
+      "code": "BELI",
+      "band": "1%",
+      "holder": "ANDALAN DWIMURIA INVESTAMA",
+      "name": "PT DWIMURIA INVESTAMA ANDALAN",
+      "percentageHundredths": 476,
+      "shares": 6525158100,
+      "origin": "local",
+      "investorType": "CP",
+      "gap": false
+    }
+  ],
+  "custodians": [],
+  "issuers": [
+    {
+      "code": "BBCA",
+      "issuerName": "BANK CENTRAL ASIA Tbk"
+    },
+    {
+      "code": "BELI",
+      "issuerName": "GLOBAL DIGITAL NIAGA Tbk"
+    },
+    {
+      "code": "DCII",
+      "issuerName": "DCI INDONESIA Tbk, PT"
+    },
+    {
+      "code": "DNET",
+      "issuerName": "PT. INDORITEL MAKMUR INTERNASIONAL Tbk"
+    },
+    {
+      "code": "EMTK",
+      "issuerName": "ELANG MAHKOTA TEKNOLOGI Tbk, PT"
+    },
+    {
+      "code": "HEAL",
+      "issuerName": "MEDIKALOKA HERMINA Tbk, PT"
+    },
+    {
+      "code": "RANC",
+      "issuerName": "SUPRA BOGA LESTARI Tbk, PT"
+    },
+    {
+      "code": "SSIA",
+      "issuerName": "SURYA SEMESTA INTERNUSA Tbk, PT"
+    },
+    {
+      "code": "TOWR",
+      "issuerName": "SARANA MENARA NUSANTARA Tbk, PT"
+    },
+    {
+      "code": "WOOD",
+      "issuerName": "INTEGRA INDOCABINET Tbk, PT"
+    }
+  ],
+  "closes": [
+    {
+      "code": "BBCA",
+      "close": 5600
+    },
+    {
+      "code": "BELI",
+      "close": 168
+    },
+    {
+      "code": "DCII",
+      "close": 123000
+    },
+    {
+      "code": "DNET",
+      "close": 9875
+    },
+    {
+      "code": "EMTK",
+      "close": 236
+    },
+    {
+      "code": "HEAL",
+      "close": 454
+    },
+    {
+      "code": "SSIA",
+      "close": 1025
+    },
+    {
+      "code": "TOWR",
+      "close": 340
+    },
+    {
+      "code": "WOOD",
+      "close": 139
+    }
+  ],
+  "offList": [
+    {
+      "code": "BBCA",
+      "band": "1%",
+      "holder": "GOVERNMENT NORWAY OF",
+      "name": "GOVERNMENT OF NORWAY",
+      "since": "2026-06-30",
+      "percentageHundredths": 101
+    }
+  ],
+  "offListCut": false,
+  "registerReport": {
+    "period": "2026-11",
+    "day": "2026-12-09",
+    "url": "https://www.idx.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202612/20261209_BBCA_E009_ac6fcd19-13d2-4782-9264-03f912c3e911-20261209174658.pdf"
+  },
+  "owners": [
+    {
+      "code": "BBCA",
+      "holder": "BUDI HARTONO ROBERT",
+      "name": "Robert Budi Hartono",
+      "direct": true,
+      "percentage": "0,02",
+      "thousandths": 20
+    },
+    {
+      "code": "BBCA",
+      "holder": "BUDI HARTONO ROBERT",
+      "name": "Robert Budi Hartono",
+      "direct": false,
+      "through": "ANDALAN DWIMURIA INVESTAMA",
+      "route": "PT Dwimuria Investama Andalan",
+      "percentage": "55",
+      "thousandths": 55000
+    }
+  ],
+  "reported": [
+    {
+      "code": "BELI",
+      "report": {
+        "period": "2026-11",
+        "day": "2026-12-10",
+        "url": "https://www.idx.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202612/20261210_BELI_E009_b97a4a35-c42f-4c53-a7be-e67011f16953-20261210150126.pdf"
+      },
+      "owners": [
+        {
+          "code": "BELI",
+          "holder": "BUDI HARTONO ROBERT",
+          "name": "Robert Budi Hartono",
+          "direct": false,
+          "route": "PT Global Investama Andalan",
+          "percentage": "75,798",
+          "thousandths": 75798
+        }
+      ]
+    },
+    {
+      "code": "RANC",
+      "report": {
+        "period": "2026-11",
+        "day": "2026-12-07",
+        "url": "https://www.idx.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202612/20261207_RANC_E009_9650a559-17fc-40f3-9016-02953f6e60fc-20261207175910.pdf"
+      },
+      "owners": [
+        {
+          "code": "RANC",
+          "holder": "BUDI HARTONO ROBERT",
+          "name": "Robert Budi Hartono",
+          "direct": false,
+          "route": "PT Global Digital Niaga Tbk",
+          "percentage": "71",
+          "thousandths": 71000
+        }
+      ]
+    }
+  ],
+  "reportedCut": false,
+  "undrawnRows": []
+}

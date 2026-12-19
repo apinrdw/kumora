@@ -238,6 +238,7 @@ describe("The side panel's sections", () => {
   test("come in order around a stock, with no Custodians and no tabs", async () => {
     await mount(stock)
     expect(headings()).toEqual([
+      "Control bar",
       "5% and above",
       "1% to 5%",
       "Ultimate beneficial owners",

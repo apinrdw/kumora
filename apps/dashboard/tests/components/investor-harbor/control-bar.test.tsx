@@ -1,0 +1,141 @@
+// @vitest-environment happy-dom
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
+
+import { InvestorHarborPage } from "@/components/investor-harbor/investor-harbor"
+import type { InvestorHarborView } from "@/lib/investor-harbor"
+
+import { mountAt } from "../../support/render-at"
+import { viewOf } from "./reads/reads"
+
+// The Control bar that leads the side panel around a stock (spec
+// apinrdw/kumora#1053, "Control bar"), from production reads.
+
+vi.mock("@/components/investor-harbor/use-investor-harbor-layout", () => ({
+  useInvestorHarborLayout: () => undefined,
+}))
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+let host: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+  host = document.createElement("div")
+  document.body.append(host)
+  root = createRoot(host)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+const textOf = (of: Element | null | undefined) =>
+  of?.textContent?.replaceAll(/\s+/g, " ").trim()
+
+// The Control bar's section: its segments, in order, and its lines.
+const controlBar = async (map: InvestorHarborView) => {
+  await mountAt(root, "/investor-harbor", () => (
+    <InvestorHarborPage
+      map={map}
+      list={{ _tag: "Loading" }}
+      onRefocus={() => undefined}
+      showOffList
+      onShowOffList={() => undefined}
+      showOwners
+      onShowOwners={() => undefined}
+    />
+  ))
+  const heading = [
+    ...host.querySelectorAll("[data-scroll-restoration-id] h3"),
+  ].find((h) => textOf(h) === "Control bar")
+  const section = heading?.closest("section")
+  return {
+    segments: [
+      ...(section?.querySelectorAll('[aria-label="Segments"] li') ?? []),
+    ].map(textOf),
+    lines: [...(section?.querySelectorAll("p") ?? [])].map(textOf),
+    aside: textOf(heading?.nextElementSibling),
+  }
+}
+
+const percents = (segments: ReadonlyArray<string | undefined>) =>
+  segments.map((segment) => Number(/([\d.]+)%$/.exec(segment ?? "")?.[1]))
+
+describe("The Control bar", () => {
+  test("splits BBCA into PT Dwimuria, the rest of 1% to 5%, and Under 1%", async () => {
+    const { segments } = await controlBar(viewOf("bbca"))
+    expect(segments).toEqual([
+      "PT DWIMURIA INVESTAMA ANDALAN 54.94%",
+      "Rest of 1% to 5%, 3 holders 3.24%",
+      "Under 1% 41.82%",
+    ])
+    expect(
+      percents(segments).reduce((sum, figure) => sum + figure, 0)
+    ).toBeCloseTo(100, 6)
+  })
+
+  test("names BBCA's largest holder, Robert Budi Hartono behind it, and the close", async () => {
+    const { lines, aside } = await controlBar(viewOf("bbca"))
+    expect(lines).toEqual([
+      "Largest holder PT DWIMURIA INVESTAMA ANDALAN 54.94%, worth Rp379,287.72 B. Held for Robert Budi Hartono, its ultimate beneficial owner by Nov 2026's register report.",
+      "Values at the close of 17 Dec 2026, Rp5,600.",
+    ])
+    expect(aside).toBe("≥1% holders 58.18% · Under 1% 41.82%")
+  })
+
+  test("gives each of GOTO's three above-5% holders a segment of its own", async () => {
+    const { segments, aside } = await controlBar(viewOf("goto"))
+    expect(segments).toEqual([
+      "SVF GT SUBCO (SINGAPORE) PTE. LTD. 7.65%",
+      "TAOBAO CHINA HOLDING LIMITED 7.43%",
+      "PT GOTO GOJEK TOKOPEDIA TBK 7.13%",
+      "Rest of 1% to 5%, 16 holders 29.71%",
+      "Under 1% 48.08%",
+    ])
+    expect(aside).toBe("≥1% holders 51.92% · Under 1% 48.08%")
+  })
+
+  test("says when GOTO's report names no ultimate beneficial owner behind its largest holder", async () => {
+    const { lines } = await controlBar(viewOf("goto"))
+    expect(lines).toEqual([
+      "Largest holder SVF GT SUBCO (SINGAPORE) PTE. LTD. 7.65%, worth Rp2,095.35 B. Nov 2026's register report names no ultimate beneficial owner through it.",
+      "Values at the close of 17 Dec 2026, Rp23.",
+    ])
+  })
+
+  test("says when there's no register report, nor a close", async () => {
+    const goto = viewOf("goto")
+    if (goto.focus?.kind !== "stock") throw new Error("GOTO is a stock")
+    const { lines } = await controlBar({
+      ...goto,
+      focus: {
+        ...goto.focus,
+        owners: undefined,
+        stocks: { ...goto.focus.stocks, closes: new Map() },
+        bands: goto.focus.bands.map((band) => ({
+          ...band,
+          holders: band.holders.map((holder) => ({
+            ...holder,
+            value: undefined,
+          })),
+        })),
+      },
+    })
+    expect(lines).toEqual([
+      "Largest holder SVF GT SUBCO (SINGAPORE) PTE. LTD. 7.65%. No register report by 17 Dec 2026 names its ultimate beneficial owner.",
+      "No close on 17 Dec 2026, so no values.",
+    ])
+  })
+})
