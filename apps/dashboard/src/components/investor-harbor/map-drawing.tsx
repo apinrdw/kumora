@@ -15,7 +15,6 @@ import {
   GROUND,
   KIND_COLOR,
   KIND_SHAPE,
-  LABEL_TYPE,
   LINK_COLOR,
   MARK_COLOR,
   type DotLook,
@@ -169,41 +168,6 @@ function Mark({ id, move }: { id: string; move: MoveMark }) {
         strokeLinejoin="round"
       />
     </svg>
-  )
-}
-
-// Each line under the one before, in its own type's ems.
-const NAME_STEP = `${LABEL_TYPE.line / LABEL_TYPE.name}em`
-const STAKE_STEP = `${(LABEL_TYPE.line - 1) / LABEL_TYPE.stake}em`
-
-// A node's name in its lines, and under them its stake, in `LABEL_TYPE` at a
-// scale of 1. A frame places its SVG by its `viewBox`, its first line's
-// middle at (0, 0), as a dot, scales it with the zoom there, and hides its
-// group: an SVG's `display` is the app's styles' (map-paint.ts).
-function Label({ node }: { node: SceneNode }) {
-  return (
-    <g data-label={node.id}>
-      <svg width={PLACED} height={PLACED} overflow="visible">
-        <text fontSize={LABEL_TYPE.name}>
-          {node.lines.map((line, at) => (
-            <tspan key={at} x={0} dy={at === 0 ? 0 : NAME_STEP}>
-              {line}
-            </tspan>
-          ))}
-          {node.stake !== undefined && (
-            <tspan
-              x={0}
-              dy={STAKE_STEP}
-              fill="var(--text-secondary)"
-              fontWeight={500}
-              fontSize={LABEL_TYPE.stake}
-            >
-              {node.stake}
-            </tspan>
-          )}
-        </text>
-      </svg>
-    </g>
   )
 }
 
@@ -389,9 +353,14 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
       </g>
       <g fontWeight={550} fill="var(--text-primary)" {...HALO}>
         <Leavers of="label" />
-        {/* The focus's over its neighbours', and theirs over the rest. */}
+        {/* The focus's over its neighbours', and theirs over the rest. Each
+            is a group a frame draws its name in as it first shows
+            (map-paint.ts), a new one where its text is another's. */}
         {[...scene.nodes].reverse().map((node) => (
-          <Label key={node.id} node={node} />
+          <g
+            key={`${node.id}\n${node.lines.join("\n")}\n${node.stake ?? ""}`}
+            data-label={node.id}
+          />
         ))}
       </g>
       <g>

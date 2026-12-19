@@ -1,6 +1,7 @@
 // Writes a frame of Investor Harbor to the SVG `map-drawing.tsx` renders: what
-// a zoom, a tween or the active node moves. React renders none of these
-// attributes, so it never undoes a frame.
+// a zoom, a tween or the active node moves, and a name's lines as it first
+// shows. React renders none of these attributes, nor anything in a name's
+// group, so it never undoes a frame.
 // Decision: ui-sdk's Canvas behaviours draw Investor Harbor as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-investor-harbor-as-one-svg.md)
 import { Effect } from "effect"
@@ -18,6 +19,7 @@ import {
 import {
   codePrinted,
   dotRadius,
+  LABEL_TYPE,
   labelOpacity,
   labelScale,
   linkWidth,
@@ -60,6 +62,7 @@ export interface MapParts {
   // leaving.
   readonly shares?: ReadonlyMap<string, SVGElement>
   readonly moves?: ReadonlyMap<string, SVGElement>
+  // A node's name's group, empty until the name first shows (`drawLabel`).
   readonly labels: ReadonlyMap<string, SVGElement>
   readonly links: ReadonlyMap<string, SVGElement>
   // The one round the active node, and the one round the selected node.
@@ -171,6 +174,52 @@ const placeText = (el: Element | null | undefined, at: Place, scale = 1) => {
   write(el, "viewBox", `${-at.x / scale} ${-at.y / scale} ${size} ${size}`)
 }
 
+const SVG = "http://www.w3.org/2000/svg"
+// Each line of a name under the one before, in its own type's ems.
+const NAME_STEP = `${LABEL_TYPE.line / LABEL_TYPE.name}em`
+const STAKE_STEP = `${(LABEL_TYPE.line - 1) / LABEL_TYPE.stake}em`
+
+const lineOf = (group: Element, line: string, dy: string) => {
+  const tspan = group.ownerDocument.createElementNS(SVG, "tspan")
+  tspan.setAttribute("x", "0")
+  tspan.setAttribute("dy", dy)
+  tspan.textContent = line
+  return tspan
+}
+
+// Draws a node's name in its group, which React renders empty
+// (map-drawing.tsx): its lines, and under them its stake, in `LABEL_TYPE` at
+// a scale of 1, in an SVG of their own that `placeText` places, its first
+// line's middle at (0, 0), and scales. Only as the name first shows: a map of
+// 3,000 nodes names 24 at rest, and an SVG, a text and its lines rendered for
+// each of the rest were 11,400 more elements to style, a filter of them 103 ms
+// a frame against 65 (`vp run bench:investor-harbor`'s page, unminified).
+const drawLabel = (
+  group: Element,
+  { lines, stake }: Pick<SceneNode, "lines" | "stake">
+) => {
+  const doc = group.ownerDocument
+  const svg = doc.createElementNS(SVG, "svg")
+  svg.setAttribute("width", `${PLACED}`)
+  svg.setAttribute("height", `${PLACED}`)
+  svg.setAttribute("overflow", "visible")
+  const text = doc.createElementNS(SVG, "text")
+  text.setAttribute("font-size", `${LABEL_TYPE.name}`)
+  lines.forEach((line, at) => {
+    text.appendChild(lineOf(group, line, at === 0 ? "0" : NAME_STEP))
+  })
+  if (stake !== undefined) {
+    const under = lineOf(group, stake, STAKE_STEP)
+    under.setAttribute("fill", "var(--text-secondary)")
+    under.setAttribute("font-weight", "500")
+    under.setAttribute("font-size", `${LABEL_TYPE.stake}`)
+    text.appendChild(under)
+  }
+  svg.appendChild(text)
+  group.appendChild(svg)
+  return svg
+}
+
 const CENTRE: Place = { x: 0, y: 0 }
 
 // Each of `rings`: its circle, round its hub where it is an orbit, and its
@@ -219,6 +268,25 @@ const paintCorner = (
   writeOpacity(mark, presence * labelFactor(weight))
 }
 
+// A node's name at `at` in px, `scale` times its size and as far in as
+// `opacity`, its lines drawn as it first shows; hidden with none.
+const paintLabel = (
+  label: SVGElement | undefined,
+  node: Pick<SceneNode, "lines" | "stake">,
+  at: Place,
+  scale: number,
+  opacity: number | undefined
+) => {
+  if (label === undefined) return
+  if (opacity === undefined) {
+    write(label, "display", "none")
+    return
+  }
+  write(label, "display", null)
+  placeText(label.firstElementChild ?? drawLabel(label, node), at, scale)
+  writeOpacity(label, opacity)
+}
+
 // Each of `nodes`: its dot, its code and its label. A dot is scaled back from
 // the world's zoom, and a text is in a layer that isn't zoomed, so both keep
 // their sizes on screen.
@@ -251,21 +319,18 @@ export const paintNodes = (
       } else write(code, "display", "none")
       const centre = { x: at.x * zoom, y: at.y * zoom }
       paintCorner(parts, node.id, centre, radius, presence, weight)
-      const label = parts.labels.get(node.id)
       const shown = labelOpacity(node, zoom, {
         active: emphasis.active.get(node.id) ?? 0,
         searched: emphasis.searched.get(node.id) ?? 0,
         named: emphasis.named.get(node.id) ?? 0,
       })
-      if (shown > 0) {
-        write(label, "display", null)
-        placeText(
-          label?.firstElementChild,
-          { x: at.x * zoom, y: at.y * zoom + radius + LABEL_GAP * scale },
-          scale
-        )
-        writeOpacity(label, shown * labelFactor(weight) * presence)
-      } else write(label, "display", "none")
+      paintLabel(
+        parts.labels.get(node.id),
+        node,
+        { x: centre.x, y: centre.y + radius + LABEL_GAP * scale },
+        scale,
+        shown > 0 ? shown * labelFactor(weight) * presence : undefined
+      )
     }
   })
 

@@ -479,9 +479,13 @@ const textAt = (id: string) => {
   const layer = host.querySelector('[data-slot="investor-harbor-canvas-texts"]')
   expect(layer?.getAttribute("style")).not.toContain("scale")
   const { x: left, y: top } = drawn()
-  // Placed by its viewBox, its first line's middle at its (0, 0).
-  const [x, y] = (el?.getAttribute("viewBox") ?? "").split(" ").map(Number)
-  return { x: left - (x ?? NaN), y: top - (y ?? NaN) }
+  // Placed by its viewBox, its first line's middle at its (0, 0), and scaled
+  // by it: its 100 by 100 drawn in so many of its own units.
+  const [x, y, size] = (el?.getAttribute("viewBox") ?? "")
+    .split(" ")
+    .map(Number)
+  const scale = 100 / (size ?? NaN)
+  return { x: left - (x ?? NaN) * scale, y: top - (y ?? NaN) * scale }
 }
 // A label's lines as drawn, its stake last.
 const linesOf = (id: string) =>
@@ -2848,11 +2852,11 @@ describe("InvestorHarborGraph's emphasis", () => {
     await render(true, many)
     await render(true, many, "stock:CROWD5")
     const label = partOf("label", "stock:CROWD5")
-    // Its name, and its stake under it.
-    expect(label.textContent).toBe("BSDE2.00%")
     const shownAs = () =>
       label.getAttribute("display") === "none" ? 0 : opacity(label)
     expectEase(await through(shownAs), 0, 1)
+    // Its name, and its stake under it, drawn as it shows.
+    expect(label.textContent).toBe("BSDE2.00%")
     await render(true, many)
     expectEase(await through(shownAs), 1, 0)
   })
