@@ -22,208 +22,235 @@ import type { CandleColumns } from "@/server/broker-totals/inventory"
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 // Lightweight Charts draws on a canvas happy-dom lacks. This stands in for
-// its chart: a price `p` sits at y (10,000 − p) / 5, and the first pane is
-// 300 px tall. Each series keeps its type, pane, options, data and
+// its chart: a price `p` sits at y (10,000 − p) / 5, and the panes share
+// 360 px: one pane takes all of it, a second the last 60. Each series keeps its type, pane, options, data and
 // primitives. Its time scale is Lightweight Charts 5.2.1's with both edges
 // fixed, less its last pixel: the visible logical range runs from the
 // leftmost bar's middle to the rightmost's, half a bar inside the scale's
 // edges, so the whole of the 4 days, 400 px wide, puts day `d`'s middle at
 // x 100·d + 50.
-const { charts, FakeSeries, fakeTimeScale, fakeScales, navigate, netAxis } =
-  vi.hoisted(() => {
-    type Primitive = {
-      attached?: (parameter: Record<string, unknown>) => void
-      updateAllViews?: () => void
-      paneViews?: () => ReadonlyArray<{
-        renderer: () => { draw: (target: unknown) => void } | null
-      }>
-      priceAxisViews?: () => ReadonlyArray<{
-        coordinate: () => number
-        text: () => string
-      }>
-      timeAxisViews?: () => ReadonlyArray<{
-        coordinate: () => number
-        text: () => string
-      }>
-    }
-    // The view, `from` to `to` in bars, starts on the whole of the 4 days and
-    // tells its listeners each change at once.
-    type Range = { from: number; to: number }
-    const made: Array<{
-      options: Record<string, unknown>
-      applied: Array<Record<string, unknown>>
-      series: Array<Series>
-      removed: boolean
-    }> = []
-    const timeScale = {
-      days: 4,
-      view: { from: 0, to: 3 } as Range,
-      listeners: [] as Array<(range: Range | null) => void>,
-      sized: [] as Array<() => void>,
-      fits: 0,
-      spacing: () =>
-        timeScale.size / (timeScale.view.to - timeScale.view.from + 1),
-      // The bar whose column holds `x`.
-      coordinateToLogical: (x: number) =>
-        Math.ceil(
-          timeScale.view.to - (timeScale.size - x) / timeScale.spacing()
-        ),
-      // A whole bar's middle; the library answers 0 for a fraction.
-      logicalToCoordinate: (logical: number) =>
-        Number.isInteger(logical)
-          ? timeScale.size -
-            (timeScale.view.to - logical + 0.5) * timeScale.spacing()
-          : 0,
-      getVisibleLogicalRange: () => timeScale.view,
-      // The library's base index: the last day any series has a value or a
-      // candle on. Whitespace rows don't count (Lightweight Charts 5.2.1
-      // keeps only plot rows, dist/lightweight-charts.development.mjs:11780,
-      // and takes the last one's index, :11837), and with no plot row at all
-      // it is day 0.
-      baseIndex: () =>
-        Math.max(
-          0,
-          ...(made.at(-1)?.series ?? []).map((series) =>
-            series.data.reduce(
-              (last, row, day) =>
-                row.value !== undefined || row.open !== undefined ? day : last,
-              -1
-            )
+const {
+  charts,
+  FakeSeries,
+  fakeTimeScale,
+  fakeScales,
+  fakeScale,
+  fakePaneHeights,
+  navigate,
+  netAxis,
+} = vi.hoisted(() => {
+  type Primitive = {
+    attached?: (parameter: Record<string, unknown>) => void
+    updateAllViews?: () => void
+    paneViews?: () => ReadonlyArray<{
+      renderer: () => { draw: (target: unknown) => void } | null
+    }>
+    priceAxisViews?: () => ReadonlyArray<{
+      coordinate: () => number
+      text: () => string
+    }>
+    timeAxisViews?: () => ReadonlyArray<{
+      coordinate: () => number
+      text: () => string
+    }>
+  }
+  // The view, `from` to `to` in bars, starts on the whole of the 4 days and
+  // tells its listeners each change at once.
+  type Range = { from: number; to: number }
+  const made: Array<{
+    options: Record<string, unknown>
+    applied: Array<Record<string, unknown>>
+    series: Array<Series>
+    removed: boolean
+  }> = []
+  const timeScale = {
+    days: 4,
+    view: { from: 0, to: 3 } as Range,
+    listeners: [] as Array<(range: Range | null) => void>,
+    sized: [] as Array<() => void>,
+    fits: 0,
+    spacing: () =>
+      timeScale.size / (timeScale.view.to - timeScale.view.from + 1),
+    // The bar whose column holds `x`.
+    coordinateToLogical: (x: number) =>
+      Math.ceil(timeScale.view.to - (timeScale.size - x) / timeScale.spacing()),
+    // A whole bar's middle; the library answers 0 for a fraction.
+    logicalToCoordinate: (logical: number) =>
+      Number.isInteger(logical)
+        ? timeScale.size -
+          (timeScale.view.to - logical + 0.5) * timeScale.spacing()
+        : 0,
+    getVisibleLogicalRange: () => timeScale.view,
+    // The library's base index: the last day any series has a value or a
+    // candle on. Whitespace rows don't count (Lightweight Charts 5.2.1
+    // keeps only plot rows, dist/lightweight-charts.development.mjs:11780,
+    // and takes the last one's index, :11837), and with no plot row at all
+    // it is day 0.
+    baseIndex: () =>
+      Math.max(
+        0,
+        ...(made.at(-1)?.series ?? []).map((series) =>
+          series.data.reduce(
+            (last, row, day) =>
+              row.value !== undefined || row.open !== undefined ? day : last,
+            -1
           )
-        ),
-      // The time scale's `maxBarSpacing` option, 0 until the chart sets it.
-      maxBarSpacing: 0,
-      // As the library leaves it: its bar spacing clamped between the
-      // narrowest that shows every bar (both edges fixed, :6574) and the
-      // widest, `maxBarSpacing` or else half the scale (:6562), the widest
-      // winning when they cross (:4061); inside the bars; and never right of
-      // the base index: a fixed right edge holds the right offset at 0
-      // (:6629), and that check runs after the left edge's. It tells its
-      // listeners only a view that changed (:6662).
-      setVisibleLogicalRange(range: Range) {
-        const last = timeScale.days - 1
-        const widest =
-          timeScale.maxBarSpacing > 0
-            ? timeScale.maxBarSpacing
-            : timeScale.size / 2
-        const width = Math.max(
-          Math.min(range.to - range.from, last),
-          timeScale.size / widest - 1
         )
-        const to = Math.min(timeScale.baseIndex(), Math.max(range.to, width))
-        if (timeScale.view.from === to - width && timeScale.view.to === to)
-          return
-        timeScale.view = { from: to - width, to }
-        for (const listener of timeScale.listeners) listener(timeScale.view)
-      },
-      subscribeVisibleLogicalRangeChange(
-        listener: (range: Range | null) => void
-      ) {
-        timeScale.listeners.push(listener)
-      },
-      unsubscribeVisibleLogicalRangeChange(
-        listener: (range: Range | null) => void
-      ) {
-        timeScale.listeners.splice(timeScale.listeners.indexOf(listener), 1)
-      },
-      subscribeSizeChange(listener: () => void) {
-        timeScale.sized.push(listener)
-      },
-      unsubscribeSizeChange(listener: () => void) {
-        timeScale.sized.splice(timeScale.sized.indexOf(listener), 1)
-      },
-      options: () => ({ barSpacing: timeScale.spacing() }),
-      applyOptions(options: { maxBarSpacing?: number }) {
-        if (options.maxBarSpacing !== undefined)
-          timeScale.maxBarSpacing = options.maxBarSpacing
-      },
-      fitContent() {
-        timeScale.fits += 1
-        timeScale.setVisibleLogicalRange({ from: 0, to: timeScale.days - 1 })
-      },
-      size: 400,
-      width: () => timeScale.size,
-      height: () => 28,
+      ),
+    // The time scale's `maxBarSpacing` option, 0 until the chart sets it.
+    maxBarSpacing: 0,
+    // As the library leaves it: its bar spacing clamped between the
+    // narrowest that shows every bar (both edges fixed, :6574) and the
+    // widest, `maxBarSpacing` or else half the scale (:6562), the widest
+    // winning when they cross (:4061); inside the bars; and never right of
+    // the base index: a fixed right edge holds the right offset at 0
+    // (:6629), and that check runs after the left edge's. It tells its
+    // listeners only a view that changed (:6662).
+    setVisibleLogicalRange(range: Range) {
+      const last = timeScale.days - 1
+      const widest =
+        timeScale.maxBarSpacing > 0
+          ? timeScale.maxBarSpacing
+          : timeScale.size / 2
+      const width = Math.max(
+        Math.min(range.to - range.from, last),
+        timeScale.size / widest - 1
+      )
+      const to = Math.min(timeScale.baseIndex(), Math.max(range.to, width))
+      if (timeScale.view.from === to - width && timeScale.view.to === to) return
+      timeScale.view = { from: to - width, to }
+      for (const listener of timeScale.listeners) listener(timeScale.view)
+    },
+    subscribeVisibleLogicalRangeChange(
+      listener: (range: Range | null) => void
+    ) {
+      timeScale.listeners.push(listener)
+    },
+    unsubscribeVisibleLogicalRangeChange(
+      listener: (range: Range | null) => void
+    ) {
+      timeScale.listeners.splice(timeScale.listeners.indexOf(listener), 1)
+    },
+    subscribeSizeChange(listener: () => void) {
+      timeScale.sized.push(listener)
+    },
+    unsubscribeSizeChange(listener: () => void) {
+      timeScale.sized.splice(timeScale.sized.indexOf(listener), 1)
+    },
+    options: () => ({ barSpacing: timeScale.spacing() }),
+    applyOptions(options: { maxBarSpacing?: number }) {
+      if (options.maxBarSpacing !== undefined)
+        timeScale.maxBarSpacing = options.maxBarSpacing
+    },
+    fitContent() {
+      timeScale.fits += 1
+      timeScale.setVisibleLogicalRange({ from: 0, to: timeScale.days - 1 })
+    },
+    size: 400,
+    width: () => timeScale.size,
+    height: () => 28,
+  }
+  // Each price scale's options and whether it fits its series.
+  const scales = new Map<
+    string,
+    { autoScale: boolean; options: Record<string, unknown> }
+  >()
+  const scale = (id: string) => {
+    const found = scales.get(id) ?? { autoScale: true, options: {} }
+    scales.set(id, found)
+    return found
+  }
+  // The chart's panes: one per pane any series is on, 360 px between them.
+  const paneHeights = (all: ReadonlyArray<{ pane: number }>) => {
+    const count = Math.max(1, ...all.map(({ pane }) => pane + 1))
+    return count === 1 ? [360] : [300, ...Array<number>(count - 1).fill(60)]
+  }
+  class Series {
+    data: ReadonlyArray<Record<string, unknown>> = []
+    readonly primitives: Array<Primitive> = []
+    readonly priceLines: Array<Record<string, unknown>> = []
+    constructor(
+      readonly type: string,
+      readonly options: Record<string, unknown>,
+      readonly pane: number,
+      readonly chart: unknown
+    ) {}
+    setData(data: ReadonlyArray<Record<string, unknown>>) {
+      this.data = data
     }
-    // Each price scale's options and whether it fits its series.
-    const scales = new Map<string, { autoScale: boolean }>()
-    class Series {
-      data: ReadonlyArray<Record<string, unknown>> = []
-      readonly primitives: Array<Primitive> = []
-      readonly priceLines: Array<Record<string, unknown>> = []
-      constructor(
-        readonly type: string,
-        readonly options: Record<string, unknown>,
-        readonly pane: number,
-        readonly chart: unknown
-      ) {}
-      setData(data: ReadonlyArray<Record<string, unknown>>) {
-        this.data = data
-      }
-      applyOptions(options: Record<string, unknown>) {
-        Object.assign(this.options, options)
-      }
-      priceScale() {
-        return { applyOptions() {} }
-      }
-      attachPrimitive(primitive: Primitive) {
-        this.primitives.push(primitive)
-        primitive.attached?.({
-          chart: this.chart,
-          series: this,
-          requestUpdate() {},
-        })
-      }
-      detachPrimitive() {}
-      // Its chart's series on its pane, in the order the pane paints them.
-      private siblings() {
-        const all = (this.chart as { all: Array<Series> }).all
-        return all.filter((series) => series.pane === this.pane)
-      }
-      // As Lightweight Charts 5.2.1's: its index among its pane's series
-      // (dist/lightweight-charts.development.mjs:12890), and a move to
-      // another, clamped to the pane's (:5536).
-      seriesOrder() {
-        return this.siblings().indexOf(this)
-      }
-      setSeriesOrder(order: number) {
-        const all = (this.chart as { all: Array<Series> }).all
-        const siblings = this.siblings().filter((series) => series !== this)
-        siblings.splice(Math.min(Math.max(order, 0), siblings.length), 0, this)
-        const others = all.filter((series) => series.pane !== this.pane)
-        all.splice(0, all.length, ...others, ...siblings)
-      }
-      priceToCoordinate(price: number) {
-        return (10_000 - price) / 5
-      }
-      coordinateToPrice(y: number) {
-        return 10_000 - y * 5
-      }
-      getPane() {
-        return { getHeight: () => (this.pane === 0 ? 300 : 60) }
-      }
-      createPriceLine(options: Record<string, unknown>) {
-        this.priceLines.push(options)
-        return options
-      }
-      // A removed chart's series asserts, as the library's does.
-      removePriceLine() {
-        if ((this.chart as { removed?: boolean }).removed)
-          throw new Error("Value is undefined")
+    applyOptions(options: Record<string, unknown>) {
+      Object.assign(this.options, options)
+    }
+    priceScale() {
+      const id = this.options.priceScaleId
+      const found = scale(typeof id === "string" ? id : "right")
+      return {
+        applyOptions(options: Record<string, unknown>) {
+          Object.assign(found.options, options)
+        },
       }
     }
-    return {
-      charts: made,
-      FakeSeries: Series,
-      fakeTimeScale: timeScale,
-      fakeScales: scales,
-      navigate: vi.fn<(to: unknown) => void>(),
-      // The right net axis' width, 0 unless a test widens it; the price
-      // axis on the left is 0 wide, so the net axis starts at the time
-      // scale's right edge, x 400.
-      netAxis: { width: 0 },
+    attachPrimitive(primitive: Primitive) {
+      this.primitives.push(primitive)
+      primitive.attached?.({
+        chart: this.chart,
+        series: this,
+        requestUpdate() {},
+      })
     }
-  })
+    detachPrimitive() {}
+    // Its chart's series on its pane, in the order the pane paints them.
+    private siblings() {
+      const all = (this.chart as { all: Array<Series> }).all
+      return all.filter((series) => series.pane === this.pane)
+    }
+    // As Lightweight Charts 5.2.1's: its index among its pane's series
+    // (dist/lightweight-charts.development.mjs:12890), and a move to
+    // another, clamped to the pane's (:5536).
+    seriesOrder() {
+      return this.siblings().indexOf(this)
+    }
+    setSeriesOrder(order: number) {
+      const all = (this.chart as { all: Array<Series> }).all
+      const siblings = this.siblings().filter((series) => series !== this)
+      siblings.splice(Math.min(Math.max(order, 0), siblings.length), 0, this)
+      const others = all.filter((series) => series.pane !== this.pane)
+      all.splice(0, all.length, ...others, ...siblings)
+    }
+    priceToCoordinate(price: number) {
+      return (10_000 - price) / 5
+    }
+    coordinateToPrice(y: number) {
+      return 10_000 - y * 5
+    }
+    getPane() {
+      const all = (this.chart as { all: Array<Series> }).all
+      return { getHeight: () => paneHeights(all)[this.pane] ?? 0 }
+    }
+    createPriceLine(options: Record<string, unknown>) {
+      this.priceLines.push(options)
+      return options
+    }
+    // A removed chart's series asserts, as the library's does.
+    removePriceLine() {
+      if ((this.chart as { removed?: boolean }).removed)
+        throw new Error("Value is undefined")
+    }
+  }
+  return {
+    charts: made,
+    FakeSeries: Series,
+    fakeTimeScale: timeScale,
+    fakeScales: scales,
+    fakeScale: scale,
+    fakePaneHeights: paneHeights,
+    navigate: vi.fn<(to: unknown) => void>(),
+    // The right net axis' width, 0 unless a test widens it; the price
+    // axis on the left is 0 wide, so the net axis starts at the time
+    // scale's right edge, x 400.
+    netAxis: { width: 0 },
+  }
+})
 
 // A candle opens its day through the router.
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -250,20 +277,22 @@ vi.mock("lightweight-charts", () => {
         all: made.series,
         timeScale: () => fakeTimeScale,
         priceScale: (id: string) => {
-          const scale = fakeScales.get(id) ?? { autoScale: true }
-          fakeScales.set(id, scale)
+          const found = fakeScale(id)
           return {
             width: () => (id === "right" ? netAxis.width : 0),
-            applyOptions() {},
+            applyOptions(next: Record<string, unknown>) {
+              Object.assign(found.options, next)
+            },
             setAutoScale(on: boolean) {
-              scale.autoScale = on
+              found.autoScale = on
             },
           }
         },
-        panes: () => [
-          { getHeight: () => 300, setStretchFactor() {} },
-          { getHeight: () => 60, setStretchFactor() {} },
-        ],
+        panes: () =>
+          fakePaneHeights(made.series).map((height) => ({
+            getHeight: () => height,
+            setStretchFactor() {},
+          })),
         addSeries: (
           type: string,
           seriesOptions: Record<string, unknown>,
@@ -479,7 +508,7 @@ const touch = (type: string, finger: number, x: number, y = 30) =>
       })
     )
   })
-// Below both panes, 300 and 60 px tall: the time axis.
+// Below the pane, 360 px tall: the time axis.
 const TIME_AXIS = 370
 // The view the library would leave, as a wheel or a pinch does.
 const viewTo = (from: number, to: number) =>
@@ -695,10 +724,13 @@ describe("BrokerInventoryCanvas", () => {
     ])
   })
 
-  test("draws volume in a pane of its own, each bar coloured by its candle", async () => {
+  test("draws volume along the foot of the chart's one pane, each bar coloured by its candle", async () => {
     await mount()
     const [volume] = ofType("histogram")
-    expect(volume?.pane).toBe(1)
+    // One pane: no divider to drag, no second pane to resize.
+    expect(new Set(chart().series.map(({ pane }) => pane))).toStrictEqual(
+      new Set([0])
+    )
     const bars = volume?.data ?? []
     expect(bars.map(({ value }) => value)).toStrictEqual([
       1_000,
@@ -711,11 +743,24 @@ describe("BrokerInventoryCanvas", () => {
     expect(bars[0]?.color).not.toBe(bars[1]?.color)
   })
 
-  test("the divider between the price and volume panes doesn't resize them", async () => {
+  test("keeps the volume on a scale of its own in about the pane's lowest sixth, below the candles and the lines", async () => {
     await mount()
-    expect(chart().options.layout).toMatchObject({
-      panes: { enableResize: false },
-    })
+    const [volume] = ofType("histogram")
+    const id = String(volume?.options.priceScaleId)
+    expect(["left", "right"]).not.toContain(id)
+    type Margins = { top: number; bottom: number }
+    const margins = (options: unknown) =>
+      (options as { scaleMargins: Margins }).scaleMargins
+    const bars = margins(fakeScales.get(id)?.options)
+    expect(bars.bottom).toBe(0)
+    expect(bars.top).toBeGreaterThanOrEqual(0.8)
+    expect(bars.top).toBeLessThanOrEqual(0.86)
+    // The candles' price scale and the lines' net scale end above the bars'
+    // tallest, which reaches the volume scale's top margin.
+    const { leftPriceScale, rightPriceScale } = chart().options
+    for (const scale of [leftPriceScale, rightPriceScale])
+      expect(1 - margins(scale).bottom).toBeLessThan(bars.top)
+    expect(netLines().length).toBeGreaterThan(0)
   })
 
   test("draws each line on the right net scale in its colour, resolved for the canvas", async () => {
@@ -865,7 +910,7 @@ describe("BrokerInventoryCanvas", () => {
     const boxes: Array<PlotBox> = []
     netAxis.width = 60
     await mount({ onPlot: (box) => boxes.push(box) })
-    expect(boxes.at(-1)).toStrictEqual({ left: 0, right: 60, height: 300 })
+    expect(boxes.at(-1)).toStrictEqual({ left: 0, right: 60, height: 360 })
   })
 
   test("tags the last close in the colour of its move", async () => {
@@ -1068,8 +1113,8 @@ describe("BrokerInventoryCanvas", () => {
     // Past the last day, the crosshair holds on it.
     fire("pointermove", 4_000, 100)
     expect(onHover).toHaveBeenLastCalledWith(3)
-    // Under the net plot, over the volume: no price.
-    fire("pointermove", dayX(3), 330)
+    // Below the pane, on the time axis: no price.
+    fire("pointermove", dayX(3), TIME_AXIS)
     expect(onPrice).toHaveBeenLastCalledWith(undefined)
     leave()
     expect(onHover).toHaveBeenLastCalledWith(undefined)
@@ -1145,6 +1190,25 @@ describe("BrokerInventoryCanvas", () => {
     expect(
       fills(candleSeries()).filter(({ color }) => color === "#55d9c71a")
     ).toStrictEqual([])
+  })
+
+  test("over the volume along the chart's foot, the pointer hovers, pins and selects days as over the candles", async () => {
+    const onHover = vi.fn<(day: number | undefined) => void>()
+    const onPin = vi.fn<(day: number) => void>()
+    const onSelect = vi.fn<(span: DaySpan) => void>()
+    await mount({ onHover, onPin, onSelect })
+    // The pane's foot, 330 of its 360 px, where the bars stand.
+    const FOOT = 330
+    fire("pointermove", dayX(2), FOOT)
+    expect(onHover).toHaveBeenLastCalledWith(2)
+    fire("pointerdown", dayX(1), FOOT)
+    fire("pointerup", dayX(1), FOOT)
+    expect(onPin).toHaveBeenCalledExactlyOnceWith(1)
+    fire("pointerdown", dayX(0), FOOT)
+    fire("pointermove", dayX(2), FOOT)
+    fire("pointerup", dayX(2), FOOT)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith([0, 2])
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   test("a cancelled press neither selects nor pins", async () => {

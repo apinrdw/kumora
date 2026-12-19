@@ -90,16 +90,13 @@ interface BandColors {
   readonly selectionEdge: string
 }
 
-// The gap days' amber dashed bands, labelled "gap" in the plot's pane, and
+// The gap days' amber dashed bands, each labelled "gap", and
 // the selection's or drag's teal band over them, under the series.
 class DayBands extends Drawn {
   private gaps: ReadonlyArray<DaySpan> = []
   private selection: DaySpan | undefined
 
-  constructor(
-    private readonly colors: BandColors,
-    private readonly labelled: boolean
-  ) {
+  constructor(private readonly colors: BandColors) {
     super("bottom")
   }
 
@@ -128,12 +125,7 @@ class DayBands extends Drawn {
       context.setLineDash([2 * h, 3 * h])
       for (const gap of this.gaps) {
         const at = band(gap, this.colors.gap, this.colors.gapEdge)
-        if (
-          at === undefined ||
-          !this.labelled ||
-          at.to - at.from < BAND_LABEL * h
-        )
-          continue
+        if (at === undefined || at.to - at.from < BAND_LABEL * h) continue
         context.fillStyle = this.colors.gapText
         context.font = `${Math.round(10 * v)}px sans-serif`
         context.textAlign = "center"
@@ -215,10 +207,7 @@ class DayMarker extends Drawn {
     },
   ]
 
-  constructor(
-    private readonly colors: MarkerColors,
-    private readonly tagged: boolean
-  ) {
+  constructor(private readonly colors: MarkerColors) {
     super("top")
   }
 
@@ -230,7 +219,7 @@ class DayMarker extends Drawn {
   }
 
   timeAxisViews() {
-    return this.tagged ? this.tags : []
+    return this.tags
   }
 
   protected draw: IPrimitivePaneRenderer["draw"] = (target) =>
@@ -411,15 +400,15 @@ class AvgLabels extends Drawn {
 
 type Primitive = ISeriesPrimitive<Time>
 
-// The bands for one pane; the plot's pane labels each gap.
-export const makeDayBands = (colors: BandColors, labelled: boolean) =>
+// The gap days' and the selection's bands.
+export const makeDayBands = (colors: BandColors) =>
   Effect.sync(
     (): Primitive & {
       readonly set: (
         gaps: ReadonlyArray<DaySpan>,
         selection: DaySpan | undefined
       ) => void
-    } => new DayBands(colors, labelled)
+    } => new DayBands(colors)
   )
 
 export const makeGapCrossings = (
@@ -428,8 +417,8 @@ export const makeGapCrossings = (
   color: string
 ) => Effect.sync((): Primitive => new GapCrossings(built, values, color))
 
-// The marked day's crosshair for one pane; the plot's pane tags its date.
-export const makeDayMarker = (colors: MarkerColors, tagged: boolean) =>
+// The marked day's crosshair, its date tagged on the time axis.
+export const makeDayMarker = (colors: MarkerColors) =>
   Effect.sync(
     (): Primitive & {
       readonly set: (
@@ -437,7 +426,7 @@ export const makeDayMarker = (colors: MarkerColors, tagged: boolean) =>
         pinned: boolean,
         label: string
       ) => void
-    } => new DayMarker(colors, tagged)
+    } => new DayMarker(colors)
   )
 
 // The line tags for `lines`, written in `ink` on each line's colour.
