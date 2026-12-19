@@ -303,14 +303,14 @@ describe("The side panel's tiles", () => {
     ])
   })
 
-  test("draw the swatch that the legend's bands do, by what the focus's are", async () => {
+  test("draw the swatch that the chip bar's bands do, by what the focus's are", async () => {
     const swatch = (of: Element | undefined) => {
       const dot = of?.querySelector("svg > *")
       return [dot?.tagName, dot?.getAttribute("stroke")]
     }
     const entry = (label: string) =>
-      [...host.querySelectorAll('[role="checkbox"]')].find(
-        (each) => each.textContent === label
+      [...host.querySelectorAll('[aria-label="Filters"] button')].find((each) =>
+        each.textContent?.startsWith(label)
       )
     const swatches = async (view: View) => {
       await mount(view)
@@ -547,9 +547,11 @@ describe("The side panel's ultimate beneficial owners", () => {
     expect(section()?.querySelector("ul")).toBeNull()
   })
 
-  test("have no section of another focus, or a refused day", async () => {
+  test("say in a line that none is named around another focus, or on a refused day", async () => {
+    const none =
+      "Ultimate beneficial ownersNo register report by then names an ultimate beneficial owner."
     await mount(holder)
-    expect(section()).toBeNull()
+    expect(textOf(section())).toBe(none)
     await mount(
       viewOf({
         ...stockRead,
@@ -561,7 +563,7 @@ describe("The side panel's ultimate beneficial owners", () => {
         offList: [],
       })
     )
-    expect(section()).toBeFalsy()
+    expect(textOf(section())).toBe(none)
   })
 
   test("list the rows not drawn, as printed, with no link", async () => {
@@ -644,17 +646,17 @@ describe("The side panel's ultimate beneficial owners", () => {
       (each) => textOf(each) === "Show on map: ultimate beneficial owners"
     )
   const entry = () =>
-    [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
-      (each) => each.textContent === "Ultimate beneficial owner"
-    )
+    [
+      ...host.querySelectorAll<HTMLElement>('[aria-label="Filters"] button'),
+    ].find((each) => each.textContent?.startsWith("Ultimate beneficial owner"))
   const node = (key: string) =>
     host.querySelector(`[data-node="holder:${key}"]`)
   const ownerLink = `[data-link^="holder:MEITY->"]`
 
-  test("are hidden on the map by the legend's entry and the panel's toggle", async () => {
+  test("are hidden on the map by the chip bar's chip and the panel's toggle", async () => {
     await mount(viewOf(ownedRead))
     expect(entry()?.querySelector("polygon")).not.toBeNull()
-    expect(entry()?.getAttribute("aria-checked")).toBe("true")
+    expect(entry()?.getAttribute("aria-pressed")).toBe("true")
     expect(chip()?.getAttribute("aria-pressed")).toBe("true")
     await act(async () => entry()?.click())
     await act(async () => chip()?.click())
@@ -667,7 +669,7 @@ describe("The side panel's ultimate beneficial owners", () => {
     const focusLinks = rows().map(hrefsOf)
 
     await mount(viewOf(ownedRead), false)
-    expect(entry()?.getAttribute("aria-checked")).toBe("false")
+    expect(entry()?.getAttribute("aria-pressed")).toBe("false")
     expect(chip()?.getAttribute("aria-pressed")).toBe("false")
     expect(node("MEITY")).toBeNull()
     expect(host.querySelector(ownerLink)).toBeNull()
@@ -808,8 +810,12 @@ test.for([
         kind === "stock" ? `stock:${far.code}` : `holder:${far.holder}`
       )
     )
+    // Around a stock or a holder, a custodian is listed under its holder's
+    // row (apinrdw/kumora#1063), not in a section of its own.
+    const listed = (id: string) =>
+      kind === "custodian" || !id.startsWith("custodian:")
     const others = nodesOf(view).filter(
-      ({ focus, id }) => !focus && !beyond.has(id)
+      ({ focus, id }) => !focus && !beyond.has(id) && listed(id)
     )
     expect(others.length).toBeGreaterThan(3)
     expect(others.map(({ id }) => id).filter((id) => !rows.has(id))).toEqual([])
@@ -921,17 +927,16 @@ describe("The side panel's selection", () => {
     expect(document.activeElement).toBe(node)
   })
 
-  test("keeps the overview's tab while a node's details show", async () => {
-    const tab = (name: string) =>
-      [...(panel()?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].find(
-        (each) => textOf(each)?.startsWith(name)
-      )
+  test("comes back to the overview's sections from a node's details", async () => {
+    const headings = () =>
+      [...(panel()?.querySelectorAll("h3") ?? [])].map((h) => textOf(h))
     await mount(stock)
-    await act(async () => tab("Custodians")?.click())
-    expect(tab("Custodians")?.getAttribute("aria-selected")).toBe("true")
+    const sections = headings()
+    expect(sections).toContain("Off list")
     await choose("holder:DJONI")
+    expect(headings()).not.toContain("Off list")
     await act(async () => button("Overview")?.click())
-    expect(tab("Custodians")?.getAttribute("aria-selected")).toBe("true")
+    expect(headings()).toEqual(sections)
   })
 
   test("refocuses on Center on, and opens a stock's page", async () => {

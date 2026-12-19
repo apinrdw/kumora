@@ -105,32 +105,24 @@ export function HolderMoves({
         <h3 id="holder-moves" className="text-[15px] font-semibold">
           Holder moves
         </h3>
-        {moves.length > 0 && (
-          <p className="text-[12px] text-muted-foreground">
-            Against each report's period before
-          </p>
-        )}
-      </div>
-      {moves.length === 0 ? (
-        <p className="rounded-md border border-dashed border-border px-3.5 py-3 text-[13px] text-muted-foreground">
-          No holding moved against its period before.
+        <p className="text-[12px] text-muted-foreground">
+          Against each report's period before
         </p>
-      ) : (
-        <ul aria-label="Holder moves" className="text-[13px]">
-          {/* Decision: a page renders a list of stored rows through BoundedRows
+      </div>
+      <ul aria-label="Holder moves" className="text-[13px]">
+        {/* Decision: a page renders a list of stored rows through BoundedRows
               (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
-          <BoundedRows rows={moves}>
-            {(move) => (
-              <MoveRow
-                key={`${move.kind} ${move.node}`}
-                move={move}
-                focus={focus}
-                onSelect={onSelect}
-              />
-            )}
-          </BoundedRows>
-        </ul>
-      )}
+        <BoundedRows rows={moves}>
+          {(move) => (
+            <MoveRow
+              key={`${move.kind} ${move.node}`}
+              move={move}
+              focus={focus}
+              onSelect={onSelect}
+            />
+          )}
+        </BoundedRows>
+      </ul>
     </section>
   )
 }

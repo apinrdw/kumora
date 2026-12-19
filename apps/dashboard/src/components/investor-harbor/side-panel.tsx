@@ -1,8 +1,7 @@
 // Investor Harbor's side panel (spec apinrdw/kumora#733, apinrdw/kumora#790,
-// apinrdw/kumora#893, "Side panel"): with no node selected, the focus's
-// overview, its figures and holder moves first, then its two bands' ladders
-// or a custodian focus's book, the custodians drawn, its Off list and a
-// stock's ultimate beneficial owners, in tabs; with one, that node's details.
+// apinrdw/kumora#893, "Side panel"; apinrdw/kumora#1053, "Side panel shell"):
+// with no node selected, the focus's overview, its sections in a fixed order;
+// with one, that node's details.
 import { Link } from "@tanstack/react-router"
 import {
   createTooltipController,
@@ -38,7 +37,6 @@ import { nodeDetailsOf } from "@/lib/investor-harbor-details"
 import type { MapCustodian, Refocus } from "@/lib/investor-harbor-graph"
 import { nodeId } from "@/lib/investor-harbor-ids"
 import { dayDateLabel } from "@/lib/stock-page-display"
-import { useMedia } from "@/components/use-media"
 import { isOneWord } from "@/domain/holdings"
 import { isTyped } from "@/components/search-key"
 import type { InvestorHarborOffList } from "@/server/holdings/investor-harbor-schema"
@@ -46,12 +44,11 @@ import type { InvestorHarborOffList } from "@/server/holdings/investor-harbor-sc
 import { HolderMoves } from "./holder-moves"
 import { Band, BandTiles, periodLabel } from "./ladder"
 import { NodeDetailsView } from "./node-details"
-import { OverviewTabs, type Tab } from "./overview-tabs"
 import { Owners } from "./owners"
 import { usePanelPointing, usePoints } from "./pointing"
 import { RefocusLink } from "./refocus-link"
 import { Reported } from "./reported"
-import { WIDE_SCREEN } from "./wide"
+import { WIDE_COLUMNS } from "./wide"
 
 // A holder focus, an ultimate beneficial owner's, or both's.
 const holderLabel = (focus: FocusView & { readonly kind: "holder" }) =>
@@ -198,22 +195,20 @@ function Heading({
   )
 }
 
-// The focus's own: its bands' ladders, or a custodian's book, or what it
-// lacks.
-function Own({
+// The Holders slot: a stock's holders or a holder's stocks by band, or the
+// holders through a custodian, or what the focus lacks.
+function Holders({
   focus,
   day,
-  empty,
   nodes,
   onSelect,
 }: {
   focus: FocusView
   day: WibDate | undefined
-  empty: boolean
-  nodes: ComponentProps<typeof Band>["nodes"]
+  nodes: Nodes
   onSelect: (id: string) => void
 }) {
-  if (empty) return <Nothing focus={focus} day={day} />
+  if (Effect.runSync(isEmpty(focus))) return <Nothing focus={focus} day={day} />
   if (focus.kind === "custodian") return <Book book={focus.book} />
   return focus.bands.map((band) => (
     <Band
@@ -262,16 +257,13 @@ export function Panel({
   ...overview
 }: PanelProps) {
   const [tooltip] = useState(() => createTooltipController<string>())
-  // The overview's tab, kept while a node's details take its place; a
-  // refocus mounts another panel, at Holders.
-  const [tab, setTab] = useState<Tab>("holders")
   const pointing = usePanelPointing(tooltip)
   const details = selected && Effect.runSync(nodeDetailsOf(focus, selected))
   const { section, heading, onScroll, choose } = usePanelPlace(
     details ? details.node.id : undefined,
     onSelect
   )
-  const columns = beside ? COLUMNS : ""
+  const columns = beside ? WIDE_COLUMNS : ""
   return (
     <section
       ref={section}
@@ -300,10 +292,7 @@ export function Panel({
           {...overview}
           focus={focus}
           heading={heading}
-          beside={beside}
           columns={columns}
-          tab={tab}
-          onTab={setTab}
           onSelect={choose}
         />
       )}
@@ -380,7 +369,6 @@ type OverviewProps = Pick<
   | "focus"
   | "day"
   | "month"
-  | "beside"
   | "showOffList"
   | "onShowOffList"
   | "showOwners"
@@ -388,63 +376,7 @@ type OverviewProps = Pick<
 > & {
   heading: Ref<HTMLHeadingElement>
   columns: string
-  tab: Tab
-  onTab: (tab: Tab) => void
   onSelect: (id: string) => void
-}
-
-// The overview's tabs, each pane by its tab.
-function usePanes({
-  focus,
-  day,
-  onSelect,
-  showOffList,
-  onShowOffList,
-  showOwners,
-  onShowOwners,
-}: Omit<
-  OverviewProps,
-  "heading" | "columns" | "beside" | "month" | "tab" | "onTab"
->) {
-  const nodes = useMemo(
-    () => new Map(focus.graph.nodes.map((node) => [node.id, node])),
-    [focus]
-  )
-  const toggle = (
-    <OwnersToggle focus={focus} shown={showOwners} onShown={onShowOwners} />
-  )
-  return {
-    holders: (
-      <Own
-        focus={focus}
-        day={day}
-        empty={Effect.runSync(isEmpty(focus))}
-        nodes={nodes}
-        onSelect={onSelect}
-      />
-    ),
-    custodians: <Custodians custodians={focus.custodians} focus={focus.kind} />,
-    "off list": (
-      <OffList
-        focus={focus}
-        holders={focus.offList}
-        cut={focus.offListCut}
-        shown={showOffList}
-        onShown={onShowOffList}
-      />
-    ),
-    owners: (
-      <>
-        <Owners
-          section={focus.owners}
-          notes={focus.ownerNotes}
-          nodes={nodes}
-          toggle={toggle}
-        />
-        <Reported focus={focus} nodes={nodes} toggle={toggle} />
-      </>
-    ),
-  } satisfies Record<Tab, ReactNode>
 }
 
 // A stock's or holder's figures: its bands' tiles and the day they are
@@ -471,15 +403,164 @@ function Figures({
   )
 }
 
-// The focus's overview: what it is, its figures and holder moves, then its
-// holdings, custodians, Off list and owners, in tabs, or side by side on a
-// wide screen.
-function Overview(props: OverviewProps) {
-  const { focus, day, month, heading, beside, columns, tab, onTab, onSelect } =
-    props
-  const wide = useMedia(WIDE_SCREEN) === true && beside
-  const panes = usePanes(props)
-  const own = focus.kind !== "custodian" && !Effect.runSync(isEmpty(focus))
+// A section with nothing in it: its title and what it lacks, in a line.
+function OneLine({
+  id,
+  title,
+  text,
+}: {
+  id: string
+  title: string
+  text: string
+}) {
+  return (
+    <section
+      aria-labelledby={id}
+      className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
+    >
+      <h3 id={id} className="text-[15px] font-semibold">
+        {title}
+      </h3>
+      <p className="text-[13px] text-muted-foreground">{text}</p>
+    </section>
+  )
+}
+
+// The lead slot: a stock's or holder's figures, above its holders.
+function Lead({ focus, day }: { focus: FocusView; day: WibDate | undefined }) {
+  if (focus.kind === "custodian" || Effect.runSync(isEmpty(focus))) return null
+  return <Figures focus={focus} day={day} />
+}
+
+// Whether a register report names any ultimate beneficial owner of the
+// focus, or says why it can't.
+const isOwned = ({ owners, ownerNotes, reported, reportedCut }: FocusView) =>
+  owners !== undefined ||
+  ownerNotes.length > 0 ||
+  reported.length > 0 ||
+  reportedCut
+
+type Nodes = ComponentProps<typeof Band>["nodes"]
+
+// The Ultimate beneficial owners slot: a stock's, with the other stocks
+// they hold, or the stocks whose register report names a holder.
+function OwnersSlot({
+  focus,
+  nodes,
+  toggle,
+}: {
+  focus: FocusView
+  nodes: Nodes
+  toggle: ReactNode
+}) {
+  if (!isOwned(focus))
+    return (
+      <OneLine
+        id="owners"
+        title="Ultimate beneficial owners"
+        text="No register report by then names an ultimate beneficial owner."
+      />
+    )
+  return (
+    <>
+      <Owners
+        section={focus.owners}
+        notes={focus.ownerNotes}
+        nodes={nodes}
+        toggle={toggle}
+      />
+      <Reported focus={focus} nodes={nodes} toggle={toggle} />
+    </>
+  )
+}
+
+// The Holder moves slot.
+function MovesSlot({
+  focus,
+  onSelect,
+}: {
+  focus: FocusView & { readonly kind: "stock" | "holder" }
+  onSelect: (id: string) => void
+}) {
+  if (focus.moves.length === 0)
+    return (
+      <OneLine
+        id="holder-moves"
+        title="Holder moves"
+        text={`No ${focus.kind === "holder" ? "holding" : "holder"} moved since its period before.`}
+      />
+    )
+  return (
+    <HolderMoves moves={focus.moves} focus={focus.kind} onSelect={onSelect} />
+  )
+}
+
+// The Custodians slot, a custodian focus's alone: the others its holders
+// keep their accounts at.
+function CustodiansSlot({ focus }: { focus: FocusView }) {
+  if (focus.custodians.length === 0)
+    return (
+      <OneLine
+        id="custodians"
+        title="Custodians"
+        text="No custodian on the above-5% holders' securities accounts."
+      />
+    )
+  return <Custodians custodians={focus.custodians} focus={focus.kind} />
+}
+
+// The Off list slot.
+function OffListSlot({
+  focus,
+  shown,
+  onShown,
+}: {
+  focus: FocusView
+  shown: boolean
+  onShown: (shown: boolean) => void
+}) {
+  if (focus.offList.length === 0 && !focus.offListCut)
+    return (
+      <OneLine
+        id="off-list"
+        title="Off list"
+        text={`No earlier ${focus.kind === "holder" ? "stock" : "holder"} has left the lists.`}
+      />
+    )
+  return (
+    <OffList
+      focus={focus}
+      holders={focus.offList}
+      cut={focus.offListCut}
+      shown={shown}
+      onShown={onShown}
+    />
+  )
+}
+
+// The focus's overview: what it is, then its sections in their order, a
+// slot each: the lead, Holders, Ultimate beneficial owners and Holder moves,
+// then a custodian's Custodians and the Off list, the second column's on a
+// wide screen (wide.ts). A custodian has neither owners nor holder moves.
+function Overview({
+  focus,
+  day,
+  month,
+  heading,
+  columns,
+  onSelect,
+  showOffList,
+  onShowOffList,
+  showOwners,
+  onShowOwners,
+}: OverviewProps) {
+  const nodes = useMemo(
+    () => new Map(focus.graph.nodes.map((node) => [node.id, node])),
+    [focus]
+  )
+  const toggle = (
+    <OwnersToggle focus={focus} shown={showOwners} onShown={onShowOwners} />
+  )
   return (
     <>
       <Heading focus={focus} heading={heading} />
@@ -488,33 +569,31 @@ function Overview(props: OverviewProps) {
           {`No above-1% report is parsed on or before ${Effect.runSync(dayDateLabel(day))}, so the map shows the 5% band only.`}
         </p>
       )}
-      {own && <Figures focus={focus} day={day} />}
       <div className={cn("flex flex-col gap-5", columns)}>
-        {/* A focus whose last holding left the list has a move but no bands. */}
-        {focus.kind !== "custodian" && (own || focus.moves.length > 0) && (
-          <HolderMoves
-            moves={focus.moves}
-            focus={focus.kind}
-            onSelect={onSelect}
+        <div className={COLUMN}>
+          <Lead focus={focus} day={day} />
+          <Holders focus={focus} day={day} nodes={nodes} onSelect={onSelect} />
+          {focus.kind !== "custodian" && (
+            <>
+              <OwnersSlot focus={focus} nodes={nodes} toggle={toggle} />
+              <MovesSlot focus={focus} onSelect={onSelect} />
+            </>
+          )}
+        </div>
+        <div className={COLUMN}>
+          {focus.kind === "custodian" && <CustodiansSlot focus={focus} />}
+          <OffListSlot
+            focus={focus}
+            shown={showOffList}
+            onShown={onShowOffList}
           />
-        )}
-        <OverviewTabs
-          focus={focus}
-          panes={panes}
-          tab={tab}
-          onTab={onTab}
-          wide={wide}
-        />
+        </div>
       </div>
     </>
   )
 }
 
-// The panel's sections side by side on a wide screen (wide.ts): two columns
-// from 2400 px, three from 3600, in rem as Tailwind orders them after its own
-// breakpoints only then. Below, one column.
-const COLUMNS =
-  "min-[150rem]:grid min-[150rem]:grid-cols-2 min-[150rem]:items-start min-[150rem]:gap-x-10 min-[225rem]:grid-cols-3"
+const COLUMN = "flex min-w-0 flex-col gap-5"
 
 const TABLE =
   "w-full text-[13px] [&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top [&_th]:px-2 [&_th]:py-1.5 [&_th]:align-top [&_tr]:border-b [&_tr]:border-border"
@@ -644,7 +723,6 @@ function Custodians({
   custodians: ReadonlyArray<MapCustodian>
   focus: FocusView["kind"]
 }) {
-  if (custodians.length === 0) return null
   const title = focus === "custodian" ? "Other custodians" : "Custodians"
   return (
     <section aria-labelledby="custodians" className="flex flex-col gap-2">
@@ -709,7 +787,6 @@ function OffList({
   onShown: (shown: boolean) => void
 }) {
   const listed = holders.length > 0
-  if (!listed && !cut) return null
   return (
     <section aria-labelledby="off-list" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -108,7 +108,9 @@ const throughCustodian = Effect.runSync(
   })
 )
 
-test("InvestorHarborPage lists custodians without a link", async () => {
+// Its holders' custodians are a custodian focus's section alone (spec
+// apinrdw/kumora#1053, "Side panel shell"), and never a link.
+test("InvestorHarborPage lists no custodian around a stock, and links none", async () => {
   const html = await renderAt("/investor-harbor?stock=TRUE", () => (
     <InvestorHarborPage
       map={throughCustodian}
@@ -120,7 +122,7 @@ test("InvestorHarborPage lists custodians without a link", async () => {
       onShowOwners={() => undefined}
     />
   ))
-  expect(html).toContain("MIRAE")
+  expect(html).not.toContain("MIRAE")
   expect(html).toContain(">DJONI</button>")
   expect(html).not.toContain("custodian=")
 })
@@ -130,8 +132,8 @@ test("InvestorHarborPage puts the search before the map, and the map before its 
   const places = [
     'role="combobox"',
     'id="investor-harbor-graph"',
+    'aria-label="Filters"',
     'aria-label="Map view"',
-    ">Legend<",
     'id="investor-harbor-focus"',
     'id="band-5"',
   ].map((each) => html.indexOf(each))
