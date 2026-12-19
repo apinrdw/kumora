@@ -7,7 +7,7 @@ import type { CanvasRect, Viewport } from "@ui-sdk/core"
 import { Effect } from "effect"
 
 import type { Place } from "./map-paint"
-import { dotRadius, type SceneNode } from "./map-scene"
+import { dotRadius, labelReach, type SceneNode } from "./map-scene"
 
 // A zoom's limits, in px per layout unit.
 export const MIN_ZOOM = 0.001
@@ -32,12 +32,11 @@ export interface Over {
 }
 
 type Dot = Pick<SceneNode, "id" | "x" | "y" | "radius" | "minRadius"> &
-  Partial<Pick<SceneNode, "label" | "labelled" | "code">>
+  Partial<Pick<SceneNode, "label" | "lines" | "stake" | "labelled" | "code">>
 
-// A name under a dot (map-drawing.tsx, map-paint.ts), in px: about how wide a
-// letter of it is at its 13 px, from its dot's edge to its middle, and how far
-// it reaches below that.
-const LETTER = 8
+// A name under a dot (map-drawing.tsx, map-paint.ts), in px: from its dot's
+// edge to its first line's middle, and how far its last line reaches below
+// its own middle.
 const NAME_GAP = 12
 const NAME_BELOW = 8
 // How many times a fit shrinks, by how much each, to keep the names in: to
@@ -46,12 +45,12 @@ const NAME_BELOW = 8
 const SHRINKS = 6
 const SHRINK = 0.96
 
-// The dots whose names a fit shows under them, each with half its name's
-// width in px: a labelled node's, but a stock's whose code its dot prints.
+// The dots whose names a fit shows under them, each with how far its label
+// reaches in px: a labelled node's, but a stock's whose code its dot prints.
 const namedOf = (dots: ReadonlyArray<Dot>) =>
   dots.flatMap((dot) =>
     dot.labelled && dot.label !== undefined && dot.label !== dot.code
-      ? [{ dot, half: (dot.label.length * LETTER) / 2 }]
+      ? [{ dot, ...labelReach({ ...dot, lines: dot.lines ?? [dot.label] }) }]
       : []
   )
 
@@ -74,13 +73,13 @@ const namesAt = (
   let left = Infinity
   let right = -Infinity
   let bottom = -Infinity
-  for (const { dot, half } of named) {
+  for (const { dot, half, below } of named) {
     const at = moved.get(dot.id) ?? dot
     left = Math.min(left, at.x * zoom - half)
     right = Math.max(right, at.x * zoom + half)
     bottom = Math.max(
       bottom,
-      at.y * zoom + dotRadius(dot, zoom) + NAME_GAP + NAME_BELOW
+      at.y * zoom + dotRadius(dot, zoom) + NAME_GAP + below + NAME_BELOW
     )
   }
   return { left, right, bottom }

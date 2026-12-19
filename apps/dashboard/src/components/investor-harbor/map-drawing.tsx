@@ -15,6 +15,7 @@ import {
   GROUND,
   KIND_COLOR,
   KIND_SHAPE,
+  LABEL_TYPE,
   LINK_COLOR,
   MARK_COLOR,
   type DotLook,
@@ -167,6 +168,41 @@ function Mark({ id, move }: { id: string; move: MoveMark }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  )
+}
+
+// A size of a label's type: `px` at the scale a fit sets in
+// `--harbor-label-scale`, never under the least.
+const typeSize = (px: number) =>
+  `max(${LABEL_TYPE.least}px, calc(${px}px * var(--harbor-label-scale, 1)))`
+// Each line under the one before, in its own type's ems.
+const NAME_STEP = `${LABEL_TYPE.line / LABEL_TYPE.name}em`
+const STAKE_STEP = `${(LABEL_TYPE.line - 1) / LABEL_TYPE.stake}em`
+
+// A node's name in its lines, and under them its stake. A frame places it by
+// its `viewBox`, its first line's middle at (0, 0), as a dot (map-paint.ts).
+function Label({ node }: { node: SceneNode }) {
+  return (
+    <svg data-label={node.id} width={PLACED} height={PLACED} overflow="visible">
+      <text style={{ fontSize: typeSize(LABEL_TYPE.name) }}>
+        {node.lines.map((line, at) => (
+          <tspan key={at} x={0} dy={at === 0 ? 0 : NAME_STEP}>
+            {line}
+          </tspan>
+        ))}
+        {node.stake !== undefined && (
+          <tspan
+            x={0}
+            dy={STAKE_STEP}
+            fill="var(--text-secondary)"
+            fontWeight={500}
+            style={{ fontSize: typeSize(LABEL_TYPE.stake) }}
+          >
+            {node.stake}
+          </tspan>
+        )}
+      </text>
     </svg>
   )
 }
@@ -351,13 +387,11 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
             )
         )}
       </g>
-      <g fontSize={13} fontWeight={550} fill="var(--text-primary)" {...HALO}>
+      <g fontWeight={550} fill="var(--text-primary)" {...HALO}>
         <Leavers of="label" />
         {/* The focus's over its neighbours', and theirs over the rest. */}
         {[...scene.nodes].reverse().map((node) => (
-          <text key={node.id} data-label={node.id}>
-            {node.label}
-          </text>
+          <Label key={node.id} node={node} />
         ))}
       </g>
       <g>

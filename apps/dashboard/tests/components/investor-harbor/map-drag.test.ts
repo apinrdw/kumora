@@ -34,6 +34,7 @@ const node = (
   color: "red",
   code: undefined,
   label: id,
+  lines: [id],
   labelled: false,
   focus: id === "focus",
   opens: true,

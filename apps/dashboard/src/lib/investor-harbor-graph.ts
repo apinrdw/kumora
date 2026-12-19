@@ -66,7 +66,7 @@ export interface MapNode {
   readonly name: string
   // A stock's issuer name; undefined on a holder.
   readonly issuerName: string | undefined
-  // The name shortened for a label under the dot.
+  // The name under the dot, whole: the map wraps it (map-scene.ts).
   readonly label: string
   // What the dot prints inside: a stock's code, a custodian's broker code.
   readonly inside: string | undefined
@@ -206,9 +206,6 @@ export const MOVE_LABEL: Record<NodeMove["kind"], string> = {
   "off list": "Off list",
 }
 
-// A label's longest name before it is cut.
-const LABEL_LENGTH = 28
-
 // The focus's radius; a satellite's, a holder's or, with its code inside, a
 // stock's; and a node of nothing yet, an owner's. The focus's own stakes are
 // sized by value (`valueRadiusOf`).
@@ -260,11 +257,6 @@ export const valueOf = (
     return close === undefined ? undefined : shares * close
   })
 
-const labelOf = (name: string) =>
-  Effect.succeed(
-    name.length > LABEL_LENGTH ? `${name.slice(0, LABEL_LENGTH)}…` : name
-  )
-
 // A stake's radius by its value, out of the map's `largest`: fixed and small
 // with none, as with no close that day.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
@@ -294,7 +286,7 @@ const bare = Effect.fnUntraced(function* (
     kind,
     name,
     issuerName: undefined,
-    label: yield* labelOf(name),
+    label: name,
     inside: undefined,
     band: undefined,
     origin: undefined,
