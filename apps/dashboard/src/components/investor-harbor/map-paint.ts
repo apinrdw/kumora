@@ -253,7 +253,7 @@ export const paintNodes = (
       })
       if (shown > 0) {
         write(label, "display", null)
-        placeText(label, {
+        placeText(label?.firstElementChild, {
           x: at.x * zoom,
           y: at.y * zoom + radius + LABEL_GAP,
         })

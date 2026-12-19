@@ -501,7 +501,7 @@ const onScreen = (el: Element | null) => {
 }
 // A label's, under the texts' transform, which isn't zoomed.
 const textAt = (id: string) => {
-  const el = host.querySelector(`[data-label="${id}"]`)
+  const el = host.querySelector(`[data-label="${id}"] > svg`)
   const layer = host.querySelector('[data-slot="investor-harbor-canvas-texts"]')
   expect(layer?.getAttribute("style")).not.toContain("scale")
   const { x: left, y: top } = drawn()

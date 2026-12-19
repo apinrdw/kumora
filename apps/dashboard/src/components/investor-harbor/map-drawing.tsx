@@ -180,30 +180,33 @@ const typeSize = (px: number) =>
 const NAME_STEP = `${LABEL_TYPE.line / LABEL_TYPE.name}em`
 const STAKE_STEP = `${(LABEL_TYPE.line - 1) / LABEL_TYPE.stake}em`
 
-// A node's name in its lines, and under them its stake. A frame places it by
-// its `viewBox`, its first line's middle at (0, 0), as a dot (map-paint.ts).
+// A node's name in its lines, and under them its stake. A frame places its
+// SVG by its `viewBox`, its first line's middle at (0, 0), as a dot, and
+// hides its group: an SVG's `display` is the app's styles' (map-paint.ts).
 function Label({ node }: { node: SceneNode }) {
   return (
-    <svg data-label={node.id} width={PLACED} height={PLACED} overflow="visible">
-      <text style={{ fontSize: typeSize(LABEL_TYPE.name) }}>
-        {node.lines.map((line, at) => (
-          <tspan key={at} x={0} dy={at === 0 ? 0 : NAME_STEP}>
-            {line}
-          </tspan>
-        ))}
-        {node.stake !== undefined && (
-          <tspan
-            x={0}
-            dy={STAKE_STEP}
-            fill="var(--text-secondary)"
-            fontWeight={500}
-            style={{ fontSize: typeSize(LABEL_TYPE.stake) }}
-          >
-            {node.stake}
-          </tspan>
-        )}
-      </text>
-    </svg>
+    <g data-label={node.id}>
+      <svg width={PLACED} height={PLACED} overflow="visible">
+        <text style={{ fontSize: typeSize(LABEL_TYPE.name) }}>
+          {node.lines.map((line, at) => (
+            <tspan key={at} x={0} dy={at === 0 ? 0 : NAME_STEP}>
+              {line}
+            </tspan>
+          ))}
+          {node.stake !== undefined && (
+            <tspan
+              x={0}
+              dy={STAKE_STEP}
+              fill="var(--text-secondary)"
+              fontWeight={500}
+              style={{ fontSize: typeSize(LABEL_TYPE.stake) }}
+            >
+              {node.stake}
+            </tspan>
+          )}
+        </text>
+      </svg>
+    </g>
   )
 }
 
