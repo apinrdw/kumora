@@ -26,6 +26,8 @@ const RANKINGS: ReadonlyArray<{ value: ActiveBy; label: string }> = [
  * lasts as long as the page.
  */
 export function MostActiveSection({ part }: { part: Part<MostActive> }) {
+  // Local state, not a search param: the owner decided "The toggle's choice
+  // is not kept" (spec apinrdw/kumora#1045, "Most active").
   const [by, setBy] = useState<ActiveBy>("value")
   return (
     <SummarySection
