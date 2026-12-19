@@ -60,7 +60,7 @@ export const breadthOf = (closes: ReadonlyArray<DayClose>) =>
  * each one's day value (none when no code with a previous close traded),
  * their total value, and their Breadth. Not IDX's sector index.
  */
-interface SectorChange {
+export interface SectorChange {
   readonly sector: SectorName
   readonly change?: number
   readonly value: number
@@ -179,6 +179,7 @@ export type Part<A> =
 export interface SummaryParts {
   readonly ihsg: Part<IhsgClose>
   readonly breadth: Part<BreadthCounts>
+  readonly sectors: Part<ReadonlyArray<SectorChange>>
 }
 
 /**
