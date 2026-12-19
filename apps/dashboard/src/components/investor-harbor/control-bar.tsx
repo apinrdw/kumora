@@ -138,9 +138,7 @@ export function ControlBar({
 }) {
   const bar = Effect.runSync(controlBarOf(focus))
   if (bar === undefined) return null
-  const under = Effect.runSync(
-    percentOf(Math.max(0, 10_000 - bar.heldHundredths))
-  )
+  const under = Effect.runSync(percentOf(bar.underHundredths))
   return (
     <section aria-labelledby="control-bar" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

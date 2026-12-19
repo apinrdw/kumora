@@ -6,7 +6,7 @@ import { Effect } from "effect"
 
 import type { HolderKey } from "@/domain/holdings"
 
-import type { FocusView } from "./investor-harbor"
+import { type BandHolder, type FocusView, largestOf } from "./investor-harbor"
 import { valueOf } from "./investor-harbor-graph"
 
 // How many of the largest the summary ranks.
@@ -27,6 +27,10 @@ export interface HoldingsSummary {
   readonly holdings: number
   readonly stocks: number
   readonly holders: number
+  // A holder's stakes at 5% and above, and its largest stake; none around a
+  // custodian, which has no bands.
+  readonly above: number
+  readonly largest: BandHolder | undefined
   // The values there are, summed; undefined when none has one.
   readonly value: number | undefined
   // The largest by value, most first.
@@ -89,6 +93,8 @@ export const holdingsSummaryOf = Effect.fnUntraced(function* (
     holdings: holdings.length,
     stocks: new Set(holdings.map(({ code }) => code)).size,
     holders: new Set(holdings.map(({ holder }) => holder)).size,
+    above: focus.bands.find(({ band }) => band === "5%")?.holders.length ?? 0,
+    largest: yield* largestOf(focus.bands),
     value:
       valued.length === 0
         ? undefined

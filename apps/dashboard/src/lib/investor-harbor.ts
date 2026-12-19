@@ -252,6 +252,33 @@ const section = Effect.fnUntraced(function* (
   } satisfies BandSection as BandSection
 })
 
+// The holding of the most % in either band, the first in the bands' order on
+// a tie; undefined with none.
+export const largestOf = (bands: ReadonlyArray<BandSection>) =>
+  Effect.sync(() =>
+    bands
+      .flatMap(({ holders }) => holders)
+      .reduce<BandHolder | undefined>(
+        (most, holder) =>
+          most === undefined ||
+          holder.percentageHundredths > most.percentageHundredths
+            ? holder
+            : most,
+        undefined
+      )
+  )
+
+// What no ≥1% holder of a stock holds, × 100: never below none, as the
+// reports overlap at times and may sum past 100%.
+export const underOneOf = (bands: ReadonlyArray<BandSection>) =>
+  Effect.sync(() =>
+    Math.max(
+      0,
+      10_000 -
+        bands.reduce((sum, { totalHundredths }) => sum + totalHundredths, 0)
+    )
+  )
+
 // The stocks of each holder of `holdings`.
 const stocksBy = (holdings: ReadonlyArray<InvestorHarborLink>) =>
   Effect.sync(() => {

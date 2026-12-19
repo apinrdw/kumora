@@ -15,7 +15,11 @@ import {
 } from "@/components/stocks/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
 import { count, rupiah, shares } from "@/lib/format"
-import type { BandHolder, FocusView } from "@/lib/investor-harbor"
+import {
+  type BandHolder,
+  type FocusView,
+  underOneOf,
+} from "@/lib/investor-harbor"
 import {
   BAND_TITLE,
   type MapNode,
@@ -40,17 +44,6 @@ const rankedOf = ({ bands }: Focus) =>
       .sort(
         (one, other) => other.percentageHundredths - one.percentageHundredths
       )
-  )
-
-// What no ≥1% holder holds, × 100: never below none, should the reports
-// sum past 100%.
-const underOneOf = ({ bands }: Focus) =>
-  Effect.sync(() =>
-    Math.max(
-      0,
-      10_000 -
-        bands.reduce((sum, { totalHundredths }) => sum + totalHundredths, 0)
-    )
   )
 
 // A row's meta line, but its move: a crossing's other side first, and the
@@ -273,7 +266,7 @@ export function HolderRows({
           )}
         </BoundedRows>
         {focus.kind === "stock" && (
-          <UnderOne hundredths={Effect.runSync(underOneOf(focus))} />
+          <UnderOne hundredths={Effect.runSync(underOneOf(focus.bands))} />
         )}
       </ol>
     </section>

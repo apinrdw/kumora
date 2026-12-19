@@ -70,24 +70,11 @@ function Figures({
         />
       </>
     )
-  const stakes = focus.bands.flatMap(({ holders }) => holders)
-  const above = focus.bands.find(({ band }) => band === "5%")?.holders.length
-  const largest = stakes.reduce<(typeof stakes)[number] | undefined>(
-    (most, stake) =>
-      most === undefined ||
-      stake.percentageHundredths > most.percentageHundredths
-        ? stake
-        : most,
-    undefined
-  )
+  const { above, largest } = summary
   return (
     <>
       <Figure term="Value held" figure={value} note={at} />
-      <Figure
-        term="Stocks"
-        figure={stocks}
-        note={`${above ?? 0} at 5% and above`}
-      />
+      <Figure term="Stocks" figure={stocks} note={`${above} at 5% and above`} />
       {largest !== undefined && (
         <Figure
           term="Largest stake"
