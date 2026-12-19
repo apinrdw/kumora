@@ -181,26 +181,27 @@ test("lists Top gainers, Top losers and Most active, each code opening its stock
   await expect(top("Top losers")).toContainText("▼ 3.33% turun")
   await expect(losers.getByRole("link", { name: "DUMP" })).toHaveCount(0)
 
-  // Value first; the toggle ranks by volume, then frequency, from the keys.
+  // Value first; the toggle ranks by frequency, then by volume from the
+  // keys.
   const active = page.getByRole("region", { name: "Most active" })
   const ranking = active.getByRole("radiogroup", {
     name: "Rank Most active by",
   })
-  await expect(ranking.getByRole("radio", { checked: true })).toHaveText(
-    "Value"
-  )
+  const picked = ranking.getByRole("radio", { checked: true })
+  await expect(picked).toHaveText("Value")
   await expect(top("Most active")).toContainText("BBCA")
   await expect(top("Most active")).toContainText("Rp900 B")
-  await ranking.getByRole("radio", { name: "Value" }).focus()
-  await page.keyboard.press("ArrowRight")
-  await expect(ranking.getByRole("radio", { checked: true })).toHaveText(
-    "Volume"
-  )
-  await expect(top("Most active")).toContainText("PUMP")
-  await expect(top("Most active")).toContainText("90 M")
-  await page.keyboard.press("ArrowRight")
+  // Retried: a click before the page hydrates picks nothing.
+  await expect(async () => {
+    await ranking.getByRole("radio", { name: "Frequency" }).click()
+    await expect(picked).toHaveText("Frequency", { timeout: 1_000 })
+  }).toPass()
   await expect(top("Most active")).toContainText("TLKM")
   await expect(top("Most active")).toContainText("150,000")
+  await page.keyboard.press("ArrowLeft")
+  await expect(picked).toHaveText("Volume")
+  await expect(top("Most active")).toContainText("PUMP")
+  await expect(top("Most active")).toContainText("90 M")
 
   // From the keyboard, a code opens its stock page.
   await gainers.getByRole("link", { name: "BBCA" }).focus()
