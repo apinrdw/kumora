@@ -255,6 +255,8 @@ interface TaggedLine {
 // Each line's tag on the net axis, at its last visible value, in its colour;
 // tags that would overlap are pushed apart. Attached to a series on the net
 // scale, whose coordinates every line shares.
+// Decision: Own range keeps the lines on the right scale, its labels blank
+// (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
 class LineTags implements ISeriesPrimitive<Time> {
   private attachedTo: SeriesAttachedParameter<Time> | undefined
   private views: ReadonlyArray<ISeriesPrimitiveAxisView> = []

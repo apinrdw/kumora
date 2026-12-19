@@ -10,6 +10,8 @@ The legend has since gone (#1069, spec #1065): nothing lies over the plot. The B
 
 Volume now shares pane 0 too (#1067): bars along the pane's foot, about its lowest sixth, on an overlay scale of their own with no labels, and the candles' and lines' scale margins keep them above the bars. The owner wants price, lines and volume read in one chart; the volume pane and its divider are gone, and the gap bands, the selection band and the marked day's crosshair are drawn once, on the candles.
 
+Own range (#1066) keeps every line on the right net scale, each line's values stretched from 0 at its lowest to 1 at its highest, and blanks that axis' labels, rather than giving each line an overlay scale of its own with the right one hidden: Lightweight Charts 5.2.1 draws an overlay series' tags on every visible axis, the price axis too, and a hidden axis draws none. So the lines' tags read their places off the first line's series, whose coordinates every line shares, and print the raw net, not the stretched value.
+
 Rejected:
 
 - Keeping the SVG and adding zoom by hand: the DOM grows with the Range and the brokers, and the chart would still differ from Market Live's.
@@ -26,5 +28,7 @@ Sites:
 - `apps/dashboard/src/components/stocks/broker-inventory-chart.tsx`
 - `apps/dashboard/src/components/stocks/broker-inventory.tsx`
 - `apps/dashboard/src/components/stocks/inventory-pointer.ts`
+- `apps/dashboard/src/components/stocks/inventory-primitives.ts`
+- `apps/dashboard/src/lib/broker-inventory.ts`
 
-Source: apinrdw/kumora#938, apinrdw/kumora#1065, apinrdw/kumora#1067, apinrdw/kumora#1069
+Source: apinrdw/kumora#938, apinrdw/kumora#1065, apinrdw/kumora#1066, apinrdw/kumora#1067, apinrdw/kumora#1069

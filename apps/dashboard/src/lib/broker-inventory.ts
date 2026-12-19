@@ -109,6 +109,8 @@ export interface NetAxis {
 // A line's running nets as the chart plots them under `scale`: as they are
 // on the one net axis, or under Own range from 0 at its lowest to 1 at its
 // highest, a flat line at the middle. Its tag still prints the raw net.
+// Decision: Own range keeps the lines on the right scale, its labels blank
+// (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
 export const plottedValues = (values: ReadonlyArray<number>, scale: Scale) =>
   Effect.sync((): ReadonlyArray<number> => {
     if (scale === "shared") return values

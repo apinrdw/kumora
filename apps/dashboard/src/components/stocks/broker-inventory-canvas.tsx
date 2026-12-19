@@ -124,10 +124,8 @@ const dayLabel = (time: Time) =>
 /** −1.2K, +350 */
 const netLabel = (net: number) => Effect.runSync(signedNet(net))
 // Under Own range the net axis' labels: a stretched line's value is no net.
-// The lines stay on the right scale with its labels blank, rather than each
-// on an overlay scale with the right one hidden: Lightweight Charts 5.2.1
-// draws an overlay series' tags on every visible axis, the price axis too,
-// and a hidden axis draws none.
+// Decision: Own range keeps the lines on the right scale, its labels blank
+// (apps/dashboard/docs/adr/0174-the-broker-inventory-chart-is-drawn-with-lightweight-charts.md)
 const blank = () => ""
 
 // A tag's padding and the axis' tick and border beside its text, in px.
