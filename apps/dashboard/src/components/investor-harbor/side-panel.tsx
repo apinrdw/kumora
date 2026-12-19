@@ -295,6 +295,7 @@ export function Panel({
           {...overview}
           focus={focus}
           heading={heading}
+          beside={beside}
           columns={columns}
           onSelect={choose}
         />
@@ -372,6 +373,7 @@ type OverviewProps = Pick<
   | "focus"
   | "day"
   | "month"
+  | "beside"
   | "showOffList"
   | "onShowOffList"
   | "showOwners"
@@ -550,6 +552,7 @@ function Overview({
   day,
   month,
   heading,
+  beside,
   columns,
   onSelect,
   showOffList,
