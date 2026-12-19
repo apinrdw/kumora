@@ -78,7 +78,11 @@ function Actions({
         <KButton
           size="sm"
           icon={IconFocusCentered}
-          className={TAP}
+          // A long name wraps inside the panel rather than past its edge.
+          className={cn(
+            TAP,
+            "h-auto min-h-8 max-w-full shrink py-[7px] text-left whitespace-normal"
+          )}
           onClick={() => {
             // The focus goes to the node on the map, as Enter on it once
             // refocused: the map keeps a node that stays drawn, and the

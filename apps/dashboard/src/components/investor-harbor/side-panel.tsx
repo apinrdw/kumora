@@ -671,7 +671,7 @@ function BookHolder({ holder }: { holder: CustodianBook["holders"][number] }) {
         <RefocusLink to={{ holder: holder.key }}>{holder.name}</RefocusLink>
       </th>
       <td className="text-right">
-        {/* Its codes' lines 44 px apart on a phone, as its rows are.
+        {/* Its codes' lines at least 44 px apart on a phone, as its rows are.
             Decision: on a phone, Investor Harbor's controls take a 44 px tap
             (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md) */}
         <span className="flex flex-wrap justify-end gap-x-2 max-md:gap-y-7">
