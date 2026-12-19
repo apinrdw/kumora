@@ -523,6 +523,26 @@ const ABOVE_5_DAYS = {
         },
       ],
     },
+    // A stock in no monthly report, only IDX's daily one.
+    DAYO: {
+      issuer: "DAILY ONLY Tbk",
+      holders: [
+        {
+          name: "PT DAILY HOLDER",
+          holderKey: "DAILY HOLDER",
+          hundredths: 2500,
+          accounts: [
+            {
+              custodian: "PT BCA SEKURITAS",
+              name: "DAILY HOLDER, PT",
+              origin: "local" as const,
+              domicile: "INDONESIA",
+              scripless: 1_000_000_000,
+            },
+          ],
+        },
+      ],
+    },
   },
 }
 
@@ -690,7 +710,92 @@ test.describe.serial("the stock page", () => {
       await expect(
         holdingsBar(page).getByRole("button", { name: "Previous month" })
       ).toBeDisabled()
+      // Shareholders composition reads that first month, not the URL's.
+      await expect(panelMonth(panel(page))).toHaveText("Mar 2026")
+      await expect(panel(page).locator("[data-no-month]")).toHaveCount(0)
     })
+
+    test("keeps the bar in view, uncovered, as the page scrolls", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
+      await dailyHolders(page).scrollIntoViewIfNeeded()
+      await expect(majorHolders(page)).not.toBeInViewport()
+      await expect(holdingsBar(page)).toBeInViewport()
+      // Nothing, the Shell header included, sits over its month.
+      const box = await holdingsMonth(page).boundingBox()
+      if (box === null) throw new Error("The Holdings month has no box")
+      const covered = await holdingsMonth(page).evaluate(
+        (select, [x, y]) =>
+          !select.contains(document.elementFromPoint(x ?? 0, y ?? 0)),
+        [box.x + box.width / 2, box.y + box.height / 2]
+      )
+      expect(covered).toBe(false)
+    })
+
+    // Each panel's box at a width: one column on a phone, two from 80rem,
+    // three from 160rem, Major holders first.
+    for (const { width, layout } of [
+      { width: 390, layout: "one column" },
+      { width: 1280, layout: "two columns" },
+      { width: 2560, layout: "three columns" },
+    ] as const)
+      test(`lays the panels out in ${layout} at ${width}px`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
+        const boxOf = async (region: Locator) => {
+          const box = await region.boundingBox()
+          if (box === null) throw new Error("A panel has no box")
+          return box
+        }
+        const [major, composition, size, holding, daily] = await Promise.all(
+          [
+            majorHolders(page),
+            panel(page),
+            holderSize(page),
+            chart(page),
+            dailyHolders(page),
+          ].map(boxOf)
+        )
+        if (!major || !composition || !size || !holding || !daily)
+          throw new Error("A panel is missing")
+        const near = (a: number, b: number) => Math.abs(a - b) <= 2
+        // Daily holders spans the grid; the others are fractions of it.
+        const full = daily.width
+        if (layout === "one column") {
+          for (const each of [major, composition, size, holding])
+            expect(near(each.width, full)).toBe(true)
+          const tops = [major, composition, size, holding, daily].map(
+            ({ y }) => y
+          )
+          expect(tops).toEqual([...tops].sort((a, b) => a - b))
+        } else if (layout === "two columns") {
+          expect(near(major.width, full)).toBe(true)
+          expect(near(holding.width, full)).toBe(true)
+          expect(near(composition.y, size.y)).toBe(true)
+          expect(composition.x).toBeLessThan(size.x)
+          expect(composition.width).toBeLessThan(full / 2)
+          expect(major.y).toBeLessThan(composition.y)
+          expect(size.y).toBeLessThan(holding.y)
+          expect(holding.y).toBeLessThan(daily.y)
+        } else {
+          // Major holders takes two of three columns, Shareholders
+          // composition the third; then Holder size, and Holding
+          // composition across the other two.
+          expect(near(major.y, composition.y)).toBe(true)
+          expect(major.x).toBeLessThan(composition.x)
+          expect(major.width).toBeGreaterThan(full / 2)
+          expect(composition.width).toBeLessThan(full / 2)
+          expect(near(size.x, major.x)).toBe(true)
+          expect(near(size.y, holding.y)).toBe(true)
+          expect(size.x).toBeLessThan(holding.x)
+          expect(near(holding.width, major.width)).toBe(true)
+          expect(holding.y).toBeLessThan(daily.y)
+        }
+      })
 
     test("folds an old link's panel month and origin into the Holdings month and origin", async ({
       page,
@@ -1347,6 +1452,23 @@ test.describe.serial("the stock page", () => {
       await expect(daily).toContainText(
         "2 holders hold 60.04% of listed shares"
       )
+    })
+
+    test("shows Daily holders alone for a stock in no monthly report", async ({
+      page,
+    }) => {
+      await page.goto(`${DASHBOARD}/stocks/DAYO?tab=holdings`)
+      await expect(
+        dailyHolders(page)
+          .getByRole("table", { name: "Daily holders" })
+          .getByRole("row")
+          .filter({ hasText: "PT DAILY HOLDER" })
+          .first()
+      ).toBeVisible()
+      await expect(holdingsBar(page)).toHaveCount(0)
+      await expect(panel(page)).toHaveCount(0)
+      await expect(majorHolders(page)).toHaveCount(0)
+      await expect(page.getByText(/No holdings data/)).toHaveCount(0)
     })
 
     test("says so for a stock without an above-5% holder", async ({ page }) => {

@@ -1,6 +1,6 @@
-// The Holdings tab's bar, on screen above its panels as the page scrolls:
-// the Holdings month, stepped or picked, and the origin every monthly panel
-// shows.
+// The Holdings tab's bar, on screen above its panels and under the Shell
+// header as the page scrolls: the Holdings month, stepped or picked, and the
+// origin every monthly panel shows.
 import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react"
 import { Effect } from "effect"
 
@@ -40,7 +40,7 @@ export function HoldingsBar({
     <div
       role="group"
       aria-label="Holdings month and origin"
-      className="sticky top-0 z-10 -mx-1 flex flex-wrap items-end gap-x-5 gap-y-2 rounded-md border border-border bg-background/95 px-3 py-2 backdrop-blur"
+      className="sticky top-[calc(var(--banner-h,0px)+var(--header-h))] z-10 -mx-1 flex flex-wrap items-end gap-x-5 gap-y-2 rounded-md border border-border bg-background/95 px-3 py-2 backdrop-blur"
     >
       {/* The select's label sits above it, as DESIGN.md's Select asks,
           and the steps line up with the select under it. */}
