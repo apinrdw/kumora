@@ -361,6 +361,10 @@ _Avoid_: Top buyers, Top sellers (those are the chart's Top 5 chips)
 The row across the top of the Broker inventory chart and the docked Broker summary that names what they read. With a day hovered or pinned it shows that day's open, high, low and close, its change from the close before and its volume in lots, with Clear for a pinned day; otherwise the drag selection's first and last days, how many days it holds and its price change, with Clear, or with no selection the range's.
 _Avoid_: Header, legend heading, tooltip
 
+**Scale**:
+How the Broker inventory chart sets the height of its plotted broker lines. **Own range**, the default, stretches each line across the chart's height by its own lowest and highest net over the range, so every broker's timing reads against the price whatever its size; the right net axis then carries no labels. **Shared** puts every line on one net axis to compare sizes. Each line's tag prints its raw net under either. Only Shared is written to the URL.
+_Avoid_: Axis mode, normalize, log scale
+
 **Avg lines**:
 Dashed lines across the Broker inventory chart's price axis at a broker's average buy and average sell price, in its line's colour and tagged `AK [F] avg buy 1,245`, over the drag selection, or the whole range with none. Where the plot can't hold every label whole, each label shrinks to its compact form, `AK [F] B 1,245`, and past that the labels that still don't fit fold into one `+N more` marker; the chart's text copy keeps every whole figure. A side the period never traded has none. They show for the focused broker, and with "Avg lines: all" for every plotted line not hidden too. Neither is kept in the URL.
 _Avoid_: Price lines (the library's name for any horizontal line), average bands
