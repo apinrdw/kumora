@@ -39,6 +39,7 @@ import { makePointing, PointingContext } from "./pointing"
 import { kindLabel, Panel } from "./side-panel"
 import { BAND_SWATCH, Swatch } from "./swatch"
 import type { FocusListState } from "./use-focus-list"
+import { WIDE_PAGE, WIDE_UNDRAWN } from "./wide"
 
 export type InvestorHarborPageProps = {
   map: InvestorHarborView
@@ -401,10 +402,14 @@ function AsOf({
 // the shell leaves of the screen, or on a phone above it: the map then takes what
 // the shell's header and nav leave, less 11rem for the bar, as a phone wraps
 // it. A finger on the map moves the map, so the bar is what scrolls the page.
-// The `md:` line is `PHONE`'s (phone.ts). On a wide screen the side panel is
-// wider, for its columns (wide.ts).
-const DRAWN =
-  "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-var(--header-h)-var(--nav-h)-11rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_min(490px,45%)] md:grid-rows-[auto_minmax(0,1fr)] min-[150rem]:grid-cols-[minmax(0,1fr)_900px] min-[225rem]:grid-cols-[minmax(0,1fr)_1340px]"
+// The `md:` line is `PHONE`'s (phone.ts). The side panel is one column
+// `clamp(480px, 33vw, 720px)` wide, and two on a wide screen (wide.ts).
+const DRAWN = [
+  "grid grid-cols-1 grid-rows-[auto_max(12rem,calc(100svh-var(--header-h)-var(--nav-h)-11rem-var(--banner-h,0px)))_auto] md:h-[calc(100svh-var(--header-h)-var(--banner-h,0px))] md:min-h-120 md:grid-cols-[minmax(0,1fr)_clamp(480px,33vw,720px)] md:grid-rows-[auto_minmax(0,1fr)]",
+  WIDE_PAGE,
+].join(" ")
 // And with no map drawn: a column.
-const UNDRAWN =
-  "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2 min-[150rem]:max-w-none"
+const UNDRAWN = [
+  "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2",
+  WIDE_UNDRAWN,
+].join(" ")
