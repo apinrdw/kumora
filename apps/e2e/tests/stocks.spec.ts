@@ -2675,7 +2675,9 @@ test.describe.serial("the Broker inventory tab", () => {
       "YP[D]",
       "AK[D]",
     ])
+    // Each row's first cell is its Inventory sparkline, which has no text.
     await expect(row("AK[F]").getByRole("cell")).toHaveText([
+      "",
       "2,370",
       "1,175",
       "0",
@@ -2684,6 +2686,7 @@ test.describe.serial("the Broker inventory tab", () => {
       "474",
     ])
     await expect(row("AK[D]").getByRole("cell")).toHaveText([
+      "",
       "0",
       "–",
       "3,950",
