@@ -13,6 +13,8 @@ import {
 } from "@workspace/relay"
 import { Effect } from "effect"
 
+import { breadthGroupOf, type BreadthGroup } from "@/lib/market-strip"
+
 /**
  * One traded stock code's Day close. Value is in rupiah and volume in lots,
  * over every board; `regularValue` is the regular board's value alone. The
@@ -31,31 +33,23 @@ export interface DayClose {
   readonly regularValue: number
 }
 
-/** Breadth's counts: codes Up, Down and Unchanged. */
-export interface BreadthCounts {
-  readonly up: number
-  readonly down: number
-  readonly unchanged: number
-}
+/** Breadth's counts: how many codes are in each Breadth group. */
+export type BreadthCounts = Readonly<Record<BreadthGroup, number>>
 
 /**
- * Breadth over `closes`, under Market Ocean's rule: the last price against
- * the previous close; a code with no trade or no previous close is in no
- * group. Any set of codes: the whole market, or one sector's.
+ * Breadth over `closes`, under Market Ocean's rule (`breadthGroupOf`). Any
+ * set of codes: the whole market, or one sector's.
  */
-export const breadthOf = (closes: ReadonlyArray<DayClose>) =>
-  Effect.sync(() => {
-    let up = 0
-    let down = 0
-    let unchanged = 0
-    for (const { last, previousClose, frequency } of closes) {
-      if (frequency === 0 || previousClose === undefined) continue
-      if (last > previousClose) up += 1
-      else if (last < previousClose) down += 1
-      else unchanged += 1
-    }
-    return { up, down, unchanged } satisfies BreadthCounts
-  })
+export const breadthOf = Effect.fnUntraced(function* (
+  closes: ReadonlyArray<DayClose>
+) {
+  const counts = { up: 0, down: 0, unchanged: 0 }
+  for (const { frequency, last, previousClose } of closes) {
+    const group = yield* breadthGroupOf(frequency, last, previousClose)
+    if (group !== undefined) counts[group] += 1
+  }
+  return counts satisfies BreadthCounts
+})
 
 /**
  * One sector's Sector change on the day: its codes' change % weighted by

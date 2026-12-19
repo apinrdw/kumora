@@ -3,21 +3,18 @@ import { Effect } from "effect"
 import { KDataTable, type KColumn } from "@/components/k/data-table"
 import { Delta } from "@/components/k/delta"
 import { plain, rupiah } from "@/lib/format"
-import type { Part, SectorChange } from "@/lib/market-summary"
-import { BREADTH_GROUPS } from "@/lib/market-strip"
+import type { BreadthCounts, Part, SectorChange } from "@/lib/market-summary"
+import { BREADTH_GROUPS, type BreadthGroup } from "@/lib/market-strip"
 
 import { SummarySection } from "./summary-section"
 
-interface SectorRow {
+interface SectorRow extends BreadthCounts {
   readonly sector: string
   readonly change: number | undefined
   readonly value: number
-  readonly up: number
-  readonly down: number
-  readonly unchanged: number
 }
 
-const count = (key: "up" | "down" | "unchanged"): KColumn<SectorRow> => ({
+const count = (key: BreadthGroup): KColumn<SectorRow> => ({
   key,
   label: BREADTH_GROUPS[key].name,
   align: "right",
