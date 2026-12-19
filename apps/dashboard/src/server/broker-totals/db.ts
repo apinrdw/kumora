@@ -308,25 +308,27 @@ export const readBrokerTotals = Effect.fnUntraced(function* (
   return yield* decodeRange({ builtDays, candles, totals }).pipe(Effect.orDie)
 })
 
-const decodeDay = <Key extends typeof StockCode | typeof BrokerCode>(
-  Key: Key
-) =>
-  Schema.decodeUnknownEffect(
-    Schema.Struct({
-      builtDays: Schema.Array(Schema.Struct({ day: WibDate })),
-      totals: Schema.Array(
-        Schema.Struct({
-          key: Key,
-          investorType: InvestorType,
-          buyValue: Schema.Number,
-          sellValue: Schema.Number,
-        })
-      ),
-    })
-  )
+// One day's summed totals and whether it is built, as readDayTotals reads
+// them, with each row's key a stock code or a broker code.
+const DayTotalFields = {
+  investorType: InvestorType,
+  buyValue: Schema.Number,
+  sellValue: Schema.Number,
+}
+const BuiltDay = Schema.Array(Schema.Struct({ day: WibDate }))
 
-const decodeDayByCode = decodeDay(StockCode)
-const decodeDayByBroker = decodeDay(BrokerCode)
+const decodeDayByCode = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    builtDays: BuiltDay,
+    totals: Schema.Array(Schema.Struct({ key: StockCode, ...DayTotalFields })),
+  })
+)
+const decodeDayByBroker = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    builtDays: BuiltDay,
+    totals: Schema.Array(Schema.Struct({ key: BrokerCode, ...DayTotalFields })),
+  })
+)
 
 // One day's totals summed over every row of `column` and investor type, in
 // one batch, so a day rebuilt meanwhile reads whole or as a gap: none
