@@ -533,7 +533,7 @@ A disclosure a company files each month of who holds its securities, which IDX t
 _Avoid_: LBRE in text, monthly report; report, which is a file of the shareholding or KSEI archive
 
 **Disclosure archive**:
-Every disclosure the dashboard has kept, both versions and every attachment of each. Nothing in it is ever overwritten or removed. It is separate from the shareholding and KSEI archives.
+Every disclosure the dashboard has kept, both versions and every attachment of each. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
 _Avoid_: Announcement archive, IDX archive
 
 **Disclosure run**:
