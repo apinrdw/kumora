@@ -708,6 +708,37 @@ const MANUNGGAL = "DEVELOPMENT MANUNGGAL PRIME"
 
 describe("Investor Harbor, custodians", () => {
   it.effect(
+    "lists around a stock only its own above-5% holders' accounts in it, none of their other stocks",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* parsed
+        // ASRI's above-5% holders hold ENRG above 5% too, at custodians of
+        // their own there.
+        const codes = w.holdings.database
+          .prepare("SELECT DISTINCT stock_code FROM above_5_holder")
+          .all()
+          .map(({ stock_code }) => String(stock_code))
+        let beyond = 0
+        for (const code of codes) {
+          const read = yield* stockReadOf(w, code)
+          const own = new Set(
+            read.links
+              .filter((link) => link.band === "5%")
+              .map(({ holder }) => holder)
+          )
+          beyond += read.hops.filter(({ band }) => band === "5%").length
+          for (const link of read.custodians) {
+            assert.strictEqual(link.code, code)
+            assert.isTrue(own.has(link.holder))
+          }
+        }
+        // Some stock's map draws an above-5% holding a hop beyond, whose
+        // custodians it leaves out.
+        assert.isAbove(beyond, 0)
+      })
+  )
+
+  it.effect(
     "links a stock focus's above-5% holders to their custodians by broker code",
     () =>
       Effect.gen(function* () {

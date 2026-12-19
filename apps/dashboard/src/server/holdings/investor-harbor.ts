@@ -578,7 +578,11 @@ const focusRead = Effect.fnUntraced(function* (
     return yield* focusRead({ kind: "holder", key: into }, day)
   for (const [code, issuer] of [...reportedIssuers, ...offRead.issuers])
     if (!issuers.has(code)) issuers.set(code, issuer)
-  const inView = yield* placesOf([...first, ...second])
+  // Around a stock, the custodians of its own above-5% holders' accounts in
+  // it alone, never of their other stocks; around a holder, of both hops'.
+  const inView = yield* placesOf(
+    focus.kind === "stock" ? first : [...first, ...second]
+  )
   const custodiansInView: Array<InvestorHarborCustodianLink> = []
   for (const link of custodians)
     if (inView.has(yield* placeOf(link.code, link.holder)))
