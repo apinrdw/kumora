@@ -615,8 +615,11 @@ export const mapCanvas = definePrimitive({
       }
       Effect.runSync(morph.start(step, jump))
       if (morph.running()) paint()
-      // Fitted at once, as the rest of it.
-      if (was !== undefined && large && laidOut) {
+      // Fitted at once, as the rest of it: a filter's too, whose fit is the
+      // band discs' and so another with every filter. Eased, each of its
+      // frames wrote every dot, a filter of 3,000 nodes 61 ms a frame against
+      // 43 (`vp run bench:investor-harbor`'s page, unminified).
+      if (was !== undefined && large) {
         Effect.runSync(ease.stop)
         Effect.runSync(gesture.shift)
         context.store.set({ viewport: goal.get() })
