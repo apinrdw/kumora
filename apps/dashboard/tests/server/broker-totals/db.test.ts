@@ -6,10 +6,13 @@ import { DateTime, Effect } from "effect"
 
 import {
   readBrokerTotals,
+  readDayTotalsByBroker,
+  readDayTotalsByCode,
   writeBuiltDay,
   type DayBuild,
 } from "@/server/broker-totals/db"
 
+import { FULL_DAY_CODES } from "../market-live/full-day"
 import { memoryBrokerTotalsDb } from "./memory-broker-totals-db.ts"
 
 // D1's largest statement, its SQL and bound values together.
@@ -220,5 +223,55 @@ describe("the range read", () => {
           ],
         })
       })
+  )
+})
+
+// Bounded memory on a Worker: a whole day's read holds one row a code (or a
+// broker) and investor type, never one a stored totals row, so a full day's
+// codes are its largest size.
+describe("the whole-day reads", () => {
+  it.effect(
+    "sum a full day's codes by code and by broker, a row each per investor type",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        yield* writeBuiltDay(MON, many(FULL_DAY_CODES), 1, BUILT_AT).pipe(
+          Effect.provide(db.layer)
+        )
+        const byCode = yield* readDayTotalsByCode(MON).pipe(
+          Effect.provide(db.layer)
+        )
+        assert.lengthOf(byCode ?? [], FULL_DAY_CODES * 2)
+        // Each of C899's 30 brokers bought 900 lots at Rp800,000 a lot.
+        assert.deepStrictEqual(
+          byCode?.find(
+            ({ code, investorType }) => code === "C899" && investorType === "F"
+          ),
+          {
+            code: StockCode.make("C899"),
+            investorType: "F",
+            buyValue: 30 * 900 * 800_000,
+            sellValue: 0,
+          }
+        )
+        const byBroker = yield* readDayTotalsByBroker(MON).pipe(
+          Effect.provide(db.layer)
+        )
+        assert.lengthOf(byBroker ?? [], BROKERS.length * 2)
+        // Broker AA bought 1 + 2 + … + 900 lots, one code each.
+        assert.deepStrictEqual(
+          byBroker?.find(
+            ({ broker, investorType }) =>
+              broker === "AA" && investorType === "D"
+          ),
+          {
+            broker: BrokerCode.make("AA"),
+            investorType: "D",
+            buyValue: ((900 * 901) / 2) * 800_000,
+            sellValue: 0,
+          }
+        )
+      }),
+    { timeout: 30_000 }
   )
 })
