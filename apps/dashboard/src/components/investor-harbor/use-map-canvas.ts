@@ -20,10 +20,10 @@ import type { Place } from "./map-paint"
 import type { Scene } from "./map-scene"
 import { PointingContext } from "./pointing"
 
-// The px of the map's top that the view's buttons
-// (investor-harbor-graph.tsx) lie over: a fit shows the map below it, and the notes
-// over the map start there.
-export const OVER_TOP = 60
+// What a fit and a reveal keep clear of the map: its top's px, which a
+// search's note or the filters' lies over (investor-harbor-graph.tsx). The chip
+// bar is above the map, over none of it.
+const OVER = { top: 60, corner: { width: 0, height: 0 } }
 
 export function useMapCanvas({
   map,
@@ -32,7 +32,6 @@ export function useMapCanvas({
   extentOver,
   hidden,
   size,
-  legend,
   scene,
   searched,
   onSelect,
@@ -46,11 +45,9 @@ export function useMapCanvas({
   readonly extentOver: (
     moved: ReadonlyMap<string, Place>
   ) => CanvasRect | undefined
-  // What the legend's filters hide: another set, whatever is in it, refits.
+  // What the chip bar's filters hide: another set, whatever is in it, refits.
   readonly hidden: ReadonlySet<Filter>
   readonly size: Size | undefined
-  // The room the legend takes in the bottom left corner.
-  readonly legend: Size
   readonly scene: Scene | undefined
   readonly searched: string | undefined
   // The node selected, ringed.
@@ -66,7 +63,7 @@ export function useMapCanvas({
     extentOver,
     dragOn: [layout, map],
     size,
-    over: { top: OVER_TOP, corner: legend },
+    over: OVER,
     scene,
     fitOn: [layout, hidden],
     tooltip,

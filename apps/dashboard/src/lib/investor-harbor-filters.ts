@@ -1,5 +1,5 @@
 // Investor Harbor's filters (spec apinrdw/kumora#790, "Legend"): what each of
-// the legend's entries hides, and what the map shows with some hidden.
+// the chip bar's chips hides, and what the map shows with some hidden.
 import { Effect } from "effect"
 
 import {
@@ -24,6 +24,8 @@ export type Filter =
 export interface LegendEntry {
   readonly key: Filter
   readonly label: string
+  // The Off list's alone: how many holdings it hides, what showing it adds.
+  readonly count?: number
 }
 
 // In the legend's order.
@@ -212,12 +214,15 @@ export const drawnGraph = Effect.fnUntraced(function* (
   return { ...shown, dormant: dormant as ReadonlySet<string> }
 })
 
-// The entries with something on the map that they hide, shown or not.
+// The entries with something on the map that they hide, shown or not, the
+// Off list's with how many it hides.
 export const legendOf = Effect.fnUntraced(function* (graph: MapGraph) {
   const drawn = new Set((yield* Effect.forEach(graph.nodes, filtersOf)).flat())
   if (yield* ownersHideable(graph)) drawn.add("owner")
-  return FILTERS.filter((key) => drawn.has(key)).map((key): LegendEntry => ({
-    key,
-    label: FILTER_LABEL[key],
-  }))
+  const offList = graph.nodes.filter((node) => node.offList).length
+  return FILTERS.filter((key) => drawn.has(key)).map((key): LegendEntry =>
+    key === "off list"
+      ? { key, label: FILTER_LABEL[key], count: offList }
+      : { key, label: FILTER_LABEL[key] }
+  )
 })
