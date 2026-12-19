@@ -581,6 +581,53 @@ export const markAttachmentStored = Effect.fnUntraced(function* (
   ])
 })
 
+// A stored attachment indexed at an object that is no blob: a whole copy
+// stored before pointers, or a pointer the attachment migration run wrote
+// and couldn't index. The index disclosure_attachment_unmoved has the same
+// terms (archive-migrations/0013_disclosure_attachment_unmoved.sql).
+// Decision: a disclosure attachment points to its file, stored once by SHA-256
+// (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
+const UNMOVED = "stored_at IS NOT NULL AND object_key NOT LIKE 'blobs/%'"
+
+// A stored attachment the attachment migration run moves, at `objectKey`.
+const UnmovedAttachment = Schema.Struct({
+  disclosure: DisclosureKey,
+  path: Schema.String,
+  objectKey: Schema.String,
+})
+export type UnmovedAttachment = typeof UnmovedAttachment.Type
+
+// Up to `limit` unmoved attachments after `after`, in key order: a page of
+// disclosure_attachment_unmoved.
+export const unmovedAttachments = Effect.fnUntraced(function* (
+  after: Pick<UnmovedAttachment, "disclosure" | "path"> | undefined,
+  limit: number
+) {
+  return yield* queryRows(UnmovedAttachment, {
+    sql:
+      "SELECT disclosure_key AS disclosure, path, object_key AS objectKey " +
+      `FROM disclosure_attachment WHERE ${UNMOVED} ` +
+      "AND (disclosure_key, path) > (?, ?) " +
+      "ORDER BY disclosure_key, path LIMIT ?",
+    params: [after?.disclosure ?? "", after?.path ?? "", limit],
+  })
+})
+
+// Records a stored attachment's file as moved to `file`, its blob.
+export const markAttachmentMoved = Effect.fnUntraced(function* (
+  attachment: WaitingAttachment,
+  { objectKey, bytes }: AttachmentFile
+) {
+  yield* (yield* ArchiveDb).batch([
+    {
+      sql:
+        "UPDATE disclosure_attachment SET object_key = ?, bytes = ? " +
+        "WHERE disclosure_key = ? AND path = ? AND stored_at IS NOT NULL",
+      params: [objectKey, bytes, attachment.disclosure, attachment.path],
+    },
+  ])
+})
+
 // The most unavailable attachments the admin page lists, newest first; it
 // counts them all.
 export const MAX_UNAVAILABLE_SHOWN = 100

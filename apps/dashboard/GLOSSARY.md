@@ -540,6 +540,10 @@ _Avoid_: Announcement archive, IDX archive
 One pass that compares IDX's Keterbukaan Informasi list with the disclosure archive and stores any disclosure, version or attachment the archive lacks, newest first: the recent days first, then the older days not yet complete, those already begun before any other, back toward IDX's first disclosure day. The schedule starts one every 15 minutes, and an admin can start one when none is in progress. It ends **complete**, **partial** or **failed** (IDX's list of a recent day could not be read; an older day's is left for the next run, and the run ends partial).
 _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
 
+**Attachment migration run**:
+One pass that moves the attachments the disclosure archive stored before each distinct file was kept once: each one's file is stored once, then the copy at its path gives way to a pointer to that file. It takes them in a fixed order, a bounded number a run, and leaves the rest for the next run. Only an admin starts one, when none is in progress; the schedule never does. It ends **complete** (none is left), **partial** (more wait, one couldn't be moved, or a step failed) or **failed**.
+_Avoid_: Dedup run, blob migration, backfill (which is the disclosure days')
+
 **Disclosure day**:
 The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
 _Avoid_: Complete, which is a day's broker codes; covered day
@@ -569,7 +573,7 @@ What the disclosure archive as a whole asks of an admin. **Nothing archived**: i
 _Avoid_: Archive status, which is the shareholding archive's; health
 
 **Run log**:
-The disclosure runs and the register-report parse runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored or parsed nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
+The disclosure runs, the register-report parse runs and the attachment migration runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored, parsed or moved nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
 _Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
 
 ### Profile snapshots

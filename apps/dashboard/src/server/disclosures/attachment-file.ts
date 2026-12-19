@@ -97,3 +97,24 @@ export const storeFile = Effect.fnUntraced(function* <E>(
     })
   return held
 })
+
+// Moves the stored attachment at `key` onto its blob, the attachment
+// migration run's one change to what is stored, in this order: the blob,
+// then a pointer in place of the whole copy (a plain put, as it replaces
+// the copy), so whenever it is cut off the attachment's file is still
+// there, at its copy or its blob. One already a pointer is left as it is.
+// Answers the file it now holds; undefined when `key` holds no object.
+export const moveToBlob = Effect.fnUntraced(function* (key: string) {
+  const held = yield* objectAt(key)
+  if (held === undefined) return undefined
+  if (held.pointer) return held.file
+  const bucket = yield* ArchiveBucket
+  const copy = yield* bucket.getStream(key)
+  if (copy === undefined) return undefined
+  const blob = yield* storeBlob(copy.body, copy.contentType)
+  yield* bucket.put(key, new Uint8Array(0), {
+    contentType: copy.contentType,
+    customMetadata: pointerTo(blob),
+  })
+  return { objectKey: blob.key, bytes: blob.bytes }
+})

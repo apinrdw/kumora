@@ -24,6 +24,7 @@ import {
   storeAttachment,
 } from "@/server/disclosures/store-attachment"
 import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
+import { AttachmentMigrationWorkflow } from "@/server/attachment-migration/runs"
 
 import { fakeWorkflow } from "../archive/fake-workflow.ts"
 import { localSteps } from "../archive/local-steps.ts"
@@ -139,6 +140,10 @@ const archive = () => {
       workflow.layer,
       Layer.effect(
         RegisterReportParseWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(fakeWorkflow().layer)),
+      Layer.effect(
+        AttachmentMigrationWorkflow,
         Effect.service(ArchiveWorkflow)
       ).pipe(Layer.provide(fakeWorkflow().layer)),
       idx.layer
