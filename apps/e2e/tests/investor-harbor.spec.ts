@@ -2361,6 +2361,16 @@ test.describe.serial("Investor Harbor", () => {
             })
         )
         await check(`${width} details`)
+        // A long-named holder's details, its Center on action whole.
+        await page.goto(`${INVESTOR_HARBOR}?stock=BSDE`)
+        await until(
+          () => rowOf(page, BPJS).tap(),
+          () => expect(details(page)).toHaveText(BPJS, { timeout: 1000 })
+        )
+        const center = page.getByRole("button", { name: `Center on ${BPJS}` })
+        for (const control of await past(center))
+          found.push(`${width} BPJS details: past the screen: ${control}`)
+        await check(`${width} BPJS details`)
         for (const query of [
           `holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`,
           "custodian=YP",
