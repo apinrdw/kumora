@@ -50,6 +50,7 @@ export const NAV: ReadonlyArray<NavGroup> = [
         icon: IconChartBar,
         link: { to: "/market-summary" },
         feature: "market-summary",
+        mobile: true,
       },
       {
         label: "Investor Tides",
