@@ -1,6 +1,7 @@
 import { StockCode } from "@workspace/relay"
 import { expect, test } from "vitest"
 
+import { Month } from "@/domain/holdings"
 import { MajorHolders } from "@/components/stocks/major-holders"
 import type {
   Above1Holder,
@@ -56,7 +57,7 @@ test("the Major holders table server-renders as many rows as fit 6,000 month cel
     <MajorHolders
       code={StockCode.make("AADI")}
       months={months}
-      holdingsMonth="2028-04"
+      holdingsMonth={Month.make("2028-04")}
       onMonth={() => {}}
     />
   ))

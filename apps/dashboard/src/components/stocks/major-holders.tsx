@@ -33,12 +33,13 @@ import {
   percentOf,
 } from "@/components/stocks/holder-cells"
 import { NoMonth, PanelHead } from "@/components/stocks/panel-head"
+import type { Month } from "@/domain/holdings"
 import { everyMonth } from "@/lib/every-month"
 import { count, lotsOfShares } from "@/lib/format"
 import { atOrBefore } from "@/lib/holdings-month"
 import {
   type HolderLine,
-  majorHolders,
+  majorHoldersOn,
   type MonthHolders,
   monthReports,
 } from "@/lib/major-holders"
@@ -48,9 +49,9 @@ import type { MajorHoldersMonth } from "@/server/holdings/stock-page"
 export type MajorHoldersProps = {
   code: StockCode
   months: ReadonlyArray<MajorHoldersMonth>
-  holdingsMonth: string
-  // A month column's header picked, `YYYY-MM`.
-  onMonth: (month: string) => void
+  holdingsMonth: Month
+  // A month column's header picked.
+  onMonth: (month: Month) => void
 }
 
 const NOTES = (
@@ -82,7 +83,7 @@ export function MajorHolders({
   const holders =
     report === undefined
       ? undefined
-      : Effect.runSync(majorHolders(months, report.dataDate.slice(0, 7)))
+      : Effect.runSync(majorHoldersOn(months, report.dataDate))
   return (
     <section
       aria-labelledby="major-holders"
@@ -184,7 +185,7 @@ function HoldersTable({
 }: {
   months: ReadonlyArray<MajorHoldersMonth>
   holders: MonthHolders
-  onMonth: (month: string) => void
+  onMonth: (month: Month) => void
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const toggle = (key: string) =>

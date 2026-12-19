@@ -8,12 +8,14 @@ import {
   bandX,
   barY,
   defineChart,
+  rect,
   stack,
   text,
   whenFocused,
   type ChartInteractionController,
   type ChartPoint,
 } from "@tanstack/charts"
+import { decorative } from "@tanstack/charts/mark/decorative"
 import { Chart } from "@tanstack/charts/react/tooltip"
 import { scaleBand } from "@tanstack/charts/scales/band"
 import { scaleLinear } from "@tanstack/charts/scales/linear"
@@ -26,7 +28,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Moved } from "@/components/k/delta"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
 import { Picks } from "@/components/stocks/choice"
-import { PanelHead } from "@/components/stocks/panel-head"
+import { NoMonth, PanelHead } from "@/components/stocks/panel-head"
+import type { Month } from "@/domain/holdings"
 import {
   type ChartSeries,
   type HoldingChart,
@@ -77,10 +80,10 @@ const ofWhat = (origin: OriginShown) =>
 
 export type HoldingCompositionProps = {
   series: ReadonlyArray<SeriesMonth>
-  holdingsMonth: string
+  holdingsMonth: Month
   origin: OriginShown
   view: ChartView
-  onMonth: (month: string) => void
+  onMonth: (month: Month) => void
   onView: (view: ChartView) => void
 }
 
@@ -105,12 +108,9 @@ export function HoldingComposition({
   onMonth,
   onView,
 }: HoldingCompositionProps) {
+  const held = series.filter(({ holdings }) => holdings !== undefined)
   const selected = Effect.runSync(
-    atOrBefore(
-      series.filter(({ holdings }) => holdings !== undefined),
-      ({ month }) => month,
-      holdingsMonth
-    )
+    atOrBefore(held, ({ month }) => month, holdingsMonth)
   )
   // Hidden series last one origin view. Every origin change shows
   // every series again, reset during render rather than keying the chart by
@@ -148,7 +148,15 @@ export function HoldingComposition({
         }
         notes={NOTES}
       />
-      <OriginSummary shown={selected} />
+      {selected === undefined && held.length > 0 ? (
+        <NoMonth
+          report="KSEI's Securities holdings report"
+          holdingsMonth={holdingsMonth}
+          first={held[0]?.month}
+        />
+      ) : (
+        <OriginSummary shown={selected} />
+      )}
       <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_200px]">
         {view === "bars" ? (
           <Bars
@@ -225,7 +233,7 @@ function Swatch({ color }: { color: string }) {
 }
 
 // A month's column for the chart's hover and keyboard stops.
-type MonthStop = { readonly month: string }
+type MonthStop = { readonly month: Month }
 type BarsPoint = ChartPoint<HoldingRow | MonthStop, string, number>
 
 /** 0.025 → `2.5%` */
@@ -236,9 +244,9 @@ const percentTick = (share: number) =>
 // with how they moved from the month before, or nothing for a month KSEI
 // has no data for.
 type MonthView =
-  | { readonly month: string; readonly rows: undefined }
+  | { readonly month: Month; readonly rows: undefined }
   | {
-      readonly month: string
+      readonly month: Month
       readonly rows: ReadonlyArray<HoldingRow>
       readonly change: MonthChange
     }
@@ -246,7 +254,7 @@ type MonthView =
 const monthView = Effect.fnUntraced(function* (
   chart: HoldingChart,
   rows: ReadonlyArray<HoldingRow>,
-  month: string
+  month: Month
 ): Effect.fn.Return<MonthView> {
   if (
     chart.columns.find((column) => column.month === month)?.shares === undefined
@@ -268,7 +276,9 @@ const monthView = Effect.fnUntraced(function* (
 const monthViews = (chart: HoldingChart, rows: ReadonlyArray<HoldingRow>) =>
   Effect.map(
     Effect.forEach(chart.columns, ({ month }) => monthView(chart, rows, month)),
-    (views) => new Map(views.map((view) => [view.month, view]))
+    // Keyed by string: the chart hands back a point's month untyped.
+    (views) =>
+      new Map<string, MonthView>(views.map((view) => [view.month, view]))
   )
 
 type Direction = "up" | "down"
@@ -404,9 +414,9 @@ function Bars({
   chart: HoldingChart
   shown: Shown
   origin: OriginShown
-  // The shown month's `YYYY-MM`, its column marked.
-  selected: string | undefined
-  onMonth: (month: string) => void
+  // The shown month, its column outlined.
+  selected: Month | undefined
+  onMonth: (month: Month) => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   // Opens at the newest month. The page keys the chart by stock, so another
@@ -475,16 +485,22 @@ function Bars({
         // An invisible band per month, so a month with no bars is a hover
         // and keyboard stop too.
         bandX(stops, { x: "month", fillOpacity: 0 }),
-        // The shown month's column.
-        bandX(
-          stops.filter(({ month }) => month === selected),
-          {
-            x: "month",
-            fill: "var(--accent-primary)",
-            fillOpacity: 0.16,
-            inset: -3,
-            radius: 2,
-          }
+        // The shown month's column, outlined as Major holders' is: teal
+        // never colors data (DESIGN.md).
+        decorative(
+          rect(
+            stops.filter(({ month }) => month === selected),
+            {
+              x: "month",
+              y1: () => 0,
+              y2: () => chart.axisMax,
+              fillOpacity: 0,
+              stroke: "var(--text-primary)",
+              strokeWidth: 1.5,
+              inset: -3,
+              radius: 2,
+            }
+          )
         ),
         whenFocused(
           bandX(stops, {
@@ -655,7 +671,8 @@ function Bars({
             scenePoints.current = context.scene.points
           }}
           onSelect={(point) => {
-            if (point !== null) onMonth(String(point.xValue))
+            const picked = stops.find(({ month }) => month === point?.xValue)
+            if (picked !== undefined) onMonth(picked.month)
           }}
           onFocusGroupChange={(group) => {
             setShowing(group.length > 0)

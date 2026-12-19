@@ -16,6 +16,7 @@ import {
 import { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
+import { Month } from "@/domain/holdings"
 import { DailyHolders } from "@/components/stocks/daily-holders"
 import { MajorHolders } from "@/components/stocks/major-holders"
 import { HoldingsDb } from "@/server/holdings/db"
@@ -81,7 +82,7 @@ Effect.runFork(
         <MajorHolders
           code={CODE}
           months={page.majorHolders}
-          holdingsMonth="9999-12"
+          holdingsMonth={Month.make("9999-12")}
           onMonth={() => {}}
         />
       </>

@@ -9,7 +9,8 @@ import { useState } from "react"
 import { KChip } from "@/components/k/chip"
 import { Moved } from "@/components/k/delta"
 import { kCard } from "@/components/k/styles"
-import { NoMonth, PanelHead } from "@/components/stocks/panel-head"
+import { NoMonth, NoSplit, PanelHead } from "@/components/stocks/panel-head"
+import type { Month } from "@/domain/holdings"
 import { compact } from "@/lib/format"
 import {
   type Composition,
@@ -27,7 +28,7 @@ type Composed = NonNullable<StockPage["composition"]>
 export type ShareholdersCompositionProps = {
   page: StockPage
   origin: OriginShown
-  holdingsMonth: string
+  holdingsMonth: Month
 }
 
 const NOTES = (
@@ -104,10 +105,10 @@ function CompositionBody({
   return (
     <>
       {shown !== origin && (
-        <p data-origin-note className="text-[12px] text-muted-foreground">
-          {Effect.runSync(monthLabel(month.dataDate))} has no local/foreign
-          split, so all scripless shares are shown.
-        </p>
+        <NoSplit
+          month={Effect.runSync(monthLabel(month.dataDate))}
+          shown="all scripless shares"
+        />
       )}
       <Totals month={month} shown={rows} origin={shown} />
       <ul aria-label="Holders" className="flex flex-col">

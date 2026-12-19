@@ -10,11 +10,14 @@ import {
   Controller,
   KSEI_TYPES,
   KseiType,
+  Month,
   monthAfter,
   monthOf,
   Origin,
   SplitOrigin,
 } from "@/domain/holdings"
+
+import { atOrBefore, holdingsMonth, holdingsMonths } from "@/lib/holdings-month"
 
 import { HoldingsDb } from "./db.ts"
 import { pageReadFrom } from "./holders-window.ts"
@@ -63,8 +66,7 @@ export type TypeHoldings = typeof TypeHoldings.Type
 // A month of the KSEI series. `holdings` is undefined for a month whose
 // report has no row for the stock, or that no parsed report covers: a gap.
 const SeriesMonth = Schema.Struct({
-  // `YYYY-MM`.
-  month: Schema.String,
+  month: Month,
   holdings: Schema.UndefinedOr(
     Schema.Struct({
       periodEnd: Schema.String,
@@ -228,15 +230,20 @@ const HoldingRow = Schema.Struct({
 type HoldingRow = typeof HoldingRow.Type
 
 // The newest month holding the stock at or before the requested `YYYY-MM`,
-// none when it holds none that early; the newest without one. ?1 is the
-// code, ?2 the requested month or null.
+// else its first, which a request before every monthly report's months
+// resolves to when the classification report opens them; the newest without
+// one. ?1 is the code, ?2 the requested month or null.
 // Decision: the Holdings tab's monthly panels share one month and one origin
 // (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
 const SELECTED = `
-  SELECT MAX(m.data_date) FROM classification_month m
-    JOIN classification_stock_month s
-      ON s.data_date = m.data_date AND s.stock_code = ?1
-    WHERE ?2 IS NULL OR substr(m.data_date, 1, 7) <= ?2`
+  SELECT COALESCE(
+    (SELECT MAX(m.data_date) FROM classification_month m
+      JOIN classification_stock_month s
+        ON s.data_date = m.data_date AND s.stock_code = ?1
+      WHERE ?2 IS NULL OR substr(m.data_date, 1, 7) <= ?2),
+    (SELECT MIN(s.data_date) FROM classification_stock_month s
+      WHERE s.stock_code = ?1)
+  )`
 
 // The selected month's and the month before it's holdings of the stock.
 const HOLDINGS = `
@@ -551,7 +558,7 @@ const kseiSeries = Effect.fnUntraced(function* (
   holdingRows: ReadonlyArray<typeof SeriesHoldingRow.Type>
 ) {
   const byMonth = new Map<
-    string,
+    Month,
     {
       periodEnd: string
       local: Record<KseiType, number>
@@ -559,7 +566,7 @@ const kseiSeries = Effect.fnUntraced(function* (
     }
   >()
   for (const { period_end } of monthRows)
-    byMonth.set(period_end.slice(0, 7), {
+    byMonth.set(yield* monthOf(period_end), {
       periodEnd: period_end,
       local: yield* noneOfEachType(0),
       foreign: yield* noneOfEachType(0),
@@ -568,7 +575,7 @@ const kseiSeries = Effect.fnUntraced(function* (
   // Decision: a month's KSEI report is its latest non-empty one
   // (apps/dashboard/docs/adr/0164-a-months-ksei-report-is-its-latest-non-empty-one.md)
   for (const { period_end, origin, investor_type, shares } of holdingRows) {
-    const held = byMonth.get(period_end.slice(0, 7))
+    const held = byMonth.get(yield* monthOf(period_end))
     if (held?.periodEnd === period_end) held[origin][investor_type] = shares
   }
   const [first, last] = [monthRows.at(0), monthRows.at(-1)]
@@ -630,14 +637,14 @@ const compositionMonth = Effect.fnUntraced(function* (
   })
 })
 
-// Everything the stock page shows for a code. `month` is the Holdings
-// month, `YYYY-MM`: the composition is of the stock's newest month at or
-// before it, or none.
+// Everything the stock page shows for a code. `month` is the URL's: the
+// composition is of the stock's newest classification month at or before
+// the Holdings month it names (lib/holdings-month.ts), or none.
 // One batch, so each month reads whole while a parse run replaces
 // it (apinrdw/kumora#355, #402).
 export const stockPage = Effect.fnUntraced(function* (
   code: StockCode,
-  month: string | undefined
+  month: Month | undefined
 ) {
   const [
     monthRows = [],
@@ -679,46 +686,15 @@ export const stockPage = Effect.fnUntraced(function* (
     (row): row is typeof row & { readonly total_scripless: number } =>
       row.total_scripless !== null
   )
-  const selected =
-    month === undefined
-      ? held.at(-1)
-      : held.filter(({ data_date }) => data_date.slice(0, 7) <= month).at(-1)
-  const before = months
-    .filter(
-      ({ data_date }) =>
-        selected !== undefined && data_date < selected.data_date
-    )
-    .at(-1)
-  const read = (row: (typeof held)[number]) =>
-    compositionMonth(
-      row.data_date,
-      row.split,
-      row.total_scripless,
-      row.listed_shares ?? undefined,
-      holdings.filter(({ data_date }) => data_date === row.data_date)
-    )
-  const previous = held.find(({ data_date }) => data_date === before?.data_date)
   const series = yield* kseiSeries(
     Schema.decodeUnknownSync(Schema.Array(SeriesMonthRow))(seriesMonthRows),
     Schema.decodeUnknownSync(Schema.Array(SeriesHoldingRow))(seriesHoldingRows)
   )
-  return StockPage.make({
-    code,
-    issuerName: held.at(-1)?.issuer_name ?? above5Holders.at(-1)?.issuer_name,
-    // The series is empty only when no KSEI report has the stock.
-    inKsei: series.length > 0,
+  const reports = {
     months: months.map(({ data_date, total_scripless }) => ({
       dataDate: data_date,
       held: total_scripless !== null,
     })),
-    composition:
-      selected === undefined
-        ? undefined
-        : {
-            month: yield* read(selected),
-            previous:
-              previous === undefined ? undefined : yield* read(previous),
-          },
     series,
     holderSize: yield* holderSize(
       Schema.decodeUnknownSync(Schema.Array(HolderSizeMonthRow))(
@@ -735,6 +711,41 @@ export const stockPage = Effect.fnUntraced(function* (
         Schema.decodeUnknownSync(Above1HoldingRow)
       )
     ),
+  }
+  const selected = yield* atOrBefore(
+    held,
+    ({ data_date }) => data_date,
+    yield* holdingsMonth(yield* holdingsMonths(reports), month)
+  )
+  const before = months
+    .filter(
+      ({ data_date }) =>
+        selected !== undefined && data_date < selected.data_date
+    )
+    .at(-1)
+  const read = (row: (typeof held)[number]) =>
+    compositionMonth(
+      row.data_date,
+      row.split,
+      row.total_scripless,
+      row.listed_shares ?? undefined,
+      holdings.filter(({ data_date }) => data_date === row.data_date)
+    )
+  const previous = held.find(({ data_date }) => data_date === before?.data_date)
+  return StockPage.make({
+    code,
+    issuerName: held.at(-1)?.issuer_name ?? above5Holders.at(-1)?.issuer_name,
+    // The series is empty only when no KSEI report has the stock.
+    inKsei: series.length > 0,
+    ...reports,
+    composition:
+      selected === undefined
+        ? undefined
+        : {
+            month: yield* read(selected),
+            previous:
+              previous === undefined ? undefined : yield* read(previous),
+          },
     dailyHolders: yield* above5Days(
       Schema.decodeUnknownSync(Schema.Array(Above5DayRow))(above5DayRows),
       above5Holders,

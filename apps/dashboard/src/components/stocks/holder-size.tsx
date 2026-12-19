@@ -13,8 +13,8 @@ import { Delta } from "@/components/k/delta"
 import { kCard, kFocus } from "@/components/k/styles"
 import { KTooltip } from "@/components/k/tooltip"
 import { Choice, Picks } from "@/components/stocks/choice"
-import { NoMonth, PanelHead } from "@/components/stocks/panel-head"
-import type { KseiType } from "@/domain/holdings"
+import { NoMonth, NoSplit, PanelHead } from "@/components/stocks/panel-head"
+import type { KseiType, Month } from "@/domain/holdings"
 import { compact } from "@/lib/format"
 import { atOrBefore } from "@/lib/holdings-month"
 import {
@@ -62,7 +62,7 @@ type HeldMonth = HolderSizeMonth & { readonly holding: Holding }
 export type HolderSizeProps = {
   code: StockCode
   months: ReadonlyArray<HolderSizeMonth>
-  holdingsMonth: string
+  holdingsMonth: Month
   origin: OriginShown
   denominator: SizeBase
   view: ChartView
@@ -130,7 +130,12 @@ export function HolderSize({
           first={held[0]?.dataDate}
         />
       ) : (
-        <Month code={code} months={months} selected={selected} {...shown} />
+        <SelectedMonth
+          code={code}
+          months={months}
+          selected={selected}
+          {...shown}
+        />
       )}
     </section>
   )
@@ -139,7 +144,7 @@ export function HolderSize({
 type Shown = Pick<HolderSizeProps, "origin" | "denominator" | "onDenominator">
 
 // The Bars view of the selected month.
-function Month({
+function SelectedMonth({
   code,
   months,
   selected,
@@ -161,7 +166,7 @@ function Month({
       <Controls
         figures={figures}
         asked={origin}
-        when={Effect.runSync(monthLabel(selected.dataDate))}
+        month={Effect.runSync(monthLabel(selected.dataDate))}
         onDenominator={onDenominator}
       />
       <Bars figures={figures} />
@@ -186,7 +191,7 @@ function Months({
       <Controls
         figures={table}
         asked={origin}
-        when="No month"
+        month={undefined}
         onDenominator={onDenominator}
       />
       <Columns table={table} />
@@ -200,22 +205,23 @@ function Months({
 function Controls({
   figures,
   asked,
-  when,
+  month,
   onDenominator,
 }: {
   figures: Pick<Figures, "origin" | "denominator">
   asked: OriginShown
-  // What has no split: the month, or for the Table view no month.
-  when: string
+  // The month shown, or none for the Table view's every month.
+  month: string | undefined
   onDenominator: (denominator: SizeBase) => void
 }) {
   return (
     <div className="flex flex-col gap-2">
       {figures.origin !== asked && (
-        <p data-origin-note className="text-[12px] text-muted-foreground">
-          {when} has no local/foreign split in IDX's investor-type report, so
-          all holdings are shown.
-        </p>
+        <NoSplit
+          month={month}
+          report="IDX's investor-type report"
+          shown="all holdings"
+        />
       )}
       <div
         role="group"

@@ -85,6 +85,7 @@ Sites:
 - `apps/dashboard/src/components/investor-harbor/undrawn-rows.tsx`
 - `apps/dashboard/src/components/investor-tides/investor-tides.tsx`
 - `apps/dashboard/src/components/stocks/daily-holders.tsx`
+- `apps/dashboard/src/components/stocks/every-month.tsx`
 - `apps/dashboard/src/components/stocks/major-holders.tsx`
 - `apps/dashboard/src/server/holdings/investor-harbor.ts`
 - `apps/dashboard/src/server/holdings/investor-harbor-closes.ts`

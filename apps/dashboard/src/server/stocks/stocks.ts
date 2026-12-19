@@ -11,7 +11,11 @@ import { Auth } from "@/server/auth/auth"
 import { decide } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
-import type { InvestorHarborQuery, MovesSelection } from "@/domain/holdings"
+import type {
+  InvestorHarborQuery,
+  Month,
+  MovesSelection,
+} from "@/domain/holdings"
 import { brokerInventory } from "@/server/broker-totals/inventory"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
@@ -35,11 +39,11 @@ const stockCode = Effect.fnUntraced(function* (code: string) {
   return stock.value
 })
 
-// `month` is the URL's, `YYYY-MM`.
+// `month` is the URL's.
 export const stockPageView = Effect.fn("stockPageView")(function* (
   headers: Headers,
   code: string,
-  month: string | undefined
+  month: Month | undefined
 ) {
   // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
   // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 
+import { Month } from "@/domain/holdings"
 import {
   type HoldingChart,
   holdingChart,
@@ -12,9 +13,9 @@ import type { SeriesMonth } from "@/server/holdings/stock-page"
 
 // BBCA's September and October rows in KSEI's report, with June as a gap.
 const BBCA: ReadonlyArray<SeriesMonth> = [
-  { month: "2026-08", holdings: undefined },
+  { month: Month.make("2026-08"), holdings: undefined },
   {
-    month: "2026-09",
+    month: Month.make("2026-09"),
     holdings: {
       periodEnd: "2026-09-30",
       local: {
@@ -42,7 +43,7 @@ const BBCA: ReadonlyArray<SeriesMonth> = [
     },
   },
   {
-    month: "2026-10",
+    month: Month.make("2026-10"),
     holdings: {
       periodEnd: "2026-10-30",
       local: {
@@ -187,7 +188,10 @@ describe("a month's change against the month before it", () => {
   it.effect("gives each shown series' previous share", () =>
     Effect.gen(function* () {
       const chart = yield* holdingChart(BBCA, "local", new Set())
-      const change = yield* monthChange(chart, "2026-10", ["IS", "IB"])
+      const change = yield* monthChange(chart, Month.make("2026-10"), [
+        "IS",
+        "IB",
+      ])
       // September's local IS: 2,443,936,090 of 16,318,669,340; IB:
       // 437,363,600.
       expect(change._tag).toBe("From")
@@ -202,13 +206,16 @@ describe("a month's change against the month before it", () => {
     Effect.gen(function* () {
       // July holds September's shares, before August's gap.
       const chart = yield* holdingChart(
-        [{ month: "2026-07", holdings: BBCA[1]?.holdings }, ...BBCA],
+        [
+          { month: Month.make("2026-07"), holdings: BBCA[1]?.holdings },
+          ...BBCA,
+        ],
         "local",
         new Set()
       )
-      expect(yield* monthChange(chart, "2026-09", ["IS"])).toEqual({
+      expect(yield* monthChange(chart, Month.make("2026-09"), ["IS"])).toEqual({
         _tag: "NoData",
-        month: "2026-08",
+        month: Month.make("2026-08"),
       })
     })
   )
@@ -217,7 +224,7 @@ describe("a month's change against the month before it", () => {
     Effect.gen(function* () {
       const chart = yield* holdingChart(BBCA, "local", new Set())
       // August, a gap, is the series' only month before September.
-      expect(yield* monthChange(chart, "2026-09", ["IS"])).toEqual({
+      expect(yield* monthChange(chart, Month.make("2026-09"), ["IS"])).toEqual({
         _tag: "First",
       })
     })
@@ -233,7 +240,7 @@ describe("a month's change against the month before it", () => {
         [
           ...BBCA,
           {
-            month: "2026-11",
+            month: Month.make("2026-11"),
             holdings: {
               ...held,
               local: { ...held.local, ID: held.local.ID + 1 },
@@ -243,7 +250,10 @@ describe("a month's change against the month before it", () => {
         "local",
         new Set()
       )
-      const change = yield* monthChange(chart, "2026-11", ["ID", "IS"])
+      const change = yield* monthChange(chart, Month.make("2026-11"), [
+        "ID",
+        "IS",
+      ])
       expect(change).toEqual({ _tag: "From", was: new Map() })
     })
   )

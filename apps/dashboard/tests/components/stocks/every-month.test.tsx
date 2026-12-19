@@ -4,6 +4,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, test } from "vitest"
 
+import { Month } from "@/domain/holdings"
 import { MajorHolders } from "@/components/stocks/major-holders"
 import type {
   Above1Holder,
@@ -86,7 +87,7 @@ const panel = (
   <MajorHolders
     code={StockCode.make("AADI")}
     months={months}
-    holdingsMonth={holdingsMonth}
+    holdingsMonth={Month.make(holdingsMonth)}
     onMonth={onMonth}
   />
 )

@@ -5,30 +5,37 @@
 // (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
 import { Effect } from "effect"
 
+import { type Month, monthOf } from "@/domain/holdings"
 import type { StockPage } from "@/server/holdings/stock-page"
 
-// Every month, `YYYY-MM`, that Shareholders composition's, Holder size's,
-// Holding composition's or Major holders' report has the stock in, oldest
-// first.
-export const holdingsMonths = (page: StockPage) =>
-  Effect.sync((): ReadonlyArray<string> => {
-    const months = new Set<string>()
-    for (const { dataDate, held } of page.months)
-      if (held) months.add(dataDate.slice(0, 7))
-    for (const { dataDate, holding } of page.holderSize)
-      if (holding !== undefined) months.add(dataDate.slice(0, 7))
-    for (const { month, holdings } of page.series)
-      if (holdings !== undefined) months.add(month)
-    for (const { dataDate, holders } of page.majorHolders)
-      if (holders.length > 0) months.add(dataDate.slice(0, 7))
-    return [...months].sort()
-  })
+// The four monthly reports of a stock page.
+type MonthlyReports = Pick<
+  StockPage,
+  "months" | "holderSize" | "series" | "majorHolders"
+>
+
+// Every month that Shareholders composition's, Holder size's, Holding
+// composition's or Major holders' report has the stock in, oldest first.
+export const holdingsMonths = Effect.fnUntraced(function* (
+  page: MonthlyReports
+) {
+  const months = new Set<Month>()
+  for (const { dataDate, held } of page.months)
+    if (held) months.add(yield* monthOf(dataDate))
+  for (const { dataDate, holding } of page.holderSize)
+    if (holding !== undefined) months.add(yield* monthOf(dataDate))
+  for (const { month, holdings } of page.series)
+    if (holdings !== undefined) months.add(month)
+  for (const { dataDate, holders } of page.majorHolders)
+    if (holders.length > 0) months.add(yield* monthOf(dataDate))
+  return [...months].sort()
+})
 
 // The Holdings month a URL's `month` names among `months`: the newest at or
 // before it, the first for one before them all, and the newest without one.
 export const holdingsMonth = (
-  months: ReadonlyArray<string>,
-  requested: string | undefined
+  months: ReadonlyArray<Month>,
+  requested: Month | undefined
 ) =>
   Effect.sync(() =>
     requested === undefined
@@ -36,14 +43,18 @@ export const holdingsMonth = (
       : (months.filter((month) => month <= requested).at(-1) ?? months[0])
   )
 
-// The newest of `items`, oldest first, whose month is at or before `month`.
+// The newest of `items`, oldest first, whose month is at or before `month`;
+// the newest of them all without one. `dateOf` is an item's data date or
+// month.
 export const atOrBefore = <A>(
   items: ReadonlyArray<A>,
-  monthOfItem: (item: A) => string,
-  month: string | undefined
+  dateOf: (item: A) => string,
+  month: Month | undefined
 ) =>
-  Effect.sync(() =>
-    month === undefined
-      ? items.at(-1)
-      : items.filter((item) => monthOfItem(item).slice(0, 7) <= month).at(-1)
-  )
+  Effect.gen(function* () {
+    if (month === undefined) return items.at(-1)
+    let newest: A | undefined
+    for (const item of items)
+      if ((yield* monthOf(dateOf(item))) <= month) newest = item
+    return newest
+  })

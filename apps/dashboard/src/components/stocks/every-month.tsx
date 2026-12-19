@@ -8,6 +8,7 @@ import type { CSSProperties } from "react"
 
 import { kFocus } from "@/components/k/styles"
 import { MOVEMENT } from "@/components/stocks/holder-movement"
+import { type Month, monthOf } from "@/domain/holdings"
 import type { MonthCell } from "@/lib/every-month"
 import { lotsOfShares, plain } from "@/lib/format"
 import { shortMonth } from "@/lib/stock-page-display"
@@ -38,6 +39,8 @@ const SHADE =
 
 // The month cells the table's server render holds: its rows are as many as
 // fit, so a stock of many months renders fewer rows there.
+// Decision: a stock's holders are read from its newest periods that fit a
+// row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 export const CELLS_SHOWN = 6_000
 
 const OUTLINE = "data-selected:shadow-[inset_0_0_0_1.5px_var(--text-primary)]"
@@ -51,7 +54,7 @@ export function MonthHeads({
   months: ReadonlyArray<MajorHoldersMonth>
   // The panel's month's data date.
   selected: string
-  onMonth: (month: string) => void
+  onMonth: (month: Month) => void
 }) {
   return months.map(({ dataDate }) => (
     <th
@@ -64,7 +67,7 @@ export function MonthHeads({
       <button
         type="button"
         aria-pressed={dataDate === selected}
-        onClick={() => onMonth(dataDate.slice(0, 7))}
+        onClick={() => onMonth(Effect.runSync(monthOf(dataDate)))}
         className={cn(
           "hover:bg-elevated w-full rounded-xs px-2 py-1.5 text-right text-[12px] hover:text-foreground",
           dataDate === selected && "text-foreground",

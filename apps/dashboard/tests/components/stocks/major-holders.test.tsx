@@ -4,6 +4,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, test } from "vitest"
 
+import { Month } from "@/domain/holdings"
 import {
   MajorHolders,
   type MajorHoldersProps,
@@ -115,7 +116,7 @@ const render = (props: Partial<MajorHoldersProps>) =>
     <MajorHolders
       code={StockCode.make("AADI")}
       months={MONTHS}
-      holdingsMonth="2026-10"
+      holdingsMonth={Month.make("2026-10")}
       onMonth={() => {}}
       {...props}
     />
@@ -214,7 +215,10 @@ describe("Major holders", () => {
       ]),
       holder("PERMADI", [row("T PERMADI RACHMAT", 270_000_450, 348)]),
     ])
-    await render({ months: [...MONTHS, november], holdingsMonth: "2026-11" })
+    await render({
+      months: [...MONTHS, november],
+      holdingsMonth: Month.make("2026-11"),
+    })
     expect(tableCells()).toEqual([
       [
         "ADARO STRATEGIC INVESTMENTS",
@@ -256,7 +260,7 @@ describe("Major holders", () => {
       "Under 1% 50.22%",
       "Gold = controller or affiliate",
     ])
-    await render({ holdingsMonth: "2026-09" })
+    await render({ holdingsMonth: Month.make("2026-09") })
     expect(segments().map(([, width, tone]) => [width, tone])).toEqual([
       ["41%", "blue"],
       ["3.48%", "blue"],
@@ -323,7 +327,7 @@ describe("Major holders", () => {
       "Affiliate of controller·Individual·Local"
     )
     expect(meta("PT PARAGA ARTAMIDA")).toBe("Corporate·Foreign·SINGAPORE")
-    await render({ holdingsMonth: "2026-09" })
+    await render({ holdingsMonth: Month.make("2026-09") })
     expect(meta("T PERMADI RACHMAT")).toBe("Corporate·Local")
   })
 
@@ -341,7 +345,7 @@ describe("Major holders", () => {
   })
 
   test("shows no chips in the stock's first month", async () => {
-    await render({ holdingsMonth: "2026-09" })
+    await render({ holdingsMonth: Month.make("2026-09") })
     expect(text()).toContain(
       "3 holders hold 46.48% of listed shares · First month reported, nothing to compare"
     )
@@ -361,18 +365,18 @@ describe("Major holders", () => {
       month("2026-11-30", []),
       month("2026-12-30", september?.holders ?? []),
     ]
-    await render({ months, holdingsMonth: "2026-11" })
+    await render({ months, holdingsMonth: Month.make("2026-11") })
     expect(container.querySelector("[data-panel-month]")?.textContent).toBe(
       "Oct 2026"
     )
     expect(text()).toContain("Nov 2026 not in this report")
     expect(text()).toContain("vs Sep 2026: 1 new, 1 up, 0 down, 1 off list")
-    await render({ months, holdingsMonth: "2026-12" })
+    await render({ months, holdingsMonth: Month.make("2026-12") })
     expect(container.querySelector("[data-panel-month]")?.textContent).toBe(
       "Dec 2026"
     )
     expect(text()).not.toContain("not in this report")
-    await render({ months, holdingsMonth: "2026-08" })
+    await render({ months, holdingsMonth: Month.make("2026-08") })
     expect(container.querySelector("[data-no-month]")?.textContent).toBe(
       "IDX's above-1% report has no month at or before Aug 2026. It starts in Sep 2026."
     )

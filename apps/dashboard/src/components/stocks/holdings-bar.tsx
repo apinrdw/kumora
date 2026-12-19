@@ -2,13 +2,12 @@
 // the Holdings month, stepped or picked, and the origin every monthly panel
 // shows.
 import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react"
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
+import { KIconButton } from "@/components/k/button"
 import { KSegmentedControl } from "@/components/k/segmented-control"
 import { KSelect } from "@/components/k/select"
-import { kFocus } from "@/components/k/styles"
-import type { SplitOrigin } from "@/domain/holdings"
+import type { Month, SplitOrigin } from "@/domain/holdings"
 import { monthLabel } from "@/lib/stock-page-display"
 import type { OriginShown } from "@/lib/stock-search"
 
@@ -18,11 +17,6 @@ const ORIGINS: ReadonlyArray<{ value: OriginShown; label: string }> = [
   { value: "foreign", label: "Foreign" },
 ]
 
-const STEP = cn(
-  "text-secondary-text hover:bg-elevated flex size-8 items-center justify-center rounded-sm border border-input disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent",
-  kFocus
-)
-
 export function HoldingsBar({
   months,
   month,
@@ -31,10 +25,10 @@ export function HoldingsBar({
   onOrigin,
 }: {
   // Every month a monthly panel's report has the stock in, oldest first.
-  months: ReadonlyArray<string>
-  month: string
+  months: ReadonlyArray<Month>
+  month: Month
   origin: OriginShown
-  onMonth: (month: string) => void
+  onMonth: (month: Month) => void
   onOrigin: (origin: SplitOrigin | undefined) => void
 }) {
   const index = months.indexOf(month)
@@ -46,24 +40,21 @@ export function HoldingsBar({
     <div
       role="group"
       aria-label="Holdings month and origin"
-      className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border border-border bg-background/95 px-3 py-2 backdrop-blur"
+      className="sticky top-0 z-10 -mx-1 flex flex-wrap items-end gap-x-5 gap-y-2 rounded-md border border-border bg-background/95 px-3 py-2 backdrop-blur"
     >
-      <div className="flex items-center gap-2">
-        <span aria-hidden className="text-xs text-muted-foreground">
-          Holdings month
-        </span>
-        <button
-          type="button"
-          aria-label="Previous month"
+      {/* The select's label sits above it, as DESIGN.md's Select asks,
+          and the steps line up with the select under it. */}
+      <div className="flex items-end gap-2">
+        <KIconButton
+          icon={IconChevronLeft}
+          label="Previous month"
+          variant="secondary"
+          size="sm"
           disabled={index <= 0}
           onClick={() => step(-1)}
-          className={STEP}
-        >
-          <IconChevronLeft aria-hidden stroke={1.75} className="size-4" />
-        </button>
+        />
         <KSelect
           label="Holdings month"
-          hideLabel
           size="xs"
           value={month}
           options={months.map((each) => ({
@@ -73,26 +64,30 @@ export function HoldingsBar({
           onValueChange={onMonth}
           triggerClassName="num w-32 font-semibold"
         />
-        <button
-          type="button"
-          aria-label="Next month"
+        <KIconButton
+          icon={IconChevronRight}
+          label="Next month"
+          variant="secondary"
+          size="sm"
           disabled={index === months.length - 1}
           onClick={() => step(1)}
-          className={STEP}
-        >
-          <IconChevronRight aria-hidden stroke={1.75} className="size-4" />
-        </button>
+        />
       </div>
-      <div className="flex items-center gap-2 text-[13px]">
-        <span aria-hidden className="text-xs text-muted-foreground">
+      <div className="flex flex-col gap-1">
+        <span
+          aria-hidden
+          className="text-secondary-text text-xs leading-[18px] font-[450]"
+        >
           Origin
         </span>
-        <KSegmentedControl
-          label="Origin"
-          options={ORIGINS}
-          value={origin}
-          onPick={(value) => onOrigin(value === "all" ? undefined : value)}
-        />
+        <div className="text-[13px]">
+          <KSegmentedControl
+            label="Origin"
+            options={ORIGINS}
+            value={origin}
+            onPick={(value) => onOrigin(value === "all" ? undefined : value)}
+          />
+        </div>
       </div>
     </div>
   )

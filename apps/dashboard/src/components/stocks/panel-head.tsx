@@ -8,12 +8,12 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@ui-sdk/react/popover"
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { KBadge } from "@/components/k/badge"
-import { kFocus } from "@/components/k/styles"
+import { KIconButton } from "@/components/k/button"
+import { type Month, monthOf } from "@/domain/holdings"
 import { monthLabel } from "@/lib/stock-page-display"
 
 export function PanelHead({
@@ -30,7 +30,7 @@ export function PanelHead({
   // The panel's report month, a data date or `YYYY-MM`; none for a panel
   // with no month at or before the Holdings month, or not by month.
   shown?: string | undefined
-  holdingsMonth?: string | undefined
+  holdingsMonth?: Month | undefined
   links?: ReactNode
   controls?: ReactNode
   notes: ReactNode
@@ -38,7 +38,7 @@ export function PanelHead({
   const earlier =
     shown !== undefined &&
     holdingsMonth !== undefined &&
-    shown.slice(0, 7) < holdingsMonth
+    Effect.runSync(monthOf(shown)) < holdingsMonth
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <h2 id={id} className="text-[15px] font-semibold">
@@ -59,14 +59,14 @@ export function PanelHead({
         {controls}
         <Popover>
           <PopoverTrigger
-            aria-label={`About ${title}`}
-            className={cn(
-              "text-secondary-text hover:bg-elevated flex size-7 items-center justify-center rounded-sm border border-border",
-              kFocus
-            )}
-          >
-            <IconInfoCircle aria-hidden stroke={1.75} className="size-4" />
-          </PopoverTrigger>
+            render={
+              <KIconButton
+                icon={IconInfoCircle}
+                label={`About ${title}`}
+                size="sm"
+              />
+            }
+          />
           <PopoverContent
             side="bottom"
             align="end"
@@ -93,7 +93,7 @@ export function NoMonth({
   first,
 }: {
   report: string
-  holdingsMonth: string
+  holdingsMonth: Month
   // The report's first month with the stock.
   first: string | undefined
 }) {
@@ -104,6 +104,31 @@ export function NoMonth({
       {first !== undefined &&
         `. It starts in ${Effect.runSync(monthLabel(first))}`}
       .
+    </p>
+  )
+}
+
+// The line a panel shows over its figures when what it shows has no
+// local/foreign split, so it shows all holdings under Local or Foreign.
+export function NoSplit({
+  month,
+  report,
+  shown,
+}: {
+  // The month's label; none for every month the panel shows.
+  month: string | undefined
+  // The report, when the panel's title doesn't name it.
+  report?: string
+  // What the panel shows instead, such as "all holdings".
+  shown: string
+}) {
+  const where = report === undefined ? "" : ` in ${report}`
+  return (
+    <p data-origin-note className="text-[12px] text-muted-foreground">
+      {month === undefined
+        ? `No month${where} has a local/foreign split`
+        : `${month} has no local/foreign split${where}`}
+      , so {shown} are shown.
     </p>
   )
 }

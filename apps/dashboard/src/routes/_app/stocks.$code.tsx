@@ -16,7 +16,7 @@ import { MajorHolders } from "@/components/stocks/major-holders"
 import { ShareholdersComposition } from "@/components/stocks/shareholders-composition"
 import { StockHeader } from "@/components/stocks/stock-header"
 import { useStockList } from "@/components/stocks/use-stock-list"
-import { Month } from "@/domain/holdings"
+import type { Month } from "@/domain/holdings"
 import { headerQuote } from "@/lib/broker-inventory"
 import { holdingsMonth, holdingsMonths } from "@/lib/holdings-month"
 import { rememberStock } from "@/lib/last-stock"
@@ -296,10 +296,8 @@ function Holdings({
       </p>
     )
   // The newest month is the default, left out of the URL.
-  const onMonth = (next: string) =>
-    setSearch({
-      month: next === months.at(-1) ? undefined : Month.make(next),
-    })
+  const onMonth = (next: Month) =>
+    setSearch({ month: next === months.at(-1) ? undefined : next })
   return (
     <>
       <HoldingsBar
@@ -353,8 +351,8 @@ function StockMajorHolders({
   onMonth,
 }: {
   page: StockPage
-  month: string
-  onMonth: (month: string) => void
+  month: Month
+  onMonth: (month: Month) => void
 }) {
   return (
     <MajorHolders
@@ -398,7 +396,7 @@ function StockHolderSize({
   setSearch,
 }: {
   page: StockPage
-  month: string
+  month: Month
   origin: OriginShown
   setSearch: (change: StockSearch) => void
 }) {
