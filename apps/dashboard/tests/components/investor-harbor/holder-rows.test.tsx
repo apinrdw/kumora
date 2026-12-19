@@ -69,7 +69,8 @@ const textOf = (el: Element | null | undefined) => {
 
 const holders = () => {
   const heading = [...host.querySelectorAll("h3")].find(
-    (h) => textOf(h) === "Holders"
+    // A holder's are its stocks.
+    (h) => ["Holders", "Stocks it holds"].includes(textOf(h))
   )
   const section = heading?.closest("section")
   if (!section) throw new Error("no Holders section")
@@ -158,7 +159,7 @@ describe("The Holders section around a holder", () => {
       expect.stringMatching(/^1\.09% WOOD INTEGRA INDOCABINET Tbk, PT /),
     ])
     expect(textOf(holders().querySelector("h3")?.parentElement)).toBe(
-      "Holders 6 stocks at 1% or more"
+      "Stocks it holds 6 stocks at 1% or more"
     )
   })
 })

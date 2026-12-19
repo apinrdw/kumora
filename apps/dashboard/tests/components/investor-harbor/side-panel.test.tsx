@@ -273,7 +273,9 @@ const tiles = () =>
 
 // The Holders section's rows, ranked by stake, a stock's Under 1% last.
 const ladder = () => [
-  ...(panel()?.querySelectorAll('ol[aria-label="Holders"] > li') ?? []),
+  ...(panel()?.querySelectorAll(
+    'ol:is([aria-label="Holders"], [aria-label="Stocks it holds"]) > li'
+  ) ?? []),
 ]
 
 const rung = (holding: string) => {

@@ -9,6 +9,7 @@ import { Effect } from "effect"
 import { percentOf } from "@/components/stocks/holder-cells"
 import { count, idr, listed, rupiah } from "@/lib/format"
 import type { FocusView } from "@/lib/investor-harbor"
+import { BAND_TITLE } from "@/lib/investor-harbor-graph"
 import {
   type ControlBar as Bar,
   type ControlSegment,
@@ -29,7 +30,7 @@ const nameOf = (segment: ControlSegment) =>
     : segment.kind === "rest"
       ? Effect.map(
           count(segment.holders, "holder", "holders"),
-          (holders) => `Rest of 1% to 5%, ${holders}`
+          (holders) => `Rest of the ${BAND_TITLE["1%"]} band, ${holders}`
         )
       : Effect.succeed("Under 1%")
 

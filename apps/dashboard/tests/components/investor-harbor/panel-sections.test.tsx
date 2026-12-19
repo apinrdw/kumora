@@ -251,7 +251,7 @@ describe("The side panel's sections", () => {
     await mount(holder)
     expect(headings()).toEqual([
       "Holdings summary",
-      "Holders",
+      "Stocks it holds",
       "Ultimate beneficial owners",
       "Holder moves",
       "Off list",

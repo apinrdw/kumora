@@ -70,7 +70,8 @@ const textOf = (el: Element | null | undefined) => {
 
 const holders = () => {
   const heading = [...host.querySelectorAll("h3")].find(
-    (h) => textOf(h) === "Holders"
+    // A holder's are its stocks.
+    (h) => ["Holders", "Stocks it holds"].includes(textOf(h))
   )
   const section = heading?.closest("section")
   if (!section) throw new Error("no Holders section")

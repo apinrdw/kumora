@@ -13,11 +13,11 @@ const search = (page: Page) => page.getByRole("combobox", { name: "Focus" })
 const asOf = (page: Page) =>
   page.getByRole("list", { name: "As of" }).getByRole("listitem")
 
-// The Holders section's rows, ranked by stake, a stock's Under 1% last.
-// Its own rows, not their account lines.
+// The Holders section's rows (a holder's "Stocks it holds"), ranked by
+// stake, a stock's Under 1% last. Its own rows, not their account lines.
 const holderRows = (page: Page) =>
   page
-    .getByRole("list", { name: "Holders", exact: true })
+    .getByRole("list", { name: /^(Holders|Stocks it holds)$/ })
     .locator(":scope > li")
 
 // Those of a band, in their rank: the above-5% holders' carry its tag, the
@@ -194,7 +194,7 @@ test.describe.serial("Investor Harbor", () => {
     ).toHaveText([
       "PT AGUNG PERKASA INVESTINDO 52.83%",
       "PT PERINTIS TRINITI PROPERTI TBK 6.95%",
-      "Rest of 1% to 5%, 2 holders 4.14%",
+      "Rest of the 1% to 5% band, 2 holders 4.14%",
       "Under 1% 36.08%",
     ])
     await expect(

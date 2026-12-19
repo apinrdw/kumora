@@ -78,7 +78,7 @@ describe("The Control bar", () => {
     const { segments } = await controlBar(viewOf("bbca"))
     expect(segments).toEqual([
       "PT DWIMURIA INVESTAMA ANDALAN 54.94%",
-      "Rest of 1% to 5%, 3 holders 3.24%",
+      "Rest of the 1% to 5% band, 3 holders 3.24%",
       "Under 1% 41.82%",
     ])
     expect(
@@ -101,7 +101,7 @@ describe("The Control bar", () => {
       "SVF GT SUBCO (SINGAPORE) PTE. LTD. 7.65%",
       "TAOBAO CHINA HOLDING LIMITED 7.43%",
       "PT GOTO GOJEK TOKOPEDIA TBK 7.13%",
-      "Rest of 1% to 5%, 16 holders 29.71%",
+      "Rest of the 1% to 5% band, 16 holders 29.71%",
       "Under 1% 48.08%",
     ])
     expect(aside).toBe("≥1% holders 51.92% · Under 1% 48.08%")

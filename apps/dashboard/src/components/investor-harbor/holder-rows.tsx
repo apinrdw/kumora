@@ -238,19 +238,21 @@ export function HolderRows({
   onSelect: (id: string) => void
 }) {
   const ranked = Effect.runSync(rankedOf(focus))
-  const noun: readonly [string, string] =
-    focus.kind === "stock" ? ["holder", "holders"] : ["stock", "stocks"]
+  const [title, noun]: readonly [string, readonly [string, string]] =
+    focus.kind === "stock"
+      ? ["Holders", ["holder", "holders"]]
+      : ["Stocks it holds", ["stock", "stocks"]]
   return (
     <section aria-labelledby="holders" className="flex flex-col gap-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h3 id="holders" className="text-[15px] font-semibold">
-          Holders
+          {title}
         </h3>
         <p className="text-[13px] text-muted-foreground">
           {`${Effect.runSync(count(ranked.length, ...noun))} at 1% or more`}
         </p>
       </div>
-      <ol aria-label="Holders">
+      <ol aria-label={title}>
         {/* Decision: a page renders a list of stored rows through BoundedRows
             (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
         <BoundedRows rows={ranked}>
