@@ -2327,13 +2327,44 @@ test.describe.serial("Investor Harbor", () => {
           expect(await short(page)).toEqual([])
         }
       }
-      // A custodian's book at a wide phone, where its rows keep one line.
-      await page.setViewportSize({ width: 700, height: 844 })
-      await page.goto(`${INVESTOR_HARBOR}?custodian=YP`)
-      await expect(
-        page.getByRole("table", { name: "Holders through it" })
-      ).toBeVisible()
-      expect(await short(page)).toEqual([])
+    })
+
+    test("keeps every control a finger's height at each phone width, its rows one line or several", async ({
+      page,
+    }) => {
+      test.slow()
+      const found: string[] = []
+      const check = async (at: string) => {
+        for (const control of await short(page)) found.push(`${at}: ${control}`)
+      }
+      // From the narrowest phone to just under `md`, where the book's rows
+      // keep one line and the zoom toolbar sits over the map.
+      for (const width of [320, 520, 700, 767]) {
+        await page.setViewportSize({ width, height: 844 })
+        await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+        await atRest(mapOf(page, "TRUE", 4, 2))
+        await expect(holderRows(page)).toHaveCount(5)
+        await check(`${width} TRUE`)
+        await until(
+          () => rowOf(page, "PT AGUNG PERKASA INVESTINDO").tap(),
+          () =>
+            expect(details(page)).toHaveText("PT AGUNG PERKASA INVESTINDO", {
+              timeout: 1000,
+            })
+        )
+        await check(`${width} details`)
+        for (const query of [
+          `holder=${encodeURIComponent("DJS HARI JAMINAN KETENAGAKERJAAN PROGRAM TUA")}`,
+          "custodian=YP",
+        ]) {
+          await page.goto(`${INVESTOR_HARBOR}?${query}`)
+          await expect(
+            page.getByRole("group", { name: /^Investor Harbor of / })
+          ).toBeVisible()
+          await check(`${width} ${query}`)
+        }
+      }
+      expect(found).toEqual([])
     })
   })
 
