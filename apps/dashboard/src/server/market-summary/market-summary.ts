@@ -17,6 +17,7 @@ import {
   ihsgOf,
   mostActiveOf,
   sectorsOf,
+  topBrokersOf,
   type MarketSummary,
   type Part,
 } from "@/lib/market-summary"
@@ -24,7 +25,10 @@ import { Auth } from "@/server/auth/auth"
 import { decide } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
-import { readDayTotalsByCode } from "@/server/broker-totals/db"
+import {
+  readDayTotalsByBroker,
+  readDayTotalsByCode,
+} from "@/server/broker-totals/db"
 import { RECONCILE_UTC_HOUR } from "@/server/broker-totals/schedule"
 import { readLatestDayClose } from "@/server/day-close/db"
 import { withMarketClock } from "@/server/market-live/market-clock"
@@ -38,7 +42,7 @@ const partOf = <A>(value: A | undefined): Part<A> =>
 // A part read from `day`'s broker totals (`read`, none unless a built day):
 // ready on a built day, building on a sealed day until the reconcile has
 // passed it (18:00 WIB that day, the build after the seal long done), and
-// unavailable on a gap day past it. Top brokers reads this way too.
+// unavailable on a gap day past it.
 const brokerTotalsPart = Effect.fnUntraced(function* <A, E, R>(
   day: WibDate,
   now: DateTime.Utc,
@@ -90,8 +94,8 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
   const latest = yield* readLatestDayClose
   if (latest === undefined)
     return { _tag: "NoDayClose", refreshIn } satisfies MarketSummary
-  const [ihsg, breadth, todayPending, sectors, foreignFlow] = yield* Effect.all(
-    [
+  const [ihsg, breadth, todayPending, sectors, foreignFlow, topBrokers] =
+    yield* Effect.all([
       ihsgOf(latest.day, latest.ihsgClose, latest.before),
       breadthOf(latest.closes),
       pendingToday(today, latest.day),
@@ -105,8 +109,14 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
           totals === undefined ? Effect.undefined : foreignFlowOf(totals)
         )
       ),
-    ]
-  )
+      brokerTotalsPart(
+        latest.day,
+        now,
+        Effect.flatMap(readDayTotalsByBroker(latest.day), (totals) =>
+          totals === undefined ? Effect.undefined : topBrokersOf(totals)
+        )
+      ),
+    ])
   const gainersAndLosers = yield* gainersAndLosersOf(latest.closes)
   const mostActive = yield* mostActiveOf(latest.closes)
   return {
@@ -121,6 +131,7 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
       mostActive: ready(mostActive),
       sectors: ready(sectors),
       foreignFlow,
+      topBrokers,
     },
   } satisfies MarketSummary
 })

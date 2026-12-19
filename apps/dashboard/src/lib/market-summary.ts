@@ -5,6 +5,7 @@ import {
   UNCLASSIFIED,
   WibDate,
   isTradingDay,
+  type BrokerCode,
   type InvestorType,
   type Sector,
   type SectorName,
@@ -128,8 +129,6 @@ export interface RankedCode {
   readonly frequency: number
 }
 
-const RANKED = 10
-
 const rankedOf = ({
   code,
   last,
@@ -148,17 +147,24 @@ const rankedOf = ({
   frequency,
 })
 
-// The first ten of `rows` by `by`, largest first, ties by code A to Z.
-const topTen = (
-  rows: ReadonlyArray<RankedCode>,
-  by: (row: RankedCode) => number
+// The first ten of `rows` by `by`, largest first, ties by `name` A to Z.
+const firstTen = <A>(
+  rows: ReadonlyArray<A>,
+  by: (row: A) => number,
+  name: (row: A) => string
 ) =>
   [...rows]
     .sort(
       (a, b) =>
-        by(b) - by(a) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
+        by(b) - by(a) || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0)
     )
-    .slice(0, RANKED)
+    .slice(0, 10)
+
+// The first ten codes by `by`, ties by code A to Z.
+const topTen = (
+  rows: ReadonlyArray<RankedCode>,
+  by: (row: RankedCode) => number
+) => firstTen(rows, by, ({ code }) => code)
 
 /** The regular-board value, in rupiah, a code needs to be a Top gainer or loser. */
 export const GAINERS_FLOOR = 1e9
@@ -298,20 +304,16 @@ export interface ForeignFlow extends ForeignValues {
   readonly netSells: ReadonlyArray<CodeForeignFlow>
 }
 
-const LISTED = 10
-
 // Larger `by` first, ties by code A–Z.
 const largest = (
   flows: ReadonlyArray<CodeForeignFlow>,
   by: (flow: CodeForeignFlow) => number
 ) =>
-  flows
-    .filter((flow) => by(flow) > 0)
-    .sort(
-      (a, b) =>
-        by(b) - by(a) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
-    )
-    .slice(0, LISTED)
+  firstTen(
+    flows.filter((flow) => by(flow) > 0),
+    by,
+    ({ code }) => code
+  )
 
 /** Foreign flow over one day's code totals; only the foreign rows count. */
 export const foreignFlowOf = (totals: ReadonlyArray<CodeTotal>) =>
@@ -340,6 +342,68 @@ export const foreignFlowOf = (totals: ReadonlyArray<CodeTotal>) =>
   })
 
 /**
+ * One broker code's day by one investor type, summed over every stock code
+ * in the day's broker totals. Values are in rupiah.
+ */
+export interface BrokerDayTotal {
+  readonly broker: BrokerCode
+  readonly investorType: InvestorType
+  readonly buyValue: number
+  readonly sellValue: number
+}
+
+/** A figure's domestic and foreign parts, in rupiah. */
+export interface DomesticForeign {
+  readonly domestic: number
+  readonly foreign: number
+}
+
+/** One of Top brokers: its buy, sell and net, each split into D and F. */
+export interface TopBroker {
+  readonly broker: BrokerCode
+  readonly buy: DomesticForeign
+  readonly sell: DomesticForeign
+  readonly net: DomesticForeign
+}
+
+const adding = (
+  split: DomesticForeign,
+  investorType: InvestorType,
+  value: number
+): DomesticForeign =>
+  investorType === "D"
+    ? { ...split, domestic: split.domestic + value }
+    : { ...split, foreign: split.foreign + value }
+
+const traded = ({ buy, sell }: TopBroker) =>
+  buy.domestic + buy.foreign + sell.domestic + sell.foreign
+
+/**
+ * Top brokers: the ten broker codes with the most value bought plus sold
+ * over the day, ties by code A to Z.
+ */
+export const topBrokersOf = (totals: ReadonlyArray<BrokerDayTotal>) =>
+  Effect.sync(() => {
+    const none: DomesticForeign = { domestic: 0, foreign: 0 }
+    const brokers = new Map<BrokerCode, TopBroker>()
+    for (const { broker, investorType, buyValue, sellValue } of totals) {
+      const row = brokers.get(broker) ?? {
+        broker,
+        buy: none,
+        sell: none,
+        net: none,
+      }
+      brokers.set(broker, {
+        broker,
+        buy: adding(row.buy, investorType, buyValue),
+        sell: adding(row.sell, investorType, sellValue),
+        net: adding(row.net, investorType, buyValue - sellValue),
+      })
+    }
+    return firstTen([...brokers.values()], traded, ({ broker }) => broker)
+  })
+
+/**
  * One part's state, on its own: ready with its figures, building (the
  * figures come later, as broker totals do after the close), or unavailable
  * for this day.
@@ -357,6 +421,7 @@ export interface SummaryParts {
   readonly mostActive: Part<MostActive>
   readonly sectors: Part<ReadonlyArray<SectorChange>>
   readonly foreignFlow: Part<ForeignFlow>
+  readonly topBrokers: Part<ReadonlyArray<TopBroker>>
 }
 
 /**

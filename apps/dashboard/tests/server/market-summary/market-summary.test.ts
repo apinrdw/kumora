@@ -4,7 +4,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { DateTime, Effect, Layer } from "effect"
 
-import type { DayClose } from "@/lib/market-summary"
+import type { DayClose, SummaryParts } from "@/lib/market-summary"
 import { writeBuiltDay } from "@/server/broker-totals/db"
 import { writeDayClose } from "@/server/day-close/db"
 import { marketSummaryRead } from "@/server/market-summary/market-summary"
@@ -148,6 +148,7 @@ describe("Market Summary's day", () => {
             },
             // Friday is unbuilt, and the reconcile passed it at 18:00 WIB.
             foreignFlow: { state: "unavailable" },
+            topBrokers: { state: "unavailable" },
           },
         })
       })
@@ -303,14 +304,16 @@ const mondaySealed = Effect.fnUntraced(function* (
   return db.layer
 })
 
-const foreignFlowAt = (
+// Monday's `key` part, read at `time` WIB.
+const partAt = <K extends keyof SummaryParts>(
+  key: K,
   time: string,
   layers: ReturnType<typeof memoryDbs>["layer"]
 ) =>
   marketSummaryRead(wib(MONDAY, time)).pipe(
     Effect.provide(layers),
     Effect.map((summary) =>
-      summary._tag === "Day" ? summary.parts.foreignFlow : undefined
+      summary._tag === "Day" ? summary.parts[key] : undefined
     )
   )
 
@@ -318,7 +321,7 @@ describe("Market Summary's Foreign flow", () => {
   it.effect("on a built day, sums the day's foreign rows", () =>
     Effect.gen(function* () {
       const layers = yield* mondaySealed([FRIDAY, MONDAY])
-      assert.deepStrictEqual(yield* foreignFlowAt("17:30:00", layers), {
+      assert.deepStrictEqual(yield* partAt("foreignFlow", "17:30:00", layers), {
         state: "ready",
         value: {
           buy: 11e9,
@@ -338,7 +341,7 @@ describe("Market Summary's Foreign flow", () => {
   it.effect("on a sealed day not built yet, is building", () =>
     Effect.gen(function* () {
       const layers = yield* mondaySealed([FRIDAY])
-      assert.deepStrictEqual(yield* foreignFlowAt("17:30:00", layers), {
+      assert.deepStrictEqual(yield* partAt("foreignFlow", "17:30:00", layers), {
         state: "building",
       })
     })
@@ -349,9 +352,63 @@ describe("Market Summary's Foreign flow", () => {
     () =>
       Effect.gen(function* () {
         const layers = yield* mondaySealed([FRIDAY])
-        assert.deepStrictEqual(yield* foreignFlowAt("18:00:00", layers), {
-          state: "unavailable",
-        })
+        assert.deepStrictEqual(
+          yield* partAt("foreignFlow", "18:00:00", layers),
+          {
+            state: "unavailable",
+          }
+        )
+      })
+  )
+})
+
+describe("Market Summary's Top brokers", () => {
+  it.effect(
+    "on a built day, ranks the day's brokers over every code, D and F apart",
+    () =>
+      Effect.gen(function* () {
+        const layers = yield* mondaySealed([FRIDAY, MONDAY])
+        assert.deepStrictEqual(
+          yield* partAt("topBrokers", "17:30:00", layers),
+          {
+            state: "ready",
+            value: [
+              {
+                broker: BrokerCode.make("AK"),
+                buy: { domestic: 0, foreign: 10e9 },
+                sell: { domestic: 0, foreign: 5e9 },
+                net: { domestic: 0, foreign: 5e9 },
+              },
+              {
+                broker: BrokerCode.make("YP"),
+                buy: { domestic: 5e9, foreign: 1e9 },
+                sell: { domestic: 5e9, foreign: 2e9 },
+                net: { domestic: 0, foreign: -1e9 },
+              },
+            ],
+          }
+        )
+      })
+  )
+
+  it.effect("on a sealed day not built yet, is building", () =>
+    Effect.gen(function* () {
+      const layers = yield* mondaySealed([FRIDAY])
+      assert.deepStrictEqual(yield* partAt("topBrokers", "17:30:00", layers), {
+        state: "building",
+      })
+    })
+  )
+
+  it.effect(
+    "on a day the reconcile passed at 18:00 WIB unbuilt, is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const layers = yield* mondaySealed([FRIDAY])
+        assert.deepStrictEqual(
+          yield* partAt("topBrokers", "18:00:00", layers),
+          { state: "unavailable" }
+        )
       })
   )
 })

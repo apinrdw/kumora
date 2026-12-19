@@ -11,6 +11,7 @@ import { IhsgSection } from "./ihsg-section"
 import { MostActiveSection } from "./most-active-section"
 import { PartialDayBanner } from "./partial-day-banner"
 import { SectorsSection } from "./sectors-section"
+import { TopBrokersSection } from "./top-brokers-section"
 import { useRecordedSummary } from "./use-recorded-summary"
 
 /**
@@ -54,6 +55,7 @@ export function MarketSummaryPage({ summary }: { summary: MarketSummary }) {
           <MostActiveSection part={summary.parts.mostActive} />
           <SectorsSection part={summary.parts.sectors} />
           <ForeignFlowSection part={summary.parts.foreignFlow} />
+          <TopBrokersSection part={summary.parts.topBrokers} />
         </div>
       )}
     </div>

@@ -1,9 +1,9 @@
 // Market Summary (spec apinrdw/kumora#1045): the latest sealed trading day,
 // read from its seeded Day close, with its date, IHSG, Breadth, Top gainers,
-// Top losers, Most active and Sector change; Foreign flow from its broker
-// totals, or building before they are built; IHSG's 1-minute line and a
-// partial day's banner, from the day's recorded GETs; and the page before
-// any seal wrote one.
+// Top losers, Most active and Sector change; Foreign flow and Top brokers
+// from its broker totals, or building before they are built; IHSG's
+// 1-minute line and a partial day's banner, from the day's recorded GETs;
+// and the page before any seal wrote one.
 import type { Page } from "@playwright/test"
 import {
   IHSG,
@@ -395,7 +395,7 @@ const nextTradingDay = () => {
   }
 }
 
-test("on a built day, shows Foreign flow's figures and its largest net buys and sells", async ({
+test("on a built day, shows Foreign flow's figures, its largest net buys and sells, and Top brokers", async ({
   page,
 }) => {
   const day = nextTradingDay()
@@ -455,11 +455,27 @@ test("on a built day, shows Foreign flow's figures and its largest net buys and 
   )
   const sells = flow.getByRole("table", { name: "Largest net sells" })
   await expect(sells.getByRole("row").nth(1)).toContainText("−Rp3 B")
+
+  // Top brokers: YP's Rp100 B bought plus sold outranks AK's Rp19 B.
+  const brokers = page
+    .getByRole("region", { name: "Top brokers" })
+    .getByRole("table", { name: "Top brokers by value bought plus sold" })
+  await expect(brokers.getByRole("row")).toHaveCount(3)
+  await expect(brokers.getByRole("row").nth(1)).toContainText("YP")
+  const ak = brokers.getByRole("row").nth(2)
+  await expect(ak.getByRole("cell").nth(0)).toHaveText("AK")
+  await expect(ak.getByRole("cell").nth(1)).toHaveText("Rp13 BD Rp0 · F Rp13 B")
+  await expect(ak.getByRole("cell").nth(2)).toHaveText("Rp6 BD Rp0 · F Rp6 B")
+  await expect(ak.getByRole("cell").nth(3)).toHaveText(
+    "+Rp7 Bnet buyD Rp0 · F +Rp7 B"
+  )
+  await expect(brokers.getByRole("link")).toHaveCount(0)
+
   await sells.getByRole("link", { name: "TLKM" }).click()
   await expect(page).toHaveURL(/\/stocks\/TLKM/)
 })
 
-test("on a sealed day not built yet, Foreign flow is building while the price parts show", async ({
+test("on a sealed day not built yet, Foreign flow and Top brokers are building while the price parts show", async ({
   page,
 }) => {
   // Today, sealed early on the Test stage's clock: no other spec builds it.
@@ -477,7 +493,8 @@ test("on a sealed day not built yet, Foreign flow is building while the price pa
       .getByRole("region", { name: "IHSG" })
       .getByText("7,200", { exact: true })
   ).toBeVisible()
-  await expect(
-    page.getByRole("region", { name: "Foreign flow" })
-  ).toContainText("Building after the close")
+  for (const name of ["Foreign flow", "Top brokers"])
+    await expect(page.getByRole("region", { name })).toContainText(
+      "Building after the close"
+    )
 })

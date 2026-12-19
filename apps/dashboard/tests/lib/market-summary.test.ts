@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { StockCode, WibDate, type Sector } from "@workspace/relay"
+import { BrokerCode, StockCode, WibDate, type Sector } from "@workspace/relay"
 import { Effect } from "effect"
 
 import {
@@ -9,6 +9,8 @@ import {
   ihsgOf,
   mostActiveOf,
   sectorsOf,
+  topBrokersOf,
+  type BrokerDayTotal,
   type CodeTotal,
   type DayClose,
 } from "@/lib/market-summary"
@@ -480,6 +482,78 @@ describe("Market Summary's Foreign flow", () => {
           "S06",
           "S05",
           "S04",
+        ])
+      })
+  )
+})
+
+// One broker's day across every code, with one investor type, in rupiah.
+const brokered = (
+  broker: string,
+  investorType: "D" | "F",
+  buyValue: number,
+  sellValue: number
+): BrokerDayTotal => ({
+  broker: BrokerCode.make(broker),
+  investorType,
+  buyValue,
+  sellValue,
+})
+
+describe("Market Summary's Top brokers", () => {
+  it.effect(
+    "splits each broker's buy, sell and net into domestic and foreign parts",
+    () =>
+      Effect.gen(function* () {
+        const top = yield* topBrokersOf([
+          brokered("AK", "D", 300, 100),
+          brokered("AK", "F", 900, 1_400),
+          // Domestic only: its foreign parts are zero.
+          brokered("YP", "D", 50, 20),
+        ])
+        expect(top).toStrictEqual([
+          {
+            broker: "AK",
+            buy: { domestic: 300, foreign: 900 },
+            sell: { domestic: 100, foreign: 1_400 },
+            net: { domestic: 200, foreign: -500 },
+          },
+          {
+            broker: "YP",
+            buy: { domestic: 50, foreign: 0 },
+            sell: { domestic: 20, foreign: 0 },
+            net: { domestic: 30, foreign: 0 },
+          },
+        ])
+      })
+  )
+
+  it.effect(
+    "ranks the ten brokers with the most bought plus sold, ties by code A to Z",
+    () =>
+      Effect.gen(function* () {
+        // BA..BL trade 1..12 each side; BX ties BL over D and F together;
+        // ZZ sells the most of all and buys nothing.
+        const letters = "ABCDEFGHIJKL".split("")
+        const top = yield* topBrokersOf([
+          ...letters.map((letter, at) =>
+            brokered(`B${letter}`, "D", at + 1, at + 1)
+          ),
+          brokered("BX", "D", 12, 0),
+          brokered("BX", "F", 0, 12),
+          brokered("ZZ", "F", 0, 100),
+        ])
+        expect(top.map(({ broker }) => broker)).toStrictEqual([
+          "ZZ",
+          "BL",
+          "BX",
+          "BK",
+          "BJ",
+          "BI",
+          "BH",
+          "BG",
+          "BF",
+          "BE",
         ])
       })
   )

@@ -326,6 +326,7 @@ const decodeDay = <Key extends typeof StockCode | typeof BrokerCode>(
   )
 
 const decodeDayByCode = decodeDay(StockCode)
+const decodeDayByBroker = decodeDay(BrokerCode)
 
 // One day's totals summed over every row of `column` and investor type, in
 // one batch, so a day rebuilt meanwhile reads whole or as a gap: none
@@ -354,4 +355,17 @@ export const readDayTotalsByCode = Effect.fnUntraced(function* (day: WibDate) {
   )
   if (read.builtDays.length === 0) return undefined
   return read.totals.map(({ key, ...total }) => ({ code: key, ...total }))
+})
+
+// The whole market's day of broker totals, one row per broker code and
+// investor type over every stock code; undefined unless `day` is a built
+// day. It reads by totals_by_day.
+export const readDayTotalsByBroker = Effect.fnUntraced(function* (
+  day: WibDate
+) {
+  const read = yield* decodeDayByBroker(
+    yield* readDayTotals(day, "broker")
+  ).pipe(Effect.orDie)
+  if (read.builtDays.length === 0) return undefined
+  return read.totals.map(({ key, ...total }) => ({ broker: key, ...total }))
 })

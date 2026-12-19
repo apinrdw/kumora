@@ -4,23 +4,11 @@ import { Effect } from "effect"
 
 import { KDataTable, type KColumn } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
-import { compactIdr, directionTone, rupiah } from "@/lib/format"
+import { rupiah } from "@/lib/format"
 import type { CodeForeignFlow, ForeignFlow, Part } from "@/lib/market-summary"
 
+import { Net, NetWord } from "./net"
 import { SummarySection } from "./summary-section"
-
-// A net is a balance: its sign and colour, no triangle (dashboard ADR 0168).
-function Net({ value }: { value: number }) {
-  return (
-    <span className={Effect.runSync(directionTone(value))}>
-      {Effect.runSync(compactIdr(value))}
-    </span>
-  )
-}
-
-// The net's direction in words, beside its sign and colour.
-const netWord = (net: number) =>
-  net > 0 ? "net buy" : net < 0 ? "net sell" : "balanced"
 
 const COLUMNS: ReadonlyArray<KColumn<CodeForeignFlow>> = [
   {
@@ -102,9 +90,7 @@ export function ForeignFlowSection({ part }: { part: Part<ForeignFlow> }) {
                   "Net",
                   <>
                     <Net value={net} />
-                    <span className="ml-1.5 font-sans text-[12px] font-normal text-muted-foreground">
-                      {netWord(net)}
-                    </span>
+                    <NetWord value={net} />
                   </>,
                 ],
               ] as const
