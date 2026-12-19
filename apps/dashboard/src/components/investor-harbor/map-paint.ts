@@ -1,7 +1,7 @@
 // Writes a frame of Investor Harbor to the SVG `map-drawing.tsx` renders: what
-// a zoom, a tween or the active node moves, and a name's lines as it first
-// shows. React renders none of these attributes, nor anything in a name's
-// group, so it never undoes a frame.
+// a zoom, a tween or the active node moves, and the lines of a name lent to a
+// node. React renders none of these attributes, nor a spare name's text
+// again, so it never undoes a frame.
 // Decision: ui-sdk's Canvas behaviours draw Investor Harbor as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-investor-harbor-as-one-svg.md)
 import { Effect } from "effect"
@@ -19,7 +19,6 @@ import {
 import {
   codePrinted,
   dotRadius,
-  LABEL_TYPE,
   labelOpacity,
   labelScale,
   linkWidth,
@@ -62,8 +61,12 @@ export interface MapParts {
   // leaving.
   readonly shares?: ReadonlyMap<string, SVGElement>
   readonly moves?: ReadonlyMap<string, SVGElement>
-  // A node's name's group, empty until the name first shows (`drawLabel`).
+  // The name of each node named at rest; and the spare names, those lent to
+  // a node while its name shows, by node, and the rest (`lend`). What leaves
+  // has neither.
   readonly labels: ReadonlyMap<string, SVGElement>
+  readonly lent?: Map<string, SVGElement>
+  readonly spares?: Array<SVGElement>
   readonly links: ReadonlyMap<string, SVGElement>
   // The one round the active node, and the one round the selected node.
   readonly ring: SVGElement | null
@@ -97,7 +100,20 @@ const byKey = (map: Element, key: string) =>
       )
   )
 
+// Every spare name of `map`, each taken back from the node it was lent to
+// and hidden: a new picture lends them anew, whatever its nodes are named.
+const sparesOf = (map: Element) =>
+  Effect.sync(() =>
+    Array.from(map.querySelectorAll<SVGElement>("[data-spare]"), (spare) => {
+      spare.removeAttribute("data-label")
+      spare.setAttribute("display", "none")
+      return spare
+    })
+  )
+
 export const mapParts = Effect.fnUntraced(function* (map: Element) {
+  // Before the labels are read: a spare lent carries its node's.
+  const spares = yield* sparesOf(map)
   return {
     circles: yield* byKey(map, "circle"),
     captions: yield* byKey(map, "caption"),
@@ -106,6 +122,8 @@ export const mapParts = Effect.fnUntraced(function* (map: Element) {
     shares: yield* byKey(map, "share"),
     moves: yield* byKey(map, "move"),
     labels: yield* byKey(map, "label"),
+    lent: new Map(),
+    spares,
     links: yield* byKey(map, "link"),
     ring: map.querySelector<SVGElement>("[data-ring]"),
     selection: map.querySelector<SVGElement>("[data-selection]"),
@@ -174,50 +192,46 @@ const placeText = (el: Element | null | undefined, at: Place, scale = 1) => {
   write(el, "viewBox", `${-at.x / scale} ${-at.y / scale} ${size} ${size}`)
 }
 
-const SVG = "http://www.w3.org/2000/svg"
-// Each line of a name under the one before, in its own type's ems.
-const NAME_STEP = `${LABEL_TYPE.line / LABEL_TYPE.name}em`
-const STAKE_STEP = `${(LABEL_TYPE.line - 1) / LABEL_TYPE.stake}em`
-
-const lineOf = (group: Element, line: string, dy: string) => {
-  const tspan = group.ownerDocument.createElementNS(SVG, "tspan")
-  tspan.setAttribute("x", "0")
-  tspan.setAttribute("dy", dy)
-  tspan.textContent = line
-  return tspan
+// A line of a spare name: its text node's, which React rendered, or none of
+// it.
+const writeLine = (tspan: Element | undefined, line: string | undefined) => {
+  write(tspan, "display", line === undefined ? "none" : null)
+  const text = tspan?.firstChild
+  if (text && line !== undefined && text.nodeValue !== line)
+    text.nodeValue = line
 }
 
-// Draws a node's name in its group, which React renders empty
-// (map-drawing.tsx): its lines, and under them its stake, in `LABEL_TYPE` at
-// a scale of 1, in an SVG of their own that `placeText` places, its first
-// line's middle at (0, 0), and scales. Only as the name first shows: a map of
-// 3,000 nodes names 24 at rest, and an SVG, a text and its lines rendered for
-// each of the rest were 11,400 more elements to style, a filter of them 103 ms
-// a frame against 65 (`vp run bench:investor-harbor`'s page, unminified).
-const drawLabel = (
-  group: Element,
-  { lines, stake }: Pick<SceneNode, "lines" | "stake">
+// Lends `node` a spare name, its lines and stake written into it, if one is
+// left: the active node's, the searched one's and the satellites' named round
+// the node selected are few at once (map-drawing.tsx renders `SPARES`). Only
+// its text and attributes are written. An element drawn in the map, or a text
+// node put in place of another, has a browser style every element of the map
+// again, as the app's `:has()` rules do for whatever enters an element that
+// holds an SVG: 119 ms for one name of a 3,000-node map, against 0.2 ms
+// (a trace of `vp run bench:investor-harbor`'s page).
+const lend = (
+  parts: MapParts,
+  node: Pick<SceneNode, "id" | "lines" | "stake">
 ) => {
-  const doc = group.ownerDocument
-  const svg = doc.createElementNS(SVG, "svg")
-  svg.setAttribute("width", `${PLACED}`)
-  svg.setAttribute("height", `${PLACED}`)
-  svg.setAttribute("overflow", "visible")
-  const text = doc.createElementNS(SVG, "text")
-  text.setAttribute("font-size", `${LABEL_TYPE.name}`)
-  lines.forEach((line, at) => {
-    text.appendChild(lineOf(group, line, at === 0 ? "0" : NAME_STEP))
-  })
-  if (stake !== undefined) {
-    const under = lineOf(group, stake, STAKE_STEP)
-    under.setAttribute("fill", "var(--text-secondary)")
-    under.setAttribute("font-weight", "500")
-    under.setAttribute("font-size", `${LABEL_TYPE.stake}`)
-    text.appendChild(under)
-  }
-  svg.appendChild(text)
-  group.appendChild(svg)
-  return svg
+  const spare = parts.spares?.pop()
+  if (spare === undefined) return undefined
+  const [first, second, under] = spare.querySelectorAll("tspan")
+  writeLine(first, node.lines[0])
+  writeLine(second, node.lines[1])
+  writeLine(under, node.stake)
+  spare.setAttribute("data-label", node.id)
+  parts.lent?.set(node.id, spare)
+  return spare
+}
+
+// Takes back the spare name lent to the node of `id`, hidden.
+const takeBack = (parts: MapParts, id: string) => {
+  const spare = parts.lent?.get(id)
+  if (spare === undefined) return
+  spare.removeAttribute("data-label")
+  write(spare, "display", "none")
+  parts.lent?.delete(id)
+  parts.spares?.push(spare)
 }
 
 const CENTRE: Place = { x: 0, y: 0 }
@@ -269,21 +283,25 @@ const paintCorner = (
 }
 
 // A node's name at `at` in px, `scale` times its size and as far in as
-// `opacity`, its lines drawn as it first shows; hidden with none.
+// `opacity`; hidden with none. Its own where it is named at rest, else a spare
+// lent to it for as long as it shows.
 const paintLabel = (
-  label: SVGElement | undefined,
-  node: Pick<SceneNode, "lines" | "stake">,
+  parts: MapParts,
+  node: Pick<SceneNode, "id" | "lines" | "stake">,
   at: Place,
   scale: number,
   opacity: number | undefined
 ) => {
-  if (label === undefined) return
+  const own = parts.labels.get(node.id)
   if (opacity === undefined) {
-    write(label, "display", "none")
+    if (own === undefined) takeBack(parts, node.id)
+    else write(own, "display", "none")
     return
   }
+  const label = own ?? parts.lent?.get(node.id) ?? lend(parts, node)
+  if (label === undefined) return
   write(label, "display", null)
-  placeText(label.firstElementChild ?? drawLabel(label, node), at, scale)
+  placeText(label.firstElementChild, at, scale)
   writeOpacity(label, opacity)
 }
 
@@ -325,7 +343,7 @@ export const paintNodes = (
         named: emphasis.named.get(node.id) ?? 0,
       })
       paintLabel(
-        parts.labels.get(node.id),
+        parts,
         node,
         { x: centre.x, y: centre.y + radius + LABEL_GAP * scale },
         scale,

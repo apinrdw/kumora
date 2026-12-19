@@ -2831,20 +2831,21 @@ describe("InvestorHarborGraph's emphasis", () => {
     await render(true, crowded(bare))
     // The topmost of a crowd none of which is labelled at rest.
     const CROWD = "stock:CROWD300"
-    const label = partOf("label", CROWD)
+    // Its name is a spare one's while it shows, and no element before.
+    const label = () => host.querySelector(`[data-label="${CROWD}"]`)
     const ring = host.querySelector("[data-ring]")
     const shownAs = (el: Element | null) =>
-      el?.getAttribute("display") === "none" ? 0 : opacity(el)
-    expect(shownAs(label)).toBe(0)
+      el === null || el.getAttribute("display") === "none" ? 0 : opacity(el)
+    expect(label()).toBeNull()
     await hoverOn(CROWD)
-    expectEase(await through(() => shownAs(label)), 0, 1)
+    expectEase(await through(() => shownAs(label())), 0, 1)
     expect(shownAs(ring)).toBe(1)
     await at("pointermove", NOWHERE)
     const rings: Array<number> = []
     expectEase(
       await through(() => {
         rings.push(shownAs(ring))
-        return shownAs(label)
+        return shownAs(label())
       }),
       1,
       0
@@ -2857,12 +2858,15 @@ describe("InvestorHarborGraph's emphasis", () => {
     const many = crowded(focus)
     await render(true, many)
     await render(true, many, "stock:CROWD5")
-    const label = partOf("label", "stock:CROWD5")
+    // A spare name's while it shows.
+    const label = () => host.querySelector('[data-label="stock:CROWD5"]')
     const shownAs = () =>
-      label.getAttribute("display") === "none" ? 0 : opacity(label)
+      label() === null || label()?.getAttribute("display") === "none"
+        ? 0
+        : opacity(label())
     expectEase(await through(shownAs), 0, 1)
-    // Its name, and its stake under it, drawn as it shows.
-    expect(label.textContent).toBe("BSDE2.00%")
+    // Its name, and its stake under it, written as it shows.
+    expect(linesOf("stock:CROWD5")).toEqual(["BSDE", "2.00%"])
     await render(true, many)
     expectEase(await through(shownAs), 1, 0)
   })

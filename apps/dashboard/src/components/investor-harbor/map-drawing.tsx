@@ -15,6 +15,7 @@ import {
   GROUND,
   KIND_COLOR,
   KIND_SHAPE,
+  LABEL_TYPE,
   LINK_COLOR,
   MARK_COLOR,
   type DotLook,
@@ -170,6 +171,48 @@ function Mark({ id, move }: { id: string; move: MoveMark }) {
     </svg>
   )
 }
+
+// Each line under the one before, in its own type's ems.
+const NAME_STEP = `${LABEL_TYPE.line / LABEL_TYPE.name}em`
+const STAKE_STEP = `${(LABEL_TYPE.line - 1) / LABEL_TYPE.stake}em`
+
+// A name in its lines, and under them its stake, in `LABEL_TYPE` at a scale
+// of 1. A frame places its SVG by its `viewBox`, its first line's middle at
+// (0, 0), as a dot, scales it with the zoom there, and hides its group: an
+// SVG's `display` is the app's styles' (map-paint.ts).
+function Name({ lines, stake }: Pick<SceneNode, "lines" | "stake">) {
+  return (
+    <svg width={PLACED} height={PLACED} overflow="visible">
+      <text fontSize={LABEL_TYPE.name}>
+        {lines.map((line, at) => (
+          <tspan key={at} x={0} dy={at === 0 ? 0 : NAME_STEP}>
+            {line}
+          </tspan>
+        ))}
+        {stake !== undefined && (
+          <tspan
+            x={0}
+            dy={STAKE_STEP}
+            fill="var(--text-secondary)"
+            fontWeight={500}
+            fontSize={LABEL_TYPE.stake}
+          >
+            {stake}
+          </tspan>
+        )}
+      </text>
+    </svg>
+  )
+}
+
+// The most names lent at once to nodes not named at rest: the active node's,
+// the searched one's and the satellites' round the node selected, 40 at most
+// (map-scene.ts), with those of the ones before still fading out. A node past
+// them shows its name as one is taken back.
+const SPARES = 96
+// A spare name's two lines and stake, each with the text node a frame writes
+// its line to (map-paint.ts).
+const SPARE = { lines: ["-", "-"], stake: "-" } as const
 
 // Keeps its element, and the focus on it, from one scene to the next.
 const Node = memo(function Node({ node }: { node: SceneNode }) {
@@ -353,15 +396,29 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
       </g>
       <g fontWeight={550} fill="var(--text-primary)" {...HALO}>
         <Leavers of="label" />
-        {/* The focus's over its neighbours', and theirs over the rest. Each
-            is a group a frame draws its name in as it first shows
-            (map-paint.ts), a new one where its text is another's. */}
-        {[...scene.nodes].reverse().map((node) => (
-          <g
-            key={`${node.id}\n${node.lines.join("\n")}\n${node.stake ?? ""}`}
-            data-label={node.id}
-          />
-        ))}
+        {/* Any node's not named at rest, while it shows, under those that
+            are: a frame lends it one of these and writes its lines
+            (map-paint.ts). Rendered for each node, hidden or not, a name was
+            11,400 more elements to style at 3,000 nodes, a filter of them
+            103 ms a frame against 64; and one drawn as it first shows has
+            every element of the map styled again, 119 ms. */}
+        {Array.from(
+          { length: Math.min(SPARES, scene.nodes.length) },
+          (_, at) => (
+            <g key={at} data-spare="">
+              <Name {...SPARE} />
+            </g>
+          )
+        )}
+        {/* The focus's over its neighbours', and theirs over the rest. */}
+        {[...scene.nodes].reverse().map(
+          (node) =>
+            node.labelled && (
+              <g key={node.id} data-label={node.id}>
+                <Name lines={node.lines} stake={node.stake} />
+              </g>
+            )
+        )}
       </g>
       <g>
         {scene.nodes.map(

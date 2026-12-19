@@ -602,6 +602,8 @@ export const mapCanvas = definePrimitive({
         ),
         byId: new Map(scene.nodes.map((node) => [node.id, node])),
         gliding: change === "glide",
+        // After the leavers are put up: it takes back the spare names lent,
+        // which a leaver's name is copied from.
         parts: Effect.runSync(mapParts(map)),
       }
       const step = (done: number) => {
