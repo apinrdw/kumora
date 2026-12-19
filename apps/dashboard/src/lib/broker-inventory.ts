@@ -380,20 +380,19 @@ export const summaryFooter = Effect.fnUntraced(function* (
   } satisfies SummaryFooter
 })
 
-// The Broker summary's rows and footer over one axis day.
-const daySummary = Effect.fnUntraced(function* (
+// The Broker summary's rows and footer over `span`'s days.
+const spanSummary = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   lens: Lens,
-  day: number
+  span: DaySpan
 ) {
-  const span: DaySpan = [day, day]
   const rows = yield* brokerSummary(read, lens, span)
   return { rows, footer: yield* summaryFooter(read, rows, span) }
 })
 
 // What the Broker summary reads (spec apinrdw/kumora#1065): the marked
-// day, hovered or pinned, else the range, whose rows and footer `range`
-// already holds.
+// day, hovered or pinned, else the drag selection, else the range, whose
+// rows and footer `range` already holds.
 export const summaryRead = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
   lens: Lens,
@@ -401,9 +400,14 @@ export const summaryRead = Effect.fnUntraced(function* (
     readonly rows: ReadonlyArray<SummaryRow>
     readonly footer: SummaryFooter
   },
-  { marked }: { readonly marked: number | undefined }
+  focus: {
+    readonly marked: number | undefined
+    readonly selection?: DaySpan | undefined
+  }
 ) {
-  return marked === undefined ? range : yield* daySummary(read, lens, marked)
+  const span: DaySpan | undefined =
+    focus.marked === undefined ? focus.selection : [focus.marked, focus.marked]
+  return span === undefined ? range : yield* spanSummary(read, lens, span)
 })
 
 // The Broker summary's sort (spec apinrdw/kumora#925): a column and its
@@ -802,21 +806,56 @@ export const candleFigures = (candle: DayCandle) =>
     }))
   )
 
+// The candles of axis days `first` to `last`, by their index.
+const candlesIn = (read: BrokerInventoryRead, first: number, last: number) =>
+  Effect.succeed(
+    read.candles.day.flatMap((day, k) =>
+      day >= first && day <= last ? [k] : []
+    )
+  )
+
 // The price change over axis days `first` to `last`, in %: from the first
 // candle's open to the last one's close, so a one-day selection shows that
 // day's move. Undefined with no candle in the span.
-const priceChange = (read: BrokerInventoryRead, first: number, last: number) =>
-  Effect.sync(() => {
-    const { candles } = read
-    const inSpan = candles.day.flatMap((day, k) =>
-      day >= first && day <= last ? [k] : []
-    )
-    const open = candles.open[inSpan[0] ?? -1]
-    const close = candles.close[inSpan.at(-1) ?? -1]
-    return open === undefined || close === undefined || open === 0
-      ? undefined
-      : ((close - open) / open) * 100
-  })
+const priceChange = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  first: number,
+  last: number
+) {
+  const { candles } = read
+  const inSpan = yield* candlesIn(read, first, last)
+  const open = candles.open[inSpan[0] ?? -1]
+  const close = candles.close[inSpan.at(-1) ?? -1]
+  return open === undefined || close === undefined || open === 0
+    ? undefined
+    : ((close - open) / open) * 100
+})
+
+// The candle axis days `first` to `last` make, its first open, highest
+// high, lowest low and last close, and the lots they traded. Neither with
+// no candle in the span.
+const spanCandle = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  first: number,
+  last: number
+) {
+  const { candles } = read
+  const inSpan = yield* candlesIn(read, first, last)
+  const [opened, closed] = [inSpan[0], inSpan.at(-1)]
+  if (opened === undefined || closed === undefined)
+    return { candle: undefined, volume: undefined }
+  const pick = (side: "high" | "low" | "volume") =>
+    inSpan.map((k) => candles[side][k] ?? 0)
+  return {
+    candle: {
+      open: candles.open[opened] ?? 0,
+      high: Math.max(...pick("high")),
+      low: Math.min(...pick("low")),
+      close: candles.close[closed] ?? 0,
+    } satisfies DayCandle,
+    volume: pick("volume").reduce((sum, lots) => sum + lots, 0),
+  }
+})
 
 // The Stock page header's figures for a read: its newest candle's day and
 // close, and the change over the whole Range, by the status line's rule.
@@ -858,7 +897,15 @@ export const headerQuote = Effect.fnUntraced(function* (
 // candle before it and its volume in lots, none of them on a gap or, for the
 // change, on the range's first candle; or else the drag selection's, or
 // with none the whole Range's, first and last days, how many days it
-// covers and its price change in %.
+// covers and its price change in %, and for the selection the candle its
+// days make and the lots they traded, neither with no candle in it.
+interface SpanStatus {
+  readonly from: WibDate
+  readonly to: WibDate
+  readonly days: number
+  readonly change: number | undefined
+}
+
 export type StatusFigures =
   | {
       readonly kind: "day"
@@ -867,13 +914,12 @@ export type StatusFigures =
       readonly change: number | undefined
       readonly volume: number | undefined
     }
-  | {
-      readonly kind: "selection" | "range"
-      readonly from: WibDate
-      readonly to: WibDate
-      readonly days: number
-      readonly change: number | undefined
-    }
+  | (SpanStatus & {
+      readonly kind: "selection"
+      readonly candle: DayCandle | undefined
+      readonly volume: number | undefined
+    })
+  | (SpanStatus & { readonly kind: "range" })
 
 export const statusFigures = Effect.fnUntraced(function* (
   read: BrokerInventoryRead,
@@ -899,13 +945,19 @@ export const statusFigures = Effect.fnUntraced(function* (
     } satisfies StatusFigures
   }
   const [first, last] = focus.selection ?? [0, days.length - 1]
-  return {
-    kind: focus.selection === undefined ? "range" : "selection",
+  const span = {
     from: days[first] as WibDate,
     to: days[last] as WibDate,
     days: last - first + 1,
     change: yield* priceChange(read, first, last),
-  } satisfies StatusFigures
+  }
+  return focus.selection === undefined
+    ? ({ kind: "range", ...span } satisfies StatusFigures)
+    : ({
+        kind: "selection",
+        ...span,
+        ...(yield* spanCandle(read, first, last)),
+      } satisfies StatusFigures)
 })
 
 // One of the Avg lines on the price axis: a broker's average buy or sell

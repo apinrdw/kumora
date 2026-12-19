@@ -472,6 +472,40 @@ describe("what the Broker summary reads", () => {
       expect(tuesday.footer.brokers).toBe(2)
     })
   )
+
+  it.effect("reads the drag selection's days while no day is marked", () =>
+    Effect.gen(function* () {
+      const rows = yield* brokerSummary(week, LOTS)
+      const range = { rows, footer: yield* summaryFooter(week, rows) }
+      // Monday and Tuesday: AA bought 50 and sold 20, YP sold 10.
+      const span = yield* summaryRead(week, LOTS, range, {
+        marked: undefined,
+        selection: [0, 1],
+      })
+      expect(span.rows.map(({ key, net }) => [key, net])).toStrictEqual([
+        ["AA.F", 30],
+        ["YP.D", -10],
+      ])
+      expect(span.footer.lots).toBe(40)
+      // Tuesday alone holds nothing of Monday's.
+      const tuesday = yield* summaryRead(week, LOTS, range, {
+        marked: undefined,
+        selection: [1, 1],
+      })
+      expect(tuesday.rows.map(({ key, net }) => [key, net])).toStrictEqual([
+        ["YP.D", -10],
+        ["AA.F", -20],
+      ])
+      // A marked day wins over the selection: Monday, inside it.
+      const monday = yield* summaryRead(week, LOTS, range, {
+        marked: 0,
+        selection: [0, 1],
+      })
+      expect(monday.rows.map(({ key, net }) => [key, net])).toStrictEqual([
+        ["AA.F", 50],
+      ])
+    })
+  )
 })
 
 describe("the broker summary", () => {
@@ -982,23 +1016,53 @@ describe("the status line and the Avg lines", () => {
     )
 
     it.effect(
+      "shows the drag selection's first open, highest high, lowest low, last close and total volume",
+      () =>
+        Effect.gen(function* () {
+          // Tuesday to Friday, over the gap: Tuesday opened at 1,000,
+          // Friday's 1,210 is the high, Tuesday's 990 the low, Friday closed
+          // at 1,200, and 100 + 0 + 50 lots traded.
+          expect(
+            yield* statusFigures(week, { marked: undefined, selection: [1, 4] })
+          ).toMatchObject({
+            kind: "selection",
+            candle: { open: 1000, high: 1210, low: 990, close: 1200 },
+            volume: 150,
+          })
+          // One day's span is that day's candle.
+          expect(
+            yield* statusFigures(week, { marked: undefined, selection: [3, 3] })
+          ).toMatchObject({
+            candle: { open: 1100, high: 1150, low: 1090, close: 1150 },
+            volume: 0,
+          })
+        })
+    )
+
+    it.effect(
       "shows the drag selection's first and last days, day count and change while no day is marked",
       () =>
         Effect.gen(function* () {
           // Tuesday opened at 1,000, Thursday closed at 1,150.
           expect(
             yield* statusFigures(week, { marked: undefined, selection: [1, 3] })
-          ).toStrictEqual({
+          ).toMatchObject({
             kind: "selection",
             from: "2026-11-03",
             to: "2026-11-05",
             days: 3,
             change: 15,
           })
-          // A selection with no candle has no change.
+          // A selection with no candle has no change, span or volume.
           expect(
             yield* statusFigures(week, { marked: undefined, selection: [2, 2] })
-          ).toMatchObject({ kind: "selection", days: 1, change: undefined })
+          ).toMatchObject({
+            kind: "selection",
+            days: 1,
+            change: undefined,
+            candle: undefined,
+            volume: undefined,
+          })
           // A marked day wins over the selection.
           expect(
             (yield* statusFigures(week, { marked: 4, selection: [1, 3] })).kind

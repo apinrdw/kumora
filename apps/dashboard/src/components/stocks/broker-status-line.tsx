@@ -12,7 +12,11 @@ import { Effect } from "effect"
 
 import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
-import { candleFigures, type StatusFigures } from "@/lib/broker-inventory"
+import {
+  candleFigures,
+  type DayCandle,
+  type StatusFigures,
+} from "@/lib/broker-inventory"
 import { count, dayLabel, lots } from "@/lib/format"
 
 const muted = "text-muted-foreground"
@@ -46,6 +50,30 @@ function Figure({ name, children }: { name: string; children: string }) {
   )
 }
 
+// A candle's open, high, low and close, or that there was none.
+function CandleFigures({ candle }: { candle: DayCandle | undefined }) {
+  return candle === undefined ? (
+    <span className={muted}>No candle</span>
+  ) : (
+    <span className="flex flex-wrap gap-x-2">
+      {Effect.runSync(candleFigures(candle)).map(({ letter, text }) => (
+        <Figure key={letter} name={letter}>
+          {text}
+        </Figure>
+      ))}
+    </span>
+  )
+}
+
+// The lots traded, where there was a candle.
+function Volume({ lots: traded }: { lots: number | undefined }) {
+  return (
+    traded !== undefined && (
+      <Figure name="Vol">{Effect.runSync(lots(traded))}</Figure>
+    )
+  )
+}
+
 // The marked day: its candle, change and volume, and Clear while pinned.
 function DayStatus({
   code,
@@ -64,30 +92,17 @@ function DayStatus({
         {pinned ? "Pinned" : "Hovered"}
       </span>
       <DayLink code={code} day={status.day} />
-      {status.candle === undefined ? (
-        <span className={muted}>No candle</span>
-      ) : (
-        <span className="flex flex-wrap gap-x-2">
-          {Effect.runSync(candleFigures(status.candle)).map(
-            ({ letter, text }) => (
-              <Figure key={letter} name={letter}>
-                {text}
-              </Figure>
-            )
-          )}
-        </span>
-      )}
+      <CandleFigures candle={status.candle} />
       {status.candle !== undefined && <Delta value={status.change} empty="–" />}
-      {status.volume !== undefined && (
-        <Figure name="Vol">{Effect.runSync(lots(status.volume))}</Figure>
-      )}
+      <Volume lots={status.volume} />
       {pinned && <Clear label="Clear the pinned day" onClear={onUnpin} />}
     </>
   )
 }
 
 // The selection or the Range: its first and last days, its days and its
-// price change, and Clear for a selection.
+// price change, and for a selection the candle its days make, the lots
+// they traded and Clear.
 function SpanStatus({
   code,
   status,
@@ -115,11 +130,15 @@ function SpanStatus({
       <span className={cn("num", muted)}>
         {Effect.runSync(count(status.days, "day", "days"))}
       </span>
+      {status.kind === "selection" && <CandleFigures candle={status.candle} />}
       <span className={muted}>
         price <Delta value={status.change} empty="–" />
       </span>
-      {selection && (
-        <Clear label="Clear the selection" onClear={onClearSelection} />
+      {status.kind === "selection" && (
+        <>
+          <Volume lots={status.volume} />
+          <Clear label="Clear the selection" onClear={onClearSelection} />
+        </>
       )}
     </>
   )

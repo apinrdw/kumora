@@ -77,7 +77,12 @@ const mount = (
   {
     rows = ROWS,
     marked,
-  }: { rows?: ReadonlyArray<SummaryRow>; marked?: number } = {}
+    selection,
+  }: {
+    rows?: ReadonlyArray<SummaryRow>
+    marked?: number
+    selection?: readonly [number, number]
+  } = {}
 ) => {
   const calls = {
     onPlot: vi.fn<(line: Line) => void>(),
@@ -99,7 +104,7 @@ const mount = (
             gapDays: 0,
           },
         }}
-        inventory={{ values: INVENTORY, marked }}
+        inventory={{ values: INVENTORY, marked, selection }}
         measure="lots"
         plotted={{
           lines: [AK, BK],
@@ -276,5 +281,27 @@ describe("BrokerSummary", () => {
       (each) => each.textContent
     )
     expect(header.slice(0, 2)).toStrictEqual(["Broker", "Inventory"])
+  })
+
+  test("each row's Inventory sparkline shades the drag selection's days", () => {
+    mount()
+    const shade = (broker: string) =>
+      rowOf(broker).querySelector("td:first-of-type svg rect")
+    expect(shade("YP")).toBeNull()
+    mount(new Set(), { selection: [1, 2] })
+    // The last two of three days: from halfway across to the right edge,
+    // on a pinned row and an unpinned one alike.
+    for (const broker of ["YP", "BK"]) {
+      const width = Number(
+        rowOf(broker)
+          .querySelector("td:first-of-type svg")
+          ?.getAttribute("viewBox")
+          ?.split(" ")[2]
+      )
+      expect(Number(shade(broker)?.getAttribute("x"))).toBeCloseTo(width / 2)
+      expect(Number(shade(broker)?.getAttribute("width"))).toBeCloseTo(
+        width / 2
+      )
+    }
   })
 })

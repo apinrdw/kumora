@@ -18,6 +18,7 @@ import { kFocus } from "@/components/k/styles"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import { Picks } from "@/components/stocks/choice"
 import {
+  type DaySpan,
   type Line,
   type LineKey,
   lineName,
@@ -156,21 +157,28 @@ const SPARK_W = 64
 const SPARK_H = 20
 
 // What each row's Inventory sparkline draws: every broker's inventory, day
-// by day over the range, and the day the chart marks.
+// by day over the range, the day the chart marks and the drag selection.
 export interface InventorySparks {
   readonly values: ReadonlyMap<LineKey, ReadonlyArray<number>>
   readonly marked: number | undefined
+  readonly selection?: DaySpan | undefined
 }
 
+// A one-day selection's shade, in px, so it shows.
+const SHADE_MIN = 2
+
 // A broker's broker inventory over the range against a dashed 0, in its
-// line's colour or by the sign it ends on, with a dot on the marked day.
+// line's colour or by the sign it ends on, over the drag selection's shade,
+// with a dot on the marked day.
 function Spark({
   values,
   marked,
+  selection,
   color,
 }: {
   values: ReadonlyArray<number>
   marked: number | undefined
+  selection: DaySpan | undefined
   color: string | undefined
 }) {
   const low = Math.min(0, ...values)
@@ -189,6 +197,10 @@ function Spark({
       ? SIGN_INK[(values.at(-1) ?? 0) > 0 ? "positive" : "negative"]
       : undefined
   const mark = marked === undefined ? undefined : values[marked]
+  const shade =
+    selection === undefined
+      ? undefined
+      : { from: x(selection[0]), to: x(selection[1]) }
   return (
     <svg
       aria-hidden
@@ -197,6 +209,16 @@ function Spark({
       viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
       className="block"
     >
+      {shade !== undefined && (
+        <rect
+          x={Math.min(shade.from, SPARK_W - SHADE_MIN)}
+          width={Math.max(shade.to - shade.from, SHADE_MIN)}
+          y={0}
+          height={SPARK_H}
+          fill="var(--primary)"
+          fillOpacity={0.16}
+        />
+      )}
       <line
         x1={0}
         x2={SPARK_W}
@@ -352,6 +374,7 @@ export function BrokerSummary({
     <Spark
       values={inventory.values.get(key) ?? []}
       marked={inventory.marked}
+      selection={inventory.selection}
       color={color}
     />
   )

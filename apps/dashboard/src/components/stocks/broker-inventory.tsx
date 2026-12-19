@@ -340,12 +340,14 @@ export function BrokerInventory({
           avgLines={shown}
           focus={{ key: focus, set: setFocus }}
           summary={(collapse, marked) => (
-            // Over what `summaryRead` picks: the marked day, else the Range.
+            // Over what `summaryRead` picks: the marked day, else the drag
+            // selection, else the Range.
             <DockedSummary
               read={read}
               lens={lens}
               view={view}
               marked={marked}
+              selection={selection}
               plotted={plotted}
               onPlot={plot}
               onFocus={setFocus}
@@ -364,18 +366,21 @@ export function BrokerInventory({
 
 // The docked Broker summary over what it reads (`summaryRead`), its
 // segments split by that, its sparklines the Range's with the marked day
-// on them. The plotted lines and a row click's chips stay the Range's.
+// and the drag selection on them, its heading naming the days it reads.
+// The plotted lines and a row click's chips stay the Range's.
 function DockedSummary({
   read,
   lens,
   view,
   marked,
+  selection,
   ...props
 }: {
   read: BrokerInventoryRead
   lens: Lens
   view: InventoryView
   marked: MarkedDay | undefined
+  selection: DaySpan | undefined
 } & Omit<
   ComponentProps<typeof BrokerSummary>,
   "figures" | "measure" | "period" | "inventory"
@@ -385,27 +390,42 @@ function DockedSummary({
   const figures = useMemo(() => {
     const range = { rows: summary, footer }
     return {
-      ...Effect.runSync(summaryRead(read, lens, range, { marked: day })),
+      ...Effect.runSync(
+        summaryRead(read, lens, range, { marked: day, selection })
+      ),
       range: summary,
     }
-  }, [read, lens, summary, footer, day])
-  const date = day === undefined ? undefined : read.days[day]
+  }, [read, lens, summary, footer, day, selection])
+  const period = Effect.runSync(
+    periodLabel(read, day === undefined ? selection : [day, day])
+  )
   return (
     <BrokerSummary
       {...props}
       figures={figures}
-      inventory={{ values: view.inventory, marked: day }}
+      inventory={{ values: view.inventory, marked: day, selection }}
       measure={lens.measure}
       period={
-        date !== undefined && (
-          <span className="text-[12px] font-semibold">
-            {Effect.runSync(dayLabel(date))}
-          </span>
+        period !== undefined && (
+          <span className="text-[12px] font-semibold">{period}</span>
         )
       }
     />
   )
 }
+
+// The days the Broker summary reads, when not the Range: one day, `Tue,
+// Nov 3`, or a span, `Nov 3 – Nov 14`.
+const periodLabel = Effect.fnUntraced(function* (
+  read: BrokerInventoryRead,
+  span: DaySpan | undefined
+) {
+  const [from, to] =
+    span === undefined ? [] : [read.days[span[0]], read.days[span[1]]]
+  if (from === undefined || to === undefined) return undefined
+  if (from === to) return yield* dayLabel(from)
+  return `${yield* shortDay(from)} – ${yield* shortDay(to)}`
+})
 
 // A filter's small caps label over its control.
 function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
@@ -641,14 +661,18 @@ function ChartAndSummary({
   const [pin, setPin] = useState<DayOf>()
   const pinned = pin?.read === read ? pin.day : undefined
   const marked = pinned ?? (hovered?.read === read ? hovered.day : undefined)
+  // Escape undoes the last thing marked: the pinned day, then the selection.
+  const selected = selection !== undefined
   useEffect(() => {
-    if (pinned === undefined) return
-    const unpin = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPin(undefined)
+    if (pinned === undefined && !selected) return
+    const clear = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      if (pinned === undefined) onSelection(undefined)
+      else setPin(undefined)
     }
-    document.addEventListener("keydown", unpin)
-    return () => document.removeEventListener("keydown", unpin)
-  }, [pinned])
+    document.addEventListener("keydown", clear)
+    return () => document.removeEventListener("keydown", clear)
+  }, [pinned, selected, onSelection])
   const status = useMemo(
     () => Effect.runSync(statusFigures(read, { marked, selection })),
     [read, marked, selection]
