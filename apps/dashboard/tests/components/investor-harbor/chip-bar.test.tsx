@@ -146,7 +146,7 @@ const shown = () =>
   )
 
 describe("Investor Harbor's chip bar", () => {
-  test("has a chip for each of the map's filters, in the legend's order, pressed while it shows", async () => {
+  test("has a chip for each of the map's filters, in the chip bar's order, pressed while it shows", async () => {
     await render(new Set(["off list"]))
     expect(
       chips().map((each) => [

@@ -55,7 +55,7 @@ export function ValueChange({
 }
 
 // A holding's move in figures, " · " apart, of the comparison its chip is:
-// a crossing's other side of 5%, as its rung says it, else its % change and
+// a crossing's other side of 5%, as its holder row says it, else its % change and
 // lots; and where given its change in value and its stake now.
 export function MoveFigures({
   holding,

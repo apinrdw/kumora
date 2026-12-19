@@ -193,7 +193,7 @@ describe("InvestorHarborPage's focus with only Off list holdings", () => {
     expect(html).toContain("No stocks held by DJONI")
   })
 
-  test("draws it with the Off list hidden too, for the legend to show it again", async () => {
+  test("draws it with the Off list hidden too, for the chip bar to show it again", async () => {
     const html = await renderAt(
       "/investor-harbor?holder=DJONI&offList=hide",
       leftPage(false)

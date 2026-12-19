@@ -8,7 +8,7 @@ import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { KChip } from "@/components/k/chip"
-import type { Filter, LegendEntry } from "@/lib/investor-harbor-filters"
+import type { Filter, FilterChip } from "@/lib/investor-harbor-filters"
 import type { Band } from "@/lib/investor-harbor-graph"
 
 import {
@@ -56,7 +56,7 @@ export function ChipBar({
   onHide,
   children,
 }: {
-  entries: ReadonlyArray<LegendEntry>
+  entries: ReadonlyArray<FilterChip>
   // The focus's kind, which colours the bands' swatches.
   focus: keyof typeof BAND_SWATCH
   hidden: ReadonlySet<Filter>

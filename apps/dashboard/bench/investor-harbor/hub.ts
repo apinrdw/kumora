@@ -9,7 +9,7 @@
 import { Effect } from "effect"
 
 import type { InvestorHarborView } from "@/lib/investor-harbor"
-import { legendOf } from "@/lib/investor-harbor-filters"
+import { chipsOf } from "@/lib/investor-harbor-filters"
 import type { MapGraph, MapLink, MapNode } from "@/lib/investor-harbor-graph"
 
 type Focus = NonNullable<InvestorHarborView["focus"]>
@@ -141,6 +141,6 @@ export function hub(size: number, which: 0 | 1, kind: HubFocus): Focus {
     kind,
     title: focusCode,
     graph,
-    legend: Effect.runSync(legendOf(graph)),
+    chips: Effect.runSync(chipsOf(graph)),
   } as unknown as Focus
 }

@@ -249,7 +249,7 @@ export function InvestorHarborGraph({
     pictured,
     hidden: pictureHidden,
   } = useDrawn(focus, hidden)
-  const { graph, legend } = pictured
+  const { graph, chips } = pictured
   const { shown, extent, extentOver, searchedNode } = useShown(
     graph,
     layout,
@@ -305,7 +305,7 @@ export function InvestorHarborGraph({
         Map
       </h2>
       <ChipBar
-        entries={legend}
+        entries={chips}
         focus={pictured.kind}
         hidden={pictureHidden}
         onHide={onHide}

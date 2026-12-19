@@ -13,7 +13,7 @@ import type {
   InvestorHarborRead,
 } from "@/server/holdings/investor-harbor-schema"
 
-import { type LegendEntry, legendOf } from "./investor-harbor-filters"
+import { type FilterChip, chipsOf } from "./investor-harbor-filters"
 import {
   type Band,
   type GraphFocus,
@@ -153,8 +153,8 @@ export type FocusView = (
   // none for another focus or with no day parsed.
   readonly ownerNotes: ReadonlyArray<string>
   readonly graph: MapGraph
-  // In the legend's order, only those with nodes to hide.
-  readonly legend: ReadonlyArray<LegendEntry>
+  // The chip bar's, in its order, only those with nodes to hide.
+  readonly chips: ReadonlyArray<FilterChip>
   // Its earlier holdings, latest to leave first, then by name and stock.
   readonly offList: ReadonlyArray<InvestorHarborOffList>
   // Whether older leavings were left out: the read keeps the newest.
@@ -543,7 +543,7 @@ export const investorHarborView = Effect.fnUntraced(function* (
           ? yield* ownerNotes(focus.code, asOf, owners, read.unreadReport)
           : [],
       graph,
-      legend: yield* legendOf(graph),
+      chips: yield* chipsOf(graph),
       offList: earlier,
       offListCut: read.offListCut,
       moves:

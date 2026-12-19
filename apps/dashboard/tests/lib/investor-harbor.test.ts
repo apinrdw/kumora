@@ -411,7 +411,7 @@ describe("investorHarborView", () => {
   )
 
   it.effect(
-    "draws each Off list holder after the holders, linked as Off list, and names it in the legend",
+    "draws each Off list holder after the holders, linked as Off list, and gives it a chip",
     () =>
       Effect.gen(function* () {
         const view = yield* investorHarborView({
@@ -441,7 +441,7 @@ describe("investorHarborView", () => {
           ["holder:B", "off list"],
         ])
         // An Off list holder's band and unknown origin aren't drawn.
-        expect(view.focus?.legend.map(({ label }) => label)).toEqual([
+        expect(view.focus?.chips.map(({ label }) => label)).toEqual([
           "5% and above",
           "Off list",
           "Local",
@@ -808,7 +808,7 @@ describe("investorHarborView", () => {
           ["custodian:YP", "holder:A", "custodian", 600],
           ["custodian:YP", "holder:B", "custodian", 600],
         ])
-        expect(view.focus?.legend.map(({ label }) => label)).toEqual([
+        expect(view.focus?.chips.map(({ label }) => label)).toEqual([
           "5% and above",
           "Broker",
           "Custodian bank",
@@ -1002,7 +1002,7 @@ describe("investorHarborView", () => {
     })
   )
 
-  it.effect("names in the legend each filter the map has nodes of", () =>
+  it.effect("gives a chip to each filter the map has nodes of", () =>
     Effect.gen(function* () {
       const view = yield* investorHarborView(
         read([
@@ -1011,14 +1011,14 @@ describe("investorHarborView", () => {
           { ...link("1%", "C", 150), origin: undefined },
         ])
       )
-      expect(view.focus?.legend.map(({ label }) => label)).toEqual([
+      expect(view.focus?.chips.map(({ label }) => label)).toEqual([
         "5% and above",
         "1% to 5%",
         "Local",
         "Foreign",
       ])
       const only5 = yield* investorHarborView(read([link("5%", "A", 900)]))
-      expect(only5.focus?.legend.map(({ label }) => label)).toEqual([
+      expect(only5.focus?.chips.map(({ label }) => label)).toEqual([
         "5% and above",
         "Local",
       ])

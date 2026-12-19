@@ -159,7 +159,7 @@ function OwnersToggle({
   shown: boolean
   onShown: (shown: boolean) => void
 }) {
-  if (!focus.legend.some(({ key }) => key === "owner")) return null
+  if (!focus.chips.some(({ key }) => key === "owner")) return null
   return (
     <KChip
       selected={shown}

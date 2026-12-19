@@ -238,7 +238,7 @@ const isMatch = ({ refocus }: MapNode, match: FocusMatch) =>
  * a match the map draws, but its focus, is highlighted in place, labelled
  * though the map draws too many nodes to label each; any other refocuses
  * the map on it, so the search still reaches what is out of view. A node
- * the legend's filters hide isn't shown; one drawn on demand is, round its hub.
+ * the chip bar's filters hide isn't shown; one drawn on demand is, round its hub.
  */
 export const pickOf = Effect.fnUntraced(function* (
   graph: Pick<MapGraph, "nodes" | "links"> | undefined,

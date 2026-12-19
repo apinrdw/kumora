@@ -94,9 +94,9 @@ const shown = Effect.fnUntraced(function* (
     .filter(({ focus }) => !focus)
     .map(({ id }) => id.replace(/^\w+:/, ""))
 })
-const legend = Effect.fnUntraced(function* (of: InvestorHarborRead) {
+const chips = Effect.fnUntraced(function* (of: InvestorHarborRead) {
   const { focus } = yield* investorHarborView(of)
-  return focus?.legend.map(({ label }) => label)
+  return focus?.chips.map(({ label }) => label)
 })
 
 // Held by a local above 5% and a foreigner below it, both holding BSDE too, and
@@ -312,7 +312,7 @@ describe("drawn on demand", () => {
     () =>
       Effect.gen(function* () {
         const all = ["stock", "broker", "custodian bank"] as const
-        // As the legend starts.
+        // As the chip bar starts.
         expect(yield* drawn(STOCK, ...all)).toEqual({
           drawn: [
             "LOCAL",
@@ -361,10 +361,10 @@ describe("drawn on demand", () => {
   )
 })
 
-describe("legendOf", () => {
+describe("chipsOf", () => {
   it.effect("lists each filter in order, as the map has nodes of it", () =>
     Effect.gen(function* () {
-      expect(yield* legend(STOCK)).toEqual([
+      expect(yield* chips(STOCK)).toEqual([
         "Stock",
         "5% and above",
         "1% to 5%",
@@ -381,7 +381,7 @@ describe("legendOf", () => {
     Effect.gen(function* () {
       const counted = Effect.fnUntraced(function* (of: InvestorHarborRead) {
         const { focus } = yield* investorHarborView(of)
-        return focus?.legend.flatMap(({ label, count }) =>
+        return focus?.chips.flatMap(({ label, count }) =>
           count === undefined ? [] : [[label, count]]
         )
       })
@@ -403,19 +403,19 @@ describe("legendOf", () => {
   it.effect("leaves out one with nothing to hide", () =>
     Effect.gen(function* () {
       // Its focus is a broker, and none of its own.
-      expect(yield* legend(CUSTODIAN)).toEqual([
+      expect(yield* chips(CUSTODIAN)).toEqual([
         "Stock",
         "5% and above",
         "Local",
       ])
       // Its stocks are by their bands.
       expect(
-        yield* legend(read({ ...HOLDER, hops: [], custodians: [] }))
+        yield* chips(read({ ...HOLDER, hops: [], custodians: [] }))
       ).toEqual(["5% and above", "1% to 5%"])
       expect(
-        yield* legend(read({ links: [held("TRUE", "MIXED", "1%", "mixed")] }))
+        yield* chips(read({ links: [held("TRUE", "MIXED", "1%", "mixed")] }))
       ).toEqual(["1% to 5%"])
-      expect(yield* legend(read({ offList: [left("TRUE", "LEFT")] }))).toEqual([
+      expect(yield* chips(read({ offList: [left("TRUE", "LEFT")] }))).toEqual([
         "Off list",
       ])
     })
@@ -468,7 +468,7 @@ describe("ultimate beneficial owners", () => {
   it.effect("are hidden by their entry, but for holders", () =>
     Effect.gen(function* () {
       expect((yield* shown(OWNED)).sort()).toEqual([...ALL].sort())
-      expect(yield* legend(OWNED)).toContain("Ultimate beneficial owner")
+      expect(yield* chips(OWNED)).toContain("Ultimate beneficial owner")
       expect((yield* shown(OWNED, "owner")).sort()).toEqual(
         ALL.filter((key) => key !== "DIRECT" && key !== "VIA").sort()
       )
@@ -623,10 +623,10 @@ describe("ultimate beneficial owners", () => {
   it.effect("have an entry where a holder's mark is all there is", () =>
     Effect.gen(function* () {
       const of = read({ ...OWNED, owners: [owner("LOCAL")] })
-      expect(yield* legend(of)).toContain("Ultimate beneficial owner")
+      expect(yield* chips(of)).toContain("Ultimate beneficial owner")
       expect(yield* shown(of, "owner")).toEqual(yield* shown(of))
       // And none where there is nothing.
-      expect(yield* legend(read({ ...OWNED, owners: [] }))).not.toContain(
+      expect(yield* chips(read({ ...OWNED, owners: [] }))).not.toContain(
         "Ultimate beneficial owner"
       )
     })
@@ -638,7 +638,7 @@ describe("ultimate beneficial owners", () => {
         ...HOLDER,
         reported: [reports("TRUE", "DJONI"), reports("BUMI", "DJONI")],
       })
-      expect(yield* legend(of)).toContain("Ultimate beneficial owner")
+      expect(yield* chips(of)).toContain("Ultimate beneficial owner")
       expect((yield* marks(of)).marked).toContain("holder:DJONI")
       expect(yield* shown(of)).toContain("BUMI")
       expect(yield* marks(of, "owner")).toEqual({ marked: [], links: 0 })
@@ -654,7 +654,7 @@ describe("ultimate beneficial owners", () => {
         focus: { kind: "holder", key: HolderKey.make("BUDI"), name: "Budi" },
         reported: [reports("TRUE", "BUDI"), reports("BUMI", "BUDI")],
       })
-      expect(yield* legend(of)).toEqual(["Stock"])
+      expect(yield* chips(of)).toEqual(["Stock"])
       expect(yield* shown(of, "owner")).toEqual(["TRUE", "BUMI"])
       expect(yield* marks(of, "owner")).toEqual(yield* marks(of))
     })

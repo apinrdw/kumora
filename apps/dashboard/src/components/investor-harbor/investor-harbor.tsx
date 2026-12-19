@@ -46,7 +46,7 @@ export type InvestorHarborPageProps = {
   list: FocusListState
   onRefocus: (refocus: Refocus) => void
   // The URL's filters, the Off list shown unless `offList=hide` and the
-  // ultimate beneficial owners unless `owners=hide`: the legend's entries and
+  // ultimate beneficial owners unless `owners=hide`: the chip bar's chips and
   // the side panel's toggles are them.
   showOffList: boolean
   onShowOffList: (shown: boolean) => void
@@ -90,7 +90,7 @@ export function InvestorHarborPage(props: InvestorHarborPageProps) {
   )
 }
 
-// What the legend hides, and how its entries hide it: those on demand
+// What the chip bar hides, and how its chips hide it: those on demand
 // (`onDemandOf`) until shown.
 function useFilters(
   graph: MapGraph | undefined,
@@ -104,8 +104,8 @@ function useFilters(
     "showOffList" | "onShowOffList" | "showOwners" | "onShowOwners"
   >
 ) {
-  // What the reader had the legend hide, or show, but the URL's. Not in the
-  // URL, as a filter would be: they last until the page is left
+  // What the reader had the chip bar hide, or show, but the URL's. Not in
+  // the URL, as a filter would be: they last until the page is left
   // (apinrdw/kumora#790, "Legend").
   const [chosen, setChosen] = useState<ReadonlyMap<Filter, boolean>>(CHOSEN)
   const onDemand = useMemo(
