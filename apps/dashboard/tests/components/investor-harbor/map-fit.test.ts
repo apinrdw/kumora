@@ -20,7 +20,7 @@ const RING = Array.from({ length: 24 }, (_, at) =>
     260 * Math.sin((at / 12) * Math.PI)
   )
 )
-const fit = (
+const fitRing = (
   dots: ReadonlyArray<ReturnType<typeof dot>> = RING,
   size = SIZE,
   moved: ReadonlyMap<string, { x: number; y: number }> = new Map()
@@ -37,8 +37,8 @@ describe("fitted", () => {
     "zooms out until the names under the dots are inside the frame, and no further",
     () =>
       Effect.gen(function* () {
-        const plain = yield* fit()
-        const shrunk = yield* fit(NAMED)
+        const plain = yield* fitRing()
+        const shrunk = yield* fitRing(NAMED)
         expect(shrunk.zoom).toBeLessThan(plain.zoom)
         // The dot's centre, and half the name's 320 px.
         const right = shrunk.x + 260 * shrunk.zoom + 160
@@ -51,7 +51,7 @@ describe("fitted", () => {
           label: "BBCA",
           code: "BBCA",
         }))
-        expect(yield* fit(coded)).toEqual(plain)
+        expect(yield* fitRing(coded)).toEqual(plain)
       })
   )
 
@@ -67,12 +67,12 @@ describe("fitted", () => {
 
   it.effect("scales up to fill a large frame, as down to fit a small one", () =>
     Effect.gen(function* () {
-      expect(yield* fit(RING, { width: 3000, height: 1200 })).toEqual({
+      expect(yield* fitRing(RING, { width: 3000, height: 1200 })).toEqual({
         x: 1500,
         y: 600,
         zoom: 2,
       })
-      expect(yield* fit(RING, { width: 300, height: 400 })).toEqual({
+      expect(yield* fitRing(RING, { width: 300, height: 400 })).toEqual({
         x: 150,
         y: 200,
         zoom: 0.5,
@@ -86,7 +86,7 @@ describe("fitted", () => {
       Effect.gen(function* () {
         // At a zoom of 2 the name is twice its 320 px.
         const large = { width: 1300, height: 1200 }
-        const { x, zoom } = yield* fit(NAMED, large)
+        const { x, zoom } = yield* fitRing(NAMED, large)
         expect(zoom).toBeLessThan(2)
         expect(x + 260 * zoom + 160 * Math.min(zoom, 2)).toBeLessThanOrEqual(
           large.width
@@ -97,8 +97,8 @@ describe("fitted", () => {
   it.effect("keeps a name in where a drag has its dot", () =>
     Effect.gen(function* () {
       const moved = new Map([["0", { x: 200, y: 0 }]])
-      const here = yield* fit(NAMED, SIZE, moved)
-      const there = yield* fit(NAMED)
+      const here = yield* fitRing(NAMED, SIZE, moved)
+      const there = yield* fitRing(NAMED)
       expect(here.zoom).toBeGreaterThan(there.zoom)
     })
   )
