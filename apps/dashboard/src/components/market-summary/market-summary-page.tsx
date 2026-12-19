@@ -6,6 +6,8 @@ import type { MarketSummary } from "@/lib/market-summary"
 
 import { BreadthSection } from "./breadth-section"
 import { IhsgSection } from "./ihsg-section"
+import { PartialDayBanner } from "./partial-day-banner"
+import { useRecordedSummary } from "./use-recorded-summary"
 
 /**
  * Market Summary: the latest sealed trading day, its parts in columns that
@@ -13,6 +15,9 @@ import { IhsgSection } from "./ihsg-section"
  * of its own in the grid; a part that needs room passes `wide`.
  */
 export function MarketSummaryPage({ summary }: { summary: MarketSummary }) {
+  const recorded = useRecordedSummary(
+    summary._tag === "Day" ? summary.day : undefined
+  )
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <header className="flex min-w-0 flex-col gap-1.5">
@@ -38,7 +43,8 @@ export function MarketSummaryPage({ summary }: { summary: MarketSummary }) {
         />
       ) : (
         <div className="grid min-w-0 gap-4 min-[48rem]:grid-cols-2 min-[100rem]:grid-cols-3 min-[160rem]:grid-cols-4">
-          <IhsgSection part={summary.parts.ihsg} />
+          <PartialDayBanner gaps={recorded.gaps} />
+          <IhsgSection part={summary.parts.ihsg} line={recorded.ihsg} />
           <BreadthSection part={summary.parts.breadth} />
         </div>
       )}

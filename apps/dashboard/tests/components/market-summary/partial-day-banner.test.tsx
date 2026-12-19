@@ -27,14 +27,16 @@ describe("Market Summary's partial-day banner", () => {
     ])
     expect(more).toEqual([])
     expect(banner).toContain("Partial day")
-    expect(banner).toContain("10:05–10:20 WIB")
-    expect(banner).toContain("14:00–14:31 WIB")
+    expect(banner).toContain(
+      "The relay missed 10:05–10:20 WIB and 14:00–14:31 WIB."
+    )
     expect(banner).toContain("miss what traded during")
   })
 
-  test("names a gap still open at the seal from its start", () => {
+  test("names a gap still open at the seal from its start to the close", () => {
     const [banner] = statuses([{ from: at("15:40") }])
-    expect(banner).toContain("from 15:40 WIB")
+    expect(banner).toContain("The relay missed 15:40 WIB to the close.")
+    expect(banner).toContain("during that gap.")
   })
 
   test("shows nothing on a day with no relay gap", () => {
