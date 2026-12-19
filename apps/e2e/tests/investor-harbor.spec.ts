@@ -486,7 +486,9 @@ test.describe.serial("Investor Harbor", () => {
     await page.locator("section ol button").first().focus()
     await expect(page.locator("section ol button:focus")).toHaveCount(1)
     await lowered(telkom)
-    await page.keyboard.press("Shift+Tab")
+    // Out of the panel, to the header's link: not back to the map, whose
+    // tab stop is a node of its own to emphasise.
+    await page.getByRole("link", { name: "Open stock page" }).focus()
     await full(telkom)
 
     // The other way round, though the row is out of the panel's view.
