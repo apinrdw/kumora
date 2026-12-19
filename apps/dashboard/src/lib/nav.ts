@@ -2,6 +2,7 @@ import {
   IconAffiliate,
   IconArchive,
   IconArrowsUpDown,
+  IconChartBar,
   IconFileText,
   IconFileZip,
   IconRipple,
@@ -41,6 +42,14 @@ export const NAV: ReadonlyArray<NavGroup> = [
         icon: IconRipple,
         link: { to: "/market-ocean" },
         feature: "market-live",
+        mobile: true,
+      },
+      {
+        label: "Market Summary",
+        shortLabel: "Summary",
+        icon: IconChartBar,
+        link: { to: "/market-summary" },
+        feature: "market-summary",
         mobile: true,
       },
       {

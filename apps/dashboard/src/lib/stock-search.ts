@@ -75,7 +75,7 @@ const decodePair = Schema.decodeUnknownOption(BrokerPair)
 export interface StockSearch {
   // The Holdings month; absent for the newest month any panel's report has.
   // Decision: the Holdings tab's monthly panels share one month and one origin
-  // (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+  // (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
   readonly month?: Month | undefined
   // The origin the monthly panels show; absent for all.
   readonly origin?: SplitOrigin | undefined
@@ -253,7 +253,7 @@ const LEGACY = [
 // link's panel month or origin is the Holdings month or origin, `month` and
 // `origin` first, then Major holders', Holder size's and the composition's.
 // Decision: the Holdings tab's monthly panels share one month and one origin
-// (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+// (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
 const holdingsParams = Effect.fnUntraced(function* (
   raw: Record<string, unknown>
 ) {

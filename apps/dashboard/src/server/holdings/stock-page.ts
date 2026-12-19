@@ -234,7 +234,7 @@ type HoldingRow = typeof HoldingRow.Type
 // resolves to when the classification report opens them; the newest without
 // one. ?1 is the code, ?2 the requested month or null.
 // Decision: the Holdings tab's monthly panels share one month and one origin
-// (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+// (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
 const SELECTED = `
   SELECT COALESCE(
     (SELECT MAX(m.data_date) FROM classification_month m

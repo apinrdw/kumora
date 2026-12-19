@@ -19,7 +19,13 @@ export type SignedOut = { readonly _tag: "SignedOut" }
 
 export const signedOut: SignedOut = { _tag: "SignedOut" }
 
-export const FEATURES = ["market-live", "stocks", "account", "admin"] as const
+export const FEATURES = [
+  "market-live",
+  "market-summary",
+  "stocks",
+  "account",
+  "admin",
+] as const
 
 export type Feature = (typeof FEATURES)[number]
 
@@ -37,6 +43,7 @@ type Resources = {
   readonly "page.view": { readonly feature: Feature }
   readonly "market-live.view-live": { readonly feature: "market-live" }
   readonly "market-live.view-recorded-day": { readonly feature: "market-live" }
+  readonly "market-summary.view": { readonly feature: "market-summary" }
   readonly "stocks.view": { readonly feature: "stocks" }
   readonly "admin.list-accounts": { readonly feature: "admin" }
   readonly "admin.view-shareholding-archive": { readonly feature: "admin" }
@@ -106,6 +113,7 @@ const featureAccess = (
 ): Effect.Effect<Decision> => {
   switch (feature) {
     case "market-live":
+    case "market-summary":
     case "stocks":
     case "account":
       return allow
@@ -155,6 +163,8 @@ const rules: Rules = {
   "market-live.view-live": (account, { feature }) =>
     featureAccess(account, feature),
   "market-live.view-recorded-day": (account, { feature }) =>
+    featureAccess(account, feature),
+  "market-summary.view": (account, { feature }) =>
     featureAccess(account, feature),
   "stocks.view": (account, { feature }) => featureAccess(account, feature),
   "admin.list-accounts": (account, { feature }) =>

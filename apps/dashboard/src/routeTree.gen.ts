@@ -28,6 +28,7 @@ import { Route as AppDeleteAccountRouteImport } from './routes/_app/delete-accou
 import { Route as AppInvestorHarborRouteImport } from './routes/_app/investor-harbor'
 import { Route as AppInvestorTidesRouteImport } from './routes/_app/investor-tides'
 import { Route as AppMarketOceanRouteImport } from './routes/_app/market-ocean'
+import { Route as AppMarketSummaryRouteImport } from './routes/_app/market-summary'
 import { Route as LogosCodeRouteImport } from './routes/logos/$code'
 import { Route as AppAdminDisclosuresRouteImport } from './routes/_app/admin/disclosures'
 import { Route as AppAdminKseiRouteImport } from './routes/_app/admin/ksei'
@@ -131,6 +132,11 @@ const AppMarketOceanRoute = AppMarketOceanRouteImport.update({
   path: '/market-ocean',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMarketSummaryRoute = AppMarketSummaryRouteImport.update({
+  id: '/market-summary',
+  path: '/market-summary',
+  getParentRoute: () => AppRoute,
+} as any)
 const LogosCodeRoute = LogosCodeRouteImport.update({
   id: '/logos/$code',
   path: '/logos/$code',
@@ -191,6 +197,7 @@ export interface FileRoutesByFullPath {
   '/investor-harbor': typeof AppInvestorHarborRoute
   '/investor-tides': typeof AppInvestorTidesRoute
   '/market-ocean': typeof AppMarketOceanRoute
+  '/market-summary': typeof AppMarketSummaryRoute
   '/logos/$code': typeof LogosCodeRoute
   '/admin/disclosures': typeof AppAdminDisclosuresRoute
   '/admin/ksei': typeof AppAdminKseiRoute
@@ -218,6 +225,7 @@ export interface FileRoutesByTo {
   '/investor-harbor': typeof AppInvestorHarborRoute
   '/investor-tides': typeof AppInvestorTidesRoute
   '/market-ocean': typeof AppMarketOceanRoute
+  '/market-summary': typeof AppMarketSummaryRoute
   '/logos/$code': typeof LogosCodeRoute
   '/': typeof AppIndexRoute
   '/admin/disclosures': typeof AppAdminDisclosuresRoute
@@ -248,6 +256,7 @@ export interface FileRoutesById {
   '/_app/investor-harbor': typeof AppInvestorHarborRoute
   '/_app/investor-tides': typeof AppInvestorTidesRoute
   '/_app/market-ocean': typeof AppMarketOceanRoute
+  '/_app/market-summary': typeof AppMarketSummaryRoute
   '/logos/$code': typeof LogosCodeRoute
   '/_app/': typeof AppIndexRoute
   '/_app/admin/disclosures': typeof AppAdminDisclosuresRoute
@@ -279,6 +288,7 @@ export interface FileRouteTypes {
     | '/investor-harbor'
     | '/investor-tides'
     | '/market-ocean'
+    | '/market-summary'
     | '/logos/$code'
     | '/admin/disclosures'
     | '/admin/ksei'
@@ -306,6 +316,7 @@ export interface FileRouteTypes {
     | '/investor-harbor'
     | '/investor-tides'
     | '/market-ocean'
+    | '/market-summary'
     | '/logos/$code'
     | '/'
     | '/admin/disclosures'
@@ -335,6 +346,7 @@ export interface FileRouteTypes {
     | '/_app/investor-harbor'
     | '/_app/investor-tides'
     | '/_app/market-ocean'
+    | '/_app/market-summary'
     | '/logos/$code'
     | '/_app/'
     | '/_app/admin/disclosures'
@@ -498,6 +510,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMarketOceanRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/market-summary': {
+      id: '/_app/market-summary'
+      path: '/market-summary'
+      fullPath: '/market-summary'
+      preLoaderRoute: typeof AppMarketSummaryRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/logos/$code': {
       id: '/logos/$code'
       path: '/logos/$code'
@@ -564,6 +583,7 @@ interface AppRouteChildren {
   AppInvestorHarborRoute: typeof AppInvestorHarborRoute
   AppInvestorTidesRoute: typeof AppInvestorTidesRoute
   AppMarketOceanRoute: typeof AppMarketOceanRoute
+  AppMarketSummaryRoute: typeof AppMarketSummaryRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAdminDisclosuresRoute: typeof AppAdminDisclosuresRoute
   AppAdminKseiRoute: typeof AppAdminKseiRoute
@@ -580,6 +600,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppInvestorHarborRoute: AppInvestorHarborRoute,
   AppInvestorTidesRoute: AppInvestorTidesRoute,
   AppMarketOceanRoute: AppMarketOceanRoute,
+  AppMarketSummaryRoute: AppMarketSummaryRoute,
   AppIndexRoute: AppIndexRoute,
   AppAdminDisclosuresRoute: AppAdminDisclosuresRoute,
   AppAdminKseiRoute: AppAdminKseiRoute,

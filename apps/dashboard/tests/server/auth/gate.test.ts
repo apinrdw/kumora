@@ -78,7 +78,7 @@ describe("gatePage", () => {
         viewer: {
           name: "Ayu",
           email: "ayu@example.com",
-          features: ["market-live", "stocks", "account"],
+          features: ["market-live", "market-summary", "stocks", "account"],
           impersonating: false,
         },
       })
@@ -98,7 +98,7 @@ describe("gatePage", () => {
         viewer: {
           name: "Ayu",
           email: "ayu@example.com",
-          features: ["market-live", "stocks", "account"],
+          features: ["market-live", "market-summary", "stocks", "account"],
           impersonating: false,
         },
       })
@@ -121,7 +121,13 @@ describe("gatePage", () => {
           viewer: {
             name: "Ayu",
             email: ADMIN_EMAIL,
-            features: ["market-live", "stocks", "account", "admin"],
+            features: [
+              "market-live",
+              "market-summary",
+              "stocks",
+              "account",
+              "admin",
+            ],
             impersonating: false,
           },
         })

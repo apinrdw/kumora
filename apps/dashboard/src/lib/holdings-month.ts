@@ -2,7 +2,7 @@
 // month its monthly panels show, each its own report's month at or before it.
 //
 // Decision: the Holdings tab's monthly panels share one month and one origin
-// (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+// (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
 import { Effect } from "effect"
 
 import { type Month, monthOf } from "@/domain/holdings"

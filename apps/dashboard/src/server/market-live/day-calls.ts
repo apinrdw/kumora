@@ -8,8 +8,9 @@ import { Effect, Schema } from "effect"
 import {
   DAY_INDEX,
   DayIndexPath,
+  ObjectPath,
+  decodeUnbuildable,
   type DayIndexColdPath,
-  type ObjectPath,
 } from "./routes.ts"
 
 // A trading-day object answered a poke with neither 202 nor 204.
@@ -31,6 +32,31 @@ export const pokeDay = (path: (typeof ObjectPath)["brokerTotals" | "move"]) =>
     if (response.status === 204) return false
     return yield* new PokeRefused({ path, status: response.status })
   })
+
+// A trading-day object answered Market Summary's ask with an error.
+class UnbuildableRefused extends Schema.TaggedError<UnbuildableRefused>()(
+  "UnbuildableRefused",
+  { status: Schema.Int }
+) {}
+
+// Decision: a sealed day records that it is unbuildable; Market Summary asks it
+// (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
+//
+// Whether `day`'s object says the reconcile or its last build found it
+// unbuildable. An object that can't be reached or answers an error fails
+// typed.
+export const askUnbuildable = Effect.fnUntraced(function* (day: WibDate) {
+  const object = (yield* WorkerEnv).TRADING_DAY.getByName(day)
+  const response = yield* Effect.tryPromise((): Promise<Response> =>
+    object.fetch(new URL(ObjectPath.unbuildable, "https://trading-day.invalid"))
+  )
+  if (!response.ok)
+    return yield* new UnbuildableRefused({ status: response.status })
+  const answer = yield* decodeUnbuildable(
+    yield* Effect.tryPromise(() => response.text())
+  )
+  return answer.unbuildable
+})
 
 const dayIndex = Effect.gen(function* () {
   return (yield* WorkerEnv).MARKET_LIVE_INDEX.getByName(DAY_INDEX)

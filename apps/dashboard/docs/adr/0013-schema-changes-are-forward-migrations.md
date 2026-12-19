@@ -11,5 +11,6 @@ Sites:
 - `apps/dashboard/broker-totals-migrations/0002_candle_trades.sql`
 - `apps/dashboard/broker-totals-migrations/0003_built_day_missing_trades.sql`
 - `apps/dashboard/broker-totals-migrations/0004_totals_freq.sql`
+- `apps/dashboard/day-close-migrations/0002_sealed_days.sql`
 
 Source: none

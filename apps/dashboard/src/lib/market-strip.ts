@@ -46,39 +46,61 @@ export interface MarketStrip {
   readonly breadth: Breadth
 }
 
-// The day so far over every code `flow` holds. A code is Up, Down or
-// Unchanged against its previous close; one with none known, or with no
-// trade today, is in no group.
-export const marketStrip = (flow: MarketFlow) =>
-  Effect.sync((): MarketStrip => {
-    let value = 0
-    let frequency = 0
-    const up: Array<BreadthRow> = []
-    const down: Array<BreadthRow> = []
-    const unchanged: Array<BreadthRow> = []
-    for (const [code, held] of flow.codes) {
-      const { day, previousClose } = held
-      value += day.value
-      frequency += day.frequency
-      const last = lastPrice(held)
-      if (day.frequency === 0 || previousClose === undefined) continue
-      if (last === undefined) continue
-      const change = last - previousClose
-      const row: BreadthRow = {
-        code,
-        last,
-        change,
-        changePercent: previousClose === 0 ? 0 : (change / previousClose) * 100,
-        value: day.value,
-        volume: day.volume,
-        frequency: day.frequency,
-      }
-      if (change > 0) up.push(row)
-      else if (change < 0) down.push(row)
-      else unchanged.push(row)
-    }
-    return { value, frequency, breadth: { up, down, unchanged } }
-  })
+/**
+ * A code's Breadth group, Market Ocean's rule for any one day: Up, Down or
+ * Unchanged by its last price against its previous close; none with no
+ * trade on the day or no previous close known.
+ */
+export const breadthGroupOf = (
+  frequency: number,
+  last: number | undefined,
+  previousClose: number | undefined
+) =>
+  Effect.succeed<BreadthGroup | undefined>(
+    frequency === 0 || last === undefined || previousClose === undefined
+      ? undefined
+      : last > previousClose
+        ? "up"
+        : last < previousClose
+          ? "down"
+          : "unchanged"
+  )
+
+// The day so far over every code `flow` holds, each code in its Breadth
+// group.
+export const marketStrip = Effect.fnUntraced(function* (flow: MarketFlow) {
+  let value = 0
+  let frequency = 0
+  const breadth: Record<BreadthGroup, Array<BreadthRow>> = {
+    up: [],
+    down: [],
+    unchanged: [],
+  }
+  for (const [code, held] of flow.codes) {
+    const { day, previousClose } = held
+    value += day.value
+    frequency += day.frequency
+    const last = lastPrice(held)
+    const group = yield* breadthGroupOf(day.frequency, last, previousClose)
+    if (
+      group === undefined ||
+      last === undefined ||
+      previousClose === undefined
+    )
+      continue
+    const change = last - previousClose
+    breadth[group].push({
+      code,
+      last,
+      change,
+      changePercent: previousClose === 0 ? 0 : (change / previousClose) * 100,
+      value: day.value,
+      volume: day.volume,
+      frequency: day.frequency,
+    })
+  }
+  return { value, frequency, breadth } satisfies MarketStrip
+})
 
 // IHSG's change % at `last`, against the newest sealed day before `today`
 // whose IHSG close the day strip recorded. An IHSG frame carries no previous

@@ -29,6 +29,8 @@ import { WorkerEnv } from "@workspace/server"
 import { DateTime, Effect, Exit, Layer, Scope } from "effect"
 import { TestClock } from "effect/testing"
 
+import type { DayCloseDb } from "@/server/day-close/db"
+import { readLatestDayClose, writeDayClose } from "@/server/day-close/db"
 import { makeDayIndex } from "@/server/market-live/day-index"
 import { makeDayStore, type Sql } from "@/server/market-live/day-store"
 import {
@@ -42,6 +44,7 @@ import { retainedHeap } from "../../support/retained-heap.ts"
 import { FULL_DAY_CODES, FULL_DAY_MINUTES } from "./full-day"
 import { doubleField, messageField, stringField, varintField } from "./protobuf"
 import { memorySql } from "./sql"
+import { memoryDayCloseDb } from "../day-close/memory-day-close-db.ts"
 
 const TOKEN = "e2e-ingest-token"
 const DAY = WibDate.make("2026-11-09")
@@ -144,13 +147,21 @@ const livePriceFrame = (price: {
   readonly time: string
   readonly isIndex?: boolean
   readonly board?: number
+  readonly open?: number
+  readonly high?: number
+  readonly low?: number
+  // The day's trades so far; 100 when not given.
+  readonly frequency?: number
 }) =>
   Uint8Array.from(
     messageField(9, [
       ...stringField(1, price.code),
       ...doubleField(2, price.last),
       ...doubleField(3, 1_000_000),
-      ...doubleField(7, 100),
+      ...(price.high === undefined ? [] : doubleField(4, price.high)),
+      ...(price.low === undefined ? [] : doubleField(5, price.low)),
+      ...(price.open === undefined ? [] : doubleField(6, price.open)),
+      ...doubleField(7, price.frequency ?? 100),
       ...stringField(11, `2026-11-09T${price.time}+07:00`),
       ...(price.previous === undefined ? [] : doubleField(13, price.previous)),
       ...doubleField(14, 5e9),
@@ -192,7 +203,9 @@ const tradingDay = Effect.fnUntraced(function* (
   recordDay?: (day: RecordedDay) => Effect.Effect<void, unknown>,
   // The ready ingest socket an object woken from hibernation still holds:
   // no token goes down it.
-  held?: FakeSocket
+  held?: FakeSocket,
+  // Where its seal writes the Day close; nowhere when not given.
+  dayCloseDb?: Layer.Layer<DayCloseDb>
 ) {
   const viewers: Array<FakeSocket> = []
   const relays: Array<FakeSocket> = []
@@ -206,6 +219,7 @@ const tradingDay = Effect.fnUntraced(function* (
     ingests: Effect.sync(() => relays),
     setAlarm: (at) => Effect.sync(() => void alarms.push(at)),
     ...(recordDay === undefined ? {} : { recordDay }),
+    ...(dayCloseDb === undefined ? {} : { dayCloseDb }),
   }).pipe(Scope.provide(scope))
   const ingest = (socket: FakeSocket, text: string) =>
     day.ingestMessage(socket, text).pipe(Effect.provide(env))
@@ -1515,6 +1529,281 @@ describe("the seal", () => {
         response.headers.get("Cache-Control"),
         "private, max-age=31536000, immutable"
       )
+    })
+  )
+})
+
+// D1's largest statement, its SQL and bound values together.
+const D1_STATEMENT_BYTES = 100_000
+
+describe("the seal's Day close", () => {
+  const dayClose = (db: Layer.Layer<DayCloseDb>) =>
+    readLatestDayClose.pipe(Effect.provide(db))
+
+  it.effect(
+    "writes one row a traded code, with the exchange's previous close, and IHSG's close",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(wib("15:59:00").epochMilliseconds)
+        const db = memoryDayCloseDb()
+        const day = yield* tradingDay(
+          memorySql(),
+          undefined,
+          undefined,
+          db.layer
+        )
+        yield* day.stockbit([
+          livePriceFrame({
+            code: "IHSG",
+            last: 7_100,
+            time: "15:59:00",
+            isIndex: true,
+          }),
+          livePriceFrame({
+            code: "BBCA",
+            last: 8_100,
+            previous: 8_000,
+            open: 8_000,
+            high: 8_150,
+            low: 7_975,
+            time: "15:59:00",
+          }),
+          // No trade today: no row.
+          livePriceFrame({
+            code: "TLKM",
+            last: 3_000,
+            previous: 3_000,
+            frequency: 0,
+            time: "15:59:00",
+          }),
+        ])
+        // Regular-board trades: BBCA's give its regular-board value; ASII,
+        // which no frame named, keeps its candles' figures and no previous
+        // close.
+        yield* day.ajaib([
+          ajaibTrade({ seq: 1, time: "15:59:00", ticker: "BBCA", lot: 2 }),
+          ajaibTrade({ seq: 2, time: "15:59:00", ticker: "BBCA", lot: 3 }),
+          ajaibTrade({
+            seq: 3,
+            time: "15:59:00",
+            ticker: "ASII",
+            price: 5_000,
+            lot: 4,
+          }),
+          ajaibTrade({
+            seq: 4,
+            time: "15:59:10",
+            ticker: "ASII",
+            price: 5_100,
+            lot: 1,
+          }),
+        ])
+        yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
+        yield* day.alarm
+        const closed = yield* dayClose(db.layer)
+        assert.deepStrictEqual(closed, {
+          day: DAY,
+          ihsgClose: 7_100,
+          closes: [
+            {
+              code: StockCode.make("ASII"),
+              last: 5_100,
+              open: 5_000,
+              high: 5_100,
+              low: 5_000,
+              value: 2_510_000,
+              volume: 5,
+              frequency: 2,
+              regularValue: 2_510_000,
+            },
+            {
+              code: StockCode.make("BBCA"),
+              last: 8_100,
+              previousClose: 8_000,
+              open: 8_000,
+              high: 8_150,
+              low: 7_975,
+              value: 5e9,
+              volume: 10_000,
+              frequency: 100,
+              regularValue: 4_000_000,
+            },
+          ],
+          before: undefined,
+        })
+      })
+  )
+
+  it.effect(
+    "keeps the exchange's previous close when it differs from the code's last stored close",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryDayCloseDb()
+        // A 1:2 split overnight: the exchange's previous close is half the
+        // close stored for the trading day before.
+        yield* writeDayClose({
+          day: WibDate.make("2026-11-06"),
+          ihsgClose: 7_000,
+          closes: [
+            {
+              code: StockCode.make("BBCA"),
+              last: 16_000,
+              previousClose: 15_800,
+              open: 15_800,
+              high: 16_000,
+              low: 15_800,
+              value: 1e9,
+              volume: 625,
+              frequency: 10,
+              regularValue: 1e9,
+            },
+          ],
+        }).pipe(Effect.provide(db.layer))
+        yield* TestClock.setTime(wib("15:59:00").epochMilliseconds)
+        const day = yield* tradingDay(
+          memorySql(),
+          undefined,
+          undefined,
+          db.layer
+        )
+        yield* day.stockbit([
+          livePriceFrame({
+            code: "BBCA",
+            last: 8_100,
+            previous: 8_000,
+            time: "15:59:00",
+          }),
+        ])
+        yield* day.ajaib([
+          ajaibTrade({
+            seq: 1,
+            time: "15:59:00",
+            ticker: "BBCA",
+            price: 8_100,
+          }),
+        ])
+        yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
+        yield* day.alarm
+        const closed = yield* dayClose(db.layer)
+        assert.strictEqual(closed?.day, DAY)
+        assert.deepStrictEqual(
+          closed?.closes.map((row) => [
+            String(row.code),
+            row.last,
+            row.previousClose,
+          ]),
+          [["BBCA", 8_100, 8_000]]
+        )
+        assert.deepStrictEqual(closed?.before, {
+          day: WibDate.make("2026-11-06"),
+          ihsgClose: 7_000,
+        })
+      })
+  )
+
+  // Bounded memory on a Worker: a Day close holds one row a traded code, so a
+  // full day's codes are its largest size.
+  it.effect(
+    "writes and reads back a full day's codes, each statement within D1's limit",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(wib("15:59:00").epochMilliseconds)
+        const db = memoryDayCloseDb()
+        const day = yield* tradingDay(
+          memorySql(),
+          undefined,
+          undefined,
+          db.layer
+        )
+        yield* day.stockbit(
+          Array.from({ length: FULL_DAY_CODES }, (_, index) =>
+            livePriceFrame({
+              code: `C${String(index).padStart(3, "0")}`,
+              last: 1_000 + index,
+              previous: 1_000,
+              time: "15:59:00",
+            })
+          )
+        )
+        // A day seals its Day close once it stored a trade.
+        yield* day.ajaib([
+          ajaibTrade({
+            seq: 1,
+            time: "15:59:00",
+            ticker: "C000",
+            price: 1_000,
+          }),
+        ])
+        yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
+        yield* day.alarm
+        const closed = yield* dayClose(db.layer)
+        assert.lengthOf(closed?.closes ?? [], FULL_DAY_CODES)
+        assert.deepStrictEqual(
+          closed?.closes.find(({ code }) => code === "C899"),
+          {
+            code: StockCode.make("C899"),
+            last: 1_899,
+            previousClose: 1_000,
+            open: 1_899,
+            high: 1_899,
+            low: 1_899,
+            value: 5e9,
+            volume: 10_000,
+            frequency: 100,
+            regularValue: 0,
+          }
+        )
+        const bytes = (value: unknown) =>
+          typeof value === "string" ? new TextEncoder().encode(value).length : 0
+        assert.isAtMost(
+          Math.max(
+            ...db.statements.map(
+              ({ sql, params }) =>
+                bytes(sql) +
+                params.reduce<number>((sum, value) => sum + bytes(value), 0)
+            )
+          ),
+          D1_STATEMENT_BYTES
+        )
+      }),
+    { timeout: 30_000 }
+  )
+
+  it.effect("a seal run again writes no second row for a code", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(wib("16:58:00").epochMilliseconds)
+      const db = memoryDayCloseDb()
+      // The seal's sealed marker, the third transaction after the minute's
+      // flush and the seal's final flush, fails: the seal runs again a
+      // minute later, writing the Day close again.
+      const day = yield* tradingDay(
+        flakySql(memorySql(), [3]),
+        undefined,
+        undefined,
+        db.layer
+      )
+      yield* day.ajaib(
+        range(1, 10).map((seq) =>
+          ajaibTrade({ seq, time: "16:58:00", ticker: "BBCA" })
+        )
+      )
+      yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
+      yield* day.alarm
+      yield* TestClock.setTime(wib("17:01:00").epochMilliseconds)
+      yield* day.alarm
+      const writes = db.statements.filter((statement) =>
+        statement.sql.startsWith("INSERT INTO day_close")
+      ).length
+      assert.strictEqual(writes, 2)
+      const closed = yield* dayClose(db.layer)
+      assert.deepStrictEqual(
+        closed?.closes.map((row) => [String(row.code), row.frequency]),
+        [["BBCA", 10]]
+      )
+      const [{ rows }] = db.database
+        .prepare("SELECT COUNT(*) AS rows FROM day_close")
+        .all() as Array<{ rows: number }>
+      assert.strictEqual(rows, 1)
     })
   )
 })
