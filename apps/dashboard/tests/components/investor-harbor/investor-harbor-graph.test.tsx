@@ -489,9 +489,9 @@ const textAt = (id: string) => {
 }
 // A label's lines as drawn, its stake last.
 const linesOf = (id: string) =>
-  [...host.querySelectorAll(`[data-label="${id}"] tspan`)].map(
-    (line) => line.textContent
-  )
+  [...host.querySelectorAll(`[data-label="${id}"] tspan`)]
+    .filter((line) => line.getAttribute("display") !== "none")
+    .map((line) => line.textContent)
 // A dot's radius on screen: a circle's, or how far a polygon's corners
 // reach, a rounded square's 1.0485 of it.
 const radiusOf = (id: string) => {
@@ -3079,26 +3079,31 @@ describe("InvestorHarborGraph on demand", () => {
     expect(shownTexts("label")).toContain(ANI)
   })
 
-  // A map of 3,000 nodes names 24 at rest: the rest's lines would be four
-  // elements each to style for nothing.
-  test("draws a name's lines only once it shows, and keeps them", async () => {
+  // A map of 3,000 nodes names 24 at rest. A name for each of the rest would
+  // be six elements to style for nothing; one drawn as it shows would have a
+  // browser style every element of the map again, as the app's `:has()` rules
+  // do for any element put in it. So it is lent one of a few spare names,
+  // whose text and attributes alone are written.
+  test("names a node on demand in a spare name, and draws no element for it", async () => {
     mocks.layout = ON_DEMAND
     await atRest()
-    const drawnIn = (id: string) =>
-      host.querySelector(`[data-label="${id}"]`)?.childElementCount
-    expect(shownTexts("label")).toContain(DJONI)
+    const elements = () => host.querySelectorAll('svg[role="group"] *').length
+    const rest = elements()
+    const named = (id: string) => host.querySelector(`[data-label="${id}"]`)
     expect(linesOf(DJONI)).toEqual(["DJONI"])
-    expect(shownTexts("label")).not.toContain(ANI)
-    expect(drawnIn(ANI)).toBe(0)
+    expect(named(ANI)).toBeNull()
     await at("pointermove", onScreen(nodeOf(BSDE)))
-    expect(drawnIn(ANI)).toBe(0)
     await at("pointermove", onScreen(nodeOf(ANI)))
     expect(shownTexts("label")).toContain(ANI)
     expect(linesOf(ANI)).toEqual(["ANI"])
     expect(textAt(ANI).x).toBeCloseTo(onScreen(nodeOf(ANI)).x)
+    expect(elements()).toBe(rest)
+    // Its spare is another's once it is hidden.
     await at("pointermove", { x: 1, y: 1 })
-    expect(shownTexts("label")).not.toContain(ANI)
-    expect(drawnIn(ANI)).toBe(1)
+    expect(named(ANI)).toBeNull()
+    await renderHiding(new Set(["local"]), ANI_HOP, undefined, BSDE)
+    expect(linesOf(ANI)).toEqual(["ANI"])
+    expect(elements()).toBe(rest)
   })
 
   test("draws it for all while its entry is shown, and fits it only then", async () => {
