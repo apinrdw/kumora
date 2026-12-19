@@ -85,18 +85,30 @@ const ownerLine = (
     const names = new Intl.ListFormat("en").format(
       owners.map(({ name }) => name)
     )
-    return owners.length === 1
-      ? `Held for ${names}, its ultimate beneficial owner by ${of}.`
-      : `Held for ${names}, its ultimate beneficial owners by ${of}.`
+    return (
+      <>
+        Held for <strong>{names}</strong>
+        {`, its ultimate beneficial ${owners.length === 1 ? "owner" : "owners"} by ${of}.`}
+      </>
+    )
   })
 
 // The largest holder, its stake and its value.
 const largestLine = ({ largest }: Bar) =>
   Effect.gen(function* () {
-    const stake = `Largest holder ${largest.name} ${yield* percentOf(largest.percentageHundredths)}`
-    return largest.value === undefined
-      ? `${stake}.`
-      : `${stake}, worth ${yield* rupiah(largest.value)}.`
+    const stake = yield* percentOf(largest.percentageHundredths)
+    return (
+      <>
+        Largest holder <strong>{largest.name}</strong> {stake}
+        {largest.value === undefined ? (
+          "."
+        ) : (
+          <>
+            , worth <strong>{yield* rupiah(largest.value)}</strong>.
+          </>
+        )}
+      </>
+    )
   })
 
 // The close the values are at.
@@ -158,7 +170,8 @@ export function ControlBar({
         <span className="text-right">100% of listed shares</span>
       </div>
       <p className="text-[13px] leading-5">
-        {`${Effect.runSync(largestLine(bar))} ${Effect.runSync(ownerLine(bar, focus, day))}`}
+        {Effect.runSync(largestLine(bar))}{" "}
+        {Effect.runSync(ownerLine(bar, focus, day))}
       </p>
       {day !== undefined && (
         <p className="text-[12px] text-muted-foreground">
