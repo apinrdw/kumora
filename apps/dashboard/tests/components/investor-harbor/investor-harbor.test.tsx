@@ -135,7 +135,7 @@ test("InvestorHarborPage puts the search before the map, and the map before its 
     'aria-label="Filters"',
     'aria-label="Map view"',
     'id="investor-harbor-focus"',
-    'id="band-5"',
+    'id="holders"',
   ].map((each) => html.indexOf(each))
   expect(places).not.toContain(-1)
   expect(places).toEqual([...places].sort((one, other) => one - other))
