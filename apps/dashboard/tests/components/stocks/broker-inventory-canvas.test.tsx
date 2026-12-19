@@ -722,6 +722,12 @@ describe("BrokerInventoryCanvas", () => {
     ])
   })
 
+  test("writes its axes' labels in type no smaller than 11.5 px, so they read on a 5120 px screen", async () => {
+    await mount()
+    const layout = chart().options.layout as { fontSize: number }
+    expect(layout.fontSize).toBeGreaterThanOrEqual(11.5)
+  })
+
   test("draws volume along the foot of the chart's one pane, each bar coloured by its candle", async () => {
     await mount()
     const [volume] = ofType("histogram")
@@ -1048,13 +1054,13 @@ describe("BrokerInventoryCanvas", () => {
     expect(onFocus).toHaveBeenCalledTimes(4)
   })
 
-  // Lightweight Charts 5.2.1 draws a primitive's tag on a price axis 11 px
+  // Lightweight Charts 5.2.1 draws a primitive's tag on a price axis 12 px
   // type, 2.5/12 of it padding and 2/12 more above and below (:312, :3285),
-  // 19.25 px, rounded to device pixels with the parity of its 1 px tick
-  // (:874-877): 19 px at a pixel ratio of 1, 20 px at 2.
+  // 21 px, rounded to device pixels with the parity of its 1 px tick
+  // (:874-877): 21 px at a pixel ratio of 1 and at 2.
   test.each([
-    [1, 19],
-    [2, 20],
+    [1, 21],
+    [2, 21],
   ])(
     "at a pixel ratio of %i, tags lines that end close together on the net axis %i px apart, as tall as the library draws them, each whole in the pane, and the pointer anywhere on one focuses its line",
     async (ratio, height) => {

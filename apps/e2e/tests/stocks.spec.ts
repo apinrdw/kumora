@@ -1818,6 +1818,23 @@ const avgLinesShown = async (page: Page) => {
 const allAvgSwitch = (page: Page) =>
   brokerInventory(page).getByRole("switch", { name: "Avg lines: all" })
 
+// The toolbar's controls in the order it reads: Range, Measure, Investor,
+// the plotted-brokers chips, then Scale and Avg lines.
+const toolbar = (page: Page) => [
+  brokerInventory(page).getByRole("group", { name: "Range" }),
+  brokerInventory(page).getByRole("group", { name: "Measure" }),
+  brokerInventory(page).getByRole("group", { name: "Investor" }),
+  chips(page),
+  brokerInventory(page).getByRole("group", { name: "Scale" }),
+  allAvgSwitch(page),
+]
+
+const boxOf = async (locator: Locator) => {
+  const box = await locator.boundingBox()
+  if (box === null) throw new Error("not laid out")
+  return box
+}
+
 // The chart's box, scrolled into view: its height follows the screen's, so
 // part of it can sit under the fold, where the mouse reaches nothing.
 const chartArea = async (page: Page) => {
@@ -2049,6 +2066,55 @@ test.describe.serial("the Broker inventory tab", () => {
     ])
     expect(new Set(stripes.slice(0, TOP_3M.length)).size).toBe(TOP_3M.length)
     expect(stripes.slice(0, TOP_3M.length)).not.toContain(transparent)
+  })
+
+  test("the toolbar reads Range, Measure, Investor, the plotted brokers, then Scale and Avg lines, wrapping within the tab, its targets 30 px tall, and the summary's text 11.5 px or larger", async ({
+    page,
+  }) => {
+    for (const width of [390, 1440, 5120]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      const controls = toolbar(page)
+      const boxes = await Promise.all(controls.map(boxOf))
+      // Each after the one before it: right of it on its row, or on a row below.
+      for (const [at, box] of boxes.entries()) {
+        const before = boxes[at - 1]
+        if (before === undefined) continue
+        expect(
+          box.y >= before.y + before.height - 1 ||
+            (box.x >= before.x + before.width - 1 &&
+              box.y < before.y + before.height),
+          `toolbar control ${at} at ${width} px`
+        ).toBe(true)
+      }
+      // Nothing runs past the tab's edge.
+      for (const box of boxes)
+        expect(box.x + box.width).toBeLessThanOrEqual(width)
+      const targets = [
+        ...(await Promise.all(
+          ["Range", "Measure", "Investor", "Scale"].map((name) =>
+            brokerInventory(page)
+              .getByRole("group", { name })
+              .getByRole("button")
+              .all()
+          )
+        )),
+        await chips(page).getByRole("listitem").all(),
+        [allAvgSwitch(page)],
+      ].flat()
+      for (const target of targets)
+        expect((await boxOf(target)).height).toBeGreaterThanOrEqual(30)
+      if (width < 1440) continue
+      await openSummary(page)
+      const sizes = await summaryTable(page)
+        .locator("th, td, th *, td *")
+        .evaluateAll((cells) =>
+          cells
+            .filter((cell) => cell.textContent?.trim())
+            .map((cell) => Number.parseFloat(getComputedStyle(cell).fontSize))
+        )
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(11.5)
+    }
   })
 
   test("a pinned row hides and shows its line, keeping its chip, and stops plotting it: a single broker's chip goes, a Top 5 line is hidden", async ({

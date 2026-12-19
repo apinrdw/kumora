@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { describe, expect, test } from "vitest"
 
-import { layoutAvgLabels } from "@/lib/avg-labels"
+import { LABEL_HEIGHT, layoutAvgLabels } from "@/lib/avg-labels"
 
 // 6 px a character: `BA [D] avg buy 9,000` is 120 px, 128 with its padding,
 // and `BA [D] B 9,000` 84 px, 92 with it.
@@ -135,12 +135,13 @@ describe("layoutAvgLabels", () => {
   })
 
   test("draws what fits and counts the rest in a +N more when even compact labels don't", () => {
-    // One 150 px column of 17 rows: 16 compact labels and the marker.
-    const twenty = laidOut(150, 300, labels(20))
+    // One 150 px column of 17 rows of LABEL_HEIGHT: 16 compact labels and
+    // the marker.
+    const twenty = laidOut(150, 17 * LABEL_HEIGHT, labels(20))
     expect(twenty.faults).toStrictEqual([])
     expect(twenty.shown).toHaveLength(16)
     expect(twenty.more?.text).toBe("+4 more")
-    const forty = laidOut(150, 300, labels(40))
+    const forty = laidOut(150, 17 * LABEL_HEIGHT, labels(40))
     expect(forty.faults).toStrictEqual([])
     expect(forty.more?.text).toBe("+24 more")
   })

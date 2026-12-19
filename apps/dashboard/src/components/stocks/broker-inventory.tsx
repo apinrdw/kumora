@@ -432,7 +432,7 @@ function DockedSummary({
 function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+      <span className="text-[12px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
         {label}
       </span>
       {children}
@@ -440,8 +440,9 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   )
 }
 
-// The Range, with the days it covers, the Measure, the Investor, the
-// plotted-brokers chips and the Scale, over the chart.
+// The data filters, the Range with the days it covers, the Measure, the
+// Investor and the plotted-brokers chips, then the view switches, the Scale
+// and "Avg lines: all", over the chart.
 function FilterStrip({
   read,
   window,
@@ -497,6 +498,7 @@ function FilterStrip({
               label="Range"
               options={RANGES}
               value={choice}
+              className={TARGET}
               onPick={(next) =>
                 onWindow(
                   next === "custom"
@@ -533,6 +535,7 @@ function FilterStrip({
             label="Measure"
             options={MEASURES}
             value={lens.measure}
+            className={TARGET}
             onPick={(measure) => onLens({ ...lens, measure })}
           />
         </Field>
@@ -541,23 +544,27 @@ function FilterStrip({
             label="Investor"
             options={INVESTORS}
             value={lens.investor}
+            className={TARGET}
             onPick={(investor) => onLens({ ...lens, investor })}
           />
         </Field>
         <Field label="Brokers plotted">
-          <div className="flex flex-wrap items-center gap-2">
-            <Chips chips={chips} colors={colors} onChips={onChips} />
-            <AllAvgSwitch on={allAvg} onSwitch={onAllAvg} />
-          </div>
+          <Chips chips={chips} colors={colors} onChips={onChips} />
         </Field>
-        <Field label="Scale">
-          <Picks
-            label="Scale"
-            options={SCALES}
-            value={scale}
-            onPick={onScale}
-          />
-        </Field>
+        {/* The view switches, apart from the data filters: at the row's end
+            while it holds them, under the filters once they wrap. */}
+        <div className="flex flex-wrap items-end gap-x-3 gap-y-3 @min-[37.5rem]/inventory:ml-auto">
+          <Field label="Scale">
+            <Picks
+              label="Scale"
+              options={SCALES}
+              value={scale}
+              onPick={onScale}
+              className={TARGET}
+            />
+          </Field>
+          <AllAvgSwitch on={allAvg} onSwitch={onAllAvg} />
+        </div>
       </div>
       {read.pending !== undefined && (
         <p className="text-warning text-[12px]">
@@ -756,8 +763,12 @@ function AllAvgSwitch({
   )
 }
 
+// A toolbar target's height: 30 px, so it reads and takes a click on a
+// 5120 px screen as on a laptop.
+const TARGET = "h-[30px]"
+
 const chipClass =
-  "inline-flex h-7 items-center gap-1.5 rounded-full border border-strong bg-surface pr-1 pl-3 text-[13px] whitespace-nowrap"
+  "inline-flex h-[30px] items-center gap-1.5 rounded-full border border-strong bg-surface pr-1 pl-3 text-[13px] whitespace-nowrap"
 
 // A chip's name: a group's label, a broker code, or a pair's code and type.
 const chipLabel = (chip: Chip) =>
@@ -808,7 +819,7 @@ function Chips({
               aria-label={`Remove ${label}`}
               onClick={() => onChips(chips.filter((other) => other !== chip))}
               className={cn(
-                "hover:bg-elevated grid size-5 place-items-center rounded-full text-muted-foreground hover:text-foreground",
+                "hover:bg-elevated grid size-[22px] place-items-center rounded-full text-muted-foreground hover:text-foreground",
                 kFocus
               )}
             >
