@@ -120,25 +120,31 @@ export function seedDisclosureHistory(today: string) {
 }
 
 /** Records that the waiting attachments of `day` failed to download since
- * `firstFailedAt`. */
-export function seedFailedDownloads(day: string, firstFailedAt: string) {
+ * `firstFailedAt`, IDX last answering `status`. */
+export function seedFailedDownloads(
+  day: string,
+  firstFailedAt: string,
+  status = 503
+) {
   writeTo("ArchiveDb", (db) => {
     db.prepare(
       "UPDATE disclosure_attachment SET first_failed_at = ?, " +
-        "last_error = 'IDX answered 404' " +
+        "last_error = ?, last_status = ? " +
         "WHERE day = ? AND stored_at IS NULL AND unavailable_at IS NULL"
-    ).run(firstFailedAt, day)
+    ).run(firstFailedAt, `IDX answered ${status}`, status, day)
   })
 }
 
 /**
  * An attachment of `disclosure` a run recorded unavailable at
- * `unavailableAt`, UNAVAILABLE_AFTER its first failure.
+ * `unavailableAt`, UNAVAILABLE_AFTER its first failure, IDX last answering
+ * `status`.
  */
 export function seedUnavailableAttachment(
   disclosure: string,
   path: string,
-  unavailableAt: string
+  unavailableAt: string,
+  status = 503
 ) {
   const day = Effect.runSync(disclosureDayOf(DisclosureKey.make(disclosure)))
   const firstFailedAt = new Date(
@@ -147,14 +153,16 @@ export function seedUnavailableAttachment(
   writeTo("ArchiveDb", (db) => {
     db.prepare(
       "INSERT OR REPLACE INTO disclosure_attachment " +
-        "(disclosure_key, path, day, object_key, first_failed_at, last_error, unavailable_at) " +
-        "VALUES (?, ?, ?, ?, ?, 'IDX answered 404', ?)"
+        "(disclosure_key, path, day, object_key, first_failed_at, " +
+        "last_error, last_status, unavailable_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     ).run(
       disclosure,
       path,
       day,
       attachmentObject(disclosure, path),
       firstFailedAt,
+      `IDX answered ${status}`,
+      status,
       unavailableAt
     )
   })

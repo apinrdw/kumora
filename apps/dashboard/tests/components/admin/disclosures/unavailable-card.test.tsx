@@ -36,6 +36,7 @@ const D: Attachment = {
   firstFailedAt: "2026-11-05T03:00:00.000Z",
   unavailableAt: "2026-11-12T03:00:00.000Z",
   lastError: "IDX answered 404",
+  lastStatus: 404,
 }
 
 // The same path under another disclosure.
@@ -46,6 +47,7 @@ const C: Attachment = {
   firstFailedAt: "2026-11-03T04:30:00.000Z",
   unavailableAt: "2026-11-10T04:30:00.000Z",
   lastError: "IDX answered 503",
+  lastStatus: 503,
 }
 
 // The card with the page's own retry.
@@ -300,7 +302,10 @@ describe("the unavailable attachments' links and Try again", () => {
     served.unavailable = {
       total: 2,
       newly: 0,
-      attachments: [{ ...D, lastError: "IDX answered 500" }, C],
+      attachments: [
+        { ...D, lastError: "IDX answered 500", lastStatus: 500 },
+        C,
+      ],
     }
     await act(async () =>
       resolve({ stored: false, reason: "IDX answered 500" })

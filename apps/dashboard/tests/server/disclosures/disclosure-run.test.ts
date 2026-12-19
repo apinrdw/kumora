@@ -448,6 +448,30 @@ describe("a disclosure run", () => {
   )
 
   it.effect(
+    "records IDX's answer to a file's last failed download, and clears it once stored",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        publish(idx, OLDER)
+        const lastStatus = () =>
+          db.database
+            .prepare("SELECT last_status FROM disclosure_attachment")
+            .all()
+        idx.files.set(pathOf("a.pdf"), { body: "", status: 404 })
+        yield* run()
+        assert.deepStrictEqual(lastStatus(), [{ last_status: 404 }])
+
+        idx.files.set(pathOf("a.pdf"), { body: "", status: 503 })
+        yield* run(new Date(NOW.getTime() + 15 * 60_000))
+        assert.deepStrictEqual(lastStatus(), [{ last_status: 503 }])
+
+        idx.files.set(pathOf("a.pdf"), { body: bodyOf(pathOf("a.pdf")) })
+        yield* run(new Date(NOW.getTime() + 30 * 60_000))
+        assert.deepStrictEqual(lastStatus(), [{ last_status: null }])
+      })
+  )
+
+  it.effect(
     "indexes a file its bucket holds without asking IDX again, when indexing it failed",
     () =>
       Effect.gen(function* () {

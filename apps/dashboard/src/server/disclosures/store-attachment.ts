@@ -23,15 +23,20 @@ export const DOWNLOAD_TIMEOUT = "5 minutes"
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso)
 
-// Why an attachment couldn't be downloaded.
+// Why an attachment couldn't be downloaded, and IDX's status when it
+// answered.
+// Decision: a not found attachment never asks for attention
+// (apps/dashboard/docs/adr/0183-a-not-found-attachment-never-asks-for-attention.md)
 const downloadFailure = Effect.fnUntraced(function* (
   error: HttpClientError.HttpClientError
 ) {
-  return yield* runError(
-    error.reason._tag === "StatusCodeError"
-      ? `IDX answered ${error.reason.response.status}`
-      : `IDX couldn't be read: ${error.reason.message}`
-  )
+  if (error.reason._tag !== "StatusCodeError")
+    return {
+      message: yield* runError(`IDX couldn't be read: ${error.reason.message}`),
+      status: null,
+    }
+  const { status } = error.reason.response
+  return { message: yield* runError(`IDX answered ${status}`), status }
 })
 
 // A store's failure as the index and a run's record keep it.
@@ -66,16 +71,23 @@ const indexStored = Effect.fnUntraced(function* (
 })
 
 // What an attempt that failed with `message` comes to: the failure,
-// recorded on the attachment, or stored when another writer stored the file
-// meanwhile, which the index answers as it records. So a failure is never
-// recorded on a stored file, and no caller is told a stored file isn't.
+// recorded on the attachment with IDX's `status` when it answered, or stored
+// when another writer stored the file meanwhile, which the index answers as
+// it records. So a failure is never recorded on a stored file, and no caller
+// is told a stored file isn't.
 // Decision: a stored disclosure version or attachment is never fetched again
 // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
 export const attemptFailed = Effect.fnUntraced(function* (
   attachment: WaitingAttachment,
-  message: string
+  message: string,
+  status: number | null = null
 ) {
-  const stored = yield* markAttachmentFailed(attachment, yield* nowIso, message)
+  const stored = yield* markAttachmentFailed(
+    attachment,
+    yield* nowIso,
+    message,
+    status
+  )
   const outcome: FileOutcome = stored
     ? STORED
     : { stored: false, attachment, message }
@@ -113,11 +125,11 @@ export const storeAttachment = Effect.fnUntraced(function* (
           response.headers["content-type"] ?? "application/octet-stream",
       })
     ),
-    Effect.map((bytes) => ({ bytes, message: undefined })),
+    Effect.map((bytes) => ({ bytes, message: undefined, status: null })),
     Effect.catchTag("HttpClientError", (error) =>
-      Effect.map(downloadFailure(error), (message) => ({
+      Effect.map(downloadFailure(error), (failure) => ({
         bytes: 0,
-        message,
+        ...failure,
       }))
     ),
     Effect.timeoutOrElse({
@@ -126,10 +138,11 @@ export const storeAttachment = Effect.fnUntraced(function* (
         Effect.succeed({
           bytes: 0,
           message: `IDX's file didn't download in ${DOWNLOAD_TIMEOUT}`,
+          status: null,
         }),
     })
   )
   return stored.message === undefined
     ? yield* indexStored(attachment, stored.bytes)
-    : yield* attemptFailed(attachment, stored.message)
+    : yield* attemptFailed(attachment, stored.message, stored.status)
 })

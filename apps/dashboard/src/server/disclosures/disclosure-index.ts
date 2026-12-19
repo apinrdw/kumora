@@ -561,8 +561,9 @@ export const markAttachmentStored = Effect.fnUntraced(function* (
     {
       sql:
         "UPDATE disclosure_attachment SET stored_at = ?, bytes = ?, " +
-        "first_failed_at = NULL, last_error = NULL, unavailable_at = NULL, " +
-        "storage_first_failed_at = NULL, storage_error = NULL " +
+        "first_failed_at = NULL, last_error = NULL, last_status = NULL, " +
+        "unavailable_at = NULL, storage_first_failed_at = NULL, " +
+        "storage_error = NULL " +
         "WHERE disclosure_key = ? AND path = ? AND stored_at IS NULL",
       params: [storedAt, bytes, attachment.disclosure, attachment.path],
     },
@@ -587,6 +588,8 @@ const UnavailableAttachment = Schema.Struct({
   firstFailedAt: Schema.String,
   unavailableAt: Schema.String,
   lastError: Schema.String,
+  // IDX's answer to its last download; null when that got none.
+  lastStatus: Schema.NullOr(Schema.Number),
 })
 
 export type UnavailableAttachment = typeof UnavailableAttachment.Type
@@ -604,20 +607,32 @@ export type UnavailableAttachments = typeof UnavailableAttachments.Type
 // Disclosure status).
 const NEWLY_UNAVAILABLE = Duration.days(7)
 
+// IDX's answer that makes an attachment not found (GLOSSARY.md).
+export const NOT_FOUND = 404
+
 // When those newly unavailable at `now` became so after. Every instant here is
 // formatIso's, so they compare as strings.
 const newlyAfter = (now: DateTime.Utc) =>
   DateTime.formatIso(DateTime.subtractDuration(now, NEWLY_UNAVAILABLE))
 
-// Whether it is newly unavailable at `now`.
+// Whether it is newly unavailable at `now`, which one not found never is.
+// Decision: a not found attachment never asks for attention
+// (apps/dashboard/docs/adr/0183-a-not-found-attachment-never-asks-for-attention.md)
 export const isNewlyUnavailable = (
-  { unavailableAt }: Pick<UnavailableAttachment, "unavailableAt">,
+  {
+    unavailableAt,
+    lastStatus,
+  }: Pick<UnavailableAttachment, "unavailableAt" | "lastStatus">,
   now: DateTime.Utc
-) => Effect.sync(() => unavailableAt > newlyAfter(now))
+) =>
+  Effect.sync(() => lastStatus !== NOT_FOUND && unavailableAt > newlyAfter(now))
 
 // The unavailable attachments as a part of an admin page's read: how many,
-// how many newly, and the newest MAX_UNAVAILABLE_SHOWN. All read the partial
-// index of unavailable attachments, never the ~600k others.
+// how many newly (none of them not found), and the newest
+// MAX_UNAVAILABLE_SHOWN. All read the partial index of unavailable
+// attachments, never the ~600k others.
+// Decision: a not found attachment never asks for attention
+// (apps/dashboard/docs/adr/0183-a-not-found-attachment-never-asks-for-attention.md)
 export const unavailableAttachmentsRead = (now: DateTime.Utc) =>
   ({
     kinds: [],
@@ -625,15 +640,17 @@ export const unavailableAttachmentsRead = (now: DateTime.Utc) =>
       {
         sql:
           "SELECT COUNT(*) AS total, " +
-          "COUNT(*) FILTER (WHERE unavailable_at > ?) AS newly " +
+          "COUNT(*) FILTER (WHERE unavailable_at > ? " +
+          "AND last_status IS NOT ?) AS newly " +
           "FROM disclosure_attachment WHERE unavailable_at IS NOT NULL",
-        params: [newlyAfter(now)],
+        params: [newlyAfter(now), NOT_FOUND],
       },
       {
         sql:
           "SELECT disclosure_key AS disclosure, path, day, " +
           "first_failed_at AS firstFailedAt, unavailable_at AS unavailableAt, " +
-          "last_error AS lastError FROM disclosure_attachment " +
+          "last_error AS lastError, last_status AS lastStatus " +
+          "FROM disclosure_attachment " +
           "WHERE unavailable_at IS NOT NULL " +
           "ORDER BY unavailable_at DESC, disclosure_key, path LIMIT ?",
         params: [MAX_UNAVAILABLE_SHOWN],
@@ -670,17 +687,22 @@ export const unavailableAttachmentRead = (attachment: WaitingAttachment) =>
       Effect.map(decodeRows(WaitingAttachment)(rows), ([row]) => row),
   }) satisfies PageRead<WaitingAttachment | undefined>
 
-// Records a failed download: when the first was, and the last's message.
-// A failure UNAVAILABLE_AFTER or more after the first makes it unavailable;
+// Records a failed download: when the first was, and the last's message
+// and IDX's status, null when IDX didn't answer. A failure
+// UNAVAILABLE_AFTER or more after the first makes it unavailable;
 // one already unavailable stays so since the first time. A stored
 // attachment is left as it is, and answers true: another writer stored the
 // file while this one failed, and one batch says so with the record.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
+//
+// Decision: a not found attachment never asks for attention
+// (apps/dashboard/docs/adr/0183-a-not-found-attachment-never-asks-for-attention.md)
 export const markAttachmentFailed = Effect.fnUntraced(function* (
   attachment: WaitingAttachment,
   failedAt: string,
-  message: string
+  message: string,
+  status: number | null
 ) {
   // Both instants are formatIso's, so they compare as strings. The CASE
   // reads first_failed_at as it was before this failure.
@@ -692,12 +714,13 @@ export const markAttachmentFailed = Effect.fnUntraced(function* (
       sql:
         "UPDATE disclosure_attachment SET " +
         "first_failed_at = COALESCE(first_failed_at, ?), last_error = ?, " +
-        "unavailable_at = COALESCE(unavailable_at, " +
+        "last_status = ?, unavailable_at = COALESCE(unavailable_at, " +
         "CASE WHEN first_failed_at <= ? THEN ? END) " +
         "WHERE disclosure_key = ? AND path = ? AND stored_at IS NULL",
       params: [
         failedAt,
         message,
+        status,
         since,
         failedAt,
         attachment.disclosure,

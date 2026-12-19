@@ -198,24 +198,35 @@ const seedAttachment = (
     )
 }
 
+// IDX's answer in a failed download's message, as a run records it; null
+// for a failure with no answer.
+const statusOf = (message: string) => {
+  const answer = /^IDX answered (\d+)$/.exec(message)?.[1]
+  return answer === undefined ? null : Number(answer)
+}
+
 // An attachment of `disclosure` a run recorded unavailable on `day` at
-// 10:00 WIB, a week after its first failure.
+// 10:00 WIB, a week after its first failure, its last download failing
+// with `message`.
 const seedUnavailable = (
   db: MemoryArchiveDb,
   disclosure: string,
   path: string,
-  day: string
+  day: string,
+  message = "IDX answered 500"
 ) => {
   seedAttachment(db, disclosure, path, { stored: false })
   const at = Date.parse(`${day}T03:00:00.000Z`)
   db.database
     .prepare(
       "UPDATE disclosure_attachment SET first_failed_at = ?, " +
-        "last_error = 'IDX answered 404', unavailable_at = ? " +
+        "last_error = ?, last_status = ?, unavailable_at = ? " +
         "WHERE disclosure_key = ? AND path = ?"
     )
     .run(
       new Date(at - 7 * 24 * 60 * 60_000).toISOString(),
+      message,
+      statusOf(message),
       new Date(at).toISOString(),
       disclosure,
       path
@@ -247,10 +258,10 @@ const seedFailure = (
 ) =>
   db.database
     .prepare(
-      "UPDATE disclosure_attachment SET first_failed_at = ?, last_error = ? " +
-        "WHERE disclosure_key = ? AND path = ?"
+      "UPDATE disclosure_attachment SET first_failed_at = ?, last_error = ?, " +
+        "last_status = ? WHERE disclosure_key = ? AND path = ?"
     )
-    .run(firstAt, message, disclosure, path)
+    .run(firstAt, message, statusOf(message), disclosure, path)
 
 describe("the Disclosures admin page", () => {
   it.effect("sends a visitor with no session to sign-in", () => {
@@ -655,7 +666,8 @@ describe("the Disclosures admin page", () => {
               day: WibDate.make("2026-11-02"),
               firstFailedAt: "2026-11-05T03:00:00.000Z",
               unavailableAt: "2026-11-12T03:00:00.000Z",
-              lastError: "IDX answered 404",
+              lastError: "IDX answered 500",
+              lastStatus: 500,
             },
             {
               disclosure: DisclosureKey.make("20261101090000-A/1"),
@@ -663,7 +675,8 @@ describe("the Disclosures admin page", () => {
               day: WibDate.make("2026-11-01"),
               firstFailedAt: "2026-11-03T03:00:00.000Z",
               unavailableAt: "2026-11-10T03:00:00.000Z",
-              lastError: "IDX answered 404",
+              lastError: "IDX answered 500",
+              lastStatus: 500,
             },
           ],
         })
@@ -886,7 +899,7 @@ describe("one disclosure day, for the admin page", () => {
             disclosure: DisclosureKey.make("20261110090000-A/1"),
             path: "/e.pdf",
             unavailableAt: "2026-11-20T03:00:00.000Z",
-            lastError: "IDX answered 404",
+            lastError: "IDX answered 500",
           },
         ],
       })
@@ -1295,7 +1308,7 @@ describe("what is stuck, for the admin page", () => {
       seedDay(stage.db, "2026-11-24", { complete: false })
       waiting(stage.db, RECENT, "/a.pdf")
       waiting(stage.db, RECENT, "/b.pdf")
-      seedFailure(stage.db, RECENT, "/a.pdf", A_DAY_AGO, "IDX answered 404")
+      seedFailure(stage.db, RECENT, "/a.pdf", A_DAY_AGO, "IDX answered 500")
       seedFailure(stage.db, RECENT, "/b.pdf", YOUNGER, "IDX answered 503")
       const page = yield* pageAt(stage)
 
@@ -1316,7 +1329,7 @@ describe("what is stuck, for the admin page", () => {
               day: WibDate.make("2026-11-24"),
               disclosure: DisclosureKey.make(RECENT),
               path: "/a.pdf",
-              lastError: "IDX answered 404",
+              lastError: "IDX answered 500",
               storageError: null,
             },
           ],
@@ -1334,6 +1347,50 @@ describe("what is stuck, for the admin page", () => {
         waiting: 2,
         stuckAttachments: 1,
       })
+    }).pipe(Effect.provide(stage.layer))
+  })
+
+  it.effect(
+    "isn't a download IDX last answered 404, unless storing it failed too",
+    () => {
+      const stage = archive()
+      return Effect.gen(function* () {
+        seedDay(stage.db, "2026-11-24", { complete: false })
+        waiting(stage.db, RECENT, "/a.pdf")
+        waiting(stage.db, RECENT, "/b.pdf")
+        seedFailure(stage.db, RECENT, "/a.pdf", A_DAY_AGO, "IDX answered 404")
+        seedFailure(stage.db, RECENT, "/b.pdf", A_DAY_AGO, "IDX answered 404")
+        seedStorageFailure(stage.db, RECENT, "/b.pdf", A_DAY_AGO, "Refused")
+        const page = yield* pageAt(stage)
+        assert.deepStrictEqual(page.stuck[0]?.attachments, {
+          total: 1,
+          downloads: 0,
+          since: A_DAY_AGO,
+          unavailableFrom: null,
+        })
+        assert.deepStrictEqual(
+          page.stuck[0]?.paths.map(({ path }) => path),
+          ["/b.pdf"]
+        )
+        assert.deepInclude(yield* page.detail("2026-11-24"), {
+          state: "stuck",
+          waiting: 2,
+          stuckAttachments: 1,
+        })
+      }).pipe(Effect.provide(stage.layer))
+    }
+  )
+
+  it.effect("isn't a download IDX last answered 404 alone, which waits", () => {
+    const stage = archive()
+    return Effect.gen(function* () {
+      seedDay(stage.db, "2026-11-24", { complete: false })
+      waiting(stage.db, RECENT, "/a.pdf")
+      seedFailure(stage.db, RECENT, "/a.pdf", A_DAY_AGO, "IDX answered 404")
+      const page = yield* pageAt(stage)
+      assert.deepStrictEqual(page.stuck, [])
+      assert.strictEqual(page.status.state, "waiting")
+      assert.strictEqual(page.stateOf("2026-11-24")?.state, "recent")
     }).pipe(Effect.provide(stage.layer))
   })
 
@@ -1539,10 +1596,10 @@ describe("what is stuck, for the admin page", () => {
     return Effect.gen(function* () {
       seedDay(stage.db, "2026-11-24", { complete: false })
       waiting(stage.db, RECENT, "/a.pdf")
-      seedFailure(stage.db, RECENT, "/a.pdf", A_DAY_AGO, "IDX answered 404")
+      seedFailure(stage.db, RECENT, "/a.pdf", A_DAY_AGO, "IDX answered 500")
       waiting(stage.db, OLDER, "/a.pdf")
       waiting(stage.db, OLDER, "/b.pdf")
-      seedFailure(stage.db, OLDER, "/a.pdf", A_DAY_AGO, "IDX answered 404")
+      seedFailure(stage.db, OLDER, "/a.pdf", A_DAY_AGO, "IDX answered 500")
       seedStorageFailure(
         stage.db,
         OLDER,
@@ -1651,6 +1708,35 @@ describe("what else asks for an admin, for the admin page", () => {
             skipped: PARTIAL.skipped,
           },
         ])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "isn't a newly unavailable attachment IDX last answered 404, which stays listed",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        seedUnavailable(
+          db,
+          "20261110090000-A/1",
+          "/gone.pdf",
+          "2026-11-20",
+          "IDX answered 404"
+        )
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const { status, unavailable } = yield* disclosureArchivePage(
+          headers(cookie)
+        )
+        assert.deepInclude(unavailable, { total: 1, newly: 0 })
+        assert.deepInclude(unavailable.attachments[0], {
+          path: "/gone.pdf",
+          lastStatus: 404,
+        })
+        assert.deepStrictEqual(status.attention, [])
+        assert.strictEqual(status.newlyUnavailable, 0)
+        assert.notStrictEqual(status.state, "needs-attention")
       }).pipe(Effect.provide(layer))
     }
   )
