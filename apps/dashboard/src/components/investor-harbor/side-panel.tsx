@@ -851,6 +851,8 @@ function OffListRow({
       {...points}
       // On a phone, a line apiece 44 px apart, which its controls' taps
       // take (phone.ts).
+      // Decision: on a phone, Investor Harbor's controls take a 44 px tap
+      // (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
       className="data-on:bg-selected flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-muted-foreground opacity-80 last:border-0 hover:bg-muted/50 max-md:gap-y-7 max-md:py-3"
     >
       <span className="font-medium">

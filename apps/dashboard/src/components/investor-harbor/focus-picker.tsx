@@ -125,6 +125,8 @@ export function FocusPicker({
             fieldControl,
             FIELD_HEIGHT.sm,
             // A finger's height on a phone, which has no `/` to press.
+            // Decision: on a phone, Investor Harbor's controls take a 44 px tap
+            // (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
             "pl-9 max-md:h-11 max-md:pr-3",
             shortcut ? "pr-9" : "pr-3"
           )}

@@ -312,6 +312,8 @@ function FocusBar({
             params={{ code: focus.code }}
             aria-label="Open stock page"
             className={cn(
+              // Decision: on a phone, Investor Harbor's controls take a 44 px tap
+              // (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
               "border-strong bg-surface hover:bg-elevated inline-flex h-9 shrink-0 items-center gap-1.5 rounded-sm border px-3 text-[13px] font-medium text-foreground max-md:h-11",
               kFocus
             )}
