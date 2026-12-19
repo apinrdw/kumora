@@ -1,15 +1,12 @@
-// The stock page panels' single-choice buttons and month tabs, shared by
-// Shareholders composition and Holder size, and the chip groups Holding
+// The stock page panels' single-choice buttons, shared by Shareholders
+// composition and Holder size, and the chip groups Holding
 // composition and Holder size switch their view with.
 import { cn } from "@workspace/ui/lib/utils"
-import type { StockCode } from "@workspace/relay"
-import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { KChip } from "@/components/k/chip"
 import { kFocus } from "@/components/k/styles"
 import { KTooltip } from "@/components/k/tooltip"
-import { monthLabel } from "@/lib/stock-page-display"
 
 export function Picks<Value extends string>({
   label,
@@ -78,42 +75,5 @@ export function Choice({
     button
   ) : (
     <KTooltip content={unavailable}>{button}</KTooltip>
-  )
-}
-
-// One tab per report month, a month the stock has no row in disabled.
-export function MonthTabs({
-  code,
-  months,
-  selected,
-  onMonth,
-}: {
-  code: StockCode
-  months: ReadonlyArray<{ readonly dataDate: string; readonly held: boolean }>
-  selected: string
-  onMonth: (dataDate: string) => void
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="Month"
-      className="grid grid-cols-4 gap-1.5 sm:grid-cols-8"
-    >
-      {months.map(({ dataDate, held }) => (
-        <Choice
-          key={dataDate}
-          pressed={dataDate === selected}
-          unavailable={
-            held
-              ? undefined
-              : `${code} isn't in ${Effect.runSync(monthLabel(dataDate))}'s report.`
-          }
-          onPick={() => onMonth(dataDate)}
-          className="rounded-sm px-1 py-1.5 text-[12px]"
-        >
-          {Effect.runSync(monthLabel(dataDate))}
-        </Choice>
-      ))}
-    </div>
   )
 }

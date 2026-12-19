@@ -694,6 +694,10 @@ _Avoid_: Free float, which is a different measure
 The page of one stock, `/stocks/<code>`, open to every signed-in member: its broker inventory first, then who holds the stock, from parsed holdings.
 _Avoid_: Ownership page, stock detail
 
+**Holdings month**:
+The one month the stock page's holdings panels show, chosen from every month any of their reports has, the newest by default, with one origin beside it. Each monthly panel shows its own report's month at or before it, and says so when that is an earlier month; a panel with no month at or before it shows it has none. Daily holders keeps its own trading day.
+_Avoid_: As-of month, page month, period
+
 **Shareholders composition**:
 The stock page's panel of one classification report month: the stock's total scripless shares, scrip against scripless, retail against institution, and each KSEI investor type's share of an origin, against the month before.
 _Avoid_: Ownership mix, holder breakdown

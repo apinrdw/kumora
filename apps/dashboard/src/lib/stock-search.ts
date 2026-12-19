@@ -1,8 +1,7 @@
 // What /stocks/$CODE reads from its URL (spec apinrdw/kumora#363, "URL search
-// params"): the Shareholders composition panel's month and origin, the
-// Holding composition chart's origin and view, the Holder size panel's
-// month, origin, denominator and view (spec apinrdw/kumora#402), the Major
-// holders panel's month (spec apinrdw/kumora#479), the Daily holders panel's
+// params"): the Holdings tab's Holdings month and origin, which every monthly
+// panel shows, the Holding composition chart's view, the Holder size panel's
+// denominator and view (spec apinrdw/kumora#402), the Daily holders panel's
 // day (apinrdw/kumora#677), and the open tab and the
 // Broker inventory tab's range, measure, investor filter, chips and drag
 // selection (spec apinrdw/kumora#437, "Dashboard: the stock page"). Each is
@@ -73,20 +72,23 @@ const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
 const decodePair = Schema.decodeUnknownOption(BrokerPair)
 
 export interface StockSearch {
-  // Absent for the stock's newest month, as are the other months.
+  // The Holdings month; absent for the newest month any panel's report has.
+  // Decision: the Holdings tab's monthly panels share one month and one origin
+  // (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
   readonly month?: Month | undefined
-  // The panel's origin; absent for all scripless.
-  readonly panel?: SplitOrigin | undefined
-  // The chart's origin; absent for all.
-  readonly chart?: SplitOrigin | undefined
+  // The origin the monthly panels show; absent for all.
+  readonly origin?: SplitOrigin | undefined
   readonly view?: typeof ChartView.Type | undefined
-  // Holder size's month, origin (absent for all), denominator and view.
-  readonly sizeMonth?: Month | undefined
-  readonly sizeOrigin?: SplitOrigin | undefined
+  // Holder size's denominator and view.
   readonly sizeBase?: typeof SizeBase.Type | undefined
   readonly sizeView?: typeof ChartView.Type | undefined
-  // Major holders' month.
-  readonly holdersMonth?: Month | undefined
+  // Each panel's own month and origin before they shared one: read into
+  // `month` and `origin` on arrival, and always left out of the URL.
+  readonly panel?: undefined
+  readonly chart?: undefined
+  readonly sizeMonth?: undefined
+  readonly sizeOrigin?: undefined
+  readonly holdersMonth?: undefined
   // Daily holders' trading day; absent for the stock's newest.
   readonly holdersDay?: WibDate | undefined
   readonly tab?: typeof Tab.Type | undefined
@@ -227,28 +229,43 @@ const parseSummarySort = (raw: Record<string, unknown>) =>
     }
   })
 
-// The Holdings panels' params that parse, the others `undefined`.
+const decodeMonth = Schema.decodeUnknownOption(Month)
+const decodeOrigin = Schema.decodeUnknownOption(SplitOrigin)
+
+// The first of `raws` that parses as `decode` reads it.
+const firstOf = <A>(
+  decode: (raw: unknown) => Option.Option<A>,
+  ...raws: ReadonlyArray<unknown>
+) => Option.getOrUndefined(Option.firstSomeOf(raws.map(decode)))
+
+// The params each panel had before they shared a month and an origin.
+const LEGACY = [
+  "panel",
+  "chart",
+  "sizeMonth",
+  "sizeOrigin",
+  "holdersMonth",
+] as const
+
+// The Holdings panels' params that parse, the others `undefined`. An old
+// link's panel month or origin is the Holdings month or origin, `month` and
+// `origin` first, then Major holders', Holder size's and the composition's.
+// Decision: the Holdings tab's monthly panels share one month and one origin
+// (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
 const holdingsParams = (raw: Record<string, unknown>) =>
   Effect.sync(
     () =>
       ({
-        month: Option.getOrUndefined(
-          Schema.decodeUnknownOption(Month)(raw.month)
-        ),
-        panel: Option.getOrUndefined(
-          Schema.decodeUnknownOption(SplitOrigin)(raw.panel)
-        ),
-        chart: Option.getOrUndefined(
-          Schema.decodeUnknownOption(SplitOrigin)(raw.chart)
+        month: firstOf(decodeMonth, raw.month, raw.holdersMonth, raw.sizeMonth),
+        origin: firstOf(
+          decodeOrigin,
+          raw.origin,
+          raw.panel,
+          raw.sizeOrigin,
+          raw.chart
         ),
         view: Option.getOrUndefined(
           Schema.decodeUnknownOption(ChartView)(raw.view)
-        ),
-        sizeMonth: Option.getOrUndefined(
-          Schema.decodeUnknownOption(Month)(raw.sizeMonth)
-        ),
-        sizeOrigin: Option.getOrUndefined(
-          Schema.decodeUnknownOption(SplitOrigin)(raw.sizeOrigin)
         ),
         sizeBase: Option.getOrUndefined(
           Schema.decodeUnknownOption(SizeBase)(raw.sizeBase)
@@ -256,14 +273,18 @@ const holdingsParams = (raw: Record<string, unknown>) =>
         sizeView: Option.getOrUndefined(
           Schema.decodeUnknownOption(ChartView)(raw.sizeView)
         ),
-        holdersMonth: Option.getOrUndefined(
-          Schema.decodeUnknownOption(Month)(raw.holdersMonth)
-        ),
         holdersDay: Option.getOrUndefined(
           Schema.decodeUnknownOption(WibDate)(raw.holdersDay)
         ),
+        ...Object.fromEntries(LEGACY.map((key) => [key, undefined])),
       }) satisfies StockSearch
   )
+
+// Whether a raw search holds a panel's own month or origin from before they
+// shared one: its link is sent to the URL with the Holdings month and origin
+// in their place.
+export const legacyHoldings = (raw: Record<string, unknown>) =>
+  Effect.sync(() => LEGACY.some((key) => raw[key] !== undefined))
 
 // The `tab` param that opens `tab`. Broker inventory leaves the Holdings
 // panels' params behind, since any of them opens Holdings.

@@ -78,7 +78,9 @@ afterEach(() => act(() => root.render(null)))
 
 const render = (selected: string) =>
   act<void>(() =>
-    root.render(<EveryMonth months={MONTHS} selected={selected} />)
+    root.render(
+      <EveryMonth months={MONTHS} selected={selected} onMonth={() => {}} />
+    )
   )
 
 const grid = () => container.querySelector('table[aria-label="Every month"]')
@@ -110,11 +112,6 @@ describe("Every month", () => {
       (mark) => [mark.textContent, mark.getAttribute("title")]
     )
     expect(marks).toContainEqual(["•", "New, back after a month not listed"])
-    expect(
-      container.querySelector(".text-muted-foreground")?.textContent
-    ).toContain(
-      "A dot is a month the holder was not listed: sold out or fell below 1%."
-    )
   })
   test("server-renders as many rows as fit 6,000 cells, fewer of more months, and every row once hydrated", async () => {
     // 100 months of 2 holders no other month has: 200 rows of 100 cells.
@@ -127,11 +124,13 @@ describe("Every month", () => {
     const last = months.at(-1)?.dataDate ?? ""
     const server = document.createElement("div")
     server.innerHTML = renderToString(
-      <EveryMonth months={months} selected={last} />
+      <EveryMonth months={months} selected={last} onMonth={() => {}} />
     )
     expect(server.querySelectorAll("tbody tr")).toHaveLength(60)
     await act<void>(() =>
-      root.render(<EveryMonth months={months} selected={last} />)
+      root.render(
+        <EveryMonth months={months} selected={last} onMonth={() => {}} />
+      )
     )
     expect(
       rows()
@@ -147,6 +146,7 @@ describe("Every month", () => {
         <EveryMonth
           months={[month("2026-10-30", [holder("ZERO", [row("ZERO", 1, 0)])])]}
           selected="2026-10-30"
+          onMonth={() => {}}
         />
       )
     )

@@ -65,12 +65,10 @@ const render = (props: Partial<HolderSizeProps>) =>
       <HolderSize
         code={StockCode.make("BBCA")}
         months={[]}
-        month={undefined}
+        holdingsMonth="2099-12"
         origin="all"
         denominator="outstanding"
         view="bars"
-        onMonth={() => {}}
-        onOrigin={() => {}}
         onDenominator={() => {}}
         onView={() => {}}
         {...props}

@@ -42,9 +42,10 @@ const render = (
     root.render(
       <HoldingComposition
         series={series}
+        holdingsMonth="2099-12"
         origin={origin}
         view={view}
-        onOrigin={() => {}}
+        onMonth={() => {}}
         onView={() => {}}
       />
     )

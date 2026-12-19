@@ -1,7 +1,9 @@
 // The stock page's Holding composition (scripless) chart (spec
 // apinrdw/kumora#363, stories 29–42; prototype variant D): KSEI's holdings
-// of the stock per month, as stacked columns or a table, with a legend that
-// hides series.
+// of the stock per month in the Holdings tab's origin, as stacked columns or
+// a table, with a legend that hides series. The column of KSEI's month at or
+// before the Holdings month is marked, and picking a column makes its month
+// the Holdings month.
 import {
   bandX,
   barY,
@@ -24,6 +26,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Moved } from "@/components/k/delta"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
 import { Picks } from "@/components/stocks/choice"
+import { PanelHead } from "@/components/stocks/panel-head"
 import {
   type ChartSeries,
   type HoldingChart,
@@ -35,6 +38,7 @@ import {
   monthChange,
   type SeriesKey,
 } from "@/lib/holding-composition"
+import { atOrBefore } from "@/lib/holdings-month"
 import {
   monthLabel,
   percent,
@@ -51,12 +55,6 @@ const SERIES_COLOR: Record<SeriesKey, string> = {
   foreign: "var(--origin-foreign)",
   ...TYPE_COLOR,
 }
-
-const ORIGINS: ReadonlyArray<{ value: OriginShown; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "local", label: "Local" },
-  { value: "foreign", label: "Foreign" },
-]
 
 const VIEWS: ReadonlyArray<{ value: ChartView; label: string }> = [
   { value: "bars", label: "Bars" },
@@ -79,19 +77,41 @@ const ofWhat = (origin: OriginShown) =>
 
 export type HoldingCompositionProps = {
   series: ReadonlyArray<SeriesMonth>
+  holdingsMonth: string
   origin: OriginShown
   view: ChartView
-  onOrigin: (origin: OriginShown) => void
+  onMonth: (month: string) => void
   onView: (view: ChartView) => void
 }
 
+const NOTES = (
+  <>
+    <p className="m-0">
+      KSEI's monthly Securities holdings report: each month's latest period end,
+      as % of scripless shares, or of all local or foreign holdings.
+    </p>
+    <p className="m-0">
+      KSEI's local/foreign split can differ from IDX's in Shareholders
+      composition. Pick a column to make its month the Holdings month.
+    </p>
+  </>
+)
+
 export function HoldingComposition({
   series,
+  holdingsMonth,
   origin,
   view,
-  onOrigin,
+  onMonth,
   onView,
 }: HoldingCompositionProps) {
+  const selected = Effect.runSync(
+    atOrBefore(
+      series.filter(({ holdings }) => holdings !== undefined),
+      ({ month }) => month,
+      holdingsMonth
+    )
+  )
   // Hidden series last one origin view. Every origin change shows
   // every series again, reset during render rather than keying the chart by
   // origin, which would remount the bars and lose their scroll.
@@ -118,22 +138,26 @@ export function HoldingComposition({
       aria-labelledby="holding-composition"
       className={cn(kCard, "flex flex-col gap-3")}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="holding-composition" className="text-[15px] font-semibold">
-          Holding composition (scripless)
-        </h2>
-        <Picks label="View" options={VIEWS} value={view} onPick={onView} />
-      </div>
-      <Picks
-        label="Chart origin"
-        options={ORIGINS}
-        value={origin}
-        onPick={onOrigin}
+      <PanelHead
+        id="holding-composition"
+        title="Holding composition (scripless)"
+        shown={selected?.month}
+        holdingsMonth={holdingsMonth}
+        controls={
+          <Picks label="View" options={VIEWS} value={view} onPick={onView} />
+        }
+        notes={NOTES}
       />
-      <OriginSummary series={series} />
+      <OriginSummary shown={selected} />
       <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_200px]">
         {view === "bars" ? (
-          <Bars chart={chart} shown={shown} origin={origin} />
+          <Bars
+            chart={chart}
+            shown={shown}
+            origin={origin}
+            selected={selected?.month}
+            onMonth={onMonth}
+          />
         ) : (
           <Table chart={chart} shown={shown} />
         )}
@@ -144,17 +168,13 @@ export function HoldingComposition({
           onHidden={setHidden}
         />
       </div>
-      <p className="text-[12px] text-muted-foreground">
-        Source: KSEI's monthly Securities holdings report. KSEI's local/foreign
-        split can differ from IDX's in Shareholders composition.
-      </p>
     </section>
   )
 }
 
-// The newest month's local and foreign shares of scripless.
-function OriginSummary({ series }: { series: ReadonlyArray<SeriesMonth> }) {
-  const latest = Effect.runSync(latestOriginSplit(series))
+// The shown month's local and foreign shares of scripless.
+function OriginSummary({ shown }: { shown: SeriesMonth | undefined }) {
+  const latest = Effect.runSync(latestOriginSplit(shown ? [shown] : []))
   if (latest === undefined) return null
   const month = Effect.runSync(monthLabel(latest.periodEnd))
   if (latest.split === undefined)
@@ -378,10 +398,15 @@ function Bars({
   chart,
   shown,
   origin,
+  selected,
+  onMonth,
 }: {
   chart: HoldingChart
   shown: Shown
   origin: OriginShown
+  // The shown month's `YYYY-MM`, its column marked.
+  selected: string | undefined
+  onMonth: (month: string) => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   // Opens at the newest month. The page keys the chart by stock, so another
@@ -390,6 +415,18 @@ function Bars({
     const element = scroller.current
     if (element) element.scrollLeft = element.scrollWidth
   }, [])
+  // The shown month's column scrolls into the middle when it is out of view.
+  const selectedAt = chart.columns.findIndex(({ month }) => month === selected)
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (element === null || selectedAt < 0) return
+    const x = selectedAt * PITCH
+    if (
+      x < element.scrollLeft ||
+      x + PITCH > element.scrollLeft + element.clientWidth
+    )
+      element.scrollLeft = x - element.clientWidth / 2
+  }, [selectedAt])
   const interaction =
     useRef<ChartInteractionController<HoldingRow | MonthStop, string, number>>(
       null
@@ -438,6 +475,17 @@ function Bars({
         // An invisible band per month, so a month with no bars is a hover
         // and keyboard stop too.
         bandX(stops, { x: "month", fillOpacity: 0 }),
+        // The shown month's column.
+        bandX(
+          stops.filter(({ month }) => month === selected),
+          {
+            x: "month",
+            fill: "var(--accent-primary)",
+            fillOpacity: 0.16,
+            inset: -3,
+            radius: 2,
+          }
+        ),
         whenFocused(
           bandX(stops, {
             x: "month",
@@ -528,7 +576,7 @@ function Bars({
         },
       },
     })
-  }, [chart, stops, shown, origin, rows, views])
+  }, [chart, stops, shown, origin, rows, views, selected])
   // A month focused by key near or past the scroller's edge
   // scrolls to the middle; a hovered one never scrolls. The library scrolls
   // nothing itself, and following hover as well jumped the columns half a
@@ -605,6 +653,9 @@ function Bars({
           onRender={(context) => {
             interaction.current = context.interaction
             scenePoints.current = context.scene.points
+          }}
+          onSelect={(point) => {
+            if (point !== null) onMonth(String(point.xValue))
           }}
           onFocusGroupChange={(group) => {
             setShowing(group.length > 0)

@@ -233,23 +233,29 @@ describe("the stock page read", () => {
     })
   )
 
-  it.effect("marks a month without the stock, and falls back past it", () =>
-    Effect.gen(function* () {
-      const page = yield* read("WBSA", "2026-03")
-      assert.strictEqual(page.issuerName, "BSA LOGISTICS INDONESIA Tbk")
-      assert.deepStrictEqual(
-        page.months.map(({ held }) => held),
-        [false, true, true, true]
-      )
-      // March has no row for WBSA: the newest month opens instead.
-      assert.strictEqual(page.composition?.month.dataDate, "2026-10-30")
-      // So do a month not archived and one that doesn't parse.
-      for (const month of ["2026-04", "May 2026"])
+  it.effect(
+    "marks a month without the stock, and reads the newest at or before the one asked for",
+    () =>
+      Effect.gen(function* () {
+        const page = yield* read("WBSA", "2026-03")
+        assert.strictEqual(page.issuerName, "BSA LOGISTICS INDONESIA Tbk")
+        assert.deepStrictEqual(
+          page.months.map(({ held }) => held),
+          [false, true, true, true]
+        )
+        // March has no row for WBSA, and no month before it does.
+        assert.isUndefined(page.composition)
+        // A month not archived shows the newest held one before it.
         assert.strictEqual(
-          (yield* read("WBSA", month)).composition?.month.dataDate,
+          (yield* read("WBSA", "2026-06")).composition?.month.dataDate,
+          "2026-05-29"
+        )
+        // A month after the newest shows the newest.
+        assert.strictEqual(
+          (yield* read("WBSA", "2027-01")).composition?.month.dataDate,
           "2026-10-30"
         )
-    })
+      })
   )
 
   it.effect("reads listed shares from KSEI's report of the same date", () =>

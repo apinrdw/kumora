@@ -1,9 +1,10 @@
 // The stock page's Major holders panel (spec apinrdw/kumora#479, "Major
-// holders panel"; apinrdw/kumora#474's layout A): one above-1% report month,
-// picked by its own month tabs, as layout B's ownership bar and a table of the
+// holders panel"; apinrdw/kumora#474's layout A): the above-1% report's month
+// at or before the Holdings month, as layout B's ownership bar and a table of the
 // stock's ≥1% holders, each against the report month before, off-list holders
 // greyed below them, then every earlier holder as Off list since the month it
-// left, then every month's holders in a grid.
+// left, then every month's holders in a grid whose month headers pick the
+// Holdings month.
 import type { StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -11,7 +12,6 @@ import { Fragment, useState } from "react"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus } from "@/components/k/styles"
-import { MonthTabs } from "@/components/stocks/choice"
 import { EveryMonth } from "@/components/stocks/every-month"
 import {
   ChangeUnder,
@@ -22,7 +22,9 @@ import {
   percentChangeSize,
   percentOf,
 } from "@/components/stocks/holder-cells"
+import { NoMonth, PanelHead } from "@/components/stocks/panel-head"
 import { count, lotsOfShares } from "@/lib/format"
+import { atOrBefore } from "@/lib/holdings-month"
 import {
   type HolderLine,
   majorHolders,
@@ -35,57 +37,84 @@ import type { MajorHoldersMonth } from "@/server/holdings/stock-page"
 export type MajorHoldersProps = {
   code: StockCode
   months: ReadonlyArray<MajorHoldersMonth>
-  // The URL's `YYYY-MM`; a month with no report the stock is in shows its
-  // newest.
-  month: string | undefined
-  onMonth: (dataDate: string) => void
+  holdingsMonth: string
+  // A month header of the Every month grid picked, `YYYY-MM`.
+  onMonth: (month: string) => void
 }
+
+const NOTES = (
+  <>
+    <p className="m-0">
+      IDX's monthly above-1% report. Percent of listed shares, scrip included,
+      as IDX publishes it. Holders under 1% are not listed.
+    </p>
+    <p className="m-0">
+      Every month: % of listed shares. A dot is a month the holder was not
+      listed: sold out or fell below 1%. A small dot marks a holder back on the
+      list. The shown month is outlined; pick a month's header to show it.
+    </p>
+  </>
+)
 
 export function MajorHolders({
   code,
   months,
-  month,
+  holdingsMonth,
   onMonth,
 }: MajorHoldersProps) {
-  const holders = Effect.runSync(majorHolders(months, month))
+  const reports = Effect.runSync(monthReports(months)).filter(
+    ({ held }) => held
+  )
+  const report = Effect.runSync(
+    atOrBefore(reports, ({ dataDate }) => dataDate, holdingsMonth)
+  )
+  const holders =
+    report === undefined
+      ? undefined
+      : Effect.runSync(majorHolders(months, report.dataDate.slice(0, 7)))
   return (
     <section
       aria-labelledby="major-holders"
       className={cn(kCard, "flex flex-col gap-3")}
     >
       <div className="flex flex-col gap-1">
-        <div className="flex items-baseline gap-3">
-          <h2 id="major-holders" className="text-[15px] font-semibold">
-            Major holders
-          </h2>
-          <OpenInvestorHarborLink search={{ stock: code }} />
-        </div>
+        <PanelHead
+          id="major-holders"
+          title="Major holders"
+          shown={holders?.dataDate}
+          holdingsMonth={holdingsMonth}
+          links={<OpenInvestorHarborLink search={{ stock: code }} />}
+          notes={NOTES}
+        />
         {holders && (
-          <p className="text-[13px] text-muted-foreground">
+          <p
+            data-summary="major-holders"
+            className="text-[13px] text-muted-foreground"
+          >
             {Effect.runSync(summary(code, holders))}
           </p>
         )}
       </div>
-      {holders === undefined ? (
+      {reports.length === 0 ? (
         <p className="text-muted-foreground">
           {code} isn't in any IDX above-1% report, so its ≥1% holders aren't
           shown.
         </p>
+      ) : holders === undefined ? (
+        <NoMonth
+          report="IDX's above-1% report"
+          holdingsMonth={holdingsMonth}
+          first={reports[0]?.dataDate}
+        />
       ) : (
         <>
-          <MonthTabs
-            code={code}
-            months={Effect.runSync(monthReports(months))}
+          <MonthBar holders={holders} />
+          <HoldersTable holders={holders} />
+          <EveryMonth
+            months={months}
             selected={holders.dataDate}
             onMonth={onMonth}
           />
-          <MonthBar holders={holders} />
-          <HoldersTable holders={holders} />
-          <p className="text-[12px] text-muted-foreground">
-            Percent of listed shares, scrip included, as IDX publishes it.
-            Holders under 1% are not listed.
-          </p>
-          <EveryMonth months={months} selected={holders.dataDate} />
         </>
       )}
     </section>

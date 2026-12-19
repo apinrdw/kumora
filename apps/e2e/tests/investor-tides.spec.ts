@@ -200,14 +200,12 @@ test.describe("Investor Tides", () => {
       .getByRole("link", { name: /^TLKM / })
       .click()
     await expect(page).toHaveURL(
-      /\/stocks\/TLKM\?tab=holdings&holdersMonth=2026-09#major-holders$/
+      /\/stocks\/TLKM\?tab=holdings&month=2026-09#major-holders$/
     )
     const majorHolders = page.getByRole("region", { name: "Major holders" })
-    await expect(
-      majorHolders
-        .getByRole("group", { name: "Month" })
-        .getByRole("button", { name: "Sep 2026", exact: true })
-    ).toHaveAttribute("aria-pressed", "true")
+    await expect(majorHolders.locator("[data-panel-month]")).toHaveText(
+      "Sep 2026"
+    )
     await expect(
       majorHolders
         .getByRole("table", { name: "Major holders" })

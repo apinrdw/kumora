@@ -1,11 +1,13 @@
 // The Major holders panel's Every month grid, below its table (spec
 // apinrdw/kumora#479, "Major holders panel"; apinrdw/kumora#474's
-// amendment): holders × every above-1% month, the panel's month outlined.
+// amendment): holders × every above-1% month, the panel's month outlined and
+// each month's header a button that makes it the Holdings month.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { CSSProperties } from "react"
 
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
+import { kFocus } from "@/components/k/styles"
 import { MOVEMENT } from "@/components/stocks/holder-movement"
 import { everyMonth } from "@/lib/every-month"
 import { lotsOfShares, plain } from "@/lib/format"
@@ -44,10 +46,12 @@ const OUTLINE = "data-selected:shadow-[inset_0_0_0_1.5px_var(--text-primary)]"
 export function EveryMonth({
   months,
   selected,
+  onMonth,
 }: {
   months: ReadonlyArray<MajorHoldersMonth>
   // The panel's month's data date.
   selected: string
+  onMonth: (month: string) => void
 }) {
   const { rows, cellsOf, largest } = Effect.runSync(
     everyMonth(months, selected)
@@ -57,9 +61,7 @@ export function EveryMonth({
       <div className="flex flex-col gap-0.5">
         <h3 className="text-[13px] font-semibold">Every month</h3>
         <p className="text-[12px] text-muted-foreground">
-          % of listed shares. A dot is a month the holder was not listed: sold
-          out or fell below 1%. A small dot marks a holder back on the list. The
-          selected month is outlined.
+          % of listed shares. Pick a month to show it.
         </p>
       </div>
       <div className="overflow-x-auto">
@@ -77,12 +79,20 @@ export function EveryMonth({
                   key={dataDate}
                   scope="col"
                   aria-current={dataDate === selected || undefined}
-                  className={cn(
-                    "text-right",
-                    dataDate === selected && "text-foreground"
-                  )}
+                  className="p-0! text-right"
                 >
-                  {Effect.runSync(shortMonth(dataDate))}
+                  <button
+                    type="button"
+                    aria-pressed={dataDate === selected}
+                    onClick={() => onMonth(dataDate.slice(0, 7))}
+                    className={cn(
+                      "hover:bg-elevated w-full rounded-xs px-2 py-1 text-right hover:text-foreground",
+                      dataDate === selected && "text-foreground",
+                      kFocus
+                    )}
+                  >
+                    {Effect.runSync(shortMonth(dataDate))}
+                  </button>
                 </th>
               ))}
             </tr>

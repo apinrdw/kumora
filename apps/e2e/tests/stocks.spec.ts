@@ -368,16 +368,32 @@ const holder = (page: Page, label: string) =>
     .getByRole("listitem")
     .filter({ hasText: label })
 
-const monthTab = (page: Page, label: string) =>
-  panel(page).getByRole("group", { name: "Month" }).getByRole("button", {
-    name: label,
-  })
+// The Holdings tab's bar: the Holdings month and the origin every monthly
+// panel shows.
+const holdingsBar = (page: Page) =>
+  page.getByRole("group", { name: "Holdings month and origin" })
+
+const holdingsMonth = (page: Page) =>
+  holdingsBar(page).getByRole("combobox", { name: "Holdings month" })
+
+// Picks the Holdings month from the bar's menu, retried since a click
+// before hydration opens nothing.
+const pickMonth = async (page: Page, label: string) => {
+  await expect(async () => {
+    await holdingsMonth(page).click()
+    await expect(page.getByRole("option", { name: label })).toBeVisible({
+      timeout: 1000,
+    })
+  }).toPass()
+  await page.getByRole("option", { name: label }).click()
+  await expect(holdingsMonth(page)).toHaveText(label)
+}
 
 const origin = (page: Page, label: string) =>
-  panel(page).getByRole("group", { name: "Origin" }).getByRole("button", {
-    name: label,
-    exact: true,
-  })
+  holdingsBar(page).getByRole("radio", { name: label, exact: true })
+
+// The report month a panel shows, beside its title.
+const panelMonth = (region: Locator) => region.locator("[data-panel-month]")
 
 const chart = (page: Page) =>
   page.getByRole("region", { name: "Holding composition (scripless)" })
@@ -516,11 +532,11 @@ const dailyHolders = (page: Page) =>
 const majorHolders = (page: Page) =>
   page.getByRole("region", { name: "Major holders" })
 
-const holdersTab = (page: Page, label: string) =>
-  majorHolders(page).getByRole("group", { name: "Month" }).getByRole("button", {
-    name: label,
-    exact: true,
-  })
+// A month header of the Every month grid, which sets the Holdings month.
+const everyMonthColumn = (page: Page, label: string) =>
+  majorHolders(page)
+    .getByRole("table", { name: "Every month" })
+    .getByRole("button", { name: label, exact: true })
 
 // A row of the holder table, by the holder's name.
 const holderRow = (page: Page, name: string) =>
@@ -568,10 +584,10 @@ test.describe.serial("the stock page", () => {
       await expect(
         page.getByRole("navigation", { name: /breadcrumb/i })
       ).toContainText("Stocks")
-      await expect(monthTab(page, "Oct 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
+      // The newest month any report has the stock in.
+      await expect(holdingsMonth(page)).toHaveText("Oct 2026")
+      await expect(origin(page, "All")).toBeChecked()
+      await expect(panelMonth(panel(page))).toHaveText("Oct 2026")
       await expect(holder(page, "Individual")).toContainText("12.5 B")
       await expect(holder(page, "Individual")).toContainText(
         "63.16% → ▲ 65.79%"
@@ -596,7 +612,7 @@ test.describe.serial("the stock page", () => {
       await expect(async () => {
         await origin(page, "Local").click()
         await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&panel=local$/,
+          /\/stocks\/BBCA\?tab=holdings&origin=local$/,
           {
             timeout: 1000,
           }
@@ -607,16 +623,12 @@ test.describe.serial("the stock page", () => {
       )
       await expect(panel(page)).toContainText("Total scripless shares (local)")
 
-      await monthTab(page, "May 2026").click()
+      await pickMonth(page, "May 2026")
       await expect(page).toHaveURL(/month=2026-05/)
-      // May doesn't split: Local is unavailable, and All shows.
-      await expect(origin(page, "Local")).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
-      await expect(origin(page, "All scripless")).toHaveAttribute(
-        "aria-pressed",
-        "true"
+      // May doesn't split: the tab keeps Local, and the panel shows all.
+      await expect(origin(page, "Local")).toBeChecked()
+      await expect(panel(page)).toContainText(
+        "May 2026 has no local/foreign split, so all scripless shares are shown."
       )
       await expect(holder(page, "Individual")).toContainText(
         "55.56% → ▲ 59.46%"
@@ -629,49 +641,68 @@ test.describe.serial("the stock page", () => {
 
       await page.reload()
       await expect(page).toHaveURL(/month=2026-05/)
-      await expect(monthTab(page, "May 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      // Back on a split month, the URL's origin shows again.
-      await expect(async () => {
-        await monthTab(page, "Oct 2026").click()
-        await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&panel=local$/,
-          {
-            timeout: 1000,
-          }
-        )
-      }).toPass()
-      await expect(origin(page, "Local")).toHaveAttribute(
-        "aria-pressed",
-        "true"
+      await expect(holdingsMonth(page)).toHaveText("May 2026")
+      // Back on the newest month, its split shows the URL's origin again,
+      // and the URL leaves the month out.
+      await pickMonth(page, "Oct 2026")
+      await expect(page).toHaveURL(/\/stocks\/BBCA\?tab=holdings&origin=local$/)
+      await expect(origin(page, "Local")).toBeChecked()
+      await expect(holder(page, "Individual")).toContainText(
+        "92.31% → ▲ 92.59%"
       )
     })
 
-    test("disables a month the stock isn't in", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/WBSA?tab=holdings&month=2026-03`)
-      // March has no WBSA row: its newest month opens.
-      await expect(monthTab(page, "Oct 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      const march = monthTab(page, "Mar 2026")
-      await expect(march).toHaveAttribute("aria-disabled", "true")
-      // The page has just loaded: retry until hydration shows the tooltip.
-      await expect(async () => {
-        await page.mouse.move(0, 0)
-        await march.hover()
-        await expect(
-          page.getByText("WBSA isn't in Mar 2026's report.")
-        ).toBeVisible({ timeout: 1000 })
-      }).toPass()
-      await expect(async () => {
-        await monthTab(page, "May 2026").click()
-        await expect(page).toHaveURL(/month=2026-05/, { timeout: 1000 })
-      }).toPass()
+    test("steps the Holdings month, each panel showing its report's month at or before it", async ({
+      page,
+    }) => {
+      // Holder size has Apr 2026; the classification report has Mar, not Apr.
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2026-04`)
+      await expect(holdingsMonth(page)).toHaveText("Apr 2026")
+      await expect(panelMonth(panel(page))).toHaveText("Mar 2026")
+      await expect(panel(page)).toContainText("Apr 2026 not in this report")
       await expect(panel(page)).toContainText("First month in the report.")
       await expect(holder(page, "Individual")).not.toContainText("→")
+      await expect(panelMonth(holderSize(page))).toHaveText("Apr 2026")
+      await expect(holderSize(page)).not.toContainText("not in this report")
+      // Before a report's first month, its panel says when it starts.
+      await expect(majorHolders(page)).toContainText(
+        "IDX's above-1% report has no month at or before Apr 2026. It starts in Aug 2026."
+      )
+
+      // Retried, since a click before hydration does nothing.
+      await expect(async () => {
+        await holdingsBar(page)
+          .getByRole("button", { name: "Next month" })
+          .click()
+        await expect(page).toHaveURL(/month=2026-05/, { timeout: 1000 })
+      }).toPass()
+      await expect(panelMonth(panel(page))).toHaveText("May 2026")
+      await expect(panel(page)).not.toContainText("not in this report")
+      await expect(panelMonth(holderSize(page))).toHaveText("Apr 2026")
+      await expect(holderSize(page)).toContainText(
+        "May 2026 not in this report"
+      )
+
+      // A month before them all opens the first.
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2025-11`)
+      await expect(holdingsMonth(page)).toHaveText("Mar 2026")
+      await expect(
+        holdingsBar(page).getByRole("button", { name: "Previous month" })
+      ).toBeDisabled()
+    })
+
+    test("folds an old link's panel month and origin into the Holdings month and origin", async ({
+      page,
+    }) => {
+      await page.goto(
+        `${DASHBOARD}/stocks/BBCA?tab=holdings&holdersMonth=2026-08&panel=local&chart=foreign`
+      )
+      await expect(page).toHaveURL(
+        /\/stocks\/BBCA\?tab=holdings&month=2026-08&origin=local$/
+      )
+      await expect(holdingsMonth(page)).toHaveText("Aug 2026")
+      await expect(origin(page, "Local")).toBeChecked()
+      await expect(panelMonth(majorHolders(page))).toHaveText("Aug 2026")
     })
 
     test("switches stock with the picker", async ({ page }) => {
@@ -731,12 +762,9 @@ test.describe.serial("the stock page", () => {
 
     test("says a stock only KSEI has isn't in the report", async ({ page }) => {
       await page.goto(`${DASHBOARD}/stocks/APOL?tab=holdings`)
-      await expect(
-        page.getByText(
-          "APOL isn't in IDX's classification report, so its shareholders composition isn't shown."
-        )
-      ).toBeVisible()
-      await expect(panel(page)).toHaveCount(0)
+      await expect(panel(page)).toContainText(
+        "APOL isn't in IDX's classification report, so its shareholders composition isn't shown."
+      )
       await expect(holderSize(page)).toContainText(
         "APOL isn't in IDX's investor-type report, so its holder size isn't shown."
       )
@@ -800,23 +828,16 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      // Between the two composition panels, Major holders then Daily
-      // holders last.
+      // Major holders first, beside the two composition panels, then
+      // Holding composition, Daily holders last.
       await expect(page.getByRole("heading", { level: 2 })).toHaveText([
+        "Major holders",
         "Shareholders composition",
         "Holder size",
         "Holding composition (scripless)",
-        "Major holders",
         "Daily holders",
       ])
-      await expect(sizeChoice(page, "Month", "Oct 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      await expect(sizeChoice(page, "Month", "Nov 2025")).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
+      await expect(panelMonth(holderSize(page))).toHaveText("Oct 2026")
       await expect(sizeBar(page)).toContainText(
         /Scrip\s*50\.00%\s*0\.00% tidak berubah/
       )
@@ -834,9 +855,18 @@ test.describe.serial("the stock page", () => {
         /Insurance\s*0\.00%\s*0\.00% tidak berubah\s*0\.00%\s*0\.00% tidak berubah\s*–/
       )
       await expect(holderSize(page)).toContainText("Changes are from Apr 2026.")
-      await expect(holderSize(page)).toContainText(
-        "IDX counts a holder as ≥5% when one investor holds at least 5% of shares outstanding in scripless form."
-      )
+      // Its notes sit behind the (i) button.
+      await expect(async () => {
+        await holderSize(page)
+          .getByRole("button", { name: "About Holder size" })
+          .click()
+        await expect(
+          page.getByRole("dialog", { name: "About Holder size" })
+        ).toContainText(
+          "IDX counts a holder as ≥5% when one investor holds at least 5% of shares outstanding in scripless form.",
+          { timeout: 1000 }
+        )
+      }).toPass()
     })
 
     test("switches denominator and origin in the URL, and keeps them on reload", async ({
@@ -856,8 +886,8 @@ test.describe.serial("the stock page", () => {
       await expect(sizeBar(page)).not.toContainText(/Scrip\s*\d/)
       await expect(sizeBar(page)).toContainText(/≥5% holders\s*32\.00%/)
 
-      await sizeChoice(page, "Origin", "Local").click()
-      await expect(page).toHaveURL(/sizeOrigin=local/)
+      await origin(page, "Local").click()
+      await expect(page).toHaveURL(/origin=local/)
       // Local is always of local scripless.
       await expect(
         sizeChoice(page, "Share of", "Shares outstanding")
@@ -867,55 +897,31 @@ test.describe.serial("the stock page", () => {
       )
 
       await page.reload()
-      await expect(sizeChoice(page, "Origin", "Local")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
+      await expect(origin(page, "Local")).toBeChecked()
       await expect(sizeBar(page)).toContainText(/≥5% holders\s*41\.67%/)
     })
 
-    test("opens the newest month the stock has, a gap disabled, and its first month", async ({
+    test("shows the Holdings month's report, the change against the one before, and all holdings for a month without a split", async ({
       page,
     }) => {
       // shareholding-admin.spec.ts's classification Parse now may give AADI
       // a Dec 2025 classification month, so its other panels aren't checked.
       await page.goto(`${DASHBOARD}/stocks/AADI?tab=holdings`)
-      await expect(sizeChoice(page, "Month", "Oct 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      await expect(sizeChoice(page, "Month", "Apr 2026")).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      )
+      await expect(panelMonth(holderSize(page))).toHaveText("Oct 2026")
       await expect(holderSize(page)).toContainText(
         "AADI isn't in Apr 2026's report, so no change is shown."
       )
-      await expect(async () => {
-        await sizeChoice(page, "Month", "Nov 2025").click()
-        await expect(page).toHaveURL(
-          /\/stocks\/AADI\?tab=holdings&sizeMonth=2025-11$/,
-          {
-            timeout: 1000,
-          }
-        )
-      }).toPass()
+      await page.goto(
+        `${DASHBOARD}/stocks/AADI?tab=holdings&month=2025-11&origin=local`
+      )
+      await expect(panelMonth(holderSize(page))).toHaveText("Nov 2025")
       // Nov 2025 doesn't split local from foreign.
-      const local = sizeChoice(page, "Origin", "Local")
-      await expect(local).toHaveAttribute("aria-disabled", "true")
-      await local.hover()
-      await expect(
-        page.getByText("Local: Not reported before Jan 2026")
-      ).toBeVisible()
+      await expect(holderSize(page)).toContainText(
+        "Nov 2025 has no local/foreign split in IDX's investor-type report, so all holdings are shown."
+      )
       await expect(holderSize(page)).toContainText("First month in the report.")
       await expect(sizeBar(page)).toContainText(/≥5% holders\s*62\.30%/)
       await expect(holderSize(page)).not.toContainText("pts")
-
-      await page.reload()
-      await expect(sizeChoice(page, "Month", "Nov 2025")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
     })
 
     test("switches to a Table of every month, kept in the URL on reload", async ({
@@ -956,7 +962,7 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(
-        `${DASHBOARD}/stocks/AADI?tab=holdings&sizeView=table&sizeOrigin=local`
+        `${DASHBOARD}/stocks/AADI?tab=holdings&origin=local&sizeView=table`
       )
       await expectColumns(page, [
         "Nov 2025: n/a, not split by origin",
@@ -971,7 +977,7 @@ test.describe.serial("the stock page", () => {
       )
 
       await expect(async () => {
-        await sizeChoice(page, "Origin", "All").click()
+        await origin(page, "All").click()
         await expect(page).toHaveURL(
           /\/stocks\/AADI\?tab=holdings&sizeView=table$/,
           {
@@ -1002,7 +1008,6 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      await expect(chart(page)).toContainText("KSEI")
       await expect(chart(page).getByLabel("Local share")).toHaveText("32.78%")
       await expect(chart(page).getByLabel("Foreign share")).toHaveText("67.22%")
       await expect(chart(page)).toContainText("As of Oct 2026.")
@@ -1046,6 +1051,15 @@ test.describe.serial("the stock page", () => {
         "Jul 2026: No data, KSEI's report has no row for this month."
       )
       await expect(bars(page)).toContainText("No data")
+      // Its source sits behind the (i) button.
+      await chart(page)
+        .getByRole("button", { name: "About Holding composition (scripless)" })
+        .click()
+      await expect(
+        page.getByRole("dialog", {
+          name: "About Holding composition (scripless)",
+        })
+      ).toContainText("KSEI")
     })
 
     test("Escape hides the Bars tooltip and the next arrow key brings it back", async ({
@@ -1129,12 +1143,14 @@ test.describe.serial("the stock page", () => {
           "box-shadow",
         ].map((property) => `${property}: ${style.getPropertyValue(property)}`)
       }
-      // May doesn't split, so the Local origin is a KTooltip trigger.
-      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2026-05`)
+      // Major holders' Off list chip is a KTooltip trigger.
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       const kTooltip = page.locator('[data-slot="tooltip-content"][data-open]')
       await expect(async () => {
         await page.mouse.move(0, 0)
-        await origin(page, "Local").hover()
+        await holderRow(page, "GAMMA FUND LTD")
+          .getByRole("button", { name: "Off list" })
+          .hover()
         await expect(kTooltip).toBeVisible({ timeout: 1000 })
       }).toPass()
       const kLook = await kTooltip.evaluate(look)
@@ -1177,9 +1193,9 @@ test.describe.serial("the stock page", () => {
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       await expect(async () => {
-        await chartChoice(page, "Chart origin", "Foreign").click()
+        await origin(page, "Foreign").click()
         await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&chart=foreign$/,
+          /\/stocks\/BBCA\?tab=holdings&origin=foreign$/,
           {
             timeout: 1000,
           }
@@ -1200,9 +1216,11 @@ test.describe.serial("the stock page", () => {
         "aria-pressed",
         "true"
       )
-      // One Tab from the origin picks reaches the chart, and the next leaves
-      // it for the legend.
-      await chartChoice(page, "Chart origin", "Foreign").focus()
+      // One Tab from the panel's (i) button reaches the chart, and the next
+      // leaves it for the legend.
+      await chart(page)
+        .getByRole("button", { name: "About Holding composition (scripless)" })
+        .focus()
       await page.keyboard.press("Tab")
       await expect(bars(page)).toBeFocused()
       await expect(barsTooltip(page)).toBeVisible()
@@ -1226,11 +1244,11 @@ test.describe.serial("the stock page", () => {
     })
 
     test("switches to a table, kept in the URL on reload", async ({ page }) => {
-      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&chart=foreign`)
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&origin=foreign`)
       await expect(async () => {
         await chartChoice(page, "View", "Table").click()
         await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&chart=foreign&view=table$/,
+          /\/stocks\/BBCA\?tab=holdings&origin=foreign&view=table$/,
           { timeout: 1000 }
         )
       }).toPass()
@@ -1245,9 +1263,30 @@ test.describe.serial("the stock page", () => {
       await expect(table.getByRole("row", { name: /Jul 2026/ })).toHaveText(
         /No data/
       )
-      await expect(
-        chartChoice(page, "Chart origin", "Foreign")
-      ).toHaveAttribute("aria-pressed", "true")
+      await expect(origin(page, "Foreign")).toBeChecked()
+    })
+
+    test("a click on a month sets the Holdings month, outlined in the chart", async ({
+      page,
+    }) => {
+      await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
+      await focusNewest(page, "Oct 2026")
+      const box = await bars(page).boundingBox()
+      if (box === null) throw new Error("The Bars chart has no box")
+      // Leftwards from October's column to the first point on September's.
+      let x = box.width - 22
+      await expect(async () => {
+        x -= 8
+        await bars(page).hover({ position: { x, y: 120 } })
+        await expect(barsTooltip(page)).toContainText("Sep 2026", {
+          timeout: 200,
+        })
+      }).toPass()
+      await bars(page).click({ position: { x, y: 120 } })
+      await expect(page).toHaveURL(/month=2026-09$/)
+      await expect(holdingsMonth(page)).toHaveText("Sep 2026")
+      await expect(panelMonth(chart(page))).toHaveText("Sep 2026")
+      await expect(panelMonth(panel(page))).toHaveText("Sep 2026")
     })
   })
 
@@ -1324,13 +1363,11 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      await expect(holdersTab(page, "Sep 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
-      await expect(holdersTab(page, "Jul 2026")).toHaveAttribute(
-        "aria-disabled",
-        "true"
+      // The Holdings month is Oct 2026, which the above-1% report hasn't
+      // reached: its newest month before it shows, and says so.
+      await expect(panelMonth(majorHolders(page))).toHaveText("Sep 2026")
+      await expect(majorHolders(page)).toContainText(
+        "Oct 2026 not in this report"
       )
       await expect(majorHolders(page)).toContainText(
         "4 holders hold 59.14% of listed shares · vs Aug 2026: 1 new, 1 up, 1 down, 1 off list"
@@ -1377,7 +1414,13 @@ test.describe.serial("the stock page", () => {
           page.getByText("Sold out or fell below 1%", { exact: true })
         ).toBeVisible({ timeout: 1000 })
       }).toPass()
-      await expect(majorHolders(page)).toContainText(
+      await page.mouse.move(0, 0)
+      await majorHolders(page)
+        .getByRole("button", { name: "About Major holders" })
+        .click()
+      await expect(
+        page.getByRole("dialog", { name: "About Major holders" })
+      ).toContainText(
         "Percent of listed shares, scrip included, as IDX publishes it. Holders under 1% are not listed."
       )
     })
@@ -1426,13 +1469,9 @@ test.describe.serial("the stock page", () => {
         "Gold = controller or affiliate",
       ])
 
-      // The bar follows the panel's month tabs.
-      await expect(async () => {
-        await holdersTab(page, "Aug 2026").click()
-        await expect(page).toHaveURL(/holdersMonth=2026-08$/, {
-          timeout: 1000,
-        })
-      }).toPass()
+      // The bar follows the Holdings month.
+      await pickMonth(page, "Aug 2026")
+      await expect(page).toHaveURL(/month=2026-08$/)
       await expectBar([
         [
           "PT DWIMURIA INVESTAMA ANDALAN 54.94% · 677,299,500 lots",
@@ -1451,15 +1490,10 @@ test.describe.serial("the stock page", () => {
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
-      await expect(async () => {
-        await holdersTab(page, "Aug 2026").click()
-        await expect(page).toHaveURL(
-          /\/stocks\/BBCA\?tab=holdings&holdersMonth=2026-08$/,
-          {
-            timeout: 1000,
-          }
-        )
-      }).toPass()
+      await pickMonth(page, "Aug 2026")
+      await expect(page).toHaveURL(
+        /\/stocks\/BBCA\?tab=holdings&month=2026-08$/
+      )
       const firstMonth =
         "4 holders hold 58.94% of listed shares · First month reported, nothing to compare"
       await expect(majorHolders(page)).toContainText(firstMonth)
@@ -1470,14 +1504,11 @@ test.describe.serial("the stock page", () => {
         ).not.toContainText(chip)
 
       await page.reload()
-      await expect(holdersTab(page, "Aug 2026")).toHaveAttribute(
-        "aria-pressed",
-        "true"
-      )
+      await expect(holdingsMonth(page)).toHaveText("Aug 2026")
       await expect(majorHolders(page)).toContainText(firstMonth)
     })
 
-    test("grids every month's holders, outlining and sorting by the month picked", async ({
+    test("grids every month's holders, outlining and sorting by the month a header picks", async ({
       page,
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
@@ -1495,10 +1526,13 @@ test.describe.serial("the stock page", () => {
       await expect(rows.last()).toContainText(/GAMMA FUND LTD.*1\.20·$/)
       await expect(rows.last()).toHaveAttribute("data-unlisted", "true")
 
+      // A month's header sets the Holdings month.
       await expect(async () => {
-        await holdersTab(page, "Aug 2026").click()
+        await everyMonthColumn(page, "Aug 26").click()
         await expect(outlined).toHaveText("Aug 26", { timeout: 1000 })
       }).toPass()
+      await expect(page).toHaveURL(/month=2026-08$/)
+      await expect(holdingsMonth(page)).toHaveText("Aug 2026")
       // Salim joined in Sep, so in Aug it is the holder not listed. Its Sep is
       // a first listing, which no mark flags.
       await expect(rows.last()).toContainText(/PT\. SALIM GROUP.*·1\.50$/)

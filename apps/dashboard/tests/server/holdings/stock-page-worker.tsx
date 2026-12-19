@@ -81,7 +81,7 @@ Effect.runFork(
         <MajorHolders
           code={CODE}
           months={page.majorHolders}
-          month={undefined}
+          holdingsMonth="9999-12"
           onMonth={() => {}}
         />
       </>
@@ -91,10 +91,10 @@ Effect.runFork(
       <RouterProvider router={router} />,
       {
         daily:
-          /id="daily-holders"[^>]*>[^<]*<\/h2><a[^>]*>[^<]*<\/a><\/div><p[^>]*>(\d+ holders? holds?)[^<]*?: ([^<]*)</,
+          /<p data-summary="daily-holders"[^>]*>(\d+ holders? holds?)[^<]*?: ([^<]*)</,
         earlier: /Earlier holders · (?:<!-- -->)?(\d+)/,
         major:
-          /id="major-holders"[^>]*>[^<]*<\/h2><a[^>]*>[^<]*<\/a><\/div><p[^>]*>(\d+ holders? holds?)[^<]*?: ([^<]*)</,
+          /<p data-summary="major-holders"[^>]*>(\d+ holders? holds?)[^<]*?: ([^<]*)</,
       }
     )
     return [

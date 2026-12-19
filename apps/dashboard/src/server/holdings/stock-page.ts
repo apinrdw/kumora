@@ -227,18 +227,16 @@ const HoldingRow = Schema.Struct({
 })
 type HoldingRow = typeof HoldingRow.Type
 
-// The months holding the stock, the requested one if it is among them; else
-// the newest of them. ?1 is the code, ?2 the requested `YYYY-MM`.
+// The newest month holding the stock at or before the requested `YYYY-MM`,
+// none when it holds none that early; the newest without one. ?1 is the
+// code, ?2 the requested month or null.
+// Decision: the Holdings tab's monthly panels share one month and one origin
+// (apps/dashboard/docs/adr/0184-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
 const SELECTED = `
-  SELECT COALESCE(
-    (SELECT m.data_date FROM classification_month m
-      JOIN classification_stock_month s
-        ON s.data_date = m.data_date AND s.stock_code = ?1
-      WHERE substr(m.data_date, 1, 7) = ?2),
-    (SELECT MAX(m.data_date) FROM classification_month m
-      JOIN classification_stock_month s
-        ON s.data_date = m.data_date AND s.stock_code = ?1)
-  )`
+  SELECT MAX(m.data_date) FROM classification_month m
+    JOIN classification_stock_month s
+      ON s.data_date = m.data_date AND s.stock_code = ?1
+    WHERE ?2 IS NULL OR substr(m.data_date, 1, 7) <= ?2`
 
 // The selected month's and the month before it's holdings of the stock.
 const HOLDINGS = `
@@ -632,8 +630,9 @@ const compositionMonth = Effect.fnUntraced(function* (
   })
 })
 
-// Everything the stock page shows for a code. `month` is the URL's
-// `YYYY-MM`; a month the stock has no row in falls back to its newest.
+// Everything the stock page shows for a code. `month` is the Holdings
+// month, `YYYY-MM`: the composition is of the stock's newest month at or
+// before it, or none.
 // One batch, so each month reads whole while a parse run replaces
 // it (apinrdw/kumora#355, #402).
 export const stockPage = Effect.fnUntraced(function* (
@@ -681,7 +680,9 @@ export const stockPage = Effect.fnUntraced(function* (
       row.total_scripless !== null
   )
   const selected =
-    held.find(({ data_date }) => data_date.slice(0, 7) === month) ?? held.at(-1)
+    month === undefined
+      ? held.at(-1)
+      : held.filter(({ data_date }) => data_date.slice(0, 7) <= month).at(-1)
   const before = months
     .filter(
       ({ data_date }) =>
