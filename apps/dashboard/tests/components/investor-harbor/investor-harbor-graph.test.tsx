@@ -14,7 +14,6 @@ import { fitExtent, type Layout } from "@/lib/investor-harbor-layout"
 
 import {
   holdFrames,
-  onPhone,
   passes,
   prefersReducedMotion,
   releaseFrames,
@@ -129,7 +128,7 @@ const drawn = () => {
 }
 
 // What of the layout the map last showed, side to side or top to bottom, below
-// the 60 px that the search and the view's buttons take.
+// the 60 px that a search's note takes.
 const fitted = (shown: ReadonlyArray<MapNode>) => {
   const extent = Effect.runSync(fitExtent(mocks.layout ?? LAYOUT, shown))
   const zoom = Math.min(
@@ -303,29 +302,6 @@ describe("InvestorHarborGraph's viewport", () => {
     expect(drawn()).toEqual({ x, y: expect.closeTo(y - 150), zoom })
   })
 
-  test("folds its legend away", async () => {
-    await render(true)
-    const trigger = () =>
-      [...host.querySelectorAll("button")].find(
-        (each) => each.textContent === "Legend"
-      )
-    expect(trigger()?.getAttribute("aria-expanded")).toBe("true")
-    await act(async () => trigger()?.click())
-    expect(trigger()?.getAttribute("aria-expanded")).toBe("false")
-  })
-
-  test("starts with its legend open on a wide screen, however narrow the map", async () => {
-    width = 360
-    await render(true)
-    expect(host.querySelector('[aria-expanded="true"]')).not.toBeNull()
-  })
-
-  test("starts with its legend folded on a phone", async () => {
-    onPhone()
-    await render(true)
-    expect(host.querySelector('[aria-expanded="true"]')).toBeNull()
-  })
-
   // A mouse's pointer event at `x`.
   const pan = (type: "pointerdown" | "pointermove" | "pointerup", x: number) =>
     act(async () => {
@@ -419,8 +395,6 @@ describe("InvestorHarborGraph's viewport", () => {
   })
 
   test("refits on the toggle, though the Off list lies inside the rest", async () => {
-    // Its legend folded, clear of them all.
-    onPhone()
     mocks.layout = {
       rings: [],
       orbits: [],
@@ -462,8 +436,8 @@ const DJONI = "holder:DJONI"
 const BSDE = "stock:BSDE"
 const TRUE = "stock:TRUE"
 
-// BSDE under the open legend, not the folded, of a map as wide as the frame,
-// and TRUE by the view's buttons.
+// BSDE in the bottom left corner of a map as wide as the frame, and TRUE by
+// its top edge.
 const CORNERED: Layout = {
   rings: [],
   orbits: [],
@@ -1035,16 +1009,14 @@ describe("InvestorHarborGraph's custodians", () => {
   })
 })
 
-describe("InvestorHarborGraph's legend", () => {
+describe("InvestorHarborGraph's chip bar", () => {
+  const chips = () => [
+    ...host.querySelectorAll<HTMLElement>('[aria-label="Filters"] button'),
+  ]
   const entries = () =>
-    [...host.querySelectorAll('[role="checkbox"]')].map((el) => [
-      el.textContent,
-      el.getAttribute("aria-checked"),
-    ])
+    chips().map((el) => [el.textContent, el.getAttribute("aria-pressed")])
   const entry = (label: string) =>
-    [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
-      (el) => el.textContent === label
-    )
+    chips().find((el) => el.textContent?.startsWith(label))
   const says = () => host.querySelector('[role="status"]')?.textContent
   const shownIds = () =>
     [...host.querySelectorAll<SVGElement>("[data-node]")].map(
@@ -1052,11 +1024,11 @@ describe("InvestorHarborGraph's legend", () => {
     )
   beforeEach(() => onHide.mockClear())
 
-  test("has an entry for each filter, checked while it shows", async () => {
+  test("has a chip for each filter, pressed while it shows", async () => {
     await renderHiding(new Set(["1%"]))
     expect(entries()).toEqual([
       ["1% to 5%", "false"],
-      ["Off list", "true"],
+      ["Off list 1", "true"],
     ])
   })
 
@@ -1096,7 +1068,7 @@ describe("InvestorHarborGraph's legend", () => {
     await renderHiding(new Set(["1%"]))
     expect(says()).toBe("")
     await renderHiding(new Set(["1%", "off list"]))
-    expect(says()).toBe("The legend hides every node but DJONI.")
+    expect(says()).toBe("The filters hide every node but DJONI.")
     expect(shownIds()).toEqual([DJONI])
   })
 
@@ -1115,26 +1087,10 @@ describe("InvestorHarborGraph's legend", () => {
     expect(Number(nodeOf(BSDE).getAttribute("opacity"))).toBeGreaterThan(0)
   })
 
-  test("a fit clears it, open or folded, unless the reader moved the map", async () => {
+  test("lies over none of the map: a fit spans its bottom left corner too", async () => {
     mocks.layout = CORNERED
     await render(true)
-    // Its note, its two rows, its trigger, padding and borders, and its gap.
-    const clear = (tall: number) => {
-      const { x, y } = onScreen(nodeOf(BSDE))
-      const radius = radiusOf(BSDE)
-      return x - radius >= 188 || y + radius <= 480 - 12 - tall
-    }
-    expect(clear(126)).toBe(true)
-    const opened = drawn()
-    await press("Legend")
-    expect(clear(38)).toBe(true)
-    expect(drawn()).not.toEqual(opened)
-    await press("Legend")
-    expect(drawn()).toEqual(opened)
-    await press("Zoom in")
-    const zoomed = drawn()
-    await press("Legend")
-    expect(drawn()).toEqual(zoomed)
+    expect(drawn()).toEqual(fits(nodes))
   })
 })
 
@@ -1201,7 +1157,7 @@ describe("InvestorHarborGraph's keyboard", () => {
     expect(drawn()).toEqual(fits(nodes))
   })
 
-  describe("reveals the node focused clear of", () => {
+  describe("reveals the node focused inside", () => {
     beforeEach(async () => {
       mocks.layout = CORNERED
       await render(true)
@@ -1225,23 +1181,12 @@ describe("InvestorHarborGraph's keyboard", () => {
     const inFrame = ({ left, right, top, bottom }: ReturnType<typeof box>) =>
       left > 0 && right < 800 && top > 0 && bottom < 480
 
-    test("the open legend", async () => {
+    test("the map's bottom left corner", async () => {
       await reveal(BSDE)
-      const dot = box(BSDE)
-      expect(inFrame(dot)).toBe(true)
-      expect(dot.left > 188 || dot.bottom < 480 - 138).toBe(true)
+      expect(inFrame(box(BSDE))).toBe(true)
     })
 
-    test("the folded legend", async () => {
-      await press("Legend")
-      await tabIn()
-      await reveal(BSDE)
-      const dot = box(BSDE)
-      expect(inFrame(dot)).toBe(true)
-      expect(dot.left > 188 || dot.bottom < 480 - 50).toBe(true)
-    })
-
-    test("the search and the view's buttons", async () => {
+    test("the map, clear of a search's note along its top", async () => {
       await reveal(TRUE)
       const dot = box(TRUE)
       expect(inFrame(dot)).toBe(true)

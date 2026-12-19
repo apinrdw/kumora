@@ -95,29 +95,25 @@ async function until(act: () => Promise<void>, then: () => Promise<void>) {
   }).toPass()
 }
 
+// A chip of the map's chip bar, by its label, whatever count follows it.
 const entry = (page: Page, name: string) =>
-  page.getByRole("checkbox", { name, exact: true })
+  page
+    .getByRole("list", { name: "Filters" })
+    .getByRole("button", { name: new RegExp(`^${name}( \\d+)?$`) })
 
 // The dots shown, not those drawn only round the node emphasised.
 const DOTS = '[data-node]:not([opacity="0"]) :is(polygon, circle)'
 
-// How many of `dots` the legend lies over.
-async function underLegend(page: Page, dots: Locator) {
-  const over = await page
-    .getByRole("button", { name: "Legend" })
-    .evaluate((el) => {
-      let box: Element = el
-      while (getComputedStyle(box).position !== "absolute")
-        box = box.parentElement!
-      const { right, top } = box.getBoundingClientRect()
-      return { right, top }
-    })
+// How many of `dots` reach up under the chip bar, which is above the map.
+async function underChipBar(page: Page, dots: Locator) {
+  const bottom = await page
+    .getByRole("list", { name: "Filters" })
+    .locator("..")
+    .evaluate((el) => el.getBoundingClientRect().bottom)
   return dots.evaluateAll(
-    (all, { right, top }) =>
-      all
-        .map((dot) => dot.getBoundingClientRect())
-        .filter((dot) => dot.left < right && dot.bottom > top).length,
-    over
+    (all, edge) =>
+      all.filter((dot) => dot.getBoundingClientRect().top < edge).length,
+    bottom
   )
 }
 
@@ -207,7 +203,7 @@ test.describe.serial("Investor Harbor", () => {
     await expect(tile(page, "1% to 5%")).toContainText(/4\.14%\s*2 holders/)
   })
 
-  test("draws the focus and its holders as a map with a legend", async ({
+  test("draws the focus and its holders as a map under its chip bar", async ({
     page,
   }) => {
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
@@ -215,13 +211,13 @@ test.describe.serial("Investor Harbor", () => {
     const map = mapOf(page, "TRUE", 4, 2)
     await expect(map).toBeVisible()
     await expect(
-      page.getByRole("list", { name: "Legend" }).getByRole("listitem")
+      page.getByRole("list", { name: "Filters" }).getByRole("listitem")
     ).toHaveText([
       "5% and above",
       "1% to 5%",
       // Mirae, the custodian of both its above-5% holders.
       "Broker",
-      "Off list",
+      "Off list 2",
       "Local",
     ])
     // Each kind in its shape: the stock a rounded square, a holder a circle,
@@ -382,7 +378,7 @@ test.describe.serial("Investor Harbor", () => {
     await expect(mapOf(page, "BSDE", 7, 4, "1 other stock")).toBeVisible()
     const panel = page.locator("[data-scroll-restoration-id]")
     const place = () => panel.evaluate((el) => el.scrollTop)
-    // The legend's, as the panel's is in the Off list's tab. Clicked where
+    // The chip bar's, as the panel's is in the Off list's tab. Clicked where
     // it is, so nothing scrolls it into view.
     const toggle = () =>
       entry(page, "Off list").evaluate((el) => (el as HTMLElement).click())
@@ -621,22 +617,16 @@ test.describe.serial("Investor Harbor", () => {
         )
     )
     await page.keyboard.press("Tab")
-    await expect(page.getByRole("button", { name: "Zoom in" })).toBeFocused()
-    await page.keyboard.press("Tab")
-    await expect(tabStop(map)).toBeFocused()
-    await page.keyboard.press("Tab")
-    await expect(page.getByRole("button", { name: "Legend" })).toBeFocused()
-    for (const name of [
-      "5% and above",
-      "1% to 5%",
-      "Broker",
-      "Off list",
-      "Local",
-    ]) {
+    await expect(entry(page, "5% and above")).toBeFocused()
+    for (const name of ["1% to 5%", "Broker", "Off list", "Local"]) {
       await page.keyboard.press("Tab")
       await expect(entry(page, name)).toBeFocused()
     }
-    // Then into the side panel.
+    // The view's buttons, one tab stop at the chip bar's end.
+    await page.keyboard.press("Tab")
+    await expect(page.getByRole("button", { name: "Zoom out" })).toBeFocused()
+    await page.keyboard.press("Tab")
+    await expect(tabStop(map)).toBeFocused()
     await page.keyboard.press("Tab")
     await expect(
       page.locator("[data-scroll-restoration-id] :focus")
@@ -660,10 +650,10 @@ test.describe.serial("Investor Harbor", () => {
     await expect(search(page)).toHaveValue("")
 
     const view = page.getByRole("toolbar", { name: "Map view" })
-    await expect(view.getByRole("button", { name: "Zoom in" })).toBeEnabled()
-    await view.getByRole("button", { name: "Zoom in" }).focus()
+    await expect(view.getByRole("button", { name: "Zoom out" })).toBeEnabled()
+    await view.getByRole("button", { name: "Zoom out" }).focus()
     await page.keyboard.press("ArrowRight")
-    await expect(view.getByRole("button", { name: "Zoom out" })).toBeFocused()
+    await expect(view.getByRole("button", { name: "Zoom in" })).toBeFocused()
     await page.keyboard.press("End")
     await expect(
       view.getByRole("button", { name: "Fit to view" })
@@ -1809,35 +1799,32 @@ test.describe.serial("Investor Harbor", () => {
     ).toBe(1)
   })
 
-  test("hides and shows nodes by the legend, the Off list in the URL and the panel", async ({
+  test("hides and shows nodes by the chip bar, the Off list in the URL and the panel", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1680, height: 1050 })
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     const map = mapOf(page, "TRUE", 4, 2)
     await expect(map).toBeVisible()
-    // Open, and clear of every node.
-    await expect(page.getByRole("button", { name: "Legend" })).toHaveAttribute(
-      "aria-expanded",
-      "true"
-    )
+    // Over no node.
     await atRest(map)
-    expect(await underLegend(page, map.locator(DOTS))).toBe(0)
+    expect(await underChipBar(page, map.locator(DOTS))).toBe(0)
 
     const five = entry(page, "5% and above")
     const mirae = page.getByRole("img", { name: /^MIRAE/ })
-    await expect(five).toBeChecked()
+    await expect(five).toHaveAttribute("aria-pressed", "true")
     await expect(mirae).toHaveCount(1)
     await until(
       () => five.click(),
-      () => expect(five).not.toBeChecked({ timeout: 1000 })
+      () =>
+        expect(five).toHaveAttribute("aria-pressed", "false", { timeout: 1000 })
     )
     // Mirae goes with the holders it is the custodian of.
     const fewer = mapOf(page, "TRUE", 2, 2)
     await expect(fewer).toBeVisible()
     await expect(mirae).toHaveCount(0)
     await atRest(fewer)
-    expect(await underLegend(page, fewer.locator(DOTS))).toBe(0)
+    expect(await underChipBar(page, fewer.locator(DOTS))).toBe(0)
     await expect(band(page, "5% and above")).toHaveCount(2)
 
     // From the keyboard: the Off list is the panel's toggle and the URL's.
@@ -1846,33 +1833,33 @@ test.describe.serial("Investor Harbor", () => {
     await openTab(page, "Off list")
     await off.focus()
     await page.keyboard.press("Space")
-    await expect(off).not.toBeChecked()
+    await expect(off).toHaveAttribute("aria-pressed", "false")
     await expect(off).toBeFocused()
     await expect(toggle).toHaveAttribute("aria-pressed", "false")
     await expect(page).toHaveURL(/offList=hide/)
     await expect(mapOf(page, "TRUE", 2, 0)).toBeVisible()
     await page.goBack()
-    await expect(off).toBeChecked()
+    await expect(off).toHaveAttribute("aria-pressed", "true")
     await openTab(page, "Off list")
     await expect(toggle).toHaveAttribute("aria-pressed", "true")
     await page.goForward()
-    await expect(off).not.toBeChecked()
+    await expect(off).toHaveAttribute("aria-pressed", "false")
     await toggle.click()
-    await expect(off).toBeChecked()
+    await expect(off).toHaveAttribute("aria-pressed", "true")
     await toggle.click()
-    await expect(off).not.toBeChecked()
+    await expect(off).toHaveAttribute("aria-pressed", "false")
 
     // All but the focus.
     await entry(page, "1% to 5%").click()
     await expect(
-      page.getByText("The legend hides every node but TRUE")
+      page.getByText("The filters hide every node but TRUE")
     ).toBeVisible()
     await expect(mapOf(page, "TRUE", 0, 0).locator("[data-node]")).toHaveCount(
       1
     )
     await entry(page, "1% to 5%").click()
     await expect(
-      page.getByText("The legend hides every node but TRUE")
+      page.getByText("The filters hide every node but TRUE")
     ).toHaveCount(0)
 
     // A search of what is hidden refocuses, and the filters stay.
@@ -1888,7 +1875,7 @@ test.describe.serial("Investor Harbor", () => {
         name: new RegExp(`^Investor Harbor of ${agung}`),
       })
     ).toBeVisible()
-    await expect(five).not.toBeChecked()
+    await expect(five).toHaveAttribute("aria-pressed", "false")
     // Until the page is left.
     await page.getByRole("link", { name: "Investor Tides" }).first().click()
     // The URL is another before the page is.
@@ -1897,7 +1884,7 @@ test.describe.serial("Investor Harbor", () => {
     ).toBeVisible()
     await expect(five).toHaveCount(0)
     await page.goBack()
-    await expect(five).toBeChecked()
+    await expect(five).toHaveAttribute("aria-pressed", "true")
     await expect(page).toHaveURL(/offList=hide/)
   })
 
@@ -1909,7 +1896,7 @@ test.describe.serial("Investor Harbor", () => {
     ["BSDE", 1024, 768],
     ["BSDE", 768, 1024],
   ] as const)
-    test(`fits ${focus} clear of its legend at ${width} by ${height}, open as it starts and folded`, async ({
+    test(`fits ${focus} under its chip bar at ${width} by ${height}`, async ({
       page,
     }) => {
       await page.emulateMedia({ reducedMotion: "reduce" })
@@ -1917,24 +1904,11 @@ test.describe.serial("Investor Harbor", () => {
       await page.goto(`${INVESTOR_HARBOR}?stock=${focus}`)
       const map = mapOf(page, focus)
       await expect(map).toBeVisible()
-      const legend = page.getByRole("button", { name: "Legend" })
-      await expect(legend).toHaveAttribute("aria-expanded", "true")
-      for (const open of ["true", "false", "true"]) {
-        await until(
-          async () => {
-            if ((await legend.getAttribute("aria-expanded")) !== open)
-              await legend.click()
-          },
-          () =>
-            expect(legend).toHaveAttribute("aria-expanded", open, {
-              timeout: 1000,
-            })
-        )
-        await expect.poll(() => underLegend(page, map.locator(DOTS))).toBe(0)
-      }
+      await atRest(map)
+      await expect.poll(() => underChipBar(page, map.locator(DOTS))).toBe(0)
     })
 
-  test("reveals a node focused from the keyboard clear of its legend and its view's buttons", async ({
+  test("reveals a node focused from the keyboard under its chip bar", async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "reduce" })
@@ -1943,10 +1917,6 @@ test.describe.serial("Investor Harbor", () => {
     const map = mapOf(page, "BSDE")
     await expect(map).toBeVisible()
     await atRest(map)
-    await expect(page.getByRole("button", { name: "Legend" })).toHaveAttribute(
-      "aria-expanded",
-      "true"
-    )
     // Into the map's bottom left, then its top left.
     await tabStop(map).focus()
     for (let zoom = 0; zoom < 6; zoom++) await page.keyboard.press("+")
@@ -1959,17 +1929,19 @@ test.describe.serial("Investor Harbor", () => {
         seen.add(await focused.getAttribute("data-node"))
         const dots = focused.locator("polygon, circle")
         expect(
-          await underLegend(page, dots),
-          `under the legend after ${arrow}`
+          await underChipBar(page, dots),
+          `under the chip bar after ${arrow}`
         ).toBe(0)
-        const [dot, over] = [
+        const [dot, frame] = [
           await dots.first().boundingBox(),
-          await page.getByRole("toolbar", { name: "Map view" }).boundingBox(),
+          await map.boundingBox(),
         ]
         expect(
-          dot?.y,
-          `under the view's buttons after ${arrow}`
-        ).toBeGreaterThan((over?.y ?? NaN) + (over?.height ?? NaN))
+          (dot?.x ?? NaN) >= (frame?.x ?? NaN) &&
+            (dot?.y ?? NaN) + (dot?.height ?? NaN) <=
+              (frame?.y ?? NaN) + (frame?.height ?? NaN),
+          `inside the map after ${arrow}`
+        ).toBe(true)
       }
     expect(seen.size).toBeGreaterThan(3)
   })
@@ -1997,23 +1969,39 @@ test.describe.serial("Investor Harbor", () => {
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 360, height: 740 }, hasTouch: true })
 
-    test("starts with its legend folded, and hides by a tap", async ({
+    test("keeps its zoom in view beside chips that scroll, and hides by a tap", async ({
       page,
     }) => {
       await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
       const map = mapOf(page, "TRUE", 4, 2)
       await expect(map).toBeVisible()
-      const legend = page.getByRole("button", { name: "Legend" })
-      await expect(legend).toHaveAttribute("aria-expanded", "false")
       await atRest(map)
-      expect(await underLegend(page, map.locator(DOTS))).toBe(0)
-      await expect(entry(page, "Local")).toHaveCount(0)
+      expect(await underChipBar(page, map.locator(DOTS))).toBe(0)
+      await expect(
+        page.getByRole("button", { name: "Fit to view" })
+      ).toBeInViewport({ ratio: 1 })
+      // The last chip, scrolled to.
       await until(
-        () => legend.tap(),
-        () => expect(entry(page, "Local")).toBeVisible({ timeout: 1000 })
+        () => entry(page, "Local").tap(),
+        () =>
+          expect(entry(page, "Local")).toHaveAttribute(
+            "aria-pressed",
+            "false",
+            {
+              timeout: 1000,
+            }
+          )
       )
+      await expect(
+        page.getByRole("button", { name: "Fit to view" })
+      ).toBeInViewport({ ratio: 1 })
+      await entry(page, "Local").tap()
+      await expect(entry(page, "Local")).toHaveAttribute("aria-pressed", "true")
       await entry(page, "1% to 5%").tap()
-      await expect(entry(page, "1% to 5%")).not.toBeChecked()
+      await expect(entry(page, "1% to 5%")).toHaveAttribute(
+        "aria-pressed",
+        "false"
+      )
       await expect(mapOf(page, "TRUE", 2, 2)).toBeVisible()
     })
   })
@@ -2032,7 +2020,7 @@ test.describe.serial("Investor Harbor", () => {
     await expect(custodians.locator("tbody tr")).toHaveCount(1)
     await expect(custodians).toContainText(/YP\s*2\s*45,259,395\.84/)
     await expect(
-      page.getByRole("list", { name: "Legend" }).getByText("Broker")
+      page.getByRole("list", { name: "Filters" }).getByText("Broker")
     ).toBeVisible()
     await expect(custodians.getByText(MIRAE)).toBeVisible()
     await expect(custodians.getByRole("link")).toHaveCount(0)
@@ -2042,12 +2030,12 @@ test.describe.serial("Investor Harbor", () => {
       name: new RegExp(`^${MIRAE} · YP`),
     })
     // Drawn round a holder it holds for as that is hovered, or for all as
-    // the legend shows its brokers.
+    // the chip bar shows its brokers.
     const broker = entry(page, "Broker")
-    await expect(broker).not.toBeChecked()
+    await expect(broker).toHaveAttribute("aria-pressed", "false")
     await expect(node).toHaveAttribute("opacity", "0")
     await broker.click()
-    await expect(broker).toBeChecked()
+    await expect(broker).toHaveAttribute("aria-pressed", "true")
     await expect(node).not.toHaveAttribute("opacity", "0")
     await node.hover()
     await expect(page.getByRole("tooltip")).toContainText(`${MIRAE} · YP`)
@@ -2175,7 +2163,7 @@ test.describe.serial("Investor Harbor", () => {
       })
     ).toContainText(/EMAS.*Edwin Soeryadjaya.*which holds 64,868\s%/)
     await expect(
-      page.getByRole("list", { name: "Legend" }).getByRole("listitem")
+      page.getByRole("list", { name: "Filters" }).getByRole("listitem")
     ).toHaveText([
       "Stock",
       "1% to 5%",
@@ -2185,7 +2173,7 @@ test.describe.serial("Investor Harbor", () => {
     ])
   })
 
-  test("hides the ultimate beneficial owners on the map by the panel's toggle and the legend, kept in the URL", async ({
+  test("hides the ultimate beneficial owners on the map by the panel's toggle and the chip bar, kept in the URL", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -2201,8 +2189,8 @@ test.describe.serial("Investor Harbor", () => {
     )
     await expect(page).toHaveURL(/owners=hide/)
     await expect(onMap(page)).toHaveAttribute("aria-pressed", "false")
-    const legend = entry(page, "Ultimate beneficial owner")
-    await expect(legend).not.toBeChecked()
+    const chip = entry(page, "Ultimate beneficial owner")
+    await expect(chip).toHaveAttribute("aria-pressed", "false")
     await expect(hidden.locator("[data-mark]")).toHaveCount(0)
     await expect(nodeOf(hidden, /EDWIN SOERYADJAYA/)).toHaveCount(1)
     await expect(nodeOf(hidden, /ultimate beneficial owner/)).toHaveCount(0)
@@ -2212,11 +2200,11 @@ test.describe.serial("Investor Harbor", () => {
     await expect(shown).toBeVisible()
     await expect(onMap(page)).toHaveAttribute("aria-pressed", "true")
 
-    // From the keyboard, by the legend.
-    await legend.focus()
+    // From the keyboard, by the chip bar.
+    await chip.focus()
     await page.keyboard.press("Space")
-    await expect(legend).not.toBeChecked()
-    await expect(legend).toBeFocused()
+    await expect(chip).toHaveAttribute("aria-pressed", "false")
+    await expect(chip).toBeFocused()
     await expect(hidden).toBeVisible()
     await page.keyboard.press("Space")
     await expect(shown).toBeVisible()

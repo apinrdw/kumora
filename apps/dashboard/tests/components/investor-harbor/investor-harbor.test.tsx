@@ -130,8 +130,8 @@ test("InvestorHarborPage puts the search before the map, and the map before its 
   const places = [
     'role="combobox"',
     'id="investor-harbor-graph"',
+    'aria-label="Filters"',
     'aria-label="Map view"',
-    ">Legend<",
     'id="investor-harbor-focus"',
     'id="band-5"',
   ].map((each) => html.indexOf(each))
