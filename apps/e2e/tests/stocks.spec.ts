@@ -2788,6 +2788,46 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(copyLine(page, /^Avg lines:/)).toHaveText("Avg lines: none")
   })
 
+  test("opens on Own range, switches to Shared, kept on reload, and the lines' nets read the same under either", async ({
+    page,
+  }) => {
+    const url = `${DASHBOARD}/stocks/BBCA`
+    await page.goto(url)
+    const scale = copyLine(page, /^Scale:/)
+    await expect(lensPick(page, "Scale", "Own range")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await expect(scale).toHaveText(
+      "Scale: Own range, each line from its own low to its high"
+    )
+    await expect.poll(() => plottedLines(page)).not.toStrictEqual([])
+    const nets = await plottedLines(page)
+    await expect(page).toHaveURL(url)
+    // The page has just loaded: retry until hydration lets it switch.
+    await expect(async () => {
+      await lensPick(page, "Scale", "Shared").click()
+      await expect(page).toHaveURL(/[?&]scale=shared/, { timeout: 1000 })
+    }).toPass()
+    await expect(scale).toHaveText("Scale: Shared, every line on the net axis")
+    await expect.poll(() => plottedLines(page)).toStrictEqual(nets)
+    await page.reload()
+    await expect(lensPick(page, "Scale", "Shared")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await expect(scale).toHaveText("Scale: Shared, every line on the net axis")
+    // Own range leaves the URL, and a Scale it doesn't know opens on it.
+    await expect(async () => {
+      await lensPick(page, "Scale", "Own range").click()
+      await expect(page).toHaveURL(url, { timeout: 1000 })
+    }).toPass()
+    await page.goto(`${url}?scale=log`)
+    await expect(scale).toHaveText(
+      "Scale: Own range, each line from its own low to its high"
+    )
+  })
+
   test("a selection gives the Avg lines its own averages", async ({ page }) => {
     const days = tradingDaysBeforeToday(80)
     // Wide enough for the Broker summary to be docked open.
