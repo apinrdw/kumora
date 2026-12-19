@@ -303,14 +303,14 @@ describe("The side panel's tiles", () => {
     ])
   })
 
-  test("draw the swatch that the legend's bands do, by what the focus's are", async () => {
+  test("draw the swatch that the chip bar's bands do, by what the focus's are", async () => {
     const swatch = (of: Element | undefined) => {
       const dot = of?.querySelector("svg > *")
       return [dot?.tagName, dot?.getAttribute("stroke")]
     }
     const entry = (label: string) =>
-      [...host.querySelectorAll('[role="checkbox"]')].find(
-        (each) => each.textContent === label
+      [...host.querySelectorAll('[aria-label="Filters"] button')].find((each) =>
+        each.textContent?.startsWith(label)
       )
     const swatches = async (view: View) => {
       await mount(view)
@@ -646,17 +646,17 @@ describe("The side panel's ultimate beneficial owners", () => {
       (each) => textOf(each) === "Show on map: ultimate beneficial owners"
     )
   const entry = () =>
-    [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
-      (each) => each.textContent === "Ultimate beneficial owner"
-    )
+    [
+      ...host.querySelectorAll<HTMLElement>('[aria-label="Filters"] button'),
+    ].find((each) => each.textContent?.startsWith("Ultimate beneficial owner"))
   const node = (key: string) =>
     host.querySelector(`[data-node="holder:${key}"]`)
   const ownerLink = `[data-link^="holder:MEITY->"]`
 
-  test("are hidden on the map by the legend's entry and the panel's toggle", async () => {
+  test("are hidden on the map by the chip bar's chip and the panel's toggle", async () => {
     await mount(viewOf(ownedRead))
     expect(entry()?.querySelector("polygon")).not.toBeNull()
-    expect(entry()?.getAttribute("aria-checked")).toBe("true")
+    expect(entry()?.getAttribute("aria-pressed")).toBe("true")
     expect(chip()?.getAttribute("aria-pressed")).toBe("true")
     await act(async () => entry()?.click())
     await act(async () => chip()?.click())
@@ -669,7 +669,7 @@ describe("The side panel's ultimate beneficial owners", () => {
     const focusLinks = rows().map(hrefsOf)
 
     await mount(viewOf(ownedRead), false)
-    expect(entry()?.getAttribute("aria-checked")).toBe("false")
+    expect(entry()?.getAttribute("aria-pressed")).toBe("false")
     expect(chip()?.getAttribute("aria-pressed")).toBe("false")
     expect(node("MEITY")).toBeNull()
     expect(host.querySelector(ownerLink)).toBeNull()

@@ -377,6 +377,29 @@ describe("legendOf", () => {
     })
   )
 
+  it.effect("counts the holders on the Off list, and nothing else", () =>
+    Effect.gen(function* () {
+      const counted = Effect.fnUntraced(function* (of: InvestorHarborRead) {
+        const { focus } = yield* investorHarborView(of)
+        return focus?.legend.flatMap(({ label, count }) =>
+          count === undefined ? [] : [[label, count]]
+        )
+      })
+      expect(yield* counted(STOCK)).toEqual([["Off list", 1]])
+      expect(
+        yield* counted(
+          read({
+            offList: [
+              left("TRUE", "LEFT"),
+              left("TRUE", "GONE"),
+              left("TRUE", "AWAY"),
+            ],
+          })
+        )
+      ).toEqual([["Off list", 3]])
+    })
+  )
+
   it.effect("leaves out one with nothing to hide", () =>
     Effect.gen(function* () {
       // Its focus is a broker, and none of its own.

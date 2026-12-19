@@ -1,8 +1,9 @@
 // Investor Harbor's graph (spec apinrdw/kumora#733, "Rendering";
 // apinrdw/kumora#735, apinrdw/kumora#770): the view model's nodes and links,
 // laid out in a web worker and drawn as one SVG (map-drawing.tsx) in the
-// viewport its frame pans and zooms (map-canvas.ts). A click on a node
-// selects it, and a double-click refocuses the map on it.
+// viewport its frame pans and zooms (map-canvas.ts), under the chip bar of its
+// filters and zoom. A click on a node selects it, and a double-click
+// refocuses the map on it.
 import { IconFocusCentered, IconMinus, IconPlus } from "@tabler/icons-react"
 import { Effect } from "effect"
 import { type ComponentProps, useMemo, useRef, useState } from "react"
@@ -14,7 +15,6 @@ import { cn } from "@workspace/ui/lib/utils"
 
 import { KButton } from "@/components/k/button"
 import { kTooltip } from "@/components/k/styles"
-import { useMedia } from "@/components/use-media"
 import { useSize } from "@/components/use-size"
 import type { InvestorHarborView } from "@/lib/investor-harbor"
 import { drawnGraph, type Filter } from "@/lib/investor-harbor-filters"
@@ -25,13 +25,12 @@ import {
 } from "@/lib/investor-harbor-graph"
 import { fitExtent, type Layout } from "@/lib/investor-harbor-layout"
 
-import { Legend, legendSize, OVER_CLASSES } from "./legend"
+import { ChipBar } from "./chip-bar"
 import { MapDrawing } from "./map-drawing"
 import type { Place } from "./map-paint"
 import { mapScene, type Scene } from "./map-scene"
-import { PHONE } from "./phone"
 import { useInvestorHarborLayout } from "./use-investor-harbor-layout"
-import { OVER_TOP, useMapCanvas } from "./use-map-canvas"
+import { useMapCanvas } from "./use-map-canvas"
 
 type Focus = NonNullable<InvestorHarborView["focus"]>
 
@@ -125,12 +124,9 @@ function useShown(
   }
 }
 
-// Whether the legend is open: until the reader says, unless on a phone.
-function useLegendOpen() {
-  const [chosen, setChosen] = useState<boolean>()
-  const phone = useMedia(PHONE)
-  return [chosen ?? phone === false, setChosen] as const
-}
+// What lies over the map's top left: a search's note, or the filters'.
+const OVER_CLASSES =
+  "absolute top-3 left-3 z-10 max-w-[calc(100%-1.5rem)] bg-surface/92"
 
 // What the map draws: the focus, once laid out, and until then the one before
 // it, which takes no click or Enter.
@@ -217,7 +213,7 @@ const selectionOf = (
 
 export type InvestorHarborGraphProps = {
   focus: Focus
-  // What the legend's entries hide, the same set until one is clicked.
+  // What the chip bar's chips hide, the same set until one is pressed.
   hidden: ReadonlySet<Filter>
   onHide: (filter: Filter, hide: boolean) => void
   onRefocus: (refocus: Refocus) => void
@@ -260,7 +256,6 @@ export function InvestorHarborGraph({
     () => layout && Effect.runSync(mapScene(graph, layout, shown)),
     [graph, layout, shown]
   )
-  const [open, setOpen] = useLegendOpen()
   const drawn = size === undefined ? undefined : scene
   const { canvas, tooltip } = useMapCanvas({
     map: graph.key,
@@ -269,7 +264,6 @@ export function InvestorHarborGraph({
     extentOver,
     hidden: pictureHidden,
     size,
-    legend: Effect.runSync(legendSize(legend, open, size)),
     scene: drawn,
     searched: searchedNode?.id,
     ...Effect.runSync(
@@ -301,21 +295,30 @@ export function InvestorHarborGraph({
   return (
     <section
       aria-labelledby="investor-harbor-graph"
-      className="relative size-full"
+      className="flex size-full flex-col"
     >
       <h2 id="investor-harbor-graph" className="sr-only">
         Map
       </h2>
-      <ViewButtons canvas={canvas} disabled={!drawn} />
-      {searchedNode !== undefined && (
-        <Searched
-          node={searchedNode}
-          onRefocus={onRefocus}
-          onClear={onClearSearched}
-        />
-      )}
-      <AllHidden but={pictured.title} nodes={shown.nodes.length} />
-      {map}
+      <ChipBar
+        entries={legend}
+        focus={pictured.kind}
+        hidden={pictureHidden}
+        onHide={onHide}
+      >
+        <ViewButtons canvas={canvas} disabled={!drawn} />
+      </ChipBar>
+      <div className="relative min-h-0 flex-1">
+        {searchedNode !== undefined && (
+          <Searched
+            node={searchedNode}
+            onRefocus={onRefocus}
+            onClear={onClearSearched}
+          />
+        )}
+        <AllHidden but={pictured.title} nodes={shown.nodes.length} />
+        {map}
+      </div>
       <Tooltip controller={tooltip}>
         <TooltipContent<string>
           sideOffset={8}
@@ -324,14 +327,6 @@ export function InvestorHarborGraph({
           {(state) => state.payload}
         </TooltipContent>
       </Tooltip>
-      <Legend
-        entries={legend}
-        focus={pictured.kind}
-        hidden={pictureHidden}
-        onHide={onHide}
-        open={open}
-        onOpen={setOpen}
-      />
     </section>
   )
 }
@@ -351,7 +346,7 @@ function Drawing({
   )
 }
 
-// Zoom the map, and fit it.
+// Zoom the map out and in, and fit it.
 function ViewButtons({
   canvas,
   disabled,
@@ -360,23 +355,7 @@ function ViewButtons({
   disabled: boolean
 }) {
   return (
-    <Toolbar
-      aria-label="Map view"
-      className="absolute top-3 right-3 z-10 flex gap-1"
-    >
-      <ToolbarButton
-        aria-label="Zoom in"
-        disabled={disabled}
-        onClick={() => canvas.api.goal.zoomBy(BUTTON_ZOOM)}
-        render={
-          <KButton
-            variant="secondary"
-            size="sm"
-            icon={IconPlus}
-            className={TOOL}
-          />
-        }
-      />
+    <Toolbar aria-label="Map view" className="flex shrink-0 gap-1">
       <ToolbarButton
         aria-label="Zoom out"
         disabled={disabled}
@@ -386,6 +365,19 @@ function ViewButtons({
             variant="secondary"
             size="sm"
             icon={IconMinus}
+            className={TOOL}
+          />
+        }
+      />
+      <ToolbarButton
+        aria-label="Zoom in"
+        disabled={disabled}
+        onClick={() => canvas.api.goal.zoomBy(BUTTON_ZOOM)}
+        render={
+          <KButton
+            variant="secondary"
+            size="sm"
+            icon={IconPlus}
             className={TOOL}
           />
         }
@@ -420,10 +412,9 @@ function Searched({
   return (
     <p
       aria-live="polite"
-      style={{ top: OVER_TOP }}
       className={cn(
         OVER_CLASSES,
-        "left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground"
+        "flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground"
       )}
     >
       <span>
@@ -446,7 +437,7 @@ function Searched({
   )
 }
 
-// Says that the legend hides every node `but` one; always there, so that a
+// Says that the filters hide every node `but` one; always there, so that a
 // screen reader hears it.
 function AllHidden({
   but,
@@ -457,14 +448,10 @@ function AllHidden({
   nodes: number
 }) {
   return (
-    <div
-      role="status"
-      style={{ top: OVER_TOP }}
-      className={cn(OVER_CLASSES, "left-3 max-w-[calc(100%-1.5rem)]")}
-    >
+    <div role="status" className={OVER_CLASSES}>
       {nodes === 1 && (
         <p className="rounded-md border border-border px-3 py-1.5 text-[13px] text-muted-foreground">
-          The legend hides every node but{" "}
+          The filters hide every node but{" "}
           <span className="font-medium text-foreground">{but}</span>.
         </p>
       )}
