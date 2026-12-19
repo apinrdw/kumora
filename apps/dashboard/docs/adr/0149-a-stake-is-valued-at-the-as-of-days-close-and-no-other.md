@@ -8,7 +8,6 @@ Sites:
 
 - `apps/dashboard/src/components/investor-harbor/control-bar.tsx`
 - `apps/dashboard/src/components/investor-harbor/holdings-summary.tsx`
-- `apps/dashboard/src/components/investor-harbor/side-panel.tsx`
 - `apps/dashboard/src/lib/investor-harbor.ts`
 - `apps/dashboard/src/lib/investor-harbor-graph.ts`
 - `apps/dashboard/src/lib/investor-harbor-summary.ts`
