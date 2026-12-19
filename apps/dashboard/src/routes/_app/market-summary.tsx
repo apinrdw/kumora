@@ -25,9 +25,9 @@ export const Route = createFileRoute("/_app/market-summary")({
 function MarketSummaryRoute() {
   const summary: MarketSummary = Route.useLoaderData()
   // Read again a minute past 17:00 WIB, once today's seal has written its
-  // Day close.
+  // Day close, and sooner while a part builds.
   // Decision: the day strip reloads past day-index.ts's 17:01 WIB cache
   // (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
-  useLoaderRefresh(summary.refreshIn)
+  useLoaderRefresh(summary)
   return <MarketSummaryPage summary={summary} />
 }

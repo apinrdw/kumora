@@ -86,13 +86,18 @@ import { useWatchlistSweeps } from "./watchlist-sweeps"
 // its own way.
 
 // Asked again when the loader's answer may change: 08:40, the 17:00 seal,
-// midnight.
-export function useLoaderRefresh(changesIn: number) {
+// midnight. Given the load itself, whose answer is a new object each time,
+// each load arms the next ask, even one naming the same delay as the load
+// before; a bare delay arms one only when it changes.
+export function useLoaderRefresh(
+  loaded: number | { readonly refreshIn: number }
+) {
   const router = useRouter()
   useEffect(() => {
+    const changesIn = typeof loaded === "number" ? loaded : loaded.refreshIn
     const timer = setTimeout(() => void router.invalidate(), changesIn + 1000)
     return () => clearTimeout(timer)
-  }, [router, changesIn])
+  }, [router, loaded])
 }
 
 // What Market Ocean's market panes show (spec apinrdw/kumora#908, "One

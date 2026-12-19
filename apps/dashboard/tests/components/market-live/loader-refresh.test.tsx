@@ -29,7 +29,7 @@ afterEach(() => {
 })
 
 function Page({ loaded }: { loaded: { readonly refreshIn: number } }) {
-  useLoaderRefresh(loaded.refreshIn, loaded)
+  useLoaderRefresh(loaded)
   return null
 }
 
