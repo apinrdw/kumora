@@ -105,7 +105,7 @@ const emptyText = Effect.fnUntraced(function* (
   if (focus.kind === "custodian")
     return {
       title: `Nothing held through ${focus.title}${on}`,
-      description: `No securities account on the day's above-5% report is at ${focus.title}. Search a stock or holder, or pick another day.`,
+      description: `No securities account on the day's above-5% report is at ${focus.title}. Search a stock or holder.`,
     }
   const missing = `Neither the day's above-5% report nor the month's above-1% report lists ${focus.title}`
   return focus.kind === "stock"

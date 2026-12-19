@@ -133,3 +133,20 @@ describe("A custodian's Holders through it", () => {
     ])
   })
 })
+
+describe("A custodian holding for no one", () => {
+  test("says so, and offers a search, never another day", async () => {
+    const read = readOf("bcaSekuritas")
+    await mount(
+      Effect.runSync(
+        investorHarborView({ ...read, links: [], custodians: [], offList: [] })
+      )
+    )
+    const text = textOf(host)
+    expect(text).toContain("Nothing held through BCA SEKURITAS on 17 Dec 2026")
+    expect(text).toContain(
+      "No securities account on the day's above-5% report is at BCA SEKURITAS. Search a stock or holder."
+    )
+    expect(text).not.toMatch(/another day|pick/i)
+  })
+})
