@@ -3,12 +3,13 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
-import { BrokerSummaryDock } from "@/components/stocks/broker-summary-dock"
+import {
+  BrokerSummaryDock,
+  WIDTH_KEY as KEY,
+} from "@/components/stocks/broker-summary-dock"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-
-const KEY = "kumora:stocks:broker-summary-width"
 
 let container: HTMLDivElement
 let root: Root

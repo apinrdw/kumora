@@ -3020,7 +3020,8 @@ test.describe.serial("the Broker inventory tab", () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await expect.poll(place).toBe("beside")
     expect(await focused()).toBe(before)
-    // A width the member gave the dock is the docked panel's only.
+    // A width the member gave the dock is the docked panel's only. The key
+    // is WIDTH_KEY in apps/dashboard/src/components/stocks/broker-summary-dock.tsx.
     await page.evaluate(() =>
       window.localStorage.setItem("kumora:stocks:broker-summary-width", "400")
     )
