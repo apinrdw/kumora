@@ -1,7 +1,7 @@
 // The side panel's Holders (spec apinrdw/kumora#1053, "Holder rows"): a
 // stock's holders or a holder's stocks, both bands ranked by stake as one
 // list, each row with its own bar on a fixed 0–100% track. A stock's list
-// ends in its Under 1%.
+// ends in what its bands leave.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
@@ -17,8 +17,10 @@ import { KSEI_TYPE_LABELS } from "@/domain/holdings"
 import { count, rupiah, shares } from "@/lib/format"
 import {
   type BandHolder,
+  type Coverage,
+  coverageOf,
   type FocusView,
-  underOneOf,
+  LEFT_NAME,
 } from "@/lib/investor-harbor"
 import {
   BAND_TITLE,
@@ -33,6 +35,7 @@ import {
   SecuritiesAccountLines,
 } from "./securities-account-lines"
 import { dotOf } from "./map-scene"
+import { overText } from "./control-bar"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
 import { SelectButton } from "./select-button"
@@ -229,19 +232,36 @@ function HolderRow({
   )
 }
 
-// What no ≥1% holder holds: its %, and no value, the read having no count
-// of the stock's listed shares.
-function UnderOne({ hundredths }: { hundredths: number }) {
+// What the bands leave: its %, and no value, the read having no count of
+// the stock's listed shares; or, when their stakes sum past 100%, that it
+// isn't known.
+function Left({ coverage }: { coverage: Coverage }) {
+  const name =
+    coverage.kind === "over" ? "Rest not known" : LEFT_NAME[coverage.from]
   return (
     <li className={ROW}>
-      <div className={PERCENT}>{Effect.runSync(percentOf(hundredths))}</div>
+      <div className={PERCENT}>
+        {coverage.kind === "rest" &&
+          Effect.runSync(percentOf(coverage.restHundredths))}
+      </div>
       <div className="text-secondary-text text-[13px] leading-[22px] font-semibold">
-        Under 1%
+        {name}
       </div>
       <div />
-      <Track hundredths={hundredths} color="var(--border-strong)" />
+      {coverage.kind === "rest" ? (
+        <Track
+          hundredths={coverage.restHundredths}
+          color="var(--border-strong)"
+        />
+      ) : (
+        <div />
+      )}
       <p className={META}>
-        What no ≥1% holder holds. The reports list no one in it.
+        {coverage.kind === "over"
+          ? `${Effect.runSync(overText(coverage.heldHundredths))}.`
+          : coverage.from === "1%"
+            ? "What no ≥1% holder holds. The reports list no one in it."
+            : "What no above-5% holder holds. With no above-1% month read, it may hold ≥1% holders."}
       </p>
     </li>
   )
@@ -287,7 +307,7 @@ export function HolderRows({
           )}
         </BoundedRows>
         {focus.kind === "stock" && (
-          <UnderOne hundredths={Effect.runSync(underOneOf(focus.bands))} />
+          <Left coverage={Effect.runSync(coverageOf(focus.bands))} />
         )}
       </ol>
     </section>

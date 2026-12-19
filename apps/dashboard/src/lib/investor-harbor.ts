@@ -272,16 +272,42 @@ export const largestOf = (bands: ReadonlyArray<BandSection>) =>
       )
   )
 
-// What no ≥1% holder of a stock holds, × 100: never below none, as the
-// reports overlap at times and may sum past 100%.
-export const underOneOf = (bands: ReadonlyArray<BandSection>) =>
-  Effect.sync(() =>
-    Math.max(
-      0,
-      10_000 -
-        bands.reduce((sum, { totalHundredths }) => sum + totalHundredths, 0)
+// What a stock's bands say of its listed shares: the stakes they list, and
+// whom those cover, every ≥1% holder with an above-1% month read, else only
+// the above-5%. Then either the rest, which no holder they cover holds
+// (Under 1%, or not broken down below 5%), or, when their stakes sum past
+// 100% as a day's and a month's reports overlap, that, with no rest.
+export type Coverage = {
+  readonly from: Band
+  readonly heldHundredths: number
+} & (
+  | { readonly kind: "rest"; readonly restHundredths: number }
+  | { readonly kind: "over" }
+)
+
+// What the bands leave is named by whom they cover: what no ≥1% holder holds
+// is Under 1%, but what no above-5% holder holds may hold ≥1% holders.
+export const LEFT_NAME = {
+  "1%": "Under 1%",
+  "5%": "Not broken down below 5%",
+} as const satisfies Record<Band, string>
+
+export const coverageOf = (bands: ReadonlyArray<BandSection>) =>
+  Effect.sync((): Coverage => {
+    const from = bands.some(({ band }) => band === "1%") ? "1%" : "5%"
+    const heldHundredths = bands.reduce(
+      (sum, { totalHundredths }) => sum + totalHundredths,
+      0
     )
-  )
+    return heldHundredths > 10_000
+      ? { kind: "over", from, heldHundredths }
+      : {
+          kind: "rest",
+          from,
+          heldHundredths,
+          restHundredths: 10_000 - heldHundredths,
+        }
+  })
 
 // The stocks of each holder of `holdings`.
 const stocksBy = (holdings: ReadonlyArray<InvestorHarborLink>) =>

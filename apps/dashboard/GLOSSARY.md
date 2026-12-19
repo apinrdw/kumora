@@ -731,12 +731,16 @@ The page that draws, around one stock, one holder or one custodian, who holds wh
 _Avoid_: Holder map (its former name), investor map, ownership graph, network
 
 **Control bar**:
-What leads Investor Harbor's side panel around a stock: one bar of the stock's listed shares, split into the holders at 5% or more, each its own segment wherever its band puts it (past the first 100, the rest share one segment), then the rest of the 1%-to-5% band, then Under 1%. Under the bar it names the largest holder and the ultimate beneficial owner it is held for, when the register report names one.
+What leads Investor Harbor's side panel around a stock: one bar of the stock's listed shares, split into the holders at 5% or more, each its own segment wherever its band puts it (past the first 100, the rest share one segment), then the rest of the 1%-to-5% band, then Under 1%, or Not broken down below 5% when no above-1% month is read. When the bands' stakes sum past 100%, as a day's and a month's reports overlap, it says so and draws them on a track of their sum, with no rest; the holder rows end in "Rest not known". Under the bar it names the largest holder and the ultimate beneficial owner it is held for, when the register report names one.
 _Avoid_: Ownership bar, band bar, stat tiles
 
 **Under 1%**:
 The part of a stock's listed shares that no ≥1% holder holds: what the control bar shows after its ≥1% holders. The reports list no one in it, so it says nothing of who holds it.
 _Avoid_: Public, free float (IDX defines it otherwise), retail
+
+**Not broken down below 5%**:
+The part of a stock's listed shares that no above-5% holder holds, when no above-1% month is read: what the control bar shows after its above-5% holders in place of Under 1%. It may hold ≥1% holders the month would list, so it is never called Under 1%.
+_Avoid_: Under 1% (that needs the month), rest, others
 
 **Holdings summary**:
 What leads Investor Harbor's side panel around a holder or a custodian: around a holder, its total value held, how many stocks it holds and its largest stakes ranked by value; around a custodian, the above-5% holders holding through it, ranked by value.

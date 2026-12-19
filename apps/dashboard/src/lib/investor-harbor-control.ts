@@ -7,10 +7,12 @@ import { REPORT_THRESHOLD } from "@/domain/holdings"
 
 import {
   type BandHolder,
+  type Coverage,
+  coverageOf,
   type FocusView,
   largestOf,
-  underOneOf,
 } from "./investor-harbor"
+import type { Band } from "./investor-harbor-graph"
 import type { MapOwner } from "./investor-harbor-owners"
 
 // The 5% band's threshold, % × 100.
@@ -31,18 +33,25 @@ export type ControlSegment =
       readonly holders: number
       readonly hundredths: number
     }
-  | { readonly kind: "under"; readonly hundredths: number }
+  | {
+      // What the bands leave: Under 1%, or not broken down below 5% when
+      // only the 5% band is read.
+      readonly kind: "left"
+      readonly from: Band
+      readonly hundredths: number
+    }
 
 export interface ControlBar {
   // Each holder at 5% or more, whatever its band, and any other of the 5%
   // band, most first, up to `SEGMENTS`, and the more past them; then the
-  // rest of the 1% to 5% band; then Under 1%.
-  // None is of 0%, which would draw nothing, and they sum to 100%.
+  // rest of the 1% to 5% band; then what the bands leave, unless they sum
+  // past 100%. None is of 0%, which would draw nothing, and they sum to
+  // `trackHundredths`.
   readonly segments: ReadonlyArray<ControlSegment>
-  // The ≥1% holders' total, × 100.
-  readonly heldHundredths: number
-  // What no ≥1% holder holds, × 100 (`underOneOf`).
-  readonly underHundredths: number
+  readonly coverage: Coverage
+  // What the track's end stands for, × 100: all listed shares, or the
+  // bands' stakes summed past them, so each segment is drawn at its figure.
+  readonly trackHundredths: number
   // The holder of the most, the first in its bands' order on a tie.
   readonly largest: BandHolder
   // Who the register report says the largest holder is held for, in the
@@ -65,7 +74,7 @@ export const controlBarOf = Effect.fnUntraced(function* (focus: FocusView) {
   const largest = yield* largestOf(focus.bands)
   if (largest === undefined) return undefined
   const holders = focus.bands.flatMap((band) => band.holders)
-  const underHundredths = yield* underOneOf(focus.bands)
+  const coverage = yield* coverageOf(focus.bands)
   const inRest = ({ band, percentageHundredths }: BandHolder) =>
     band === "1%" && percentageHundredths < FIVE_PERCENT
   const big = holders
@@ -86,15 +95,23 @@ export const controlBarOf = Effect.fnUntraced(function* (focus: FocusView) {
           hundredths: sum(big.slice(SEGMENTS)),
         },
         { kind: "rest" as const, holders: rest.length, hundredths: sum(rest) },
-        { kind: "under" as const, hundredths: underHundredths },
+        ...(coverage.kind === "rest"
+          ? [
+              {
+                kind: "left" as const,
+                from: coverage.from,
+                hundredths: coverage.restHundredths,
+              },
+            ]
+          : []),
       ] satisfies ReadonlyArray<ControlSegment>
     ).filter((segment) =>
       segment.kind === "holder"
         ? segment.holder.percentageHundredths > 0
         : segment.hundredths > 0
     ),
-    heldHundredths: sum(holders),
-    underHundredths,
+    coverage,
+    trackHundredths: Math.max(10_000, coverage.heldHundredths),
     largest,
     owners: (focus.owners?.owners ?? []).filter(({ rows }) =>
       rows.some(({ through }) => through?.key === largest.holder)

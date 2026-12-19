@@ -8,7 +8,7 @@ import { Effect } from "effect"
 
 import { percentOf } from "@/components/stocks/holder-cells"
 import { count, idr, listed, rupiah } from "@/lib/format"
-import type { FocusView } from "@/lib/investor-harbor"
+import { type Coverage, type FocusView, LEFT_NAME } from "@/lib/investor-harbor"
 import { BAND_TITLE } from "@/lib/investor-harbor-graph"
 import {
   type ControlBar as Bar,
@@ -28,23 +28,23 @@ const LABELLED = 900
 const nameOf = (segment: ControlSegment) =>
   segment.kind === "holder"
     ? Effect.succeed(segment.holder.name)
-    : segment.kind === "rest"
-      ? Effect.map(
-          count(segment.holders, "holder", "holders"),
-          (holders) => `Rest of the ${BAND_TITLE["1%"]} band, ${holders}`
-        )
-      : segment.kind === "more"
+    : segment.kind === "left"
+      ? Effect.succeed(LEFT_NAME[segment.from])
+      : segment.kind === "rest"
         ? Effect.map(
+            count(segment.holders, "holder", "holders"),
+            (holders) => `Rest of the ${BAND_TITLE["1%"]} band, ${holders}`
+          )
+        : Effect.map(
             count(segment.holders, "more holder", "more holders"),
             (holders) => `${holders} at 5% or more`
           )
-        : Effect.succeed("Under 1%")
 
 const fillOf = (segment: ControlSegment) =>
   Effect.succeed(
     segment.kind === "holder"
       ? ORIGIN_COLOR[segment.holder.origin ?? "unknown"]
-      : segment.kind === "under"
+      : segment.kind === "left"
         ? "var(--bg-elevated)"
         : "color-mix(in srgb, var(--text-secondary) 35%, transparent)"
   )
@@ -79,6 +79,36 @@ function Segment({ segment }: { segment: ControlSegment }) {
     </li>
   )
 }
+
+// That the bands' stakes sum past all listed shares.
+export const overText = (heldHundredths: number) =>
+  Effect.map(
+    percentOf(heldHundredths),
+    (sum) =>
+      `Its reports' stakes sum to ${sum}, past its listed shares, as their periods overlap`
+  )
+
+// The figures beside the heading: what the bands hold, then what they leave
+// or that they sum past 100%.
+const asideOf = (coverage: Coverage) =>
+  Effect.gen(function* () {
+    const held = `≥${coverage.from} holders ${yield* percentOf(coverage.heldHundredths)}`
+    return coverage.kind === "over"
+      ? `${held} · past 100%`
+      : `${held} · ${LEFT_NAME[coverage.from]} ${yield* percentOf(coverage.restHundredths)}`
+  })
+
+// The axis under the track: its start, middle and end.
+const axisOf = (trackHundredths: number) =>
+  Effect.gen(function* () {
+    if (trackHundredths === 10_000)
+      return ["0%", "50%", "100% of listed shares"] as const
+    return [
+      "0%",
+      yield* percentOf(trackHundredths / 2),
+      `${yield* percentOf(trackHundredths)}, the stakes' sum`,
+    ] as const
+  })
 
 // Who the largest holder is held for, by the register report.
 const ownerLine = (
@@ -149,7 +179,7 @@ export function ControlBar({
 }) {
   const bar = Effect.runSync(controlBarOf(focus))
   if (bar === undefined) return null
-  const under = Effect.runSync(percentOf(bar.underHundredths))
+  const [start, middle, end] = Effect.runSync(axisOf(bar.trackHundredths))
   return (
     <section aria-labelledby="control-bar" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -157,7 +187,7 @@ export function ControlBar({
           Control bar
         </h3>
         <span className="num text-[12px] text-muted-foreground">
-          {`≥1% holders ${Effect.runSync(percentOf(bar.heldHundredths))} · Under 1% ${under}`}
+          {Effect.runSync(asideOf(bar.coverage))}
         </span>
       </div>
       <ul
@@ -177,9 +207,9 @@ export function ControlBar({
         aria-hidden
         className="num grid grid-cols-3 text-[11px] text-muted-foreground"
       >
-        <span>0%</span>
-        <span className="text-center">50%</span>
-        <span className="text-right">100% of listed shares</span>
+        <span>{start}</span>
+        <span className="text-center">{middle}</span>
+        <span className="text-right">{end}</span>
       </div>
       <p className="text-[13px] leading-5">
         {Effect.runSync(largestLine(bar))}{" "}
@@ -188,6 +218,11 @@ export function ControlBar({
       {day !== undefined && (
         <p className="text-[12px] text-muted-foreground">
           {Effect.runSync(closeLine(focus, day))}
+        </p>
+      )}
+      {bar.coverage.kind === "over" && (
+        <p className="text-[12px] text-muted-foreground">
+          {`${Effect.runSync(overText(bar.coverage.heldHundredths))}: the bar is drawn to that sum.`}
         </p>
       )}
     </section>
