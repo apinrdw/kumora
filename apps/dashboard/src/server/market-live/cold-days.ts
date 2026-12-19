@@ -192,7 +192,7 @@ interface StepTally {
 // a key the bucket already holds is passed over, a head (Class B) instead of
 // a put (Class A).
 // Decision: a retried cold move step puts only the objects its failed tries didn't
-// (apps/dashboard/docs/adr/0187-a-retried-cold-move-step-puts-only-what-its-failed-tries-didn-t.md)
+// (apps/dashboard/docs/adr/0188-a-retried-cold-move-step-puts-only-what-its-failed-tries-didn-t.md)
 const stepBucket = (bucket: DayBucket, tally: StepTally, skipStored: boolean) =>
   Effect.sync((): DayBucket => ({
     ...bucket,
