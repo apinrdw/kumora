@@ -418,7 +418,7 @@ export const summaryRead = Effect.fnUntraced(function* (
 
 // The Broker summary's sort (spec apinrdw/kumora#925): a column and its
 // direction. With none picked, `undefined`, it runs in the default order,
-// by side (`bySide`), and no header shows a sort (spec apinrdw/kumora#1065).
+// by side (`sortSummary`), and no header shows a sort (spec apinrdw/kumora#1065).
 export const SummaryColumn = Schema.Literals([
   "broker",
   "buyLots",
@@ -501,22 +501,22 @@ export const nextSummarySort = Effect.fnUntraced(function* (
   return { column, dir: FIRST_DIR[column] } as const
 })
 
-// Net buyers largest first, then Net sellers most negative first: the
-// default order, spec apinrdw/kumora#1065.
-const bySide = (a: SummaryRow, b: SummaryRow) =>
-  Number(a.net <= 0) - Number(b.net <= 0) ||
-  (a.net > 0 ? b.net - a.net : a.net - b.net)
-
 // A sorted copy of `summary`, Running net read from `running`. An average
 // of a side never traded, or a row with no running net, goes last either
-// way; ties keep the summary's order. With no sort, the side order
-// (`bySide`).
+// way; ties keep the summary's order. With no sort, the default order: Net
+// buyers largest first, then Net sellers most negative first, spec
+// apinrdw/kumora#1065.
 export const sortSummary = Effect.fnUntraced(function* (
   summary: ReadonlyArray<SummaryRow>,
   sort: SummarySort | undefined,
   running?: ReadonlyMap<LineKey, number>
 ) {
-  if (sort === undefined) return [...summary].sort(bySide)
+  if (sort === undefined)
+    return [...summary].sort(
+      (a, b) =>
+        Number(a.net <= 0) - Number(b.net <= 0) ||
+        (a.net > 0 ? b.net - a.net : a.net - b.net)
+    )
   const { column, dir } = sort
   const flip = dir === "asc" ? 1 : -1
   const at = (row: SummaryRow) =>
