@@ -4,6 +4,7 @@ Investor Harbor was drawn as of a trading day a picker chose (â€¹ 17 Dec 2026 â€
 
 Sites:
 
+- `apps/dashboard/src/components/investor-harbor/investor-harbor.tsx`
 - `apps/dashboard/src/domain/holdings.ts`
 - `apps/dashboard/src/lib/investor-harbor-search.ts`
 - `apps/dashboard/src/routes/_app/investor-harbor.tsx`

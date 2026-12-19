@@ -6,15 +6,21 @@
 // opens the default stock's (`defaultFocus`). A stock focus's holdings are its holders, a
 // holder focus's its stocks, and a custodian focus's book its holders and
 // stocks.
+import { IconArrowUpRight } from "@tabler/icons-react"
+import { Link } from "@tanstack/react-router"
 import type { WibDate } from "@workspace/relay"
+import { cn } from "@workspace/ui/lib/utils"
 
 import { Effect } from "effect"
 import { type ReactNode, useMemo, useState } from "react"
 
+import { kFocus } from "@/components/k/styles"
 import { isTyped, useDocumentKeyDown } from "@/components/search-key"
 import type { FocusView, InvestorHarborView } from "@/lib/investor-harbor"
 import { type Filter, onDemandOf } from "@/lib/investor-harbor-filters"
 import {
+  type Band,
+  BAND_TITLE,
   type MapGraph,
   mapDrawn,
   type Refocus,
@@ -31,6 +37,7 @@ import { FocusPicker } from "./focus-picker"
 import { InvestorHarborGraph } from "./investor-harbor-graph"
 import { makePointing, PointingContext } from "./pointing"
 import { kindLabel, Panel } from "./side-panel"
+import { BAND_SWATCH, Swatch } from "./swatch"
 import type { FocusListState } from "./use-focus-list"
 
 export type InvestorHarborPageProps = {
@@ -291,8 +298,9 @@ function PageHeader({
 }
 
 // The one bar over the map and its side panel (spec apinrdw/kumora#893,
-// "Header bar"): the focus's title, the bands' dates and what the search
-// lists, the day picker and the search, which no longer lies over the map.
+// "Header bar", redrawn by apinrdw/kumora#1055): the focus's code or name at
+// title size with what it is, and under them the bands' as-of chips; on the
+// right, grouped, the search and a stock's own page.
 function FocusBar({
   map,
   focus,
@@ -304,25 +312,88 @@ function FocusBar({
   children: ReactNode
 }) {
   return (
-    <header className="col-span-full flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2.5">
-      <div className="flex min-w-0 flex-[1_1_18rem] flex-col">
-        <div className="flex min-w-0 items-baseline gap-x-2.5">
-          <h1 className="truncate text-[20px] leading-7 font-bold tracking-tight">
+    <header className="col-span-full flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-border px-4 py-3">
+      <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1.5">
+        <div className="flex min-w-0 items-baseline gap-x-3">
+          <h1 className="shrink-0 text-[24px] leading-8 font-bold tracking-tight">
             {focus.title}
           </h1>
-          <span className="truncate text-[12px] text-muted-foreground">
+          <span className="text-secondary-text truncate text-[15px] font-semibold">
             {Effect.runSync(kindLabel(focus))}
           </span>
         </div>
-        <div className="flex flex-wrap items-baseline gap-x-3 text-[12px] text-muted-foreground">
-          <p>{Effect.runSync(datesLine(map.day, map.month))}</p>
-          {list._tag === "Ready" && (
-            <p className="num">{Effect.runSync(listedLine(list.list))}</p>
-          )}
-        </div>
+        <AsOf map={map} focus={focus} list={list} />
       </div>
-      <search className="w-full sm:w-80">{children}</search>
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        <search className="w-full sm:w-80">{children}</search>
+        {focus.kind === "stock" && (
+          <Link
+            to="/stocks/$code"
+            params={{ code: focus.code }}
+            className={cn(
+              "border-strong bg-surface hover:bg-elevated inline-flex h-9 shrink-0 items-center gap-1.5 rounded-sm border px-3 text-[13px] font-medium text-foreground",
+              kFocus
+            )}
+          >
+            Open stock page
+            <IconArrowUpRight aria-hidden stroke={1.75} className="size-4" />
+          </Link>
+        )}
+      </div>
     </header>
+  )
+}
+
+// What a band's chip says: its title and its period, or that none is parsed.
+const periodChip = Effect.fnUntraced(function* (
+  band: Band,
+  date: WibDate | undefined
+) {
+  const period =
+    date === undefined
+      ? band === "5%"
+        ? "no above-5% report parsed"
+        : "no above-1% report on or before it"
+      : yield* band === "5%" ? dayDateLabel(date) : monthLabel(date)
+  return `${BAND_TITLE[band]} · ${period}`
+})
+
+// The as-of strip: each band's period as a chip, a custodian's 5% band's
+// alone, as its book has no 1% band; and how many holders and stocks the
+// search lists.
+// Decision: Investor Harbor shows only the latest trading day
+// (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
+function AsOf({
+  map,
+  focus,
+  list,
+}: Pick<InvestorHarborPageProps, "map" | "list"> & { focus: FocusView }) {
+  const bands: ReadonlyArray<readonly [Band, WibDate | undefined]> =
+    focus.kind === "custodian"
+      ? [["5%", map.day]]
+      : [
+          ["5%", map.day],
+          ["1%", map.month],
+        ]
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <ul aria-label="As of" className="flex flex-wrap gap-1.5">
+        {bands.map(([band, date]) => (
+          <li
+            key={band}
+            className="bg-surface text-secondary-text flex h-6 items-center gap-1.5 rounded-full border border-border px-2.5 text-[12px]"
+          >
+            <Swatch dot={BAND_SWATCH[focus.kind][band]} className="size-3" />
+            {Effect.runSync(periodChip(band, date))}
+          </li>
+        ))}
+      </ul>
+      {list._tag === "Ready" && (
+        <p className="num text-[12px] text-muted-foreground">
+          {Effect.runSync(listedLine(list.list))}
+        </p>
+      )}
+    </div>
   )
 }
 
