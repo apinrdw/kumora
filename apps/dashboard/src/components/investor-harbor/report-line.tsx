@@ -9,7 +9,12 @@ import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
 
 type Report = Pick<OwnerSection, "period" | "published" | "url">
 
-const sourceOf = Effect.fnUntraced(function* ({ period, published }: Report) {
+// "<Month>'s register report, published <day>": what any line of the panel
+// names a report by.
+export const reportSource = Effect.fnUntraced(function* ({
+  period,
+  published,
+}: Report) {
   return `${yield* monthLabel(period)}'s register report, published ${yield* dayDateLabel(published)}`
 })
 
@@ -23,7 +28,7 @@ export function ReportLine({
 }) {
   return (
     <>
-      {Effect.runSync(sourceOf(report))}
+      {Effect.runSync(reportSource(report))}
       {" · "}
       <a
         href={report.url}

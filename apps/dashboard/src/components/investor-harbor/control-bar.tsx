@@ -16,9 +16,10 @@ import {
   controlBarOf,
   segmentHundredths,
 } from "@/lib/investor-harbor-control"
-import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
+import { dayDateLabel } from "@/lib/stock-page-display"
 
 import { ORIGIN_COLOR } from "./map-scene"
+import { reportSource } from "./report-line"
 
 // A segment narrower than this keeps its figure for a screen reader and the
 // tooltip alone.
@@ -91,11 +92,11 @@ const ownerLine = (
       return day === undefined
         ? "No register report names its ultimate beneficial owner."
         : `No register report by ${yield* dayDateLabel(day)} names its ultimate beneficial owner.`
-    const of = `${yield* monthLabel(report.period)}'s register report`
+    const of = yield* reportSource(report)
     if (owners.length === 0)
       return ownsItself
-        ? `${of} names it its own ultimate beneficial owner.`
-        : `${of} names no ultimate beneficial owner through it.`
+        ? `${of}, names it its own ultimate beneficial owner.`
+        : `${of}, names no ultimate beneficial owner through it.`
     const names = yield* listed(owners.map(({ name }) => name))
     return (
       <>
