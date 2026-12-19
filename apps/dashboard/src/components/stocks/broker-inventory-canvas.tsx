@@ -441,6 +441,8 @@ function useLines(
 ) {
   // The lines' tags, for the pointer to find one on the axis.
   const tags = useRef<LineTagsOf>(undefined)
+  // The series drawn, for the focus to restyle.
+  const lineSeries = useRef<ReadonlyArray<DrawnLine>>([])
   useEffect(() => {
     if (drawing === undefined) return
     const { chart, palette: colors } = drawing
@@ -475,6 +477,7 @@ function useLines(
     timeScale.subscribeVisibleLogicalRangeChange(fitAxis)
     const added: Array<ISeriesApi<SeriesType, Time>> = []
     const shared = scale === "shared"
+    const drawn: Array<DrawnLine> = []
     const tagged = lines.map((line) => {
       const color = Effect.runSync(resolveColor(colors, line.color))
       const plotted = Effect.runSync(plottedValues(line.values, scale))
@@ -494,16 +497,16 @@ function useLines(
         days.map((time, day) => ({
           time,
           value: plotted[day] ?? 0,
-          color:
-            day === days.length - 1 || (built[day] && built[day + 1])
-              ? color
-              : "transparent",
+          ...(day === days.length - 1 || (built[day] && built[day + 1])
+            ? {}
+            : { color: "transparent" }),
         }))
       )
       series.attachPrimitive(
         Effect.runSync(makeGapCrossings(built, plotted, color))
       )
       added.push(series)
+      drawn.push({ key: line.key, series, color })
       return {
         key: line.key,
         tag: (net: number) => Effect.runSync(lineTag(line, net)),
@@ -528,22 +531,55 @@ function useLines(
       })
     tags.current = Effect.runSync(makeLineTags(tagged, colors.canvas))
     first?.attachPrimitive(tags.current)
+    lineSeries.current = drawn
     return () => {
       tags.current = undefined
+      lineSeries.current = []
       timeScale.unsubscribeVisibleLogicalRangeChange(fitAxis)
       if (drawing.removed()) return
       for (const series of added) chart.removeSeries(series)
     }
   }, [drawing, days, built, lines, scale])
-  return tags
+  return { tags, lineSeries }
 }
 
 type LineTagsOf = Effect.Success<ReturnType<typeof makeLineTags>>
 
+// A plotted line's series and its colour, resolved for the canvas.
+interface DrawnLine {
+  readonly key: LineKey
+  readonly series: ISeriesApi<"Line", Time>
+  readonly color: string
+}
+
+// The focused broker's line stands out, wider, and the others dim. A focus
+// with no line plotted, or none, draws every line alike. It runs after
+// `useLines` draws `plotted`.
+function useLineFocus(
+  drawing: Drawing | undefined,
+  drawn: RefObject<ReadonlyArray<DrawnLine>>,
+  plotted: ReadonlyArray<InventoryLine>,
+  focus: LineKey | undefined
+) {
+  useEffect(() => {
+    if (drawing === undefined || drawing.removed()) return
+    const lines = drawn.current
+    const focused = plotted.some(({ key }) => key === focus) ? focus : undefined
+    for (const { key, series, color } of lines)
+      series.applyOptions({
+        color:
+          focused === undefined || key === focused
+            ? color
+            : Effect.runSync(withAlpha(color, 0.3)),
+        lineWidth: key === focused ? 3 : 2,
+      })
+  }, [drawing, drawn, plotted, focus])
+}
+
 // The shown Avg lines: each a dashed price line on the candles at its
 // price, in its line's colour, and `AvgLabels` draws its label, whole,
 // `AK [F] avg buy 1,245`, where the pane holds it, else compact or counted
-// in a `+N more`: the legend and the text copy keep every whole figure.
+// in a `+N more`: the text copy keeps every whole figure.
 function useAvgLines(
   drawing: Drawing | undefined,
   avgLines: ReadonlyArray<ShownAvgLine>
@@ -797,57 +833,12 @@ interface CanvasProps {
   readonly onPrice: (price: string | undefined) => void
   // The first and last day in view, as they change.
   readonly onView: (span: DaySpan) => void
-  // The plot's box, whenever it resizes.
-  readonly onPlot: (plot: PlotBox) => void
   // The Avg lines shown on the price axis.
   readonly avgLines: ReadonlyArray<ShownAvgLine>
   // The pointer on a line's tag, or off it.
   readonly onFocus: (key: LineKey | undefined) => void
-}
-
-/**
- * The plot pane's left edge, right of the price axis, its right inset, left
- * of the net axis, and its height, in px.
- */
-export interface PlotBox {
-  readonly left: number
-  readonly right: number
-  readonly height: number
-}
-
-// Reports the plot's box, where the legend lies. The net axis widens with
-// its tags, which resizes the time scale; the chart's own height moves the
-// plot pane's, which the library lays out before the next frame.
-function usePlotBox(
-  drawing: Drawing | undefined,
-  host: RefObject<HTMLDivElement | null>,
-  onPlot: (plot: PlotBox) => void
-) {
-  useEffect(() => {
-    const element = host.current
-    if (drawing === undefined || element === null) return
-    const { chart } = drawing
-    let frame = 0
-    const report = () =>
-      onPlot({
-        left: chart.priceScale("left").width(),
-        right: chart.priceScale("right").width(),
-        height: chart.panes()[0]?.getHeight() ?? 0,
-      })
-    const later = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(report)
-    }
-    const resized = new ResizeObserver(later)
-    resized.observe(element)
-    chart.timeScale().subscribeSizeChange(report)
-    report()
-    return () => {
-      cancelAnimationFrame(frame)
-      resized.disconnect()
-      chart.timeScale().unsubscribeSizeChange(report)
-    }
-  }, [drawing, host, onPlot])
+  // The focused broker, whose line stands out.
+  readonly focus: LineKey | undefined
 }
 
 // A zoom or pan moves the days under a pointer held still: once the library
@@ -917,7 +908,14 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
     return made.remove
   }, [])
   useCandles(drawing, days, candles)
-  const tags = useLines(drawing, days, props.built, props.lines, props.scale)
+  const { tags, lineSeries } = useLines(
+    drawing,
+    days,
+    props.built,
+    props.lines,
+    props.scale
+  )
+  useLineFocus(drawing, lineSeries, props.lines, props.focus)
   useAvgLines(drawing, props.avgLines)
   useTagFocus(drawing, host, tags, props.onFocus)
   useBands(drawing, props.built, drag ?? props.selection)
@@ -928,7 +926,6 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
     days.length,
     props.onView
   )
-  usePlotBox(drawing, host, props.onPlot)
 
   return (
     <div

@@ -2,9 +2,9 @@
 // line"): one row across the top of the chart and the docked Broker
 // summary, naming what they read. With a day hovered or pinned it shows
 // that day's open, high, low and close, its change from the close before
-// and its volume, with Clear for a pinned day; otherwise the Range's first
-// and last days, its days and its price change. Each date opens that
-// recorded day in Market Ocean.
+// and its volume, with Clear for a pinned day; otherwise the drag
+// selection's, with Clear, or the Range's first and last days, its days
+// and its price change. Each date opens that recorded day in Market Ocean.
 import type { StockCode, WibDate } from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
@@ -86,17 +86,23 @@ function DayStatus({
   )
 }
 
-// The Range: its first and last days, its days and its price change.
-function RangeStatus({
+// The selection or the Range: its first and last days, its days and its
+// price change, and Clear for a selection.
+function SpanStatus({
   code,
   status,
+  onClearSelection,
 }: {
   code: StockCode
-  status: Extract<StatusFigures, { kind: "range" }>
+  status: Extract<StatusFigures, { kind: "selection" | "range" }>
+  onClearSelection: () => void
 }) {
+  const selection = status.kind === "selection"
   return (
     <>
-      <span className={muted}>Range</span>
+      <span className={selection ? "text-primary" : muted}>
+        {selection ? "Selection" : "Range"}
+      </span>
       <span className="inline-flex flex-wrap items-baseline gap-x-1">
         <DayLink code={code} day={status.from} />
         {status.to !== status.from && (
@@ -112,6 +118,9 @@ function RangeStatus({
       <span className={muted}>
         price <Delta value={status.change} empty="–" />
       </span>
+      {selection && (
+        <Clear label="Clear the selection" onClear={onClearSelection} />
+      )}
     </>
   )
 }
@@ -138,19 +147,23 @@ export function BrokerStatusLine({
   status,
   pinned,
   onUnpin,
+  onClearSelection,
 }: {
   code: StockCode
   status: StatusFigures
   // Whether the marked day is pinned, and how to unpin it.
   pinned: boolean
   onUnpin: () => void
+  onClearSelection: () => void
 }) {
   return (
     <section
       aria-label="Status line"
       className={cn(
         "flex min-h-8 flex-wrap items-baseline gap-x-3 gap-y-1 rounded-sm border px-2.5 py-1.5 text-[13px]",
-        pinned ? "border-primary/40" : "border-border"
+        pinned || status.kind === "selection"
+          ? "border-primary/40"
+          : "border-border"
       )}
     >
       {status.kind === "day" ? (
@@ -161,7 +174,11 @@ export function BrokerStatusLine({
           onUnpin={onUnpin}
         />
       ) : (
-        <RangeStatus code={code} status={status} />
+        <SpanStatus
+          code={code}
+          status={status}
+          onClearSelection={onClearSelection}
+        />
       )}
     </section>
   )

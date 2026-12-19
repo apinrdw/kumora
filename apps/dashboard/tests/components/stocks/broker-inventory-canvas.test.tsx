@@ -6,9 +6,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { mountAt } from "../../support/render-at"
-import BrokerInventoryCanvas, {
-  type PlotBox,
-} from "@/components/stocks/broker-inventory-canvas"
+import BrokerInventoryCanvas from "@/components/stocks/broker-inventory-canvas"
 import type { ShownAvgLine } from "@/components/stocks/broker-inventory-chart"
 import {
   BrokerPair,
@@ -369,7 +367,7 @@ interface Props {
   // Shared unless a test says: the net axis' own behaviour.
   readonly scale?: Scale
   readonly candles?: CandleColumns
-  readonly onPlot?: (box: PlotBox) => void
+  readonly focus?: LineKey
   readonly avgLines?: ReadonlyArray<ShownAvgLine>
   readonly onFocus?: (key: LineKey | undefined) => void
 }
@@ -440,7 +438,7 @@ function Harness({ initial }: { initial: Props }) {
       onSelect={props.onSelect ?? (() => undefined)}
       onPrice={props.onPrice ?? (() => undefined)}
       onView={props.onView ?? (() => undefined)}
-      onPlot={props.onPlot ?? (() => undefined)}
+      focus={props.focus}
       avgLines={props.avgLines ?? []}
       onFocus={props.onFocus ?? (() => undefined)}
     />
@@ -803,11 +801,12 @@ describe("BrokerInventoryCanvas", () => {
     const [line] = netLines()
     // A point's colour is its segment to the next day's: day 1 → 2 and
     // 2 → 3 touch the gap.
+    // The others take the line's own colour, which focus changes.
     expect(line?.data.map(({ color }) => color)).toStrictEqual([
-      "#7dbcf5",
+      undefined,
       "transparent",
       "transparent",
-      "#7dbcf5",
+      undefined,
     ])
   })
 
@@ -906,11 +905,24 @@ describe("BrokerInventoryCanvas", () => {
     })
   })
 
-  test("reports the plot's box, right of the price axis, left of the net axis and as tall as its pane, where the legend lies, once drawn", async () => {
-    const boxes: Array<PlotBox> = []
-    netAxis.width = 60
-    await mount({ onPlot: (box) => boxes.push(box) })
-    expect(boxes.at(-1)).toStrictEqual({ left: 0, right: 60, height: 360 })
+  test("a focused line stands out and the others dim; with none focused, or one not plotted, every line is drawn alike", async () => {
+    await mount()
+    const looks = () =>
+      netLines().map(({ options }) => [options.color, options.lineWidth])
+    const alike = [
+      ["#7dbcf5", 2],
+      ["#ff7987", 2],
+    ]
+    expect(looks()).toStrictEqual(alike)
+    act(() => rerender({ focus: BrokerPair.make("AK.F") }))
+    expect(looks()).toStrictEqual([
+      ["#7dbcf54d", 2],
+      ["#ff7987", 3],
+    ])
+    act(() => rerender({ focus: BrokerPair.make("PD.D") }))
+    expect(looks()).toStrictEqual(alike)
+    act(() => rerender({}))
+    expect(looks()).toStrictEqual(alike)
   })
 
   test("tags the last close in the colour of its move", async () => {

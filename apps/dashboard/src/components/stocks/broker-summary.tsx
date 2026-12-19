@@ -1,26 +1,30 @@
 // The Broker inventory tab's Broker summary (spec apinrdw/kumora#437,
 // "Broker summary"; sortable as in spec apinrdw/kumora#925): every broker
 // code and investor type that traded the code in the range, or on the day
-// the chart marks (apinrdw/kumora#949), by net unless a header sorts it,
-// with a swatch on each plotted one. A row's click adds or removes its line
-// (`toggleRow`).
+// the chart marks (apinrdw/kumora#949), by net unless a header sorts it.
+// It is the chart's legend too (spec apinrdw/kumora#1065, "Broker summary
+// as legend"): each plotted line is pinned on top in plotted order, in its
+// colour, with a control to hide or show its line and one to stop plotting
+// it. A click on any other row plots it.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import { IconEye, IconEyeOff, IconX } from "@tabler/icons-react"
 import { type ReactNode, useMemo } from "react"
 
 import { SortButton } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
 import { BrokerTag } from "@/components/stocks/broker-tag"
 import {
-  type BrokerPair,
+  type Line,
   type LineKey,
+  lineName,
   type Measure,
   nextSummarySort,
+  pinSummary,
   type SummaryColumn,
   type SummaryFooter,
   type SummaryRow,
   type SummarySort,
-  sortSummary,
 } from "@/lib/broker-inventory"
 import {
   compact,
@@ -105,13 +109,124 @@ function SortHeader({
   )
 }
 
+// The plotted lines, pinned on top, and what their rows' controls do.
+export interface PinnedLines {
+  // In plotted order, each with its colour.
+  readonly lines: ReadonlyArray<Line & { readonly color: string }>
+  readonly hidden: ReadonlySet<LineKey>
+  // Hides a shown line, or shows a hidden one.
+  readonly onHide: (key: LineKey) => void
+  readonly onRemove: (line: Line) => void
+}
+
+// A row's figures, or a dash for each where it didn't trade.
+function Figures({
+  row,
+  measure,
+}: {
+  row: SummaryRow | undefined
+  measure: Measure
+}) {
+  if (row === undefined)
+    return Array.from({ length: COLUMNS.length - 1 }, (_, at) => (
+      <td key={at} className="text-muted-foreground">
+        –
+      </td>
+    ))
+  return (
+    <>
+      <td>{Effect.runSync(lots(row.buyLots))}</td>
+      <td>{Effect.runSync(averageCell(row.avgBuy))}</td>
+      <td>{Effect.runSync(lots(row.sellLots))}</td>
+      <td>{Effect.runSync(averageCell(row.avgSell))}</td>
+      <td className={Effect.runSync(toneClass(row.net))}>
+        {Effect.runSync(netCell(row.net, measure))}
+      </td>
+      <td>{Effect.runSync(plain(row.freq))}</td>
+    </>
+  )
+}
+
+const control = cn(
+  "hover:bg-elevated grid size-6 place-items-center rounded-sm text-muted-foreground hover:text-foreground",
+  kFocus
+)
+
+// A pinned row: its line's colour, its tag, and its Hide or Show and Stop
+// plotting controls.
+function PinnedRow({
+  line,
+  row,
+  measure,
+  hidden,
+  last,
+  plotted,
+  onFocus,
+}: {
+  line: PinnedLines["lines"][number]
+  row: SummaryRow | undefined
+  measure: Measure
+  hidden: boolean
+  // The last pinned row, ruled off from the rows below.
+  last: boolean
+  plotted: PinnedLines
+  onFocus: (key: LineKey | undefined) => void
+}) {
+  const name = Effect.runSync(lineName(line))
+  return (
+    <tr
+      onPointerEnter={() => onFocus(line.key)}
+      onPointerLeave={() => onFocus(undefined)}
+      className={cn(
+        "bg-surface hover:bg-elevated",
+        last && "[&>*]:border-strong [&>*]:border-b",
+        hidden && "opacity-50"
+      )}
+    >
+      <th scope="row" className="font-sans">
+        <span className="flex items-center gap-1.5 font-semibold">
+          <span
+            data-swatch=""
+            aria-hidden
+            style={{ background: line.color }}
+            className="h-4 w-1 shrink-0 rounded-[2px]"
+          />
+          <BrokerTag broker={line.broker} investorType={line.investorType} />
+          <span className="ml-auto flex gap-0.5 pl-1.5">
+            <button
+              type="button"
+              aria-label={`${hidden ? "Show" : "Hide"} ${name} line`}
+              onClick={() => plotted.onHide(line.key)}
+              className={control}
+            >
+              {hidden ? (
+                <IconEyeOff aria-hidden stroke={1.75} className="size-3.5" />
+              ) : (
+                <IconEye aria-hidden stroke={1.75} className="size-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label={`Stop plotting ${name}`}
+              onClick={() => plotted.onRemove(line)}
+              className={control}
+            >
+              <IconX aria-hidden stroke={1.75} className="size-3.5" />
+            </button>
+          </span>
+        </span>
+      </th>
+      <Figures row={row} measure={measure} />
+    </tr>
+  )
+}
+
 export function BrokerSummary({
   rows,
   footer,
   measure,
-  colors,
-  pressed,
-  onToggle,
+  plotted,
+  onPlot,
   onFocus,
   sort,
   onSort,
@@ -121,11 +236,9 @@ export function BrokerSummary({
   rows: ReadonlyArray<SummaryRow>
   footer: SummaryFooter
   measure: Measure
-  // Each plotted line's colour.
-  colors: ReadonlyMap<LineKey, string>
-  // The rows a single-broker chip plots.
-  pressed: ReadonlySet<BrokerPair>
-  onToggle: (row: SummaryRow) => void
+  plotted: PinnedLines
+  // A click on an unplotted row.
+  onPlot: (row: SummaryRow) => void
   // The pointer on a row, or off it: the chart draws its Avg lines.
   onFocus: (key: LineKey | undefined) => void
   // From the URL.
@@ -136,9 +249,9 @@ export function BrokerSummary({
   // At the heading row's end: the dock's collapse button.
   action?: ReactNode
 }) {
-  const sorted = useMemo(
-    () => Effect.runSync(sortSummary(rows, sort)),
-    [rows, sort]
+  const table = useMemo(
+    () => Effect.runSync(pinSummary(rows, plotted.lines, sort)),
+    [rows, plotted.lines, sort]
   )
   return (
     <section
@@ -152,7 +265,8 @@ export function BrokerSummary({
           </h3>
           {period}
           <span className="text-[12px] text-muted-foreground">
-            Sort by any column · click a row to add or remove its line
+            Plotted brokers stay pinned on top · point at a row for its Avg
+            lines · click an unplotted row to plot it
           </span>
         </div>
         {action}
@@ -162,7 +276,7 @@ export function BrokerSummary({
       <div className="min-h-0 flex-1 overflow-auto">
         <table
           aria-label="Broker summary"
-          className="w-full text-[12px] whitespace-nowrap @min-[162.5rem]/inventory:text-[13px] [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right @min-[162.5rem]/inventory:[&_td]:px-2 [&_td:last-child]:pr-0 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground @min-[162.5rem]/inventory:[&_th]:px-2 [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_th:last-child]:pr-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:bg-card [&_tr]:border-b [&_tr]:border-border"
+          className="w-full text-[12px] whitespace-nowrap @min-[162.5rem]/inventory:text-[13px] [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right @min-[162.5rem]/inventory:[&_td]:px-2 [&_td:last-child]:pr-0 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground @min-[162.5rem]/inventory:[&_th]:px-2 [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_th:last-child]:pr-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-card [&_tr]:border-b [&_tr]:border-border"
         >
           <thead>
             <tr>
@@ -182,51 +296,46 @@ export function BrokerSummary({
             </tr>
           </thead>
           <tbody className="num">
-            {sorted.map((row) => {
-              const color = colors.get(row.key)
-              return (
-                <tr
-                  key={row.key}
-                  onClick={() => onToggle(row)}
-                  onPointerEnter={() => onFocus(row.key)}
-                  onPointerLeave={() => onFocus(undefined)}
-                  className="hover:bg-elevated cursor-pointer"
-                >
-                  <th scope="row" className="font-sans">
-                    <button
-                      type="button"
-                      aria-pressed={pressed.has(row.key)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5",
-                        color !== undefined && "font-semibold",
-                        kFocus
-                      )}
-                    >
-                      <span
-                        aria-hidden
-                        style={{ background: color }}
-                        className={cn(
-                          "size-2 rounded-[2px]",
-                          color === undefined && "border border-border"
-                        )}
-                      />
-                      <BrokerTag
-                        broker={row.broker}
-                        investorType={row.investorType}
-                      />
-                    </button>
-                  </th>
-                  <td>{Effect.runSync(lots(row.buyLots))}</td>
-                  <td>{Effect.runSync(averageCell(row.avgBuy))}</td>
-                  <td>{Effect.runSync(lots(row.sellLots))}</td>
-                  <td>{Effect.runSync(averageCell(row.avgSell))}</td>
-                  <td className={Effect.runSync(toneClass(row.net))}>
-                    {Effect.runSync(netCell(row.net, measure))}
-                  </td>
-                  <td>{Effect.runSync(plain(row.freq))}</td>
-                </tr>
-              )
-            })}
+            {table.pinned.map(({ line, row }, at) => (
+              <PinnedRow
+                key={line.key}
+                line={line}
+                row={row}
+                measure={measure}
+                hidden={plotted.hidden.has(line.key)}
+                last={at === table.pinned.length - 1}
+                plotted={plotted}
+                onFocus={onFocus}
+              />
+            ))}
+            {table.rest.map((row) => (
+              <tr
+                key={row.key}
+                onClick={() => onPlot(row)}
+                onPointerEnter={() => onFocus(row.key)}
+                onPointerLeave={() => onFocus(undefined)}
+                className="hover:bg-elevated cursor-pointer"
+              >
+                <th scope="row" className="font-sans">
+                  <button
+                    type="button"
+                    title={`Plot ${Effect.runSync(lineName(row))}`}
+                    className={cn("inline-flex items-center gap-1.5", kFocus)}
+                  >
+                    <span
+                      data-swatch=""
+                      aria-hidden
+                      className="h-4 w-1 shrink-0 rounded-[2px]"
+                    />
+                    <BrokerTag
+                      broker={row.broker}
+                      investorType={row.investorType}
+                    />
+                  </button>
+                </th>
+                <Figures row={row} measure={measure} />
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
