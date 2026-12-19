@@ -3031,10 +3031,12 @@ test.describe.serial("the Broker inventory tab", () => {
       /O 9,000\s*H 9,000\s*L 9,000\s*C 9,000/
     )
     // YP's pinned summary row reads the day: it buys 120 lots and sells 20,
-    // a net of 100, a trade every 5 lots bought: a Freq of 24.
+    // a net of 100, a trade every 5 lots bought: a Freq of 24. Its first
+    // cell is its Inventory sparkline, which has no text.
     const ypDay = summaryRow(page, "YP")
     await expect(ypDay.getByRole("rowheader")).toHaveText("YP[D]")
     await expect(ypDay.getByRole("cell")).toHaveText([
+      "",
       "120",
       "9,000",
       "20",
