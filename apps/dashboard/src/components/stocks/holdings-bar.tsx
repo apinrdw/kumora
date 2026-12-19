@@ -8,6 +8,7 @@ import { KIconButton } from "@/components/k/button"
 import { KSegmentedControl } from "@/components/k/segmented-control"
 import { KSelect } from "@/components/k/select"
 import type { Month, SplitOrigin } from "@/domain/holdings"
+import type { MonthPick } from "@/lib/holdings-month"
 import { monthLabel } from "@/lib/stock-page-display"
 import type { OriginShown } from "@/lib/stock-search"
 
@@ -18,17 +19,14 @@ const ORIGINS: ReadonlyArray<{ value: OriginShown; label: string }> = [
 ]
 
 export function HoldingsBar({
-  months,
+  pick: { months, onMonth },
   month,
   origin,
-  onMonth,
   onOrigin,
 }: {
-  // Every month a monthly panel's report has the stock in, oldest first.
-  months: ReadonlyArray<Month>
+  pick: MonthPick
   month: Month
   origin: OriginShown
-  onMonth: (month: Month) => void
   onOrigin: (origin: SplitOrigin | undefined) => void
 }) {
   const index = months.indexOf(month)

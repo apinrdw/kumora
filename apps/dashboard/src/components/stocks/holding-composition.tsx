@@ -41,7 +41,7 @@ import {
   monthChange,
   type SeriesKey,
 } from "@/lib/holding-composition"
-import { atOrBefore } from "@/lib/holdings-month"
+import { atOrBefore, type MonthPick } from "@/lib/holdings-month"
 import {
   monthLabel,
   percent,
@@ -83,7 +83,7 @@ export type HoldingCompositionProps = {
   holdingsMonth: Month
   origin: OriginShown
   view: ChartView
-  onMonth: (month: Month) => void
+  pick: MonthPick
   onView: (view: ChartView) => void
 }
 
@@ -105,7 +105,7 @@ export function HoldingComposition({
   holdingsMonth,
   origin,
   view,
-  onMonth,
+  pick,
   onView,
 }: HoldingCompositionProps) {
   const held = series.filter(({ holdings }) => holdings !== undefined)
@@ -164,7 +164,7 @@ export function HoldingComposition({
             shown={shown}
             origin={origin}
             selected={selected?.month}
-            onMonth={onMonth}
+            pick={pick}
           />
         ) : (
           <Table chart={chart} shown={shown} />
@@ -409,14 +409,14 @@ function Bars({
   shown,
   origin,
   selected,
-  onMonth,
+  pick: { onMonth },
 }: {
   chart: HoldingChart
   shown: Shown
   origin: OriginShown
   // The shown month, its column outlined.
   selected: Month | undefined
-  onMonth: (month: Month) => void
+  pick: MonthPick
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   // Opens at the newest month. The page keys the chart by stock, so another

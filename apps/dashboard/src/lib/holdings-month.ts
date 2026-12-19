@@ -31,6 +31,13 @@ export const holdingsMonths = Effect.fnUntraced(function* (
   return [...months].sort()
 })
 
+// What every control that sets the Holdings month is handed: the Holdings
+// months, the only ones it offers, and the setter.
+export type MonthPick = {
+  readonly months: ReadonlyArray<Month>
+  readonly onMonth: (month: Month) => void
+}
+
 // The Holdings month a URL's `month` names among `months`: the newest at or
 // before it, the first for one before them all, and the newest without one.
 export const holdingsMonth = (

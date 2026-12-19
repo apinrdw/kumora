@@ -18,7 +18,11 @@ import { StockHeader } from "@/components/stocks/stock-header"
 import { useStockList } from "@/components/stocks/use-stock-list"
 import type { Month } from "@/domain/holdings"
 import { headerQuote } from "@/lib/broker-inventory"
-import { holdingsMonth, holdingsMonths } from "@/lib/holdings-month"
+import {
+  holdingsMonth,
+  holdingsMonths,
+  type MonthPick,
+} from "@/lib/holdings-month"
 import { rememberStock } from "@/lib/last-stock"
 import {
   chipsOf,
@@ -303,20 +307,22 @@ function Holdings({
       </p>
     )
   // The newest month is the default, left out of the URL.
-  const onMonth = (next: Month) =>
-    setSearch({ month: next === months.at(-1) ? undefined : next })
+  const pick: MonthPick = {
+    months,
+    onMonth: (next) =>
+      setSearch({ month: next === months.at(-1) ? undefined : next }),
+  }
   return (
     <>
       <HoldingsBar
-        months={months}
+        pick={pick}
         month={month}
         origin={origin}
-        onMonth={onMonth}
         onOrigin={(next) => setSearch({ origin: next })}
       />
       <div className="grid grid-cols-1 items-start gap-4 min-[80rem]:grid-cols-2 min-[160rem]:grid-cols-3">
         <div className="col-span-full min-[160rem]:col-span-2">
-          <StockMajorHolders page={page} month={month} onMonth={onMonth} />
+          <StockMajorHolders page={page} month={month} pick={pick} />
         </div>
         <ShareholdersComposition
           page={page}
@@ -337,7 +343,7 @@ function Holdings({
               holdingsMonth={month}
               origin={origin}
               view={view}
-              onMonth={onMonth}
+              pick={pick}
               onView={(next) =>
                 setSearch({ view: next === "bars" ? undefined : next })
               }
@@ -355,18 +361,18 @@ function Holdings({
 function StockMajorHolders({
   page,
   month,
-  onMonth,
+  pick,
 }: {
   page: StockPage
   month: Month
-  onMonth: (month: Month) => void
+  pick: MonthPick
 }) {
   return (
     <MajorHolders
       code={page.code}
       months={page.majorHolders}
       holdingsMonth={month}
-      onMonth={onMonth}
+      pick={pick}
     />
   )
 }

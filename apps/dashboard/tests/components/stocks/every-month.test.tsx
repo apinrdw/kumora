@@ -79,24 +79,34 @@ document.body.append(container)
 const root = createRoot(container)
 afterEach(() => act(() => root.render(null)))
 
+// Every report month of MONTHS a Holdings month.
+const EVERY = ["2026-07", "2026-08", "2026-09", "2026-10"].map((each) =>
+  Month.make(each)
+)
+
 const panel = (
   months: ReadonlyArray<MajorHoldersMonth>,
   holdingsMonth: string,
-  onMonth: (month: string) => void = () => {}
+  onMonth: (month: string) => void,
+  holdingsMonths: ReadonlyArray<Month>
 ) => (
   <MajorHolders
     code={StockCode.make("AADI")}
     months={months}
     holdingsMonth={Month.make(holdingsMonth)}
-    onMonth={onMonth}
+    pick={{ months: holdingsMonths, onMonth }}
   />
 )
 
 const render = (
   holdingsMonth: string,
   months: ReadonlyArray<MajorHoldersMonth> = MONTHS,
-  onMonth?: (month: string) => void
-) => mountAt(root, "/stocks/AADI", () => panel(months, holdingsMonth, onMonth))
+  onMonth: (month: string) => void = () => {},
+  holdingsMonths: ReadonlyArray<Month> = EVERY
+) =>
+  mountAt(root, "/stocks/AADI", () =>
+    panel(months, holdingsMonth, onMonth, holdingsMonths)
+  )
 
 const table = (within: ParentNode = container) =>
   within.querySelector('table[aria-label="Major holders"]')

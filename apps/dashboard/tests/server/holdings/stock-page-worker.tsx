@@ -83,7 +83,7 @@ Effect.runFork(
           code={CODE}
           months={page.majorHolders}
           holdingsMonth={Month.make("9999-12")}
-          onMonth={() => {}}
+          pick={{ months: [], onMonth: () => {} }}
         />
       </>
     )

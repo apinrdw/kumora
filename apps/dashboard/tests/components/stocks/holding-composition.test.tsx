@@ -47,7 +47,7 @@ const render = (
         holdingsMonth={holdingsMonth}
         origin={origin}
         view={view}
-        onMonth={() => {}}
+        pick={{ months: [], onMonth: () => {} }}
         onView={() => {}}
       />
     )

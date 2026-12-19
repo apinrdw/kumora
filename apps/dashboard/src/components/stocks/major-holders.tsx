@@ -36,7 +36,7 @@ import { NoMonth, PanelHead } from "@/components/stocks/panel-head"
 import type { Month } from "@/domain/holdings"
 import { everyMonth } from "@/lib/every-month"
 import { count, lotsOfShares } from "@/lib/format"
-import { atOrBefore } from "@/lib/holdings-month"
+import { atOrBefore, type MonthPick } from "@/lib/holdings-month"
 import {
   type HolderLine,
   majorHoldersOn,
@@ -50,8 +50,8 @@ export type MajorHoldersProps = {
   code: StockCode
   months: ReadonlyArray<MajorHoldersMonth>
   holdingsMonth: Month
-  // A month column's header picked.
-  onMonth: (month: Month) => void
+  // Sets the Holdings month from a month column's header.
+  pick: MonthPick
 }
 
 const NOTES = (
@@ -72,7 +72,7 @@ export function MajorHolders({
   code,
   months,
   holdingsMonth,
-  onMonth,
+  pick,
 }: MajorHoldersProps) {
   const reports = Effect.runSync(monthReports(months)).filter(
     ({ held }) => held
@@ -121,7 +121,7 @@ export function MajorHolders({
       ) : (
         <>
           <MonthBar holders={holders} />
-          <HoldersTable months={months} holders={holders} onMonth={onMonth} />
+          <HoldersTable months={months} holders={holders} pick={pick} />
         </>
       )}
     </section>
@@ -181,11 +181,11 @@ const STICKY =
 function HoldersTable({
   months,
   holders,
-  onMonth,
+  pick,
 }: {
   months: ReadonlyArray<MajorHoldersMonth>
   holders: MonthHolders
-  onMonth: (month: Month) => void
+  pick: MonthPick
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const toggle = (key: string) =>
@@ -246,7 +246,7 @@ function HoldersTable({
             <th scope="col" className="border-r border-border text-right">
               In scrip
             </th>
-            <MonthHeads months={months} selected={dataDate} onMonth={onMonth} />
+            <MonthHeads months={months} selected={dataDate} pick={pick} />
           </tr>
         </thead>
         <tbody>

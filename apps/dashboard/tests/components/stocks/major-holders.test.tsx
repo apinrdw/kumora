@@ -117,7 +117,7 @@ const render = (props: Partial<MajorHoldersProps>) =>
       code={StockCode.make("AADI")}
       months={MONTHS}
       holdingsMonth={Month.make("2026-10")}
-      onMonth={() => {}}
+      pick={{ months: [], onMonth: () => {} }}
       {...props}
     />
   ))

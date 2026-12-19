@@ -8,8 +8,9 @@ import type { CSSProperties } from "react"
 
 import { kFocus } from "@/components/k/styles"
 import { MOVEMENT } from "@/components/stocks/holder-movement"
-import { type Month, monthOf } from "@/domain/holdings"
+import { monthOf } from "@/domain/holdings"
 import type { MonthCell } from "@/lib/every-month"
+import type { MonthPick } from "@/lib/holdings-month"
 import { lotsOfShares, plain } from "@/lib/format"
 import { shortMonth } from "@/lib/stock-page-display"
 import type { MajorHoldersMonth } from "@/server/holdings/stock-page"
@@ -49,12 +50,12 @@ const OUTLINE = "data-selected:shadow-[inset_0_0_0_1.5px_var(--text-primary)]"
 export function MonthHeads({
   months,
   selected,
-  onMonth,
+  pick: { onMonth },
 }: {
   months: ReadonlyArray<MajorHoldersMonth>
   // The panel's month's data date.
   selected: string
-  onMonth: (month: Month) => void
+  pick: MonthPick
 }) {
   return months.map(({ dataDate }) => (
     <th

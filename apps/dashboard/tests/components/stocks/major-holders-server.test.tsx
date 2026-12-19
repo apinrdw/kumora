@@ -58,7 +58,7 @@ test("the Major holders table server-renders as many rows as fit 6,000 month cel
       code={StockCode.make("AADI")}
       months={months}
       holdingsMonth={Month.make("2028-04")}
-      onMonth={() => {}}
+      pick={{ months: [], onMonth: () => {} }}
     />
   ))
   const table = /<table aria-label="Major holders"[\s\S]*?<\/table>/.exec(html)
