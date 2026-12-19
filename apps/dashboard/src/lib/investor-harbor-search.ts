@@ -4,7 +4,7 @@
 // URL naming another day is sent on without it (routes/_app/investor-harbor.tsx).
 //
 // Decision: Investor Harbor shows only the latest trading day
-// (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
+// (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
 import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 

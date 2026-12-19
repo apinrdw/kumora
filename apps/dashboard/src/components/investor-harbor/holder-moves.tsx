@@ -179,7 +179,7 @@ function MoveRow({
         onSelect={onSelect}
         // Wrapped on a phone, where a cut would clip its tap (phone.ts).
         // Decision: on a phone, Investor Harbor's controls take a 44 px tap
-        // (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
+        // (apps/dashboard/docs/adr/0190-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
         className="min-w-0 text-left font-semibold wrap-anywhere md:truncate"
       >
         {label}

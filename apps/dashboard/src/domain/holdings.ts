@@ -383,7 +383,7 @@ export type CustodianId = typeof CustodianId.Type
 // nothing for the landing view. It is drawn as of the latest trading day.
 //
 // Decision: Investor Harbor shows only the latest trading day
-// (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
+// (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
 export const InvestorHarborQuery = Schema.Struct({
   focus: Schema.UndefinedOr(
     Schema.Union([

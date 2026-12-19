@@ -5,7 +5,7 @@
 // a focus holder's stocks' other holders. With no focus, only its periods.
 //
 // Decision: Investor Harbor shows only the latest trading day
-// (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
+// (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
 import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -630,7 +630,7 @@ const holdingsRead = Effect.fnUntraced(function* (
 
 // The map of `query` as of the latest trading day, with the closes of its
 // stocks on that day. `day` draws it as of an earlier one instead: the page
-// never asks for one (ADR 0184), but the read is the same, as a custodian
+// never asks for one (ADR 0189), but the read is the same, as a custodian
 // focus pins the day its spellings are of, and the tests' worlds pin theirs.
 export const investorHarborRead = Effect.fnUntraced(function* (
   query: InvestorHarborQuery,

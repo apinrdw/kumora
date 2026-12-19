@@ -28,7 +28,7 @@ export const Route = createFileRoute("/_app/investor-harbor")({
   // opens the latest's, in place of this entry, so Back doesn't return to it.
   //
   // Decision: Investor Harbor shows only the latest trading day
-  // (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
+  // (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
   beforeLoad: ({ search, location }) => {
     const focused = Effect.runSync(defaultFocus(search))
     if (

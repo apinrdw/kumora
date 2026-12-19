@@ -21,7 +21,7 @@ const LOADING: FocusListState = { _tag: "Loading" }
 // loading. A failed load keeps the search loading, with a warning logged;
 // the page itself still shows.
 // `day` is the day the map was read as of, the latest trading day then
-// (ADR 0184), undefined with none. A list loaded for another day is never
+// (ADR 0189), undefined with none. A list loaded for another day is never
 // shown: the search loads until its own day's list arrives.
 export function useFocusList(
   href: string,

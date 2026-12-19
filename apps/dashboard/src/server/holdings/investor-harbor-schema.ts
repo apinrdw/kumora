@@ -249,7 +249,7 @@ export const InvestorHarborRead = Schema.Struct({
   // The 5% band's trading day: the latest parsed; undefined when none is.
   //
   // Decision: Investor Harbor shows only the latest trading day
-  // (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
+  // (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
   day: Schema.UndefinedOr(WibDate),
   // The 1% band's above-1% report: the newest on or before the day.
   month: Schema.UndefinedOr(WibDate),

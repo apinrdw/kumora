@@ -312,7 +312,7 @@ function FocusBar({
             aria-label="Open stock page"
             className={cn(
               // Decision: on a phone, Investor Harbor's controls take a 44 px tap
-              // (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
+              // (apps/dashboard/docs/adr/0190-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
               "border-strong bg-surface hover:bg-elevated inline-flex h-9 shrink-0 items-center gap-1.5 rounded-sm border px-3 text-[13px] font-medium text-foreground max-md:h-11",
               kFocus
             )}
@@ -345,7 +345,7 @@ const periodChip = Effect.fnUntraced(function* (
 // alone, as its book has no 1% band; and how many holders and stocks the
 // search lists. With no focus, the bands are of holders.
 // Decision: Investor Harbor shows only the latest trading day
-// (apps/dashboard/docs/adr/0184-investor-harbor-shows-only-the-latest-trading-day.md)
+// (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
 function AsOf({
   map,
   kind = "stock",

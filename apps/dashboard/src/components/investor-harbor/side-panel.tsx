@@ -660,7 +660,7 @@ const ROW = "data-on:bg-selected hover:bg-muted/50"
 // A book's row on a phone, past the 44 px its links' taps take (phone.ts):
 // rows just that tall abut their taps, which a pixel's rounding overlaps.
 // Decision: on a phone, Investor Harbor's controls take a 44 px tap
-// (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
+// (apps/dashboard/docs/adr/0190-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
 const BOOK_ROW = cn(ROW, "max-md:h-12")
 
 function BookHolder({ holder }: { holder: CustodianBook["holders"][number] }) {
@@ -673,7 +673,7 @@ function BookHolder({ holder }: { holder: CustodianBook["holders"][number] }) {
       <td className="text-right">
         {/* Its codes' lines at least 44 px apart on a phone, as its rows are.
             Decision: on a phone, Investor Harbor's controls take a 44 px tap
-            (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md) */}
+            (apps/dashboard/docs/adr/0190-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md) */}
         <span className="flex flex-wrap justify-end gap-x-2 max-md:gap-y-7">
           {holder.stocks.map((code) => (
             <RefocusLink
@@ -861,7 +861,7 @@ function OffListRow({
       // On a phone, a line apiece 44 px apart, which its controls' taps
       // take (phone.ts).
       // Decision: on a phone, Investor Harbor's controls take a 44 px tap
-      // (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
+      // (apps/dashboard/docs/adr/0190-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
       className="data-on:bg-selected flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-muted-foreground opacity-80 last:border-0 hover:bg-muted/50 max-md:gap-y-7 max-md:py-3"
     >
       <span className="font-medium">

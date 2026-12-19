@@ -73,7 +73,7 @@ export function ChipBar({
         aria-label="Filters"
         // As tall as the bar on a phone, which clips no chip's 44 px.
         // Decision: on a phone, Investor Harbor's controls take a 44 px tap
-        // (apps/dashboard/docs/adr/0185-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
+        // (apps/dashboard/docs/adr/0190-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
         className="-my-1 flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-1.5 overflow-x-auto py-1 max-md:-my-2 max-md:py-2"
       >
         {entries.map((entry, at) => (
