@@ -93,6 +93,17 @@ export const reportsWorld = (holdings = memoryHoldingsDb()) => {
       idx.files.set(pathOf(published.files[0] ?? ""), { body: file })
     },
     archive,
+    // The key of the file the attachment `<name>` holds: the blob its
+    // pointer names.
+    fileKey: (name: string) => {
+      const pointer = [...bucket.objects].find(([key]) =>
+        key.endsWith(`/${name}`)
+      )
+      assert.isDefined(pointer, name)
+      const sha256 = pointer[1].customMetadata["sha256"]
+      assert.isDefined(sha256, name)
+      return `blobs/${sha256}`
+    },
     parse,
     stepNames,
     // What is stored, for a reader of it.

@@ -722,14 +722,15 @@ describe("a report the run can't parse", () => {
       yield* w.parse
       const held = w.owners("BBCA")
       w.bumpParser()
-      for (const [key, object] of w.bucket.objects)
-        if (key.endsWith("bbca.pdf"))
-          w.bucket.objects.set(key, {
-            ...object,
-            bytes: yield* editPdf(fixture("bbca-2026-04"), (content) =>
-              content.replace("(Alamat)", "(Domisili)")
-            ),
-          })
+      const file = w.fileKey("bbca.pdf")
+      const object = w.bucket.objects.get(file)
+      assert.isDefined(object)
+      w.bucket.objects.set(file, {
+        ...object,
+        bytes: yield* editPdf(fixture("bbca-2026-04"), (content) =>
+          content.replace("(Alamat)", "(Domisili)")
+        ),
+      })
 
       const result = yield* w.parse
 
@@ -766,8 +767,7 @@ describe("a report the run can't parse", () => {
         period: null,
         message: "The disclosure archive has no such file",
       }
-      for (const key of w.bucket.objects.keys())
-        if (key.endsWith("bbca.pdf")) w.bucket.objects.delete(key)
+      w.bucket.objects.delete(w.fileKey("bbca.pdf"))
 
       // And again: a failure that kept the rows still does.
       for (const _ of [1, 2]) {
@@ -956,5 +956,62 @@ describe("a run's limits", () => {
         })
       }),
     { timeout: 30_000 }
+  )
+})
+
+describe("a register report's file", () => {
+  const pointerKey = (w: ReturnType<typeof reportsWorld>, name: string) => {
+    const key = [...w.bucket.objects.keys()].find((each) =>
+      each.endsWith(`/${name}`)
+    )
+    assert.isDefined(key)
+    return key
+  }
+
+  // The world's one attachment indexed at its own key, as the attachment
+  // migration run leaves one it was cut off from between rewriting its
+  // object and indexing it, or as a whole copy stored before pointers is.
+  const indexedAt = (w: ReturnType<typeof reportsWorld>, key: string) =>
+    w.db.database
+      .prepare("UPDATE disclosure_attachment SET object_key = ?")
+      .run(key)
+
+  it.effect(
+    "is read through the pointer its index names, as the same bytes",
+    () =>
+      Effect.gen(function* () {
+        const w = reportsWorld()
+        w.publish(reportOf("BYAN"), fixture("byan-2026-10"))
+        yield* w.archive()
+        const pointer = pointerKey(w, "byan.pdf")
+        indexedAt(w, pointer)
+        assert.strictEqual(w.bucket.objects.get(pointer)?.body, "")
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          reportsParsed: 1,
+        })
+        assert.strictEqual(w.owners("BYAN").length, 1)
+      })
+  )
+
+  it.effect("is read as a whole copy stored before pointers", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      w.publish(reportOf("BYAN"), fixture("byan-2026-10"))
+      yield* w.archive()
+      const copy = pointerKey(w, "byan.pdf")
+      indexedAt(w, copy)
+      const file = w.fileKey("byan.pdf")
+      const blob = w.bucket.objects.get(file)
+      assert.isDefined(blob)
+      w.bucket.objects.set(copy, { ...blob, customMetadata: {} })
+      w.bucket.objects.delete(file)
+
+      assert.deepInclude(yield* w.parse, {
+        outcome: "complete",
+        reportsParsed: 1,
+      })
+    })
   )
 })

@@ -29,7 +29,7 @@ import {
   announcedRun,
   type LoggedRun,
   mergedRuns,
-  REGISTER_REPORT_RUN_NAME,
+  RUN_NAMES,
   type RunLogDay,
   runLogDays,
   type RunLogFilter,
@@ -40,10 +40,13 @@ import { count, dayLabel, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 import type { DisclosureRunSummary } from "@/server/disclosures/run-result"
+import type { AttachmentMigrationSummary } from "@/server/attachment-migration/run-result"
 import type { RegisterReportSummary } from "@/server/register-reports/run-result"
 
 import {
+  AttachmentMigrationRunDetail,
   DisclosureRunDetail,
+  type ReadAttachmentMigrationRun,
   type ReadDisclosureRun,
   type ReadRegisterReportRun,
   RegisterReportRunDetail,
@@ -178,6 +181,7 @@ interface OpenRuns {
   readonly onOpen: (key: string, open: boolean) => void
   readonly read: ReadDisclosureRun
   readonly readRegisterReport: ReadRegisterReportRun
+  readonly readAttachmentMigration: ReadAttachmentMigrationRun
 }
 
 function RunRow({
@@ -215,18 +219,24 @@ function RunRow({
         </time>{" "}
         <LoggedRunOutcome outcome={run.outcome} budgetSpent={budgetSpent} />{" "}
         <span className="num text-secondary-text col-start-3 min-w-0 [overflow-wrap:anywhere] @min-[40rem]:col-start-4">
-          {run.kind === "parse-register-report" &&
-            `${REGISTER_REPORT_RUN_NAME}: `}
+          {run.kind !== "archive" && `${RUN_NAMES[run.kind]}: `}
           {result}
         </span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        {run.kind === "archive" ? (
+        {run.kind === "archive" && (
           <DisclosureRunDetail run={run} load={openRuns.read} />
-        ) : (
+        )}
+        {run.kind === "parse-register-report" && (
           <RegisterReportRunDetail
             run={run}
             load={openRuns.readRegisterReport}
+          />
+        )}
+        {run.kind === "migrate-attachments" && (
+          <AttachmentMigrationRunDetail
+            run={run}
+            load={openRuns.readAttachmentMigration}
           />
         )}
       </CollapsiblePanel>
@@ -482,17 +492,26 @@ function NoDays({ none, days }: { none: boolean; days: number }) {
 function useLogDays({
   runs,
   registerReportRuns,
+  migrationRuns,
   recentFrom,
   readOlder,
 }: Pick<
   ComponentProps<typeof DisclosureRunLog>,
   "runs" | "registerReportRuns" | "recentFrom" | "readOlder"
->) {
+> & { migrationRuns: ReadonlyArray<AttachmentMigrationSummary> }) {
   const older = useOlderRuns(recentFrom, readOlder)
   const reports = Effect.runSync(sinceDay(registerReportRuns, recentFrom))
-  const recentRuns = Effect.runSync(mergedRuns(runs, reports.since))
+  const migrations = Effect.runSync(sinceDay(migrationRuns, recentFrom))
+  const recentRuns = Effect.runSync(
+    mergedRuns(runs, reports.since, migrations.since)
+  )
+  const thirty = older.days !== RECENT_DAYS
   const olderRuns = Effect.runSync(
-    mergedRuns(older.runs, older.days === RECENT_DAYS ? [] : reports.before)
+    mergedRuns(
+      older.runs,
+      thirty ? reports.before : [],
+      thirty ? migrations.before : []
+    )
   )
   const daysOf = (kept: RunLogFilter, holds: ReadonlySet<string>) => [
     ...Effect.runSync(runLogDays(recentRuns, kept, holds)),
@@ -512,15 +531,17 @@ function useLogDays({
 /**
  * The disclosure runs by WIB day, newest first: `runs`, those of the recent
  * days from `recentFrom`, and the 30 days' others once a reader asks, read
- * with `readOlder`. The register-report parse runs of the same days are among
- * them. An opened run's record is read with `readRun` or
- * `readRegisterReportRun`. `now` is
+ * with `readOlder`. The register-report parse runs and attachment migration
+ * runs (`attachmentMigrations`) of the same days are among them. An opened
+ * run's record is read with `readRun`, `readRegisterReportRun` or
+ * `attachmentMigrations.read`. `now` is
  * when the page read the runs; its day starts open. What is open stays open
  * when the page is read again. The page holds the `filter`, in its URL.
  */
 export function DisclosureRunLog({
   runs,
   registerReportRuns,
+  attachmentMigrations,
   now,
   recentFrom,
   readOlder,
@@ -533,6 +554,12 @@ export function DisclosureRunLog({
   runs: ReadonlyArray<DisclosureRunSummary>
   // Of the 30 days, newest first.
   registerReportRuns: ReadonlyArray<RegisterReportSummary>
+  // The attachment migration runs of the 30 days, newest first, and how
+  // an opened one's record is read.
+  attachmentMigrations: {
+    readonly runs: ReadonlyArray<AttachmentMigrationSummary>
+    readonly read: ReadAttachmentMigrationRun
+  }
   now: string
   recentFrom: WibDate
   readOlder: ReadOlderRuns
@@ -557,6 +584,7 @@ export function DisclosureRunLog({
   const { older, recentRuns, empty, daysOf } = useLogDays({
     runs,
     registerReportRuns,
+    migrationRuns: attachmentMigrations.runs,
     recentFrom,
     readOlder,
   })
@@ -586,6 +614,7 @@ export function DisclosureRunLog({
     },
     read: readRun,
     readRegisterReport: readRegisterReportRun,
+    readAttachmentMigration: attachmentMigrations.read,
   }
   // A day's fold holds what is open as if it had just opened.
   const onDayOpen = ({ date, runs: all }: RunLogDay, open: boolean) => {

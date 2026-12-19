@@ -1,18 +1,25 @@
-// The Disclosures page's job beside the disclosure run: the register-report
-// parse run, with Parse now.
-import { IconFileAnalytics } from "@tabler/icons-react"
+// The Disclosures page's jobs beside the disclosure run: the register-report
+// parse run, with Parse now, and the attachment migration run, with Migrate
+// now.
+import { IconFileAnalytics, IconFiles } from "@tabler/icons-react"
 import { Effect } from "effect"
 
 import { ArchiveTable } from "@/components/admin/archive/archive-table"
 import { JOB_COLUMNS, JobRow } from "@/components/admin/archive/job-row"
 import { RowRunAction } from "@/components/admin/archive/row-action"
 import { plain } from "@/lib/format"
-import { REGISTER_REPORT_JOB } from "@/lib/disclosure-run-log"
+import {
+  ATTACHMENT_MIGRATION_JOB,
+  REGISTER_REPORT_JOB,
+} from "@/lib/disclosure-run-log"
+import { migrateAttachmentsNowFn } from "@/server/admin/attachment-migration.functions"
 import { parseRegisterReportsNowFn } from "@/server/admin/register-reports.functions"
 import type { RunView } from "@/server/archive/run-view"
+import type { AttachmentMigrationResult } from "@/server/attachment-migration/run-result"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
 
 import { MORE_WAIT } from "./register-report-notes"
+import { MORE_TO_MOVE } from "./run-detail"
 
 // "940 parsed, 2 failed, 3 passed over"
 const resultOf = Effect.fnUntraced(function* ({
@@ -27,15 +34,29 @@ const resultOf = Effect.fnUntraced(function* ({
   ].join(", ")
 })
 
-/** The last register-report parse run and Parse now. */
+// "99,999 moved, 1 failed"
+const movedOf = Effect.fnUntraced(function* ({
+  attachmentsMoved,
+  attachmentsFailed,
+}: AttachmentMigrationResult) {
+  return `${yield* plain(attachmentsMoved)} moved, ${yield* plain(attachmentsFailed)} failed`
+})
+
+/** The last register-report parse run and Parse now, and the last
+ * attachment migration run and Migrate now. */
 export function DisclosureOtherJobs({
   registerReportRun: { lastRun, nextRun },
+  attachmentMigrationRun,
   now,
 }: {
   registerReportRun: {
     readonly lastRun: RunView<RegisterReportResult> | undefined
     // When the schedule next starts one, an ISO instant; null where none runs.
     readonly nextRun: string | null
+  }
+  // No schedule starts one.
+  attachmentMigrationRun: {
+    readonly lastRun: RunView<AttachmentMigrationResult> | undefined
   }
   // When the page read the run, for a running run's time so far.
   now: string
@@ -61,6 +82,29 @@ export function DisclosureOtherJobs({
             icon={IconFileAnalytics}
             inProgress={lastRun?.inProgress ?? false}
             start={parseRegisterReportsNowFn}
+          />
+        }
+      />
+      <JobRow
+        name={ATTACHMENT_MIGRATION_JOB}
+        description="Keeps each attachment stored before pointers once, by its SHA-256"
+        lastRun={attachmentMigrationRun.lastRun}
+        now={now}
+        result={(result) => (
+          <>
+            <span className="num">{Effect.runSync(movedOf(result))}</span>
+            {result.more && (
+              <p className="text-secondary-text">{MORE_TO_MOVE}</p>
+            )}
+          </>
+        )}
+        action={
+          <RowRunAction
+            label="Migrate now"
+            job={ATTACHMENT_MIGRATION_JOB}
+            icon={IconFiles}
+            inProgress={attachmentMigrationRun.lastRun?.inProgress ?? false}
+            start={migrateAttachmentsNowFn}
           />
         }
       />

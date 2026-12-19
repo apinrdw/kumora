@@ -33,6 +33,8 @@ import { MAX_KEY_LENGTH, MAX_PATH_LENGTH } from "@/server/disclosures/listing"
 import type { DisclosureRunResult } from "@/server/disclosures/run-result"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
 import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
+import type { AttachmentMigrationResult } from "@/server/attachment-migration/run-result"
+import { AttachmentMigrationWorkflow } from "@/server/attachment-migration/runs"
 import {
   MAX_STUCK_BYTES,
   MAX_STUCK_DAYS,
@@ -53,7 +55,11 @@ import {
   memoryArchiveDb,
 } from "../archive/memory-archive-db.ts"
 import { memoryBucket } from "../archive/memory-bucket.ts"
-import { REGISTER_REPORT_PARSE, seedRun } from "../archive/runs.ts"
+import {
+  ATTACHMENT_MIGRATION,
+  REGISTER_REPORT_PARSE,
+  seedRun,
+} from "../archive/runs.ts"
 import { seedHistory } from "../disclosures/seed-history.ts"
 
 const DISCLOSURE_RUN = { archive: "disclosure", runKind: "archive" } as const
@@ -125,16 +131,32 @@ const PARSED: RegisterReportResult = {
   error: null,
 }
 
+// An attachment migration run that moved what was left.
+const MIGRATED: AttachmentMigrationResult = {
+  id: RunId.make("admin-1796130000000"),
+  trigger: "admin",
+  startedAt: "2026-11-26T03:00:00.000Z",
+  finishedAt: "2026-11-26T03:30:00.000Z",
+  outcome: "complete",
+  attachmentsMoved: 3,
+  attachmentsFailed: 0,
+  failures: [],
+  more: false,
+  error: null,
+}
+
 const archive = (stageKind: "preview" | "production" = "preview") => {
   const auth = seam()
   const db = memoryArchiveDb()
   const workflow = fakeWorkflow()
   const parseWorkflow = fakeWorkflow()
+  const migrationWorkflow = fakeWorkflow()
   return {
     ...auth,
     db,
     workflow,
     parseWorkflow,
+    migrationWorkflow,
     layer: Layer.mergeAll(
       auth.layer,
       Layer.succeed(WorkerEnv)({
@@ -146,7 +168,11 @@ const archive = (stageKind: "preview" | "production" = "preview") => {
       Layer.effect(
         RegisterReportParseWorkflow,
         Effect.service(ArchiveWorkflow)
-      ).pipe(Layer.provide(parseWorkflow.layer))
+      ).pipe(Layer.provide(parseWorkflow.layer)),
+      Layer.effect(
+        AttachmentMigrationWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(migrationWorkflow.layer))
     ),
   }
 }
@@ -471,6 +497,7 @@ describe("the Disclosures admin page", () => {
         // Past the cutover import, as a stage that has run is.
         seedRun(db, DISCLOSURE_RUN, PARTIAL, { latest: true })
         seedRun(db, REGISTER_REPORT_PARSE, PARSED, { latest: true })
+        seedRun(db, ATTACHMENT_MIGRATION, MIGRATED, { latest: true })
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const before = db.batches
         const sent = db.statements.length
@@ -497,7 +524,9 @@ describe("the Disclosures admin page", () => {
             )
               assert.fail(`${sql}: ${step}`)
         }
-        // Each index made for it is one a read of it takes.
+        // Each index made for it is one a read of it takes, but the one the
+        // attachment migration run pages through
+        // (tests/server/attachment-migration/migration-run.test.ts).
         const made = db.database
           .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'index' " +
@@ -506,7 +535,11 @@ describe("the Disclosures admin page", () => {
           .all()
           .map(({ name }) => String(name))
         assert.deepStrictEqual(
-          made.filter((name) => !plans.some((step) => step.includes(name))),
+          made.filter(
+            (name) =>
+              name !== "disclosure_attachment_unmoved" &&
+              !plans.some((step) => step.includes(name))
+          ),
           []
         )
       }).pipe(Effect.provide(layer))
@@ -1911,5 +1944,53 @@ describe("the register-report parse runs, for the admin page", () => {
         },
       ])
     })
+  })
+})
+
+describe("the attachment migration runs, for the admin page", () => {
+  const PARTIAL_MIGRATION: AttachmentMigrationResult = {
+    id: RunId.make("admin-1796130000000"),
+    trigger: "admin",
+    startedAt: "2026-12-01T13:00:00.000Z",
+    finishedAt: "2026-12-01T19:00:00.000Z",
+    outcome: "partial",
+    attachmentsMoved: 100_000,
+    attachmentsFailed: 0,
+    failures: [],
+    more: true,
+    error: null,
+  }
+
+  it.effect("shows no run yet, then the last run, and lists it", () => {
+    const stage = archive()
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-12-01T20:00:00.000Z"))
+      const cookie = yield* verified(stage.mails)(ADMIN_EMAIL, "Adi")
+      const none = yield* disclosureArchivePage(headers(cookie))
+      assert.deepStrictEqual(none.attachmentMigrationRun, {
+        lastRun: undefined,
+      })
+      assert.deepStrictEqual(none.recentAttachmentMigrationRuns, [])
+      seedRun(stage.db, ATTACHMENT_MIGRATION, PARTIAL_MIGRATION, {
+        latest: true,
+      })
+      const page = yield* disclosureArchivePage(headers(cookie))
+      assert.deepInclude(page.attachmentMigrationRun.lastRun, {
+        inProgress: false,
+      })
+      assert.deepStrictEqual(page.recentAttachmentMigrationRuns, [
+        {
+          id: PARTIAL_MIGRATION.id,
+          trigger: "admin",
+          startedAt: PARTIAL_MIGRATION.startedAt,
+          finishedAt: PARTIAL_MIGRATION.finishedAt,
+          outcome: "partial",
+          attachmentsMoved: 100_000,
+          attachmentsFailed: 0,
+          more: true,
+          error: null,
+        },
+      ])
+    }).pipe(Effect.provide(stage.layer))
   })
 })

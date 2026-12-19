@@ -41,6 +41,10 @@ vi.mock("@/server/admin/register-reports.functions", () => ({
   registerReportRunFn: () => undefined,
   registerReportsFn: () => Promise.resolve({ coverage: [] }),
 }))
+vi.mock("@/server/admin/attachment-migration.functions", () => ({
+  attachmentMigrationRunFn: () => undefined,
+  migrateAttachmentsNowFn: () => undefined,
+}))
 vi.mock("@/server/admin/disclosure-retry.functions", () => ({
   retryUnavailableAttachmentFn: () => undefined,
 }))
@@ -91,6 +95,8 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
   unavailable: { total: 0, newly: 0, attachments: [] },
   registerReportRun: { lastRun: undefined, nextRun: null },
   recentRegisterReportRuns: [],
+  attachmentMigrationRun: { lastRun: undefined },
+  recentAttachmentMigrationRuns: [],
 })
 
 // The route under the app's pathless layout, as routeTree.gen.ts nests it,

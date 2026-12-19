@@ -9,10 +9,12 @@ import { OpenedRun } from "@/components/admin/archive/opened-run"
 import { Data, RunDetails } from "@/components/admin/archive/run-details"
 import type { DayLogRun } from "@/lib/day-log"
 import {
+  ATTACHMENT_MIGRATION_RUN_NAME,
   DISCLOSURE_RUN_NAME,
   REGISTER_REPORT_RUN_NAME,
 } from "@/lib/disclosure-run-log"
 import { plain } from "@/lib/format"
+import type { OpenedAttachmentMigrationRun } from "@/server/admin/attachment-migration"
 import type { OpenedDisclosureRun } from "@/server/admin/disclosure-runs"
 import type { OpenedRegisterReportRun } from "@/server/admin/register-reports"
 import {
@@ -20,6 +22,10 @@ import {
   type DisclosureRunSummary,
   MAX_NOT_STORED_SHOWN,
 } from "@/server/disclosures/run-result"
+import type {
+  AttachmentMigrationResult,
+  AttachmentMigrationSummary,
+} from "@/server/attachment-migration/run-result"
 import type {
   RegisterReportResult,
   RegisterReportSummary,
@@ -36,6 +42,15 @@ export type ReadDisclosureRun = (
 export type ReadRegisterReportRun = (
   run: Pick<DayLogRun, "id">
 ) => Effect.Effect<OpenedRegisterReportRun, LoaderError>
+
+/** Reads one attachment migration run's record. */
+export type ReadAttachmentMigrationRun = (
+  run: Pick<DayLogRun, "id">
+) => Effect.Effect<OpenedAttachmentMigrationRun, LoaderError>
+
+/** Why attachments wait, of a migration run that left some. */
+export const MORE_TO_MOVE =
+  "More attachments wait for the next run: it moved as many as one run moves."
 
 function Days({
   label,
@@ -198,6 +213,56 @@ export function RegisterReportRunDetail({
       {({ run, now }) => (
         <RunDetails run={run} now={now}>
           <ReportCounts result={run.result} />
+        </RunDetails>
+      )}
+    </OpenedRun>
+  )
+}
+
+function MigrationCounts({ result }: { result: AttachmentMigrationResult }) {
+  const { failures, attachmentsFailed } = result
+  return (
+    <>
+      <Count label="Attachments moved" n={result.attachmentsMoved} />
+      <Named
+        label="Not moved"
+        text={
+          failures.length < attachmentsFailed
+            ? `${Effect.runSync(plain(attachmentsFailed))}, the first ${failures.length} here`
+            : Effect.runSync(plain(attachmentsFailed))
+        }
+        rows={failures.map(({ disclosure, path, message }) => ({
+          key: `${disclosure}${path}`,
+          row: `${path} (${disclosure}): ${message}`,
+        }))}
+      />
+      {result.more && <Detail label="Left">{MORE_TO_MOVE}</Detail>}
+    </>
+  )
+}
+
+/** `run`'s record, read with `load`, which is stable. */
+export function AttachmentMigrationRunDetail({
+  run: { id, outcome },
+  load,
+}: {
+  run: AttachmentMigrationSummary
+  load: ReadAttachmentMigrationRun
+}) {
+  return (
+    <OpenedRun
+      run={{
+        kind: "migrate-attachments",
+        id,
+        name: ATTACHMENT_MIGRATION_RUN_NAME,
+        outcome,
+      }}
+      load={load}
+      inProgress={({ run: { inProgress } }) => inProgress}
+    >
+      {({ run, now }) => (
+        <RunDetails run={run} now={now}>
+          <MigrationCounts result={run.result} />
         </RunDetails>
       )}
     </OpenedRun>
