@@ -290,8 +290,12 @@ export function InvestorHarborGraph({
     {},
     {
       ref: frame,
+      // `contain-paint`: painted apart from the page. As a chip's colours
+      // ease, a browser went over each of 3,000 nodes again for every frame
+      // of it, 95 ms of painting a filter against 23 (a trace of
+      // `vp run bench:investor-harbor`'s page); the frame clips already.
       className:
-        "relative h-full cursor-grab touch-none overflow-clip select-none active:cursor-grabbing",
+        "relative h-full cursor-grab touch-none overflow-clip contain-paint select-none active:cursor-grabbing",
       children: <Drawing scene={drawn} label={ariaLabel} busy={busy} />,
     },
     "div"
