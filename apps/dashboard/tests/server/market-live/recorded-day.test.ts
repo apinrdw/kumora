@@ -1533,6 +1533,9 @@ describe("the seal", () => {
   )
 })
 
+// D1's largest statement, its SQL and bound values together.
+const D1_STATEMENT_BYTES = 100_000
+
 describe("the seal's Day close", () => {
   const dayClose = (db: Layer.Layer<DayCloseDb>) =>
     readLatestDayClose.pipe(Effect.provide(db))
@@ -1696,6 +1699,74 @@ describe("the seal's Day close", () => {
           ihsgClose: 7_000,
         })
       })
+  )
+
+  // Bounded memory on a Worker: a Day close holds one row a traded code, so a
+  // full day's codes are its largest size.
+  it.effect(
+    "writes and reads back a full day's codes, each statement within D1's limit",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(wib("15:59:00").epochMilliseconds)
+        const db = memoryDayCloseDb()
+        const day = yield* tradingDay(
+          memorySql(),
+          undefined,
+          undefined,
+          db.layer
+        )
+        yield* day.stockbit(
+          Array.from({ length: FULL_DAY_CODES }, (_, index) =>
+            livePriceFrame({
+              code: `C${String(index).padStart(3, "0")}`,
+              last: 1_000 + index,
+              previous: 1_000,
+              time: "15:59:00",
+            })
+          )
+        )
+        // A day seals its Day close once it stored a trade.
+        yield* day.ajaib([
+          ajaibTrade({
+            seq: 1,
+            time: "15:59:00",
+            ticker: "C000",
+            price: 1_000,
+          }),
+        ])
+        yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
+        yield* day.alarm
+        const closed = yield* dayClose(db.layer)
+        assert.lengthOf(closed?.closes ?? [], FULL_DAY_CODES)
+        assert.deepStrictEqual(
+          closed?.closes.find(({ code }) => code === "C899"),
+          {
+            code: StockCode.make("C899"),
+            last: 1_899,
+            previousClose: 1_000,
+            open: 1_899,
+            high: 1_899,
+            low: 1_899,
+            value: 5e9,
+            volume: 10_000,
+            frequency: 100,
+            regularValue: 0,
+          }
+        )
+        const bytes = (value: unknown) =>
+          typeof value === "string" ? new TextEncoder().encode(value).length : 0
+        assert.isAtMost(
+          Math.max(
+            ...db.statements.map(
+              ({ sql, params }) =>
+                bytes(sql) +
+                params.reduce<number>((sum, value) => sum + bytes(value), 0)
+            )
+          ),
+          D1_STATEMENT_BYTES
+        )
+      }),
+    { timeout: 30_000 }
   )
 
   it.effect("a seal run again writes no second row for a code", () =>
