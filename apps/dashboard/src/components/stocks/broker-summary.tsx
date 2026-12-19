@@ -398,7 +398,6 @@ export function BrokerSummary({
   sort,
   onSort,
   period,
-  action,
   inventory,
 }: {
   // The rows and footer over what it reads, and the range's rows, those
@@ -421,8 +420,6 @@ export function BrokerSummary({
   onSort: (sort: SummarySort) => void
   // Beside the heading: the day the rows read, when not the range.
   period?: ReactNode
-  // At the heading row's end: the dock's collapse button.
-  action?: ReactNode
   inventory: InventorySparks
 }) {
   const [segment, setSegment] = useState<Segment>("all")
@@ -449,18 +446,15 @@ export function BrokerSummary({
       aria-labelledby="broker-summary"
       className="flex min-h-0 flex-1 flex-col gap-2"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <h3 id="broker-summary" className="text-[14px] font-semibold">
-            Broker summary
-          </h3>
-          {period}
-          <span className="text-[12px] text-muted-foreground">
-            Plotted brokers stay pinned on top · point at a row for its Avg
-            lines · click an unplotted row to plot it
-          </span>
-        </div>
-        {action}
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <h3 id="broker-summary" className="text-[14px] font-semibold">
+          Broker summary
+        </h3>
+        {period}
+        <span className="text-[12px] text-muted-foreground">
+          Plotted brokers stay pinned on top · point at a row for its Avg lines
+          · click an unplotted row to plot it
+        </span>
       </div>
       <Picks
         label="Segment"
@@ -472,10 +466,11 @@ export function BrokerSummary({
         onPick={setSegment}
         className="h-[30px]"
       />
-      {/* Docked beside the plot, it scrolls within the plot's height. Its
-          figures are 12 px until 2600px, so its columns fit the dock, and
-          14 px in the wider dock past it; its rows are 30 px targets. */}
-      <div className="min-h-0 flex-1 overflow-auto">
+      {/* Docked beside the plot, it scrolls within the plot's height; under
+          it, below 1100px, past 70% of the screen's. Its figures are 12 px
+          until 2600px, so its columns fit the dock, and 14 px in the wider
+          dock past it; its rows are 30 px targets. */}
+      <div className="max-h-[70dvh] min-h-0 flex-1 overflow-auto @min-[68.75rem]/inventory:max-h-none">
         <table
           aria-label="Broker summary"
           className="w-full text-[12px] whitespace-nowrap @min-[162.5rem]/inventory:text-[14px] [&_td]:h-[30px] [&_td]:px-1.5 [&_td]:py-1 [&_td]:text-right @min-[162.5rem]/inventory:[&_td]:px-2 [&_td:last-child]:pr-0 [&_th]:h-[30px] [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-right [&_th]:font-medium [&_th]:text-muted-foreground @min-[162.5rem]/inventory:[&_th]:px-2 [&_th:first-child]:pl-0 [&_th:first-child]:text-left [&_th:last-child]:pr-0 [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-card [&_thead_th:nth-child(2)]:text-left [&_tr]:border-b [&_tr]:border-border"

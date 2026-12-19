@@ -340,7 +340,7 @@ export function BrokerInventory({
           onSelection={onSelection}
           avgLines={shown}
           focus={{ key: focus, set: setFocus }}
-          summary={(collapse, marked) => (
+          summary={(marked) => (
             // Over what `summaryRead` picks: the marked day, else the Range.
             <DockedSummary
               read={read}
@@ -352,7 +352,6 @@ export function BrokerInventory({
               onFocus={setFocus}
               sort={sort}
               onSort={onSort}
-              action={collapse}
             />
           )}
         >
@@ -614,7 +613,8 @@ const shownAvgLines = Effect.fnUntraced(function* (
 
 // Variant A: the filter strip, the status line across the chart and the
 // Broker summary, and the chart, the Broker summary docked on its right
-// edge and the library's credit under it, in one card.
+// edge (under it below 1100px) and the library's credit under them, in one
+// card.
 function ChartAndSummary({
   code,
   read,
@@ -640,8 +640,8 @@ function ChartAndSummary({
     readonly key: LineKey | undefined
     readonly set: (key: LineKey | undefined) => void
   }
-  // The Broker summary, given its dock's collapse button and the marked day.
-  summary: (collapse: ReactNode, marked: MarkedDay | undefined) => ReactNode
+  // The Broker summary, given the marked day.
+  summary: (marked: MarkedDay | undefined) => ReactNode
   // The filter strip.
   children: ReactNode
 }) {
@@ -698,9 +698,7 @@ function ChartAndSummary({
             onFocus={focus.set}
           />
         }
-        summary={(collapse) =>
-          summary(collapse, marked === undefined ? undefined : { day: marked })
-        }
+        summary={summary(marked === undefined ? undefined : { day: marked })}
       />
       {/* Decision: the logo is hidden only where ChartCredit is shown
             (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md) */}

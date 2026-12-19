@@ -30,7 +30,7 @@ const mount = () =>
     root.render(
       <BrokerSummaryDock
         plot={<div />}
-        summary={() => <table aria-label="Broker summary" />}
+        summary={<table aria-label="Broker summary" />}
       />
     )
   )
@@ -61,6 +61,14 @@ const key = (name: string) =>
   })
 
 describe("BrokerSummaryDock", () => {
+  test("shows the summary with nothing to collapse it: no tab, no collapse button", () => {
+    mount()
+    expect(
+      container.querySelector('table[aria-label="Broker summary"]')
+    ).not.toBeNull()
+    expect(container.querySelectorAll("button")).toHaveLength(0)
+  })
+
   test("keeps its default width until the member resizes it", () => {
     mount()
     expect(width()).toBeUndefined()
