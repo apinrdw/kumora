@@ -24,10 +24,10 @@ import {
   type MapNode,
   ORIGIN_LABEL,
   type Refocus,
+  periodLabel,
 } from "@/lib/investor-harbor-graph"
 
 import { leftTip, MoveFigures } from "./holder-moves"
-import { periodLabel } from "./ladder"
 import { ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
 import { TAP } from "./phone"

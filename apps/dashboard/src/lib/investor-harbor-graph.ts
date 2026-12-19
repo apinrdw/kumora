@@ -18,6 +18,7 @@ import {
   type OwnerRow,
 } from "./investor-harbor-owners"
 import type { ReportedStock } from "./investor-harbor-reported"
+import { dayDateLabel, monthLabel } from "./stock-page-display"
 
 export type Band = InvestorHarborLink["band"]
 
@@ -185,6 +186,10 @@ export const BAND_TITLE: Record<Band, string> = {
   "5%": "5% and above",
   "1%": "1% to 5%",
 }
+
+// The period a band's report is of: a trading day or an above-1% month.
+export const periodLabel = (band: Band, date: WibDate) =>
+  band === "5%" ? dayDateLabel(date) : monthLabel(date)
 
 export const ORIGIN_LABEL: Record<NonNullable<Origin>, string> = {
   local: "Local",

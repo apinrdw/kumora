@@ -4,6 +4,8 @@
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
+import { periodLabel } from "@/lib/investor-harbor-graph"
+
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { Delta } from "@/components/k/delta"
 import {
@@ -16,7 +18,6 @@ import { directionTone, rupiah } from "@/lib/format"
 import type { HolderMove, MapHolder } from "@/lib/investor-harbor"
 import type { InvestorHarborLink } from "@/server/holdings/investor-harbor-schema"
 
-import { periodLabel } from "./ladder"
 import { TAP } from "./phone"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"

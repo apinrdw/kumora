@@ -34,7 +34,11 @@ import {
 import { count, lotsOfShares } from "@/lib/format"
 import type { CustodianBook, FocusView } from "@/lib/investor-harbor"
 import { nodeDetailsOf } from "@/lib/investor-harbor-details"
-import type { MapCustodian, Refocus } from "@/lib/investor-harbor-graph"
+import {
+  type MapCustodian,
+  type Refocus,
+  periodLabel,
+} from "@/lib/investor-harbor-graph"
 import { nodeId } from "@/lib/investor-harbor-ids"
 import { dayDateLabel } from "@/lib/stock-page-display"
 import { isOneWord } from "@/domain/holdings"
@@ -45,7 +49,6 @@ import { ControlBar } from "./control-bar"
 import { HoldingsSummary } from "./holdings-summary"
 import { HolderMoves } from "./holder-moves"
 import { HolderRows } from "./holder-rows"
-import { periodLabel } from "./ladder"
 import { NodeDetailsView } from "./node-details"
 import { Owners } from "./owners"
 import { TAP } from "./phone"
