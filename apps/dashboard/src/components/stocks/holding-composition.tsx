@@ -2,8 +2,8 @@
 // apinrdw/kumora#363, stories 29–42; prototype variant D): KSEI's holdings
 // of the stock per month in the Holdings tab's origin, as stacked columns or
 // a table, with a legend that hides series. The column of KSEI's month at or
-// before the Holdings month is marked, and picking a column makes its month
-// the Holdings month.
+// before the Holdings month is marked, and picking a column of a Holdings
+// month makes its month the Holdings month.
 import {
   bandX,
   barY,
@@ -409,7 +409,7 @@ function Bars({
   shown,
   origin,
   selected,
-  pick: { onMonth },
+  pick,
 }: {
   chart: HoldingChart
   shown: Shown
@@ -671,8 +671,11 @@ function Bars({
             scenePoints.current = context.scene.points
           }}
           onSelect={(point) => {
-            const picked = stops.find(({ month }) => month === point?.xValue)
-            if (picked !== undefined) onMonth(picked.month)
+            // Only a Holdings month's column sets it: another, such as a
+            // gap no report holds the stock in, would set a month other
+            // than its own. Its tooltip still shows.
+            const picked = pick.months.find((month) => month === point?.xValue)
+            if (picked !== undefined) pick.onMonth(picked)
           }}
           onFocusGroupChange={(group) => {
             setShowing(group.length > 0)
