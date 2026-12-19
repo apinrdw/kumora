@@ -79,8 +79,6 @@ const viewOf = (
     investorHarborView({
       day: DAY,
       month: MONTH,
-      refused: undefined,
-      days: [DAY],
       hops: [],
       custodians: [],
       issuers: [],
@@ -255,7 +253,6 @@ const mount = (view: View, showOwners = true) => {
       map={view}
       list={{ _tag: "Loading" }}
       onRefocus={refocused}
-      onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
       showOwners={showOwners}
@@ -559,7 +556,6 @@ describe("The side panel's ultimate beneficial owners", () => {
         ...stockRead,
         day: undefined,
         month: undefined,
-        refused: DAY,
         links: [],
         hops: [],
         custodians: [],

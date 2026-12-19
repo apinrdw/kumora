@@ -7,14 +7,11 @@
 // holder focus's its stocks, and a custodian focus's book its holders and
 // stocks.
 import type { WibDate } from "@workspace/relay"
-import { cn } from "@workspace/ui/lib/utils"
+
 import { Effect } from "effect"
 import { type ReactNode, useMemo, useState } from "react"
 
-import { KEmptyState } from "@/components/k/empty-state"
 import { isTyped, useDocumentKeyDown } from "@/components/search-key"
-import { kCard } from "@/components/k/styles"
-import { DayPicker } from "@/components/stocks/day-picker"
 import type { FocusView, InvestorHarborView } from "@/lib/investor-harbor"
 import { type Filter, onDemandOf } from "@/lib/investor-harbor-filters"
 import {
@@ -40,7 +37,6 @@ export type InvestorHarborPageProps = {
   map: InvestorHarborView
   list: FocusListState
   onRefocus: (refocus: Refocus) => void
-  onDay: (day: WibDate) => void
   // The URL's filters, the Off list shown unless `offList=hide` and the
   // ultimate beneficial owners unless `owners=hide`: the legend's entries and
   // the side panel's toggles are them.
@@ -63,7 +59,7 @@ const listedLine = Effect.fnUntraced(function* ({
 const NONE: ReadonlySet<Filter> = new Set()
 const CHOSEN: ReadonlyMap<Filter, boolean> = new Map()
 
-// The focus whatever the day: what a refocus changes. It is read in a
+// The focus: what a refocus changes. It is read in a
 // selector (`Panel`), so it is encoded.
 const focusKey = (focus: FocusView) =>
   Effect.sync(() =>
@@ -204,10 +200,9 @@ function Page({
   map,
   list,
   onRefocus: refocus,
-  onDay,
   ...filters
 }: InvestorHarborPageProps) {
-  const focus = map.refused === undefined ? map.focus : undefined
+  const focus = map.focus
   const panel = focus && Effect.runSync(focusKey(focus))
   const { selected, onSelect, onRefocus } = useSelected(focus, panel, refocus)
   const { hidden, onHide } = useFilters(map.focus?.graph, filters)
@@ -226,12 +221,12 @@ function Page({
       className={drawn ? DRAWN : UNDRAWN}
     >
       {drawn ? (
-        <FocusBar map={map} focus={focus} list={list} onDay={onDay}>
+        <FocusBar map={map} focus={focus} list={list}>
           {picker}
         </FocusBar>
       ) : (
         <>
-          <PageHeader map={map} list={list} onDay={onDay} />
+          <PageHeader map={map} list={list} />
           <search className="w-full sm:w-80">{picker}</search>
         </>
       )}
@@ -249,39 +244,31 @@ function Page({
           />
         </div>
       )}
-      {map.refused !== undefined ? (
-        <Refused day={map.refused} />
-      ) : (
-        focus !== undefined &&
-        panel !== undefined && (
-          // Another focus's starts at the top: a panel of its own, by an id of
-          // its own, as the router carries an id's scroll on to a new entry.
-          <Panel
-            key={panel}
-            id={panel}
-            focus={focus}
-            day={map.day}
-            month={map.month}
-            beside={drawn}
-            selected={selected}
-            onSelect={onSelect}
-            onRefocus={onRefocus}
-            {...filters}
-          />
-        )
+      {focus !== undefined && panel !== undefined && (
+        // Another focus's starts at the top: a panel of its own, by an id of
+        // its own, as the router carries an id's scroll on to a new entry.
+        <Panel
+          key={panel}
+          id={panel}
+          focus={focus}
+          day={map.day}
+          month={map.month}
+          beside={drawn}
+          selected={selected}
+          onSelect={onSelect}
+          onRefocus={onRefocus}
+          {...filters}
+        />
       )}
     </div>
   )
 }
 
-// The page's title, what the search lists, the bands' dates and the day
-// picker, with no map.
+// The page's title, what the search lists and the bands' dates, with no map.
 function PageHeader({
   map,
   list,
-  onDay,
-}: Pick<InvestorHarborPageProps, "map" | "list" | "onDay">) {
-  const shown = map.day ?? map.refused
+}: Pick<InvestorHarborPageProps, "map" | "list">) {
   return (
     <header className="flex min-w-72 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <div className="flex flex-col gap-0.5">
@@ -289,21 +276,16 @@ function PageHeader({
           <h1 className="text-[22px] font-semibold tracking-tight">
             Investor Harbor
           </h1>
-          {map.refused === undefined && list._tag === "Ready" && (
+          {list._tag === "Ready" && (
             <p className="num text-[13px] text-muted-foreground">
               {Effect.runSync(listedLine(list.list))}
             </p>
           )}
         </div>
-        {map.refused === undefined && (
-          <p className="text-[13px] text-muted-foreground">
-            {Effect.runSync(datesLine(map.day, map.month))}
-          </p>
-        )}
+        <p className="text-[13px] text-muted-foreground">
+          {Effect.runSync(datesLine(map.day, map.month))}
+        </p>
       </div>
-      {shown !== undefined && (
-        <DayPicker days={map.days} day={shown} onDay={onDay} />
-      )}
     </header>
   )
 }
@@ -315,9 +297,8 @@ function FocusBar({
   map,
   focus,
   list,
-  onDay,
   children,
-}: Pick<InvestorHarborPageProps, "map" | "list" | "onDay"> & {
+}: Pick<InvestorHarborPageProps, "map" | "list"> & {
   focus: FocusView
   // The search.
   children: ReactNode
@@ -340,9 +321,6 @@ function FocusBar({
           )}
         </div>
       </div>
-      {map.day !== undefined && (
-        <DayPicker days={map.days} day={map.day} onDay={onDay} />
-      )}
       <search className="w-full sm:w-80">{children}</search>
     </header>
   )
@@ -359,17 +337,3 @@ const DRAWN =
 // And with no map drawn: a column.
 const UNDRAWN =
   "mx-auto flex w-full max-w-[1080px] flex-wrap items-center gap-x-2 gap-y-4 py-2 min-[150rem]:max-w-none"
-
-// A day asked for in the URL that has no above-5% report.
-function Refused({ day }: { day: WibDate }) {
-  return (
-    <section className={cn(kCard, "w-full")}>
-      <KEmptyState
-        bare
-        kind="no-data"
-        title={`No above-5% report on ${Effect.runSync(dayDateLabel(day))}`}
-        description="IDX publishes the above-5% report on trading days only, and the map is drawn as of one. Pick a day from the list."
-      />
-    </section>
-  )
-}

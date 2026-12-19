@@ -131,7 +131,7 @@ export type FocusView = (
   // else its key or id.
   readonly title: string
   // The 5% band, then the 1% band; the 5% band only for a day before any
-  // above-1% month, none for a refused day or a custodian focus.
+  // above-1% month, none for a custodian focus.
   readonly bands: ReadonlyArray<BandSection>
   // The hop beyond, so the side panel lists every node the graph draws: a
   // stock focus's holders' other stocks, by the bands' order of their
@@ -150,7 +150,7 @@ export type FocusView = (
   // Whether some were left out: the read takes only so many rows.
   readonly reportedCut: boolean
   // What a stock focus's ultimate beneficial owners are missing, and why;
-  // none for another focus or a refused day.
+  // none for another focus or with no day parsed.
   readonly ownerNotes: ReadonlyArray<string>
   readonly graph: MapGraph
   // In the legend's order, only those with nodes to hide.
@@ -172,8 +172,6 @@ export type FocusView = (
 export interface InvestorHarborView {
   readonly day: WibDate | undefined
   readonly month: WibDate | undefined
-  readonly refused: WibDate | undefined
-  readonly days: ReadonlyArray<WibDate>
   readonly focus: FocusView | undefined
 }
 
@@ -453,15 +451,8 @@ const graphFocusOf = (named: Effect.Success<ReturnType<typeof focusOf>>) =>
 export const investorHarborView = Effect.fnUntraced(function* (
   read: InvestorHarborRead
 ): Effect.fn.Return<InvestorHarborView> {
-  const { day, month, refused, days, focus, links, offList } = read
-  if (focus === undefined)
-    return {
-      day,
-      month,
-      refused,
-      days,
-      focus: undefined,
-    }
+  const { day, month, focus, links, offList } = read
+  if (focus === undefined) return { day, month, focus: undefined }
   const issuers = new Map(
     read.issuers.map(({ code, issuerName }) => [code, issuerName])
   )
@@ -509,8 +500,6 @@ export const investorHarborView = Effect.fnUntraced(function* (
   return {
     day,
     month,
-    refused,
-    days,
     focus: {
       ...named,
       bands,

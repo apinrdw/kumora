@@ -67,7 +67,7 @@ const THURSDAYS: FocusList = {
   owners: [],
 }
 
-test("loads the newer day's list when the map with no day asked moves onto it", async () => {
+test("loads the newer day's list when the map moves onto it", async () => {
   // The newest day is Thursday's until Friday's is parsed (codex review of
   // apinrdw/kumora#741, round 10).
   let newest = THURSDAYS
@@ -78,7 +78,7 @@ test("loads the newer day's list when the map with no day asked moves onto it", 
   )
   const seen: Array<FocusListState> = []
   const Probe = ({ day }: { day: WibDate }) => {
-    seen.push(useMapFocusList("/investor-harbor", { day }, undefined))
+    seen.push(useMapFocusList("/investor-harbor", { day }))
     return null
   }
   const root = createRoot(document.createElement("div"))
@@ -91,20 +91,5 @@ test("loads the newer day's list when the map with no day asked moves onto it", 
   act(() => root.render(<Probe day={FRIDAY} />))
   await settle()
   expect(seen.at(-1)).toEqual({ _tag: "Ready", list: FRIDAYS })
-  act(() => root.unmount())
-})
-
-test("loads the day asked for when the map refused it", async () => {
-  mocks.list.mockImplementation(() => Promise.resolve(FRIDAYS))
-  const Probe = () => {
-    useMapFocusList("/investor-harbor", { day: undefined }, THURSDAY)
-    return null
-  }
-  const root = createRoot(document.createElement("div"))
-  act(() => root.render(<Probe />))
-  await act(() => new Promise((settled) => setTimeout(settled, 50)))
-  expect(mocks.list.mock.calls.map(([{ data }]) => data.day)).toEqual([
-    THURSDAY,
-  ])
   act(() => root.unmount())
 })

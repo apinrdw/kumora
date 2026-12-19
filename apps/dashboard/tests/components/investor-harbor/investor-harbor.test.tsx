@@ -17,8 +17,6 @@ import { renderAt } from "../../support/render-at"
 const unfocused: InvestorHarborView = {
   day: WibDate.make("2026-06-25"),
   month: WibDate.make("2026-04-30"),
-  refused: undefined,
-  days: [WibDate.make("2026-06-25"), WibDate.make("2026-11-20")],
   focus: undefined,
 }
 
@@ -40,7 +38,6 @@ const at = (map: InvestorHarborView, list: FocusListState) =>
       map={map}
       list={list}
       onRefocus={() => undefined}
-      onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
       showOwners
@@ -53,10 +50,8 @@ describe("InvestorHarborPage's header", () => {
     expect(await at(unfocused, listed)).toContain("1,234 holders · 1 stock")
   })
 
-  test("counts nothing until the list loads, or on a refused day", async () => {
+  test("counts nothing until the list loads", async () => {
     expect(await at(unfocused, { _tag: "Loading" })).not.toMatch(/\d holders ·/)
-    const refused = { ...unfocused, refused: WibDate.make("2026-06-27") }
-    expect(await at(refused, listed)).not.toMatch(/\d holders ·/)
   })
 })
 
@@ -64,8 +59,6 @@ const throughCustodian = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: {
       kind: "stock",
       code: StockCode.make("TRUE"),
@@ -116,7 +109,6 @@ test("InvestorHarborPage lists custodians without a link", async () => {
       map={throughCustodian}
       list={{ _tag: "Loading" }}
       onRefocus={() => undefined}
-      onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
       showOwners
@@ -148,8 +140,6 @@ const leftEverything = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
     links: [],
     hops: [],
@@ -181,7 +171,6 @@ const leftPage = (showOffList: boolean) => () => (
     map={leftEverything}
     list={{ _tag: "Loading" }}
     onRefocus={() => undefined}
-    onDay={() => undefined}
     showOffList={showOffList}
     onShowOffList={() => undefined}
     showOwners
@@ -238,8 +227,6 @@ const cutEmpty = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
     links: [],
     hops: [],
@@ -262,7 +249,6 @@ const cutEmptyPage = (showOffList: boolean) => () => (
     map={cutEmpty}
     list={{ _tag: "Loading" }}
     onRefocus={() => undefined}
-    onDay={() => undefined}
     showOffList={showOffList}
     onShowOffList={() => undefined}
     showOwners

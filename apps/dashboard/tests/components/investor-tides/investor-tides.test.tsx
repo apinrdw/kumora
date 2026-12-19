@@ -530,7 +530,7 @@ describe("Investor Tides", () => {
     expect(rows()).toHaveLength(250)
   })
 
-  test("links each stock to its Daily holders and Investor Harbor on the day", async () => {
+  test("links each stock to its Daily holders on the day and to Investor Harbor", async () => {
     await render(MOVES)
     expect(
       [...container.querySelectorAll("tbody[data-stock] a")].map((link) =>
@@ -538,9 +538,9 @@ describe("Investor Tides", () => {
       )
     ).toEqual([
       "/stocks/ENRG?tab=holdings&holdersDay=2026-11-20#daily-holders",
-      "/investor-harbor?stock=ENRG&day=2026-11-20",
+      "/investor-harbor?stock=ENRG",
       "/stocks/NSSS?tab=holdings&holdersDay=2026-11-20#daily-holders",
-      "/investor-harbor?stock=NSSS&day=2026-11-20",
+      "/investor-harbor?stock=NSSS",
     ])
   })
 

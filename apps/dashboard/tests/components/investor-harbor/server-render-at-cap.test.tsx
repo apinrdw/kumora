@@ -31,8 +31,6 @@ describe("Investor Harbor's server render at the read's cap", () => {
         investorHarborView({
           day: DAY,
           month: MONTH,
-          refused: undefined,
-          days: [DAY],
           focus: {
             kind: "stock",
             code: StockCode.make("TRUE"),

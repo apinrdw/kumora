@@ -38,8 +38,6 @@ const read = (
 ): InvestorHarborRead => ({
   day: WibDate.make("2026-11-20"),
   month: WibDate.make("2026-10-30"),
-  refused: undefined,
-  days: [WibDate.make("2026-11-20")],
   focus: { kind: "stock", code: StockCode.make("TRUE"), issuerName: "TRUE" },
   links,
   hops: [],

@@ -8,7 +8,6 @@ import { investorHarborView } from "@/lib/investor-harbor"
 import {
   defaultFocus,
   type FocusMatch,
-  investorHarborMoveSearch,
   parseInvestorHarborSearch,
   pickOf,
   findFoci,
@@ -19,21 +18,23 @@ import {
 import type { Filter } from "@/lib/investor-harbor-filters"
 
 describe("parseInvestorHarborSearch", () => {
-  it.effect("keeps a stock focus, in any case, and an as-of day", () =>
+  it.effect("keeps a stock focus, in any case, and drops a day", () =>
     Effect.gen(function* () {
       const search = yield* parseInvestorHarborSearch({
         stock: "true",
         day: "2026-06-25",
       })
-      expect(search).toEqual({
+      expect(search).toStrictEqual({
         stock: "TRUE",
         holder: undefined,
+        of: undefined,
         custodian: undefined,
-        day: "2026-06-25",
+        day: undefined,
+        offList: undefined,
+        owners: undefined,
       })
-      expect(yield* queryOf(search)).toEqual({
+      expect(yield* queryOf(search)).toStrictEqual({
         focus: { kind: "stock", code: "TRUE" },
-        day: "2026-06-25",
       })
     })
   )
@@ -66,7 +67,7 @@ describe("parseInvestorHarborSearch", () => {
         (yield* parseInvestorHarborSearch({ stock: "TRUE", offList: "show" }))
           .offList
       ).toBeUndefined()
-      // A refocus keeps it, as it keeps the day.
+      // A refocus keeps it.
       expect(
         (yield* refocused(
           { stock: StockCode.make("TRUE"), offList: "hide" },
@@ -100,13 +101,11 @@ describe("parseInvestorHarborSearch", () => {
       const search = yield* parseInvestorHarborSearch({
         stock: "TRUE",
         holder: "DJONI",
-        day: "2026-06-25",
       })
       expect(search).toEqual({
         stock: undefined,
         holder: undefined,
         custodian: undefined,
-        day: "2026-06-25",
       })
     })
   )
@@ -198,65 +197,60 @@ describe("parseInvestorHarborSearch", () => {
     })
   )
 
-  it.effect(
-    "sends a URL naming no focus on to BBCA, keeping its day and filters",
-    () =>
-      Effect.gen(function* () {
-        const day = WibDate.make("2026-11-19")
+  it.effect("sends a URL naming no focus on to BBCA, keeping its filters", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* defaultFocus(
+          yield* parseInvestorHarborSearch({ offList: "hide" })
+        )
+      ).toMatchObject({ stock: "BBCA", offList: "hide" })
+      // Two foci name none, so it opens BBCA too.
+      expect(
+        yield* defaultFocus(
+          yield* parseInvestorHarborSearch({ stock: "TRUE", holder: "X Y" })
+        )
+      ).toMatchObject({ stock: "BBCA" })
+      for (const focus of [
+        { stock: "TRUE" },
+        { holder: "SAMUEL INTERNATIONAL" },
+        { custodian: "YP" },
+      ])
         expect(
-          yield* defaultFocus(
-            yield* parseInvestorHarborSearch({ day, offList: "hide" })
-          )
-        ).toMatchObject({ stock: "BBCA", day, offList: "hide" })
-        // Two foci name none, so it opens BBCA too.
-        expect(
-          yield* defaultFocus(
-            yield* parseInvestorHarborSearch({ stock: "TRUE", holder: "X Y" })
-          )
-        ).toMatchObject({ stock: "BBCA" })
-        for (const focus of [
-          { stock: "TRUE" },
-          { holder: "SAMUEL INTERNATIONAL" },
-          { custodian: "YP" },
-        ])
-          expect(
-            yield* defaultFocus(yield* parseInvestorHarborSearch(focus))
-          ).toBeUndefined()
-      })
+          yield* defaultFocus(yield* parseInvestorHarborSearch(focus))
+        ).toBeUndefined()
+    })
   )
 })
 
 describe("refocused", () => {
-  it.effect("clears a one-word owner's stock, and keeps the day", () =>
+  it.effect("clears a one-word owner's stock", () =>
     Effect.gen(function* () {
       const from = {
         holder: HolderKey.make("RUDY"),
         of: StockCode.make("AADI"),
-        day: WibDate.make("2026-06-25"),
       }
       expect(
         yield* queryOf(
           yield* refocused(from, { holder: HolderKey.make("DJONI") })
         )
-      ).toEqual({ focus: { kind: "holder", key: "DJONI" }, day: from.day })
+      ).toEqual({ focus: { kind: "holder", key: "DJONI" } })
       expect(
         yield* refocused(
-          { stock: StockCode.make("AADI"), day: from.day },
+          { stock: StockCode.make("AADI") },
           { holder: from.holder, of: from.of }
         )
       ).toEqual(from)
     })
   )
 
-  it.effect("clears the stock when focusing a holder, keeping the day", () =>
+  it.effect("clears the stock when focusing a holder", () =>
     Effect.gen(function* () {
       const next = yield* refocused(
-        { stock: StockCode.make("TRUE"), day: WibDate.make("2026-06-25") },
+        { stock: StockCode.make("TRUE") },
         { holder: HolderKey.make("DJONI") }
       )
       expect(yield* queryOf(next)).toEqual({
         focus: { kind: "holder", key: "DJONI" },
-        day: "2026-06-25",
       })
     })
   )
@@ -266,17 +260,11 @@ describe("refocused", () => {
       expect(
         yield* queryOf(
           yield* refocused(
-            {
-              custodian: CustodianId.make("YP"),
-              day: WibDate.make("2026-06-25"),
-            },
+            { custodian: CustodianId.make("YP") },
             { holder: HolderKey.make("DJONI") }
           )
         )
-      ).toEqual({
-        focus: { kind: "holder", key: "DJONI" },
-        day: "2026-06-25",
-      })
+      ).toEqual({ focus: { kind: "holder", key: "DJONI" } })
     })
   )
 
@@ -290,37 +278,6 @@ describe("refocused", () => {
         focus: { kind: "stock", code: "TRUE" },
         day: undefined,
       })
-    })
-  )
-})
-
-describe("investorHarborMoveSearch", () => {
-  const TRUE = StockCode.make("TRUE")
-
-  it.effect("focuses a Daily row's stock as of the row's day", () =>
-    Effect.gen(function* () {
-      expect(
-        yield* investorHarborMoveSearch(
-          "daily",
-          TRUE,
-          WibDate.make("2026-11-20")
-        )
-      ).toEqual({
-        stock: "TRUE",
-        day: "2026-11-20",
-      })
-    })
-  )
-
-  it.effect("opens a Monthly row's stock on the newest day", () =>
-    Effect.gen(function* () {
-      expect(
-        yield* investorHarborMoveSearch(
-          "monthly",
-          TRUE,
-          WibDate.make("2026-10-30")
-        )
-      ).toEqual({ stock: "TRUE" })
     })
   )
 })
@@ -348,13 +305,13 @@ describe("resolvedHolder", () => {
       const of = StockCode.make("TRUE")
       const focus = { kind: "holder" as const, key: HolderKey.make("RUDY") }
       const resolved = yield* resolvedHolder(
-        { focus: { ...focus, of }, day: undefined },
+        { focus: { ...focus, of } },
         { focus: { ...focus, name: "RUDY" } }
       )
       expect(resolved).toStrictEqual({ holder: focus.key, of: undefined })
       expect(
         yield* resolvedHolder(
-          { focus: { ...focus, of }, day: undefined },
+          { focus: { ...focus, of } },
           { focus: { ...focus, name: "Rudy", of } }
         )
       ).toBeUndefined()
@@ -369,10 +326,7 @@ describe("resolvedHolder", () => {
         })
       ).toBeUndefined()
       expect(
-        yield* resolvedHolder(
-          { focus: undefined, day: undefined },
-          { focus: undefined }
-        )
+        yield* resolvedHolder({ focus: undefined }, { focus: undefined })
       ).toBeUndefined()
     })
   )
@@ -476,8 +430,6 @@ describe("pickOf", () => {
     investorHarborView({
       day: WibDate.make("2026-11-20"),
       month: WibDate.make("2026-10-30"),
-      refused: undefined,
-      days: [],
       focus: { kind: "stock", code: StockCode.make("TRUE"), issuerName: "T" },
       links: [
         {
@@ -574,8 +526,6 @@ describe("pickOf", () => {
         holders: ReadonlyArray<string>
       ): Parameters<typeof investorHarborView>[0] => ({
         day: WibDate.make("2026-11-20"),
-        refused: undefined,
-        days: [],
         month: undefined,
         focus: { kind: "stock", code, issuerName: undefined },
         links: holders.map((name) => ({

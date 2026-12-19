@@ -39,10 +39,7 @@ test.each([
   ["/holder-moves", "/investor-tides"],
   ["/holder-moves?day=2026-11-20", "/investor-tides?day=2026-11-20"],
   ["/holder-map", "/investor-harbor"],
-  [
-    "/holder-map?stock=BBCA&day=2026-11-20",
-    "/investor-harbor?stock=BBCA&day=2026-11-20",
-  ],
+  ["/holder-map?stock=BBCA&day=2026-11-20", "/investor-harbor?stock=BBCA"],
 ])("%s opens %s", async (from, to) => {
   expect(await landsOn(from)).toBe(to)
 })

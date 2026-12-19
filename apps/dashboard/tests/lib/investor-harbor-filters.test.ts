@@ -61,8 +61,6 @@ const through = (
 const read = (of: Partial<InvestorHarborRead>): InvestorHarborRead => ({
   day: DAY,
   month: WibDate.make("2026-10-30"),
-  refused: undefined,
-  days: [DAY],
   focus: { kind: "stock", code: StockCode.make("TRUE"), issuerName: "TRUE" },
   links: [],
   hops: [],

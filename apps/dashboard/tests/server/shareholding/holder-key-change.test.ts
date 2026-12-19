@@ -121,10 +121,12 @@ const movesOf = Effect.fnUntraced(function* (
 
 // Permadi Rachmat on Investor Harbor, focused by `key`.
 const mapOf = Effect.fnUntraced(function* ({ holdings }: World, key: string) {
-  const { links, offList } = yield* investorHarborRead({
-    focus: { kind: "holder", key: HolderKey.make(key) },
-    day: WibDate.make("2026-11-20"),
-  }).pipe(
+  const { links, offList } = yield* investorHarborRead(
+    {
+      focus: { kind: "holder", key: HolderKey.make(key) },
+    },
+    WibDate.make("2026-11-20")
+  ).pipe(
     Effect.provide(Layer.merge(holdings.layer, memoryBrokerTotalsDb().layer))
   )
   return {

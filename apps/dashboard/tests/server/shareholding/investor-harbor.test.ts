@@ -55,13 +55,15 @@ const mapOf = Effect.fnUntraced(function* (
   day?: string
 ) {
   return yield* investorHarborView(
-    yield* investorHarborRead({
-      focus:
-        code === undefined
-          ? undefined
-          : { kind: "stock", code: StockCode.make(code) },
-      day: day === undefined ? undefined : WibDate.make(day),
-    }).pipe(Effect.provide(layerOf(w)))
+    yield* investorHarborRead(
+      {
+        focus:
+          code === undefined
+            ? undefined
+            : { kind: "stock", code: StockCode.make(code) },
+      },
+      day === undefined ? undefined : WibDate.make(day)
+    ).pipe(Effect.provide(layerOf(w)))
   )
 })
 
@@ -482,16 +484,17 @@ const holderReadOf = Effect.fnUntraced(function* (
   name: string,
   day?: string
 ) {
-  return yield* investorHarborRead({
-    focus: { kind: "holder", key: HolderKey.make(yield* holderKey(name)) },
-    day: day === undefined ? undefined : WibDate.make(day),
-  }).pipe(Effect.provide(layerOf(w)))
+  return yield* investorHarborRead(
+    {
+      focus: { kind: "holder", key: HolderKey.make(yield* holderKey(name)) },
+    },
+    day === undefined ? undefined : WibDate.make(day)
+  ).pipe(Effect.provide(layerOf(w)))
 })
 
 const stockReadOf = (w: World, code: string) =>
   investorHarborRead({
     focus: { kind: "stock", code: StockCode.make(code) },
-    day: undefined,
   }).pipe(Effect.provide(layerOf(w)))
 
 // Links as a reader sees them: stock, band, name, %.
@@ -673,10 +676,12 @@ describe("Investor Harbor, holder focus", () => {
 
 // The read of a custodian focus, by its id.
 const custodianReadOf = (w: World, id: string, day?: string) =>
-  investorHarborRead({
-    focus: { kind: "custodian", id: CustodianId.make(id) },
-    day: day === undefined ? undefined : WibDate.make(day),
-  }).pipe(Effect.provide(layerOf(w)))
+  investorHarborRead(
+    {
+      focus: { kind: "custodian", id: CustodianId.make(id) },
+    },
+    day === undefined ? undefined : WibDate.make(day)
+  ).pipe(Effect.provide(layerOf(w)))
 
 // Custodian links as a reader sees them: stock, holder key, custodian id
 // and name, shares through it.
@@ -1559,39 +1564,22 @@ describe("Investor Harbor, no focus", () => {
   )
 })
 
-describe("Investor Harbor, as-of day", () => {
-  it.effect("lists every above-5% day to pick from, oldest first", () =>
+describe("Investor Harbor, as of a day", () => {
+  it.effect("draws the latest above-5% day when none is pinned", () =>
     Effect.gen(function* () {
-      const map = yield* mapOf(yield* parsed, "TRUE", "2026-06-25")
-      assert.deepStrictEqual<ReadonlyArray<string>>(map.days, [
-        "2026-06-11",
-        "2026-06-12",
-        "2026-06-24",
-        "2026-06-25",
-        "2026-11-19",
-        "2026-11-20",
-      ])
-      assert.isUndefined(map.refused)
+      const map = yield* mapOf(yield* parsed, "TRUE")
+      assert.strictEqual(map.day, "2026-11-20")
     })
   )
 
-  it.effect("refuses a day without an above-5% report, keeping the focus", () =>
+  it.effect("draws nothing as of a pinned day without an above-5% report", () =>
     Effect.gen(function* () {
       // A Saturday: IDX publishes no above-5% report.
       const map = yield* mapOf(yield* parsed, "TRUE", "2026-06-13")
-      assert.strictEqual(map.refused, "2026-06-13")
       assert.isUndefined(map.day)
       assert.isUndefined(map.month)
       assert.strictEqual(map.focus?.title, "TRUE")
       assert.deepStrictEqual(map.focus?.bands, [])
-      assert.lengthOf(map.days, 6)
-    })
-  )
-
-  it.effect("refuses a day without a report with no focus too", () =>
-    Effect.gen(function* () {
-      const map = yield* mapOf(yield* parsed, undefined, "2026-06-13")
-      assert.strictEqual(map.refused, "2026-06-13")
     })
   )
 

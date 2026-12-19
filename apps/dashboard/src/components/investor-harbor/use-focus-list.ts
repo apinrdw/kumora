@@ -1,4 +1,4 @@
-// The Investor Harbor search's stocks and holders as of the map's day, loaded once the page opens and again for each day picked.
+// The Investor Harbor search's stocks and holders as of the map's day, loaded once the page opens and again when the map is read as of a newer day.
 import { isRedirect } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { Effect, Fiber } from "effect"
@@ -58,14 +58,11 @@ export function useFocusList(
   )
 }
 
-// The search list of the map `read`, `asked` the day its URL asks for: as
-// of the day the map was read as of, so a map with no day asked that moves
-// onto a newer parsed day lists that day's, or the day asked for where the
-// read refused it.
+// The search list of the map `read`: as of the day it was read as of, so a
+// map that moves onto a newer parsed day lists that day's.
 export function useMapFocusList(
   href: string,
-  read: Pick<InvestorHarborRead, "day">,
-  asked: WibDate | undefined
+  read: Pick<InvestorHarborRead, "day">
 ): FocusListState {
-  return useFocusList(href, read.day ?? asked)
+  return useFocusList(href, read.day)
 }

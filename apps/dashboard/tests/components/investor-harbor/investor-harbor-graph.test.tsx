@@ -38,8 +38,6 @@ const focus = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
     links: [
       {
@@ -952,8 +950,6 @@ describe("InvestorHarborGraph's custodians", () => {
     investorHarborView({
       day: WibDate.make("2026-11-20"),
       month: WibDate.make("2026-10-30"),
-      refused: undefined,
-      days: [WibDate.make("2026-11-20")],
       focus: {
         kind: "stock",
         code: StockCode.make("TRUE"),
@@ -1423,8 +1419,6 @@ const bsde = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: {
       kind: "stock",
       code: StockCode.make("BSDE"),
@@ -2037,8 +2031,6 @@ describe("InvestorHarborGraph's dragged nodes", () => {
     investorHarborView({
       day: WibDate.make("2026-11-20"),
       month: WibDate.make("2026-10-30"),
-      refused: undefined,
-      days: [WibDate.make("2026-11-20")],
       focus: {
         kind: "stock",
         code: StockCode.make("BSDE"),
@@ -3037,8 +3029,6 @@ describe("InvestorHarborGraph on demand", () => {
     investorHarborView({
       day: WibDate.make("2026-11-20"),
       month: WibDate.make("2026-10-30"),
-      refused: undefined,
-      days: [WibDate.make("2026-11-20")],
       focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
       links: [bsdeHolder("DJONI")],
       hops: [bsdeHolder("ANI")],

@@ -127,7 +127,7 @@ describe("Investor Harbor, an ultimate beneficial owner's focus", () => {
         ["BSDE", yield* naming("Budi Contoh")]
       )
       const on = (asOf: string) =>
-        Effect.map(focusOf(w, { holder: BUDI, day: day(asOf) }), reported)
+        Effect.map(focusOf(w, { holder: BUDI }, day(asOf)), reported)
       assert.deepStrictEqual(yield* on("2026-06-25"), [])
       assert.deepStrictEqual(yield* on("2026-11-19"), [
         ["BSDE", BUDI],
@@ -203,10 +203,7 @@ describe("Investor Harbor, a stock focus's owners' other stocks", () => {
         ["TRUE", yield* naming("Budi Contoh")]
       )
       const on = (asOf: string) =>
-        Effect.map(
-          focusOf(w, { stock: code("TRUE"), day: day(asOf) }),
-          reported
-        )
+        Effect.map(focusOf(w, { stock: code("TRUE") }, day(asOf)), reported)
       assert.deepStrictEqual(yield* on("2026-11-19"), [["BSDE", BUDI]])
       assert.deepStrictEqual(yield* on("2026-11-20"), [])
     })
@@ -335,7 +332,6 @@ describe("Investor Harbor, one one-word owner in two stocks", () => {
       assert.isFalse(yield* isOneWord(BUDI))
       const read = yield* investorHarborRead({
         focus: { kind: "holder", key: BUDI, of: code("TRUE") },
-        day: undefined,
       }).pipe(
         Effect.provide(
           Layer.merge(

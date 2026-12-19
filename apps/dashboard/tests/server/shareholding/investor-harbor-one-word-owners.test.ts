@@ -225,7 +225,7 @@ describe("Investor Harbor, a stock's one-word owner", () => {
         assert.include(matches, "owner RUDY of BSDE")
 
         // Its stock's map and panel.
-        const stock = yield* focusOf(w, { stock: TRUE, day: at })
+        const stock = yield* focusOf(w, { stock: TRUE }, at)
         assert.deepStrictEqual(
           stock.owners?.owners.map(({ key: holderKey, of }) => ({
             holder: holderKey,
@@ -258,11 +258,11 @@ describe("Investor Harbor, a stock's one-word owner", () => {
         }
 
         // Its own map, by its stock.
-        const focus = yield* focusOf(w, { holder: RUDY, of: TRUE, day: at })
+        const focus = yield* focusOf(w, { holder: RUDY, of: TRUE }, at)
         assert.deepInclude(focus, { key: holder, of: person.of })
         assert.deepStrictEqual(reported(focus), [["TRUE", holder]])
         assert.isFalse(focus.offListCut)
-        const read = yield* readOf(w, { holder: RUDY, of: TRUE, day: at })
+        const read = yield* readOf(w, { holder: RUDY, of: TRUE }, at)
         if (within) {
           assert.deepStrictEqual(read.links, [])
           assert.deepStrictEqual(read.offList, [])
@@ -282,7 +282,7 @@ describe("Investor Harbor, a stock's one-word owner", () => {
 
         // And the holder's of the key, reported by no stock it isn't a holder
         // of.
-        const across = yield* focusOf(w, { holder, day: at })
+        const across = yield* focusOf(w, { holder }, at)
         assert.deepStrictEqual(
           reported(across),
           within ? [] : [["TRUE", holder]]
