@@ -43,7 +43,9 @@ interface R2Binding {
   readonly get: (key: string) => Promise<{
     readonly httpEtag: string
     readonly uploaded: Date
+    readonly size: number
     readonly httpMetadata?: { readonly contentType?: string }
+    readonly customMetadata?: Record<string, string>
     // The object's bytes as they stream out, at a length R2 knows.
     readonly body: ReadableStream
     readonly text: () => Promise<string>
@@ -145,7 +147,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
       // whether it wrote.
       // Decision: a stored disclosure version or attachment is never fetched again
       // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
-      const putIfAbsent = (
+      const putOnlyIfEmpty = (
         operation: string,
         key: string,
         body: Uint8Array | string | ReadableStream,
@@ -166,10 +168,6 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
           attempt("head", key, () => bucket.head(key)).pipe(
             Effect.map((object) => object !== null)
           ),
-        size: (key) =>
-          attempt("head", key, () => bucket.head(key)).pipe(
-            Effect.map((object) => object?.size)
-          ),
         get: (key) =>
           readObject(key, (object) =>
             object.text().then((body) => ({
@@ -189,7 +187,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
             })
           ).pipe(Effect.asVoid),
         putIfAbsent: (key, body, { contentType, customMetadata }) =>
-          putIfAbsent("put", key, body, {
+          putOnlyIfEmpty("put", key, body, {
             httpMetadata: { contentType },
             customMetadata: customMetadata ?? {},
           }),
@@ -218,6 +216,8 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
                     contentType:
                       object.httpMetadata?.contentType ??
                       "application/octet-stream",
+                    size: object.size,
+                    customMetadata: object.customMetadata ?? {},
                   }
             )
           ),
@@ -270,7 +270,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
                   key,
                   cause: new Error(`No staged object at ${staging}`),
                 })
-              return yield* putIfAbsent("copy", key, staged.body, metadata)
+              return yield* putOnlyIfEmpty("copy", key, staged.body, metadata)
             })
             // Whatever came of the upload, no part of it is left behind: its
             // object is deleted, and one R2 never answered it completed is
@@ -301,7 +301,7 @@ export const r2ArchiveBucket = (binding: (env: WorkerEnvShape) => R2Binding) =>
               const key = `${BLOBS_PREFIX}${sha256}`
               // A refusal leaves the blob that was there: the same bytes.
               if (upload === undefined)
-                yield* putIfAbsent("put", key, rest, metadata)
+                yield* putOnlyIfEmpty("put", key, rest, metadata)
               else {
                 if (rest.length > 0)
                   yield* uploadPart(rest, uploaded.length + 1)

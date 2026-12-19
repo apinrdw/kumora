@@ -41,7 +41,7 @@ export type RunLogRun =
 export const mergedRuns = Effect.fnUntraced(function* (
   disclosures: ReadonlyArray<DisclosureRunSummary>,
   registerReports: ReadonlyArray<RegisterReportSummary>,
-  migrations: ReadonlyArray<AttachmentMigrationSummary> = []
+  migrations: ReadonlyArray<AttachmentMigrationSummary>
 ) {
   return [
     ...disclosures.map((run): RunLogRun => ({ ...run, kind: "archive" })),

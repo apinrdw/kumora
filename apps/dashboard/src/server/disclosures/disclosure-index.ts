@@ -581,19 +581,23 @@ export const markAttachmentStored = Effect.fnUntraced(function* (
   ])
 })
 
-// A stored attachment indexed at an object that is no blob: a whole copy
-// stored before pointers, or a pointer the attachment migration run wrote
-// and couldn't index. The index disclosure_attachment_unmoved has the same
-// terms (archive-migrations/0013_disclosure_attachment_unmoved.sql).
+// An attachment indexed at an object that is no blob: a whole copy stored
+// before pointers, a pointer the attachment migration run wrote and couldn't
+// index, or, under a row that waits, its own key, which holds nothing unless
+// a step stored the file there and failed to index it. The index
+// disclosure_attachment_unmoved has the same terms
+// (archive-migrations/0013_disclosure_attachment_unmoved.sql).
 // Decision: a disclosure attachment points to its file, stored once by SHA-256
 // (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
-const UNMOVED = "stored_at IS NOT NULL AND object_key NOT LIKE 'blobs/%'"
+const UNMOVED = "object_key NOT LIKE 'blobs/%'"
 
-// A stored attachment the attachment migration run moves, at `objectKey`.
+// An attachment the attachment migration run takes up, at `objectKey`:
+// stored, or waiting, when `storedAt` is null.
 const UnmovedAttachment = Schema.Struct({
   disclosure: DisclosureKey,
   path: Schema.String,
   objectKey: Schema.String,
+  storedAt: Schema.NullOr(Schema.String),
 })
 export type UnmovedAttachment = typeof UnmovedAttachment.Type
 
@@ -605,17 +609,23 @@ export const unmovedAttachments = Effect.fnUntraced(function* (
 ) {
   return yield* queryRows(UnmovedAttachment, {
     sql:
-      "SELECT disclosure_key AS disclosure, path, object_key AS objectKey " +
-      `FROM disclosure_attachment WHERE ${UNMOVED} ` +
+      "SELECT disclosure_key AS disclosure, path, object_key AS objectKey, " +
+      `stored_at AS storedAt FROM disclosure_attachment WHERE ${UNMOVED} ` +
       "AND (disclosure_key, path) > (?, ?) " +
       "ORDER BY disclosure_key, path LIMIT ?",
     params: [after?.disclosure ?? "", after?.path ?? "", limit],
   })
 })
 
+// A stored attachment.
+export interface StoredAttachment {
+  readonly disclosure: DisclosureKey
+  readonly path: string
+}
+
 // Records a stored attachment's file as moved to `file`, its blob.
 export const markAttachmentMoved = Effect.fnUntraced(function* (
-  attachment: WaitingAttachment,
+  attachment: StoredAttachment,
   { objectKey, bytes }: AttachmentFile
 ) {
   yield* (yield* ArchiveDb).batch([

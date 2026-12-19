@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 
 import { RunId } from "@/server/archive/run"
 import {
-  ATTACHMENTS_PER_STEP,
+  ATTACHMENTS_PER_PAGE,
   attachmentMigrationRun,
 } from "@/server/attachment-migration/migration-run"
 
@@ -36,6 +36,25 @@ const archive = () => {
       customMetadata: {},
     })
     insert.run(disclosure, path, DAY, key, `${DAY}T03:00:00.000Z`, body.length)
+    return key
+  }
+  // An attachment that waits, its key holding `object`, if any: as a step
+  // that wrote the attachment and failed to index it left it.
+  const waiting = (
+    disclosure: string,
+    path: string,
+    object?: { body: string; customMetadata: Record<string, string> }
+  ) => {
+    const key = `disclosures/${encodeURIComponent(disclosure)}/files${path}`
+    if (object !== undefined)
+      bucket.objects.set(key, { ...object, contentType: "application/pdf" })
+    db.database
+      .prepare(
+        "INSERT INTO disclosure_attachment (disclosure_key, path, day, " +
+          "object_key, first_failed_at, last_error) " +
+          "VALUES (?, ?, ?, ?, ?, 'IDX answered 503')"
+      )
+      .run(disclosure, path, DAY, key, `${DAY}T03:00:00.000Z`)
     return key
   }
   let runs = 0
@@ -72,7 +91,27 @@ const archive = () => {
     [...bucket.objects.keys()].filter((key) => key.includes("/files/"))
   const blobKeys = () =>
     [...bucket.objects.keys()].filter((key) => key.startsWith("blobs/"))
-  return { bucket, db, copy, migrate, steps, rows, attachmentKeys, blobKeys }
+  const stored = () =>
+    db.database
+      .prepare(
+        "SELECT path, object_key AS objectKey, bytes, " +
+          "stored_at IS NOT NULL AS stored, first_failed_at AS firstFailedAt " +
+          "FROM disclosure_attachment ORDER BY disclosure_key, path"
+      )
+      .all()
+      .map((row) => ({ ...row }))
+  return {
+    bucket,
+    db,
+    copy,
+    waiting,
+    migrate,
+    steps,
+    rows,
+    stored,
+    attachmentKeys,
+    blobKeys,
+  }
 }
 
 type Archive = ReturnType<typeof archive>
@@ -179,11 +218,11 @@ describe("an attachment migration run", () => {
   )
 
   it.effect(
-    "takes its pages a step at a time, each after the last one's end",
+    "reads each page in a step of its own, after the last one's end, and moves it a step at a time",
     () =>
       Effect.gen(function* () {
         const w = archive()
-        const count = 2 * ATTACHMENTS_PER_STEP + 3
+        const count = 2 * ATTACHMENTS_PER_PAGE + 3
         for (let n = 0; n < count; n++)
           w.copy(
             `20261119090000-A/${String(n).padStart(3, "0")}`,
@@ -197,11 +236,19 @@ describe("an attachment migration run", () => {
           outcome: "complete",
           attachmentsMoved: count,
         })
-        assert.deepStrictEqual(w.steps, [
-          "plan",
-          "move:1",
-          "move:2",
-          "move:3",
+        assert.deepStrictEqual(
+          w.steps.filter((step) => !step.startsWith("move:")),
+          ["plan", "page:1", "page:2", "page:3", "summary"]
+        )
+        // Each page's moves follow it.
+        assert.deepStrictEqual(w.steps.slice(1, 4), [
+          "page:1",
+          "move:1.1",
+          "move:1.2",
+        ])
+        assert.deepStrictEqual(w.steps.slice(-3), [
+          "page:3",
+          "move:3.1",
           "summary",
         ])
         allMoved(w)
@@ -267,6 +314,40 @@ describe("an attachment migration run", () => {
         // Its row still names its key: nothing is guessed.
         assert.deepInclude(w.rows()[0], { path: "/gone.pdf", objectKey: gone })
         assert.isFalse(w.bucket.objects.has(gone))
+      })
+  )
+
+  it.effect(
+    "leaves the pointer another mover wrote after it looked, as the copy's own",
+    () =>
+      Effect.gen(function* () {
+        const w = archive()
+        const key = w.copy("20261119090000-A/1", "/a.pdf", "%PDF a")
+        const blob = `blobs/${sha256Of("%PDF a")}`
+        // Another run moves it once this one has looked, before it reads.
+        w.bucket.failGet = (read) => {
+          if (read !== key) return false
+          w.bucket.failGet = undefined
+          w.bucket.objects.set(blob, {
+            body: "%PDF a",
+            contentType: "application/pdf",
+            customMetadata: {},
+          })
+          w.bucket.objects.set(key, {
+            body: "",
+            contentType: "application/pdf",
+            customMetadata: { sha256: sha256Of("%PDF a"), bytes: "6" },
+          })
+          return false
+        }
+
+        assert.deepInclude(yield* w.migrate, {
+          outcome: "complete",
+          attachmentsMoved: 1,
+        })
+        assert.deepStrictEqual(w.blobKeys(), [blob])
+        assert.strictEqual(w.bucket.fileAt(key)?.body, "%PDF a")
+        assert.deepInclude(w.rows()[0], { objectKey: blob, bytes: 6 })
       })
   )
 
@@ -344,4 +425,119 @@ describe("an attachment migration run", () => {
           nothingLost(w, bodies)
         })
     )
+
+  it.effect(
+    "moves a whole copy under a row that waits, and indexes it stored",
+    () =>
+      Effect.gen(function* () {
+        const w = archive()
+        const key = w.waiting("20261119090000-A/1", "/a.pdf", {
+          body: "%PDF a",
+          customMetadata: {},
+        })
+
+        assert.deepInclude(yield* w.migrate, {
+          outcome: "complete",
+          attachmentsMoved: 1,
+        })
+        allMoved(w)
+        nothingLost(w, new Map([[key, "%PDF a"]]))
+        assert.deepStrictEqual(w.stored(), [
+          {
+            path: "/a.pdf",
+            objectKey: `blobs/${sha256Of("%PDF a")}`,
+            bytes: 6,
+            stored: 1,
+            firstFailedAt: null,
+          },
+        ])
+      })
+  )
+
+  it.effect("indexes stored a row that waits under its pointer", () =>
+    Effect.gen(function* () {
+      const w = archive()
+      w.waiting("20261119090000-A/1", "/a.pdf", {
+        body: "",
+        customMetadata: { sha256: sha256Of("%PDF a"), bytes: "6" },
+      })
+
+      yield* w.migrate
+
+      assert.deepStrictEqual(w.bucket.puts, [])
+      assert.deepInclude(w.stored()[0], {
+        objectKey: `blobs/${sha256Of("%PDF a")}`,
+        bytes: 6,
+        stored: 1,
+      })
+    })
+  )
+
+  it.effect(
+    "passes over a row that waits with nothing at its key, as no failure",
+    () =>
+      Effect.gen(function* () {
+        const w = archive()
+        const key = w.waiting("20261119090000-A/1", "/a.pdf")
+
+        assert.deepInclude(yield* w.migrate, {
+          outcome: "complete",
+          attachmentsMoved: 0,
+          attachmentsFailed: 0,
+        })
+        assert.deepInclude(w.stored()[0], {
+          objectKey: key,
+          stored: 0,
+          firstFailedAt: `${DAY}T03:00:00.000Z`,
+        })
+      })
+  )
+
+  it.effect(
+    "counts what a retried step moved before it failed, as its first attempt did",
+    () =>
+      Effect.gen(function* () {
+        const w = archive()
+        for (const path of ["/a.pdf", "/b.pdf", "/c.pdf"])
+          w.copy("20261119090000-A/1", path, `%PDF ${path}`)
+        // The step's third index write fails once, after two were written.
+        let writes = 0
+        w.db.failBatch = (sql) =>
+          sql.some((each) => each.includes("SET object_key")) && ++writes === 3
+
+        assert.deepInclude(yield* w.migrate, {
+          outcome: "complete",
+          attachmentsMoved: 3,
+        })
+        allMoved(w)
+      })
+  )
+
+  it.effect(
+    "counts every failure, and keeps the first 100 of them in its record",
+    () =>
+      Effect.gen(function* () {
+        const w = archive()
+        for (let n = 0; n < 150; n++) {
+          const key = w.copy(
+            `20261119090000-A/${String(n).padStart(3, "0")}`,
+            "/gone.pdf",
+            "%PDF"
+          )
+          w.bucket.objects.delete(key)
+        }
+
+        const result = yield* w.migrate
+
+        assert.deepInclude(result, {
+          outcome: "partial",
+          attachmentsFailed: 150,
+        })
+        assert.lengthOf(result.failures, 100)
+        assert.strictEqual(
+          String(result.failures[0]?.disclosure),
+          "20261119090000-A/000"
+        )
+      })
+  )
 })

@@ -1,7 +1,9 @@
 // A body's SHA-256 as it streams through, as lowercase hex. Apart from
 // hash.ts, which hashes a whole buffer, for md5.ts's reason: node:crypto
 // stays out of the browser. Web Crypto's digest takes no body a part at a
-// time.
+// time, and workerd's crypto.DigestStream, which does, is Cloudflare's own:
+// Node, where the tests run, has none, while node:crypto's createHash runs
+// in both (nodejs_compat).
 import { Effect, Stream } from "effect"
 import { createHash } from "node:crypto"
 

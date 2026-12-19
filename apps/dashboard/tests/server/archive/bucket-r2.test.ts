@@ -120,7 +120,9 @@ const writing = () => {
         writes.push(`get ${named(key)}`)
         return {
           body,
+          size,
           httpMetadata: { contentType: contentTypes.get(key) ?? "" },
+          customMetadata: metadata.get(key) ?? {},
         }
       }),
     put: (
@@ -401,23 +403,35 @@ describe("the R2 archive bucket's pointer calls", () => {
     })
   )
 
-  it.effect("streams an object's bytes with its content type", () =>
-    Effect.gen(function* () {
-      const { layer } = writing()
-      yield* onBucket(layer, (bucket) =>
-        bucket.put(KEY, new Uint8Array(5), { contentType: "application/pdf" })
-      )
-      const read = yield* onBucket(layer, (bucket) =>
-        Effect.flatMap(bucket.getStream(KEY), (object) =>
-          object === undefined
-            ? Effect.succeed(undefined)
-            : Effect.map(Stream.runCollect(object.body), (chunks) => ({
-                bytes: chunks.reduce((sum, chunk) => sum + chunk.length, 0),
-                contentType: object.contentType,
-              }))
+  it.effect(
+    "streams an object's bytes with its content type, size and custom metadata from the same read",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = writing()
+        yield* onBucket(layer, (bucket) =>
+          bucket.put(KEY, new Uint8Array(5), {
+            contentType: "application/pdf",
+            customMetadata: { a: "b" },
+          })
         )
-      )
-      assert.deepStrictEqual(read, { bytes: 5, contentType: "application/pdf" })
-    })
+        const read = yield* onBucket(layer, (bucket) =>
+          Effect.flatMap(bucket.getStream(KEY), (object) =>
+            object === undefined
+              ? Effect.succeed(undefined)
+              : Effect.map(Stream.runCollect(object.body), (chunks) => ({
+                  bytes: chunks.reduce((sum, chunk) => sum + chunk.length, 0),
+                  contentType: object.contentType,
+                  size: object.size,
+                  customMetadata: object.customMetadata,
+                }))
+          )
+        )
+        assert.deepStrictEqual(read, {
+          bytes: 5,
+          contentType: "application/pdf",
+          size: 5,
+          customMetadata: { a: "b" },
+        })
+      })
   )
 })

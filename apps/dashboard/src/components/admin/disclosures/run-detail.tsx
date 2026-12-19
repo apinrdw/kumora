@@ -229,7 +229,7 @@ function MigrationCounts({ result }: { result: AttachmentMigrationResult }) {
         text={
           failures.length < attachmentsFailed
             ? `${Effect.runSync(plain(attachmentsFailed))}, the first ${failures.length} here`
-            : `${attachmentsFailed}`
+            : Effect.runSync(plain(attachmentsFailed))
         }
         rows={failures.map(({ disclosure, path, message }) => ({
           key: `${disclosure}${path}`,

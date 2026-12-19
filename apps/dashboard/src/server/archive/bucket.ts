@@ -57,8 +57,9 @@ export interface HeadObject {
   readonly customMetadata: Readonly<Record<string, string>>
 }
 
-// An object as `getStream` reads it.
-interface StreamedObject {
+// An object as `getStream` reads it: its metadata as of the same read as
+// its bytes.
+interface StreamedObject extends HeadObject {
   readonly body: Stream.Stream<Uint8Array, BucketError>
   readonly contentType: string
 }
@@ -92,10 +93,6 @@ export class ArchiveBucket extends Context.Service<
       options?: ListOptions
     ) => Effect.Effect<ReadonlyArray<ListedObject>, BucketError>
     readonly exists: (key: string) => Effect.Effect<boolean, BucketError>
-    // The bytes of the object at `key`; undefined when there is none.
-    readonly size: (
-      key: string
-    ) => Effect.Effect<number | undefined, BucketError>
     // Undefined when there is no object at `key`.
     readonly get: (
       key: string
@@ -125,8 +122,9 @@ export class ArchiveBucket extends Context.Service<
     readonly head: (
       key: string
     ) => Effect.Effect<HeadObject | undefined, BucketError>
-    // The object at `key`'s bytes as they stream out, and its content type;
-    // undefined when there is none.
+    // The object at `key`'s bytes as they stream out, with its size, custom
+    // metadata and content type from the same read; undefined when there is
+    // none.
     readonly getStream: (
       key: string
     ) => Effect.Effect<StreamedObject | undefined, BucketError>

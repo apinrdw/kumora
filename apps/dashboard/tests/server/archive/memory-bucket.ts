@@ -2,7 +2,8 @@
 // so a test can tell a rewrite from an untouched object. `failPut`, when
 // set, fails the next `put` of a key it matches, once, as a transient R2
 // error; `refusePut` refuses every put of a key it matches, as long as it is
-// set, and `failGet` every `get`. Both reach putIfAbsent's writes and
+// set, and `failGet` every `get` and `getStream`, which a test may use to
+// change an object as it is read. Both reach putIfAbsent's writes and
 // putBlob's, whose key is the blob's. `listed` logs every key a listing returned, `gets` every key read.
 import { Clock, Effect, Layer, Stream } from "effect"
 
@@ -109,11 +110,6 @@ export const memoryBucket = (): MemoryBucket => {
             })
           }),
         exists: (key) => Effect.sync(() => objects.has(key)),
-        size: (key) =>
-          Effect.sync(() => {
-            const object = objects.get(key)
-            return object === undefined ? undefined : sizeOf(object)
-          }),
         get: (key) =>
           Effect.flatMap(Clock.currentTimeMillis, (now) => {
             gets.push(key)
@@ -161,15 +157,27 @@ export const memoryBucket = (): MemoryBucket => {
               : { size: sizeOf(object), customMetadata: object.customMetadata }
           }),
         getStream: (key) =>
-          Effect.sync(() => {
+          Effect.suspend(() => {
             gets.push(key)
+            if (bucket.failGet?.(key) === true)
+              return Effect.fail(
+                new BucketError({
+                  operation: "get",
+                  key,
+                  cause: new Error("R2 is unavailable"),
+                })
+              )
             const object = objects.get(key)
-            return object === undefined
-              ? undefined
-              : {
-                  body: Stream.make(bytesOf(object)),
-                  contentType: object.contentType,
-                }
+            return Effect.succeed(
+              object === undefined
+                ? undefined
+                : {
+                    body: Stream.make(bytesOf(object)),
+                    contentType: object.contentType,
+                    size: sizeOf(object),
+                    customMetadata: object.customMetadata,
+                  }
+            )
           }),
         // The whole body, hashed and written in one write once it has all
         // streamed in, which leaves the blob its key holds, as R2's adapter
