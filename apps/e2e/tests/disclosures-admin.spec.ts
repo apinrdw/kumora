@@ -1133,7 +1133,7 @@ test.describe("an admin's disclosure run history", () => {
     await expect(row).toBeHidden()
     await openUnavailable(page)
     await expect(row).toContainText("20261101090000-E2E/UNAVAILABLE")
-    await expect(row).toContainText("IDX answered 404")
+    await expect(row).toContainText("IDX answered 503")
     await expect(card).toContainText("No run tries these again.")
     const link = row.getByRole("link", { name: "/StaticData/e2e/gone.pdf" })
     await expect(link).toHaveAttribute(
