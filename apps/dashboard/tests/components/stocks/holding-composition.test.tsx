@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest"
 
 import { HoldingComposition } from "@/components/stocks/holding-composition"
 import { Month } from "@/domain/holdings"
+import type { MonthPick } from "@/lib/holdings-month"
 import type { ChartView, OriginShown } from "@/lib/stock-search"
 import type { SeriesMonth } from "@/server/holdings/stock-page"
 
@@ -38,7 +39,8 @@ const render = (
   origin: OriginShown,
   series = SERIES,
   view: ChartView = "table",
-  holdingsMonth = Month.make("2099-12")
+  holdingsMonth = Month.make("2099-12"),
+  pick: MonthPick = { months: [], onMonth: () => {} }
 ) =>
   act<void>(() =>
     root.render(
@@ -47,7 +49,7 @@ const render = (
         holdingsMonth={holdingsMonth}
         origin={origin}
         view={view}
-        pick={{ months: [], onMonth: () => {} }}
+        pick={pick}
         onView={() => {}}
       />
     )
@@ -317,3 +319,31 @@ test("says KSEI's report starts later for a Holdings month before its first mont
     "KSEI's Securities holdings report has no month at or before Mar 2026. It starts in Oct 2026."
   )
 })
+
+test.each([
+  { gapIsHoldingsMonth: false, picked: ["2026-10"] },
+  { gapIsHoldingsMonth: true, picked: ["2026-10", "2026-09"] },
+])(
+  "a column sets the Holdings month only when its month is a Holdings month (gap a Holdings month: $gapIsHoldingsMonth)",
+  async ({ gapIsHoldingsMonth, picked }) => {
+    const set: Array<string> = []
+    const months = ["2026-08", "2026-09", "2026-10", "2026-11"]
+      .filter((month) => gapIsHoldingsMonth || month !== "2026-09")
+      .map((month) => Month.make(month))
+    await render("all", BARS, "bars", Month.make("2026-11"), {
+      months,
+      onMonth: (month) => set.push(month),
+    })
+    await act<void>(() => barsChart().focus())
+    await key("End")
+    await key("ArrowLeft")
+    await key("Enter")
+    // The gap still shows its data to a keyboard user.
+    await key("ArrowLeft")
+    expect(announced()).toBe(
+      "Sep 2026: No data, KSEI's report has no row for this month."
+    )
+    await key("Enter")
+    expect(set).toEqual(picked)
+  }
+)
