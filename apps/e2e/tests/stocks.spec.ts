@@ -1825,6 +1825,11 @@ const legendRow = (page: Page, broker: string) =>
       has: page.getByRole("rowheader", { name: new RegExp(`^${broker}`) }),
     })
 
+// The status line across the top of the chart and the Broker summary: the
+// hovered or pinned day, else the Range.
+const statusLine = (page: Page) =>
+  brokerInventory(page).getByRole("region", { name: "Status line" })
+
 // The Avg lines the chart draws on the price axis, by their tags, as the
 // text copy lists them: `AK [F] avg buy 1,175`.
 const avgLinesShown = async (page: Page) => {
@@ -3026,6 +3031,84 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(region).not.toContainText(label)
     await expect(summaryRow(page, "YP")).toContainText("+7,900")
     await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
+  })
+
+  test("the status line spans the chart and the Broker summary, reads the hovered day's candle, change and volume, keeps a pinned one with Clear, and the Range otherwise", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    const [day, other] = [days[60] ?? "", days[65] ?? ""]
+    const label = new Intl.DateTimeFormat("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${day}T00:00:00Z`))
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    const status = statusLine(page)
+    const clear = status.getByRole("button", { name: "Clear the pinned day" })
+    // The Range: its first and last days, its days, and the price change
+    // from the first open, 11,000, to the last close, 9,900.
+    await expect(status).toHaveText(
+      /^Range\s*\w{3}, \w{3} \d{1,2}\s*–\s*\w{3}, \w{3} \d{1,2}\s*\d+ days\s*price\s*▼\s*10\.00%/
+    )
+    await expect(clear).toHaveCount(0)
+    // From the plot's left edge to the docked summary's right edge.
+    const region = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    await expect(async () => {
+      const [line, plot, summary] = await Promise.all([
+        status.boundingBox(),
+        inventoryChart(page).boundingBox(),
+        region.boundingBox(),
+      ])
+      if (line === null || plot === null || summary === null)
+        throw new Error("no status line, plot or summary")
+      expect(line.x).toBeLessThanOrEqual(plot.x + 1)
+      expect(line.x + line.width).toBeGreaterThanOrEqual(
+        summary.x + summary.width - 1
+      )
+    }).toPass()
+    let [at, otherX] = [{ x: 0, y: 0 }, 0]
+    await expect(async () => {
+      // Both measured before the pin, which holds the marked day.
+      otherX = await dayX(page, days, other)
+      at = {
+        x: await dayX(page, days, day),
+        y: hoverY(await chartArea(page)),
+      }
+      await page.mouse.move(at.x, at.y)
+      await expect(status).toContainText(label, { timeout: 1000 })
+    }).toPass()
+    // The day's flat candle, no change from the day before's close, and the
+    // 650 lots its brokers bought.
+    await expect(status).toHaveText(
+      new RegExp(
+        `^Hovered\\s*${label}\\s*O 9,000\\s*H 9,000\\s*L 9,000\\s*C 9,000\\s*0\\.00%.*Vol 650$`
+      )
+    )
+    await expect(clear).toHaveCount(0)
+    // Off the plot, it reads the Range again.
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(/^Range/)
+    // A pinned day stays while the pointer reads another, with Clear.
+    await page.mouse.move(at.x, at.y)
+    await expect(status).toContainText(label)
+    await page.mouse.click(at.x, at.y)
+    await expect(status).toHaveText(
+      new RegExp(`^Pinned\\s*${label}\\s*O 9,000`)
+    )
+    await page.mouse.move(otherX, at.y)
+    await expect.poll(() => markedDay(page)).toBe(day)
+    await expect(status).toContainText(label)
+    await clear.click()
+    await expect(copyLine(page, /^Pinned day:/)).toHaveCount(0)
+    await page.mouse.move(1, 1)
+    await expect(status).toHaveText(/^Range/)
+    await expect(clear).toHaveCount(0)
   })
 
   test("a drag selects days, a reload keeps them, and a date opens Market Ocean with Back restoring them", async ({
