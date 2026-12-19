@@ -82,7 +82,8 @@ const UNAVAILABLE: DisclosureAttention = {
     day: WibDate.make("2026-11-02"),
     firstFailedAt: "2026-11-22T03:00:00.000Z",
     unavailableAt: "2026-11-29T03:00:00.000Z",
-    lastError: "IDX answered 404",
+    lastError: "IDX answered 503",
+    lastStatus: 503,
   },
 }
 const SKIPPED: DisclosureAttention = {

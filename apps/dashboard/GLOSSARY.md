@@ -524,8 +524,12 @@ _Avoid_: Open day, incomplete (which an older day is)
 An attachment IDX lists that no run could download for 7 days. It is recorded as such and no run tries it again; an admin can, and once stored it is unavailable no more.
 _Avoid_: Missing file, dead link
 
+**Not found**:
+Said of an attachment whose last download IDX answered 404. It still waits and becomes unavailable like any other, but it is never stuck and, unavailable, never asks for attention; another answer on a later download ends it.
+_Avoid_: Gone, deleted, dead link
+
 **Stuck**:
-Said of an attachment that could not be downloaded or stored, or of an older disclosure day that could not be listed, for 24 hours while runs still retry it. Only failed downloads make an attachment unavailable; one the dashboard's own storage refuses stays stuck.
+Said of an attachment that could not be downloaded or stored, or of an older disclosure day that could not be listed, for 24 hours while runs still retry it. Only failed downloads make an attachment unavailable; one the dashboard's own storage refuses stays stuck. A not found attachment is not stuck unless storing it failed too.
 _Avoid_: Failing (which may be minutes old), late
 
 **Backfill**:
@@ -533,7 +537,7 @@ The disclosure days older than the recent ones that aren't complete yet, back to
 _Avoid_: Backlog, history sync
 
 **Disclosure status**:
-What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting, the backfill is done and the last finished run did not fail. **Waiting**: the next runs are expected to settle what is left: attachments waiting in the recent days, backfill days left, or a last finished run that failed and needs no attention yet. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment became unavailable in the last 7 days, the last finished run skipped a listing entry, the last finished register-report parse run failed or was partial, or a scheduled one was missed. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
+What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting, the backfill is done and the last finished run did not fail. **Waiting**: the next runs are expected to settle what is left: attachments waiting in the recent days, backfill days left, or a last finished run that failed and needs no attention yet. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment other than a not found one became unavailable in the last 7 days, the last finished run skipped a listing entry, the last finished register-report parse run failed or was partial, or a scheduled one was missed. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
 _Avoid_: Archive status, which is the shareholding archive's; health
 
 **Run log**:

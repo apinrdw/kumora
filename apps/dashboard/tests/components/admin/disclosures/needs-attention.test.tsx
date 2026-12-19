@@ -72,7 +72,7 @@ const STUCK = {
       day: WibDate.make("2026-11-28"),
       disclosure: DisclosureKey.make("20261128090000-A/1"),
       path: "/StaticData/a.pdf",
-      lastError: "IDX answered 404",
+      lastError: "IDX answered 500",
       storageError: null,
     },
     {
@@ -93,7 +93,8 @@ const UNAVAILABLE = {
     day: WibDate.make("2026-11-02"),
     firstFailedAt: "2026-11-22T03:00:00.000Z",
     unavailableAt: "2026-11-29T03:00:00.000Z",
-    lastError: "IDX answered 404",
+    lastError: "IDX answered 503",
+    lastStatus: 503,
   },
 } as const satisfies DisclosureAttention
 
@@ -292,7 +293,7 @@ describe("what needs attention", () => {
         (row) => row.textContent
       )
     ).toEqual([
-      "/StaticData/a.pdf: IDX answered 404",
+      "/StaticData/a.pdf: IDX answered 500",
       "/StaticData/b.pdf: Not stored: The bucket's put failed",
     ])
     expect(item).toContain("5 more in the day's detail.")
@@ -379,7 +380,7 @@ describe("what needs attention", () => {
     expect(items()[0]?.querySelector("a")?.href).toBe(
       "https://www.idx.id/StaticData/d.pdf"
     )
-    expect(textOf(items()[0])).toContain("IDX answered 404")
+    expect(textOf(items()[0])).toContain("IDX answered 503")
   })
 
   test("a list of newly unavailable attachments that is cut says so", async () => {
