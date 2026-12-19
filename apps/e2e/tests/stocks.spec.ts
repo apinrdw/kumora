@@ -2380,6 +2380,18 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(page).toHaveURL(/[?&]investor=foreign/)
     await expect.poll(() => ranked("Buyers")).toStrictEqual(["KZ"])
     await expect.poll(() => ranked("Sellers")).toStrictEqual(["BK"])
+    // The segment is in the URL, so a reload keeps it; All leaves it out.
+    await expect(page).toHaveURL(/[?&]segment=sellers/)
+    await page.reload()
+    await expect(segment(page, "Sellers")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await expect.poll(() => summaryOrder(page)).toStrictEqual(["BK"])
+    await expect(async () => {
+      await segment(page, "All").click()
+      await expect(page).not.toHaveURL(/segment=/, { timeout: 1000 })
+    }).toPass()
   })
 
   test("the Broker summary's segments and counts follow the hovered or pinned day, a broker that didn't trade in neither, and return to the Range's", async ({

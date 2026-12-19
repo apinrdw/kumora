@@ -9,6 +9,7 @@ import {
   BrokerPair,
   type Line,
   type LineKey,
+  type Segment,
   type SummaryRow,
   type SummarySort,
 } from "@/lib/broker-inventory"
@@ -82,6 +83,7 @@ const mount = (
     running,
     selection,
     sort,
+    segment = "all",
   }: {
     rows?: ReadonlyArray<SummaryRow>
     marked?: number
@@ -89,6 +91,7 @@ const mount = (
     running?: ReadonlyMap<LineKey, number>
     selection?: readonly [number, number]
     sort?: SummarySort
+    segment?: Segment
   } = {}
 ) => {
   const calls = {
@@ -96,6 +99,7 @@ const mount = (
     onHide: vi.fn<(key: LineKey) => void>(),
     onRemove: vi.fn<(line: Line) => void>(),
     onFocus: vi.fn<(key: LineKey | undefined) => void>(),
+    onSegment: vi.fn<(segment: Segment) => void>(),
   }
   act(() =>
     root.render(
@@ -123,6 +127,8 @@ const mount = (
         onPlot={calls.onPlot}
         onFocus={calls.onFocus}
         sort={sort}
+        segment={segment}
+        onSegment={calls.onSegment}
         onSort={() => undefined}
       />
     )
@@ -296,8 +302,8 @@ describe("BrokerSummary", () => {
     }
   })
 
-  test("Buyers, Sellers and All filter the unpinned rows by the net read, each with its count, the plotted rows pinned under each", () => {
-    mount()
+  test("Buyers, Sellers and All filter the unpinned rows by the net read, each with its count, the plotted rows pinned under each, and a click picks one", () => {
+    const { onSegment } = mount()
     const segment = (name: RegExp) => {
       const found = [
         ...container.querySelectorAll<HTMLButtonElement>(
@@ -316,12 +322,14 @@ describe("BrokerSummary", () => {
     ).toStrictEqual(["Buyers 2", "Sellers 2", "All 4"])
     const order = () =>
       bodyRows().map((each) => each.querySelector("th")?.textContent)
-    click(segment(/^Buyers/))
-    expect(order()).toStrictEqual(["AK[F]", "BK[F]", "YP[D]", "PD[D]"])
-    click(segment(/^Sellers/))
-    expect(order()).toStrictEqual(["AK[F]", "BK[F]", "CC[D]"])
-    click(segment(/^All/))
     expect(order()).toStrictEqual(["AK[F]", "BK[F]", "YP[D]", "PD[D]", "CC[D]"])
+    click(segment(/^Sellers/))
+    expect(onSegment).toHaveBeenLastCalledWith("sellers")
+    mount(new Set(), { segment: "buyers" })
+    expect(segment(/^Buyers/).getAttribute("aria-pressed")).toBe("true")
+    expect(order()).toStrictEqual(["AK[F]", "BK[F]", "YP[D]", "PD[D]"])
+    mount(new Set(), { segment: "sellers" })
+    expect(order()).toStrictEqual(["AK[F]", "BK[F]", "CC[D]"])
   })
 
   test("over a day, a broker that didn't trade is in neither count and shows a dash under All", () => {

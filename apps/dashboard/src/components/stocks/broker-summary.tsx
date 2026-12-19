@@ -12,7 +12,7 @@
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { IconEye, IconEyeOff, IconX } from "@tabler/icons-react"
-import { type ReactNode, useMemo, useState } from "react"
+import { type ReactNode, useMemo } from "react"
 
 import { SortButton } from "@/components/k/data-table"
 import { kFocus } from "@/components/k/styles"
@@ -420,6 +420,8 @@ export function BrokerSummary({
   onFocus,
   sort,
   onSort,
+  segment,
+  onSegment,
   period,
   inventory,
 }: {
@@ -441,11 +443,13 @@ export function BrokerSummary({
   // From the URL; none for the default order, which no header marks.
   sort: SummarySort | undefined
   onSort: (sort: SummarySort) => void
+  // From the URL: Buyers, Sellers or All.
+  segment: Segment
+  onSegment: (segment: Segment) => void
   // Beside the heading: the day the rows read, when not the range.
   period?: ReactNode
   inventory: InventorySparks
 }) {
-  const [segment, setSegment] = useState<Segment>("all")
   const table = useMemo(
     () =>
       Effect.runSync(
@@ -487,7 +491,7 @@ export function BrokerSummary({
           label: `${label} ${table.counts[value]}`,
         }))}
         value={segment}
-        onPick={setSegment}
+        onPick={onSegment}
         className="h-[30px]"
       />
       {/* Docked beside the plot, it scrolls within the plot's height; under

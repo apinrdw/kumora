@@ -31,6 +31,8 @@ import {
   selectionOf,
   type StockSearch,
   strayTab,
+  summarySegmentOf,
+  summarySegmentSearch,
   summarySortOf,
   summarySortSearch,
   type Tab,
@@ -161,6 +163,7 @@ function StockPageView() {
     [inventory, search.selFrom, search.selTo]
   )
   const scale = Effect.runSync(scaleOf({ scale: search.scale }))
+  const segment = Effect.runSync(summarySegmentOf({ segment: search.segment }))
   const range = Effect.runSync(inventoryWindow(search))
   const list = useStockList(`/stocks/${code}`)
   // Bare /stocks opens it next time.
@@ -248,8 +251,14 @@ function StockPageView() {
           onWindow={(window) => setSearch(Effect.runSync(windowSearch(window)))}
           onLens={(next) => setSearch(Effect.runSync(lensSearch(next)))}
           onChips={(next) => setSearch(Effect.runSync(chipsSearch(next)))}
-          sort={sort}
-          onSort={(next) => setSearch(Effect.runSync(summarySortSearch(next)))}
+          order={{
+            sort,
+            onSort: (next) =>
+              setSearch(Effect.runSync(summarySortSearch(next))),
+            segment,
+            onSegment: (next) =>
+              setSearch(Effect.runSync(summarySegmentSearch(next))),
+          }}
           scale={scale}
           onScale={(next) => setSearch(Effect.runSync(scaleSearch(next)))}
           onSelection={(span) =>

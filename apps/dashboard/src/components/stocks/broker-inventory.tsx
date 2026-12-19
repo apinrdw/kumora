@@ -45,7 +45,6 @@ import {
   type Lens,
   type Line,
   type LineKey,
-  type SummarySort,
   isGroup,
   lineOf,
   type Measure,
@@ -55,6 +54,8 @@ import {
   RANGE_PRESETS,
   type RangePreset,
   type Scale,
+  type Segment,
+  type SummarySort,
   removeLine,
   runningNets,
   statusFigures,
@@ -263,8 +264,7 @@ export function BrokerInventory({
   onLens,
   onChips,
   onSelection,
-  sort,
-  onSort,
+  order,
   scale,
   onScale,
 }: {
@@ -279,9 +279,8 @@ export function BrokerInventory({
   onLens: (lens: Lens) => void
   onChips: (chips: ReadonlyArray<Chip>) => void
   onSelection: (span: DaySpan | undefined) => void
-  // The Broker summary's sort, from the URL; none for the default order.
-  sort: SummarySort | undefined
-  onSort: (sort: SummarySort) => void
+  // The Broker summary's sort and segment, from the URL.
+  order: SummaryOrder
   // How the plotted lines share the chart's height, from the URL.
   scale: Scale
   onScale: (scale: Scale) => void
@@ -352,8 +351,7 @@ export function BrokerInventory({
               plotted={plotted}
               onPlot={plot}
               onFocus={setFocus}
-              sort={sort}
-              onSort={onSort}
+              {...order}
             />
           )}
         >
@@ -592,6 +590,15 @@ const rangeSpan = Effect.fnUntraced(function* (read: BrokerInventoryRead) {
 })
 
 type InventoryView = Effect.Success<ReturnType<typeof inventoryView>>
+
+// The Broker summary's sort, none for the default order, and its segment,
+// and what changes each.
+interface SummaryOrder {
+  readonly sort: SummarySort | undefined
+  readonly onSort: (sort: SummarySort) => void
+  readonly segment: Segment
+  readonly onSegment: (segment: Segment) => void
+}
 
 // `keys` with `key` in it or out of it: flipped, unless `into` says which.
 const flip = (

@@ -19,6 +19,8 @@ import {
   selectionOf,
   stockHref,
   strayTab,
+  summarySegmentOf,
+  summarySegmentSearch,
   summarySortOf,
   summarySortSearch,
   tabSearch,
@@ -256,6 +258,7 @@ describe("the Broker inventory range in the URL", () => {
             panel: "foreign",
             sort: "avgBuy",
             sortDir: "asc",
+            segment: "sellers",
           })
         )
       ).toStrictEqual({
@@ -269,6 +272,7 @@ describe("the Broker inventory range in the URL", () => {
         scale: undefined,
         sort: "avgBuy",
         sortDir: "asc",
+        segment: "sellers",
       })
     })
   )
@@ -298,6 +302,7 @@ describe("the Broker inventory range in the URL", () => {
           scale: undefined,
           sort: undefined,
           sortDir: undefined,
+          segment: undefined,
         })
         // Both groups are the default; single brokers alone leave no chips.
         expect((yield* carried({ brokers: "buy,YP,sell" })).brokers).toBe(
@@ -590,6 +595,35 @@ describe("the Broker summary's sort in the URL", () => {
             yield* parseStockSearch({ sort: "broker", sortDir: "asc" })
           )
         ).toBe("?sort=broker")
+      })
+  )
+})
+
+describe("the Broker summary's segment in the URL", () => {
+  it.effect(
+    "keeps Buyers or Sellers, and opens on All for a link with none or a value it doesn't know",
+    () =>
+      Effect.gen(function* () {
+        const segmentIn = (raw: Record<string, unknown>) =>
+          Effect.flatMap(parseStockSearch(raw), (search) =>
+            summarySegmentOf(search)
+          )
+        expect(yield* segmentIn({})).toBe("all")
+        expect(yield* segmentIn({ segment: "buyers" })).toBe("buyers")
+        expect(yield* segmentIn({ segment: "sellers" })).toBe("sellers")
+        for (const segment of ["all", "Buyers", "x", 1])
+          expect(yield* segmentIn({ segment })).toBe("all")
+        expect(
+          stringifySearch(yield* parseStockSearch({ segment: "all" }))
+        ).toBe("")
+        for (const [segment, url] of [
+          ["all", ""],
+          ["buyers", "?segment=buyers"],
+          ["sellers", "?segment=sellers"],
+        ] as const)
+          expect(stringifySearch(yield* summarySegmentSearch(segment))).toBe(
+            url
+          )
       })
   )
 })
