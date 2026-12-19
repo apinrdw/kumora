@@ -1755,21 +1755,9 @@ const summaryRow = (page: Page, broker: string) =>
       has: page.getByRole("rowheader", { name: new RegExp(`^${broker}`) }),
     })
 
-// The tab the docked Broker summary collapses to, on the chart's right edge.
-const summaryTab = (page: Page) =>
-  brokerInventory(page).getByRole("button", {
-    name: "Broker summary",
-    exact: true,
-  })
-
-// Opens the docked Broker summary from its tab, where it is collapsed, once
-// the page has hydrated.
-const openSummary = async (page: Page) => {
-  await expect(async () => {
-    if (await summaryTab(page).isVisible()) await summaryTab(page).click()
-    await expect(summaryTable(page)).toBeVisible({ timeout: 1000 })
-  }).toPass()
-}
+// The Broker summary's region: its heading, segments, table and footer.
+const summaryRegion = (page: Page) =>
+  brokerInventory(page).getByRole("region", { name: "Broker summary" })
 
 // One of the Broker summary's Buyers / Sellers / All segments, by its
 // label before the count.
@@ -2045,7 +2033,7 @@ test.describe.serial("the Broker inventory tab", () => {
     for (const width of [626, 1440, 5120]) {
       await page.setViewportSize({ width, height: 900 })
       await page.goto(`${DASHBOARD}/stocks/BBCA`)
-      await openSummary(page)
+      await expect(summaryTable(page)).toBeVisible()
       await expect(
         brokerInventory(page).getByRole("region", { name: "Chart legend" })
       ).toHaveCount(0)
@@ -2107,7 +2095,7 @@ test.describe.serial("the Broker inventory tab", () => {
       for (const target of targets)
         expect((await boxOf(target)).height).toBeGreaterThanOrEqual(30)
       if (width < 1440) continue
-      await openSummary(page)
+      await expect(summaryTable(page)).toBeVisible()
       for (const chip of await brokerInventory(page)
         .getByRole("group", { name: "Segment" })
         .getByRole("button")
@@ -2521,8 +2509,6 @@ test.describe.serial("the Broker inventory tab", () => {
     // Over 1Y, as over 3M, MG is a net buyer outside the Top 5.
     await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
     await expect.poll(() => plotted(page)).toStrictEqual(TOP_3M)
-    // Below 1100px the docked summary opens from its tab.
-    await openSummary(page)
     await expect(async () => {
       await summaryRow(page, "MG").click()
       await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG\.D$/, {
@@ -2609,7 +2595,91 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect.poll(() => plotted(page)).toStrictEqual([...sellers, "MG"])
   })
 
-  test("from 1100px the Broker summary is docked open on the chart's right edge, beside the plot, with no tables below", async ({
+  test("widening the docked Broker summary by its edge reveals Buy and Sell, and Running net while a day is marked; the width survives a reload, out of the URL", async ({
+    page,
+  }) => {
+    // Wide enough for the Broker summary to be docked open.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const days = tradingDaysBeforeToday(80)
+    await page.goto(`${DASHBOARD}/stocks/BBCA?range=1Y`)
+    const header = (name: string) =>
+      summaryTable(page).getByRole("columnheader", { name, exact: true })
+    const region = brokerInventory(page).getByRole("region", {
+      name: "Broker summary",
+    })
+    const grip = brokerInventory(page).getByRole("separator", {
+      name: "Resize Broker summary",
+    })
+    // Its compact columns, none clipped.
+    for (const name of [
+      "Broker",
+      "Inventory",
+      "Avg buy",
+      "Avg sell",
+      "Net lots",
+      "Freq",
+    ])
+      await expect(header(name), name).toBeVisible()
+    for (const name of ["Buy lots", "Sell lots"])
+      await expect(header(name), name).toBeHidden()
+    await expect(header("Running net")).toHaveCount(0)
+    await expect
+      .poll(() =>
+        summaryTable(page).evaluate((table) => {
+          const box = table.parentElement
+          return box !== null && box.scrollWidth <= box.clientWidth
+        })
+      )
+      .toBe(true)
+    const width = async () => (await region.boundingBox())?.width ?? 0
+    const narrow = await width()
+    expect(narrow).toBeLessThan(600)
+    // Dragged 200px to the left, it widens past 600px.
+    const drag = async (by: number) => {
+      const box = await grip.boundingBox()
+      if (box === null) throw new Error("no grip")
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + by / 2, y)
+      await page.mouse.move(x + by, y)
+      await page.mouse.up()
+    }
+    await expect(async () => {
+      await drag(-200)
+      await expect.poll(width, { timeout: 1000 }).toBeGreaterThan(600)
+    }).toPass()
+    for (const name of ["Buy lots", "Sell lots"])
+      await expect(header(name), name).toBeVisible()
+    await expect(header("Running net")).toHaveCount(0)
+    // A marked day adds Running net: YP's 100 lots a day through it, the
+    // gap day (55) skipped, beside that day's own +100.
+    const day = days[60] ?? ""
+    await expect(async () => {
+      await page.mouse.move(
+        await dayX(page, days, day),
+        hoverY(await chartArea(page))
+      )
+      await expect(header("Running net")).toBeVisible({ timeout: 1000 })
+    }).toPass()
+    await expect(summaryRow(page, "YP")).toContainText("+6,000")
+    await expect(summaryRow(page, "YP")).toContainText("+100")
+    // Off the plot, the Range again: no Running net.
+    await page.mouse.move(1, 1)
+    await expect(header("Running net")).toHaveCount(0)
+    // The width is this browser's, not the link's.
+    const wide = await width()
+    await expect(page).toHaveURL(/\/stocks\/BBCA\?range=1Y$/)
+    await page.reload()
+    await expect.poll(width).toBe(wide)
+    await expect(header("Buy lots")).toBeVisible()
+    // Dragged back right, the wide columns go again.
+    await drag(300)
+    await expect.poll(width).toBeLessThan(600)
+    await expect(header("Buy lots")).toBeHidden()
+  })
+
+  test("from 1100px the Broker summary is docked open on the chart's right edge, beside the plot, with no tables below and nothing to collapse it", async ({
     page,
   }) => {
     for (const [width, height] of [
@@ -2619,16 +2689,13 @@ test.describe.serial("the Broker inventory tab", () => {
       await page.setViewportSize({ width, height })
       await page.goto(`${DASHBOARD}/stocks/BBCA`)
       await expect(summaryTable(page), `at ${width}`).toBeVisible()
-      await expect(summaryTab(page), `at ${width}`).toBeHidden()
       // Right of the plot, inside the chart's card, from the plot's top
       // down to its bottom.
       await expect
         .poll(
           async () => {
             const chartBox = await inventoryChart(page).boundingBox()
-            const box = await brokerInventory(page)
-              .getByRole("region", { name: "Broker summary" })
-              .boundingBox()
+            const box = await summaryRegion(page).boundingBox()
             if (!chartBox || !box) return "hidden"
             return {
               right: box.x >= chartBox.x + chartBox.width,
@@ -2639,69 +2706,139 @@ test.describe.serial("the Broker inventory tab", () => {
           { message: `at ${width}` }
         )
         .toStrictEqual({ right: true, top: true, tall: true })
+      await expect(
+        brokerInventory(page).getByRole("separator", {
+          name: "Resize Broker summary",
+        }),
+        `at ${width}`
+      ).toBeVisible()
       // No Net buyers or Net sellers tables under the chart any more.
       await expect(brokerInventory(page).getByRole("table")).toHaveCount(1)
+      // No tab and no button collapses it, at any width.
+      await expect(
+        brokerInventory(page).getByRole("button", {
+          name: /^(Broker summary|Collapse Broker summary)$/,
+        })
+      ).toHaveCount(0)
     }
-    // Collapsed, the plot takes its width back; opened, it narrows again.
-    const plotWidth = async () =>
-      (await inventoryChart(page).boundingBox())?.width ?? 0
-    const open = await plotWidth()
-    await expect(async () => {
-      await brokerInventory(page)
-        .getByRole("button", { name: "Collapse Broker summary" })
-        .click()
-      await expect(summaryTable(page)).toBeHidden({ timeout: 1000 })
-    }).toPass()
-    await expect.poll(plotWidth).toBeGreaterThan(open + 200)
-    await summaryTab(page).click()
-    await expect(summaryTable(page)).toBeVisible()
-    await expect.poll(plotWidth).toBe(open)
   })
 
-  test("below 1100px the Broker summary is collapsed to a tab that opens it, where sorting and a row's click work", async ({
+  test("below 1100px the Broker summary sits full width under the chart, always shown, where sorting and a row's click work", async ({
     page,
   }) => {
     for (const [width, height] of [
       [984, 1092],
       [626, 890],
+      [390, 844],
     ] as const) {
       await page.setViewportSize({ width, height })
       await page.goto(`${DASHBOARD}/stocks/BBCA`)
-      await expect(summaryTab(page), `at ${width}`).toBeVisible()
-      await expect(summaryTab(page)).toHaveAttribute("aria-expanded", "false")
-      await expect(summaryTable(page), `at ${width}`).toBeHidden()
-      await openSummary(page)
-      // Inside the chart's frame.
-      const chartBox = await inventoryChart(page).boundingBox()
-      const box = await summaryTable(page).boundingBox()
-      expect(chartBox).not.toBeNull()
-      expect(box).not.toBeNull()
-      if (chartBox && box) {
-        expect(box.x, `at ${width}`).toBeGreaterThanOrEqual(chartBox.x - 1)
-        expect(box.x, `at ${width}`).toBeLessThan(chartBox.x + chartBox.width)
-      }
-      await brokerInventory(page)
-        .getByRole("button", { name: "Collapse Broker summary" })
-        .click()
-      await expect(summaryTable(page)).toBeHidden()
-      await expect(summaryTab(page)).toBeVisible()
+      await expect(summaryTable(page), `at ${width}`).toBeVisible()
+      // Under the plot, as wide as it.
+      await expect
+        .poll(
+          async () => {
+            const chartBox = await inventoryChart(page).boundingBox()
+            const box = await summaryRegion(page).boundingBox()
+            if (!chartBox || !box) return "hidden"
+            return {
+              under: box.y >= chartBox.y + chartBox.height,
+              left: Math.abs(box.x - chartBox.x) <= 24,
+              wide: Math.abs(box.width - chartBox.width) <= 48,
+            }
+          },
+          { message: `at ${width}` }
+        )
+        .toStrictEqual({ under: true, left: true, wide: true })
+      // No tab, no collapse button, no grip: nothing resizes or hides it.
+      await expect(
+        brokerInventory(page).getByRole("button", {
+          name: /^(Broker summary|Collapse Broker summary)$/,
+        })
+      ).toHaveCount(0)
+      await expect(
+        brokerInventory(page).getByRole("separator", {
+          name: "Resize Broker summary",
+        })
+      ).toBeHidden()
+      // The page never scrolls sideways; a narrow table scrolls in its box.
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        ),
+        `at ${width}`
+      ).toBe(true)
     }
-    // Opened at a phone's width, a header sorts and a row adds its chip.
-    await openSummary(page)
+    // Full width at 984px, the summary is past 600px: Buy and Sell show.
+    await page.setViewportSize({ width: 984, height: 1092 })
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    for (const name of ["Buy lots", "Sell lots", "Avg buy", "Avg sell", "Freq"])
+      await expect(
+        summaryTable(page).getByRole("columnheader", { name, exact: true })
+      ).toBeVisible()
+    // At a phone's width, a header sorts and a row adds its chip.
+    await page.setViewportSize({ width: 390, height: 844 })
     const header = summaryTable(page).getByRole("columnheader", {
       name: "Broker",
     })
-    await header.getByRole("button").click()
-    await expect(header).toHaveAttribute("aria-sort", "ascending")
+    await expect(async () => {
+      await header.getByRole("button").click()
+      await expect(header).toHaveAttribute("aria-sort", "ascending", {
+        timeout: 1000,
+      })
+    }).toPass()
     // Ascending is the column's first sort, left out of the URL.
     await expect(page).toHaveURL(/[?&]sort=broker(?:&|$)/)
     await summaryRow(page, "MG").click()
     await expect(page).toHaveURL(/[?&]brokers=buy%2Csell%2CMG\.D/)
     await expect.poll(() => plotted(page)).toStrictEqual([...TOP_3M, "MG"])
     // The footer reads under the table.
-    await expect(
-      brokerInventory(page).getByRole("region", { name: "Broker summary" })
-    ).toContainText(/\d+ brokers · .+ lots traded/)
+    await expect(summaryRegion(page)).toContainText(
+      /\d+ brokers · .+ lots traded/
+    )
+  })
+
+  test("the Broker summary moves from beside the chart to under it and back as the tab crosses 1100px, keeping focus, and ignores its stored width below it", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${DASHBOARD}/stocks/BBCA`)
+    const place = async () => {
+      const chartBox = await inventoryChart(page).boundingBox()
+      const box = await summaryRegion(page).boundingBox()
+      if (!chartBox || !box) return "hidden"
+      if (box.x >= chartBox.x + chartBox.width) return "beside"
+      if (box.y >= chartBox.y + chartBox.height) return "under"
+      return "over"
+    }
+    await expect.poll(place).toBe("beside")
+    const net = summaryTable(page)
+      .getByRole("columnheader", { name: "Net lots" })
+      .getByRole("button")
+    await net.focus()
+    const focused = () =>
+      page.evaluate(() => document.activeElement?.textContent?.trim())
+    const before = await focused()
+    await page.setViewportSize({ width: 1000, height: 900 })
+    await expect.poll(place).toBe("under")
+    expect(await focused()).toBe(before)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect.poll(place).toBe("beside")
+    expect(await focused()).toBe(before)
+    // A width the member gave the dock is the docked panel's only.
+    await page.evaluate(() =>
+      window.localStorage.setItem("kumora:stocks:broker-summary-width", "400")
+    )
+    await page.setViewportSize({ width: 1000, height: 900 })
+    await page.reload()
+    await expect.poll(place).toBe("under")
+    await expect
+      .poll(async () => {
+        const chartBox = await inventoryChart(page).boundingBox()
+        const box = await summaryRegion(page).boundingBox()
+        return Math.abs((box?.width ?? 0) - (chartBox?.width ?? 0)) <= 48
+      })
+      .toBe(true)
   })
 
   test("under All, gives a broker that traded for both investor types a row and a line for each, with its own figures and tag; Foreign one", async ({
@@ -2739,7 +2876,8 @@ test.describe.serial("the Broker inventory tab", () => {
     // The Broker summary pins a row for each, in plotted order, with no day
     // hovered over the Range: AK bought 30 lots a day for foreign investors
     // and sold 50 for domestic ones at 1,175 on average, a trade every 5
-    // lots, over 79 built days.
+    // lots, over 79 built days. The dock is compact: Inventory, Avg buy,
+    // Avg sell, Net and Freq.
     await expect(statusLine(page)).toContainText(/Range.+80 days/)
     await expect(rows.getByRole("rowheader")).toHaveText([
       "AK[F]",
@@ -2749,18 +2887,14 @@ test.describe.serial("the Broker inventory tab", () => {
     // Each row's first cell is its Inventory sparkline, which has no text.
     await expect(row("AK[F]").getByRole("cell")).toHaveText([
       "",
-      "2,370",
       "1,175",
-      "0",
       "–",
       "+2,370",
       "474",
     ])
     await expect(row("AK[D]").getByRole("cell")).toHaveText([
       "",
-      "0",
       "–",
-      "3,950",
       "1,175",
       "−3,950",
       "790",
@@ -3031,15 +3165,14 @@ test.describe.serial("the Broker inventory tab", () => {
       /O 9,000\s*H 9,000\s*L 9,000\s*C 9,000/
     )
     // YP's pinned summary row reads the day: it buys 120 lots and sells 20,
-    // a net of 100, a trade every 5 lots bought: a Freq of 24. Its first
-    // cell is its Inventory sparkline, which has no text.
+    // both at 9,000, a net of 100, a trade every 5 lots bought: a Freq of
+    // 24. The compact dock shows Inventory, Avg buy, Avg sell, Net and
+    // Freq; the Inventory sparkline cell has no text.
     const ypDay = summaryRow(page, "YP")
     await expect(ypDay.getByRole("rowheader")).toHaveText("YP[D]")
     await expect(ypDay.getByRole("cell")).toHaveText([
       "",
-      "120",
       "9,000",
-      "20",
       "9,000",
       "+100",
       "24",

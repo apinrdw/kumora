@@ -77,10 +77,14 @@ const mount = (
   {
     rows = ROWS,
     marked,
+    measure = "lots",
+    running,
     selection,
   }: {
     rows?: ReadonlyArray<SummaryRow>
     marked?: number
+    measure?: "lots" | "value"
+    running?: ReadonlyMap<LineKey, number>
     selection?: readonly [number, number]
   } = {}
 ) => {
@@ -105,7 +109,8 @@ const mount = (
           },
         }}
         inventory={{ values: INVENTORY, marked, selection }}
-        measure="lots"
+        measure={measure}
+        running={running}
         plotted={{
           lines: [AK, BK],
           hidden,
@@ -163,6 +168,66 @@ describe("BrokerSummary", () => {
     ).toStrictEqual(["", "–", "–", "–", "–", "–", "–"])
     expect(rowOf("AK").querySelector("td:nth-of-type(6)")?.textContent).toBe(
       "−100"
+    )
+  })
+
+  test("with a day marked, a Running net column shows each row's running net, a pinned line that didn't trade that day included; with none marked there is none", () => {
+    const headers = () =>
+      [...container.querySelectorAll("thead th")].map(
+        (cell) => cell.textContent
+      )
+    mount()
+    expect(headers()).not.toContain("Running net")
+    mount(new Set(), {
+      running: new Map<LineKey, number>([
+        [BrokerPair.make("YP.D"), 1_250],
+        [BrokerPair.make("BK.F"), -400],
+        [BrokerPair.make("AK.F"), 0],
+      ]),
+    })
+    expect(headers()).toStrictEqual([
+      "Broker",
+      "Inventory",
+      "Buy lots",
+      "Avg buy",
+      "Sell lots",
+      "Avg sell",
+      "Net lots",
+      "Running net",
+      "Freq",
+    ])
+    const running = (broker: string) =>
+      rowOf(broker).querySelector("td:nth-of-type(7)")?.textContent
+    expect(running("YP")).toBe("+1,250")
+    // BK didn't trade on the day: its figures are dashes, its running net not.
+    expect(running("BK")).toBe("−400")
+    expect(rowOf("BK").querySelector("td:nth-of-type(2)")?.textContent).toBe(
+      "–"
+    )
+    expect(running("AK")).toBe("0")
+    // PD has no running net given.
+    expect(running("PD")).toBe("–")
+  })
+
+  test("Buy and Sell read in value under Net value", () => {
+    mount(new Set(), { measure: "value" })
+    expect(
+      [...container.querySelectorAll("thead th")].map(
+        (cell) => cell.textContent
+      )
+    ).toStrictEqual([
+      "Broker",
+      "Inventory",
+      "Buy value",
+      "Avg buy",
+      "Sell value",
+      "Avg sell",
+      "Net value",
+      "Freq",
+    ])
+    // YP bought 300 lots for Rp30 M.
+    expect(rowOf("YP").querySelector("td:nth-of-type(2)")?.textContent).toBe(
+      "Rp30 M"
     )
   })
 
@@ -281,6 +346,10 @@ describe("BrokerSummary", () => {
       (each) => each.textContent
     )
     expect(header.slice(0, 2)).toStrictEqual(["Broker", "Inventory"])
+    // It shows in the compact dock too, where Buy lots waits for 600px.
+    const heads = [...container.querySelectorAll("thead th")]
+    expect(heads[1]?.classList.contains("hidden")).toBe(false)
+    expect(heads[2]?.classList.contains("hidden")).toBe(true)
   })
 
   test("each row's Inventory sparkline shades the drag selection's days", () => {

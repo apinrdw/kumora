@@ -56,6 +56,7 @@ import {
   type RangePreset,
   type Scale,
   removeLine,
+  runningNets,
   statusFigures,
   summaryFooter,
   summaryRead,
@@ -339,7 +340,7 @@ export function BrokerInventory({
           onSelection={onSelection}
           avgLines={shown}
           focus={{ key: focus, set: setFocus }}
-          summary={(collapse, marked) => (
+          summary={(marked) => (
             // Over what `summaryRead` picks: the marked day, else the drag
             // selection, else the Range.
             <DockedSummary
@@ -353,7 +354,6 @@ export function BrokerInventory({
               onFocus={setFocus}
               sort={sort}
               onSort={onSort}
-              action={collapse}
             />
           )}
         >
@@ -366,8 +366,9 @@ export function BrokerInventory({
 
 // The docked Broker summary over what it reads (`summaryRead`), its
 // segments split by that, its sparklines the Range's with the marked day
-// and the drag selection on them, its heading naming the days it reads.
-// The plotted lines and a row click's chips stay the Range's.
+// and the drag selection on them, its heading naming the days it reads,
+// and each row's running net through the marked day. The plotted lines and
+// a row click's chips stay the Range's.
 function DockedSummary({
   read,
   lens,
@@ -383,7 +384,7 @@ function DockedSummary({
   selection: DaySpan | undefined
 } & Omit<
   ComponentProps<typeof BrokerSummary>,
-  "figures" | "measure" | "period" | "inventory"
+  "figures" | "measure" | "running" | "period" | "inventory"
 >) {
   const day = marked?.day
   const { summary, footer } = view
@@ -396,6 +397,13 @@ function DockedSummary({
       range: summary,
     }
   }, [read, lens, summary, footer, day, selection])
+  const running = useMemo(
+    () =>
+      day === undefined
+        ? undefined
+        : Effect.runSync(runningNets(read, lens, day)),
+    [read, lens, day]
+  )
   const period = Effect.runSync(
     periodLabel(read, day === undefined ? selection : [day, day])
   )
@@ -405,6 +413,7 @@ function DockedSummary({
       figures={figures}
       inventory={{ values: view.inventory, marked: day, selection }}
       measure={lens.measure}
+      running={running}
       period={
         period !== undefined && (
           <span className="text-[12px] font-semibold">{period}</span>
@@ -624,7 +633,8 @@ const shownAvgLines = Effect.fnUntraced(function* (
 
 // Variant A: the filter strip, the status line across the chart and the
 // Broker summary, and the chart, the Broker summary docked on its right
-// edge and the library's credit under it, in one card.
+// edge (under it below 1100px) and the library's credit under them, in one
+// card.
 function ChartAndSummary({
   code,
   read,
@@ -650,8 +660,8 @@ function ChartAndSummary({
     readonly key: LineKey | undefined
     readonly set: (key: LineKey | undefined) => void
   }
-  // The Broker summary, given its dock's collapse button and the marked day.
-  summary: (collapse: ReactNode, marked: MarkedDay | undefined) => ReactNode
+  // The Broker summary, given the marked day.
+  summary: (marked: MarkedDay | undefined) => ReactNode
   // The filter strip.
   children: ReactNode
 }) {
@@ -712,9 +722,7 @@ function ChartAndSummary({
             onFocus={focus.set}
           />
         }
-        summary={(collapse) =>
-          summary(collapse, marked === undefined ? undefined : { day: marked })
-        }
+        summary={summary(marked === undefined ? undefined : { day: marked })}
       />
       {/* Decision: the logo is hidden only where ChartCredit is shown
             (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md) */}

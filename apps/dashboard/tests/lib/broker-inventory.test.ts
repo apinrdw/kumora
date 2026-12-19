@@ -12,6 +12,8 @@ import {
   plottedValues,
   plotRow,
   rangeStart,
+  runningNets,
+  summaryColumns,
   brokersToDate,
   avgLines,
   type Lens,
@@ -505,6 +507,117 @@ describe("what the Broker summary reads", () => {
         ["AA.F", 50],
       ])
     })
+  )
+})
+
+describe("the Broker summary's columns", () => {
+  it.effect(
+    "shows Broker, Inventory, Avg buy, Avg sell, Net and Freq when narrow; Buy and Sell by the Measure when wide; Running net when wide with a day marked",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* summaryColumns("lots", { wide: false, marked: true })
+        ).toStrictEqual([
+          "broker",
+          "inventory",
+          "avgBuy",
+          "avgSell",
+          "net",
+          "freq",
+        ])
+        expect(
+          yield* summaryColumns("lots", { wide: true, marked: false })
+        ).toStrictEqual([
+          "broker",
+          "inventory",
+          "buyLots",
+          "avgBuy",
+          "sellLots",
+          "avgSell",
+          "net",
+          "freq",
+        ])
+        expect(
+          yield* summaryColumns("value", { wide: true, marked: true })
+        ).toStrictEqual([
+          "broker",
+          "inventory",
+          "buyValue",
+          "avgBuy",
+          "sellValue",
+          "avgSell",
+          "net",
+          "runningNet",
+          "freq",
+        ])
+      })
+  )
+
+  const week = read(
+    WEEK,
+    ["2026-11-04"],
+    [
+      [0, "YP", "D", 10, 0],
+      [0, "AA", "F", 0, 40],
+      [1, "YP", "D", 0, 25],
+      [1, "PD", "F", 5, 0],
+      [4, "AA", "F", 100, 0],
+    ]
+  )
+
+  it.effect(
+    "gives each pair its running net from the range's start through the marked day, as the old legend did",
+    () =>
+      Effect.gen(function* () {
+        const through = yield* runningNets(week, LOTS, 3)
+        expect(Object.fromEntries(through)).toStrictEqual({
+          "AA.F": -40,
+          "YP.D": -15,
+          "PD.F": 5,
+        })
+        // In value, 1,000 a share: 100,000 a lot.
+        const value = yield* runningNets(week, VALUE, 0)
+        expect(Object.fromEntries(value)).toStrictEqual({
+          "YP.D": 1_000_000,
+          "AA.F": -4_000_000,
+        })
+      })
+  )
+
+  it.effect(
+    "sorts the unpinned rows by their running net, a row with none last either way",
+    () =>
+      Effect.gen(function* () {
+        // Friday's rows: only AA traded.
+        const friday = yield* brokerSummary(week, LOTS, [4, 4])
+        const rows = [...friday, ...(yield* brokerSummary(week, LOTS, [1, 1]))]
+        const running = yield* runningNets(week, LOTS, 4)
+        const keys = (dir: "asc" | "desc") =>
+          pinSummary(
+            { rows, range: rows },
+            [],
+            { column: "runningNet", dir },
+            "all",
+            running
+          ).pipe(Effect.map(({ rest }) => rest.map(({ line }) => line.key)))
+        // AA +60, PD +5, YP −15.
+        expect(yield* keys("desc")).toStrictEqual(["AA.F", "PD.F", "YP.D"])
+        expect(yield* keys("asc")).toStrictEqual(["YP.D", "PD.F", "AA.F"])
+        // A row with no running net (none given) goes last either way.
+        const partial = new Map([...running].filter(([key]) => key !== "PD.F"))
+        const { rest } = yield* pinSummary(
+          { rows, range: rows },
+          [],
+          { column: "runningNet", dir: "asc" },
+          "all",
+          partial
+        )
+        expect(rest.map(({ line }) => line.key)).toStrictEqual([
+          "YP.D",
+          "AA.F",
+          "PD.F",
+        ])
+      })
   )
 })
 
