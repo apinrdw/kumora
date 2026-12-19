@@ -6,7 +6,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
-import { BoundedRows } from "@/components/k/bounded-rows"
+import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { Delta } from "@/components/k/delta"
 import {
   lotsChangeSize,
@@ -27,7 +27,7 @@ import {
 } from "@/lib/investor-harbor-graph"
 import { nodeId } from "@/lib/investor-harbor-ids"
 
-import { AccountLines } from "./account-lines"
+import { accountsByHolding, accountsOf, AccountLines } from "./account-lines"
 import { dotOf } from "./map-scene"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
@@ -36,15 +36,29 @@ import { Swatch } from "./swatch"
 
 type Focus = FocusView & { readonly kind: "stock" | "holder" }
 
-// Most % first; a tie keeps its band's order, the 5% band's first.
-const rankedOf = ({ bands }: Focus) =>
-  Effect.sync(() =>
-    bands
-      .flatMap(({ holders }) => holders)
-      .sort(
-        (one, other) => other.percentageHundredths - one.percentageHundredths
-      )
-  )
+// Most % first, a tie in its band's order, the 5% band's first; each with
+// its securities accounts and how many of them the server renders, which
+// share one bound as the rows do theirs.
+const rankedOf = Effect.fnUntraced(function* ({ bands, accounts }: Focus) {
+  const byHolding = yield* accountsByHolding(accounts)
+  const ranked = bands
+    .flatMap(({ holders }) => holders)
+    .sort((one, other) => other.percentageHundredths - one.percentageHundredths)
+  let left = ROWS_SHOWN
+  const rows: Array<Ranked> = []
+  for (const holder of ranked) {
+    const lines = yield* accountsOf(holder, byHolding)
+    rows.push({ holder, accounts: lines, bound: left })
+    left = Math.max(0, left - lines.length)
+  }
+  return rows
+})
+
+interface Ranked {
+  readonly holder: BandHolder
+  readonly accounts: Effect.Success<ReturnType<typeof accountsOf>>
+  readonly bound: number
+}
 
 // A row's meta line, but its move: a crossing's other side first, and the
 // owner's mark, which its dot has too, last.
@@ -155,15 +169,13 @@ function Move({ holder }: { holder: BandHolder }) {
 // node's dot, its band's tag above 5%, its value, its bar, its meta line,
 // and above 5%, its securities accounts.
 function HolderRow({
-  holder,
+  row: { holder, accounts, bound },
   focus,
-  accounts,
   nodes,
   onSelect,
 }: {
-  holder: BandHolder
+  row: Ranked
   focus: Focus["kind"]
-  accounts: Focus["accounts"]
   nodes: ReadonlyMap<string, MapNode>
   onSelect: (id: string) => void
 }) {
@@ -204,7 +216,7 @@ function HolderRow({
         <span>{`${meta} ·`}</span>
         <Move holder={holder} />
       </div>
-      <AccountLines holder={holder} accounts={accounts} className={ACCOUNTS} />
+      <AccountLines accounts={accounts} bound={bound} className={ACCOUNTS} />
     </li>
   )
 }
@@ -256,12 +268,11 @@ export function HolderRows({
         {/* Decision: a page renders a list of stored rows through BoundedRows
             (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
         <BoundedRows rows={ranked}>
-          {(holder): ReactNode => (
+          {(row): ReactNode => (
             <HolderRow
-              key={`${holder.code} ${holder.holder}`}
-              holder={holder}
+              key={`${row.holder.code} ${row.holder.holder}`}
+              row={row}
               focus={focus.kind}
-              accounts={focus.accounts}
               nodes={nodes}
               onSelect={onSelect}
             />

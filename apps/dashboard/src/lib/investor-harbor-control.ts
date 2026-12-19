@@ -12,11 +12,19 @@ import {
 import type { MapOwner } from "./investor-harbor-owners"
 
 const FIVE_PERCENT = 500
+// The holders at 5% or more the bar draws a segment each: about 20 can be.
+// Any after them share one, as the stock page's ownership bar's do.
+//
+// Decision: a page renders a list of stored rows through BoundedRows
+// (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
+const SEGMENTS = 100
 
 export type ControlSegment =
   | { readonly kind: "holder"; readonly holder: BandHolder }
   | {
-      readonly kind: "rest"
+      // The rest of the 1% to 5% band, or the holders at 5% or more past
+      // `SEGMENTS`.
+      readonly kind: "rest" | "more"
       readonly holders: number
       readonly hundredths: number
     }
@@ -24,7 +32,8 @@ export type ControlSegment =
 
 export interface ControlBar {
   // Each holder at 5% or more, whatever its band, and any other of the 5%
-  // band, most first; then the rest of the 1% to 5% band; then Under 1%.
+  // band, most first, up to `SEGMENTS`, and the more past them; then the
+  // rest of the 1% to 5% band; then Under 1%.
   // None is of 0%, which would draw nothing, and they sum to 100%.
   readonly segments: ReadonlyArray<ControlSegment>
   // The ≥1% holders' total, × 100.
@@ -65,7 +74,14 @@ export const controlBarOf = Effect.fnUntraced(function* (focus: FocusView) {
   return {
     segments: (
       [
-        ...big.map((holder) => ({ kind: "holder" as const, holder })),
+        ...big
+          .slice(0, SEGMENTS)
+          .map((holder) => ({ kind: "holder" as const, holder })),
+        {
+          kind: "more" as const,
+          holders: Math.max(0, big.length - SEGMENTS),
+          hundredths: sum(big.slice(SEGMENTS)),
+        },
         { kind: "rest" as const, holders: rest.length, hundredths: sum(rest) },
         { kind: "under" as const, hundredths: underHundredths },
       ] satisfies ReadonlyArray<ControlSegment>

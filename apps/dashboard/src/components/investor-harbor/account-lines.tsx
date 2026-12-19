@@ -3,7 +3,9 @@
 // code in a chip when it has one, its name, and the shares there. A holding
 // in scrip has no account, so no line, and no note says so.
 import { Effect } from "effect"
+import type { ReactNode } from "react"
 
+import { BoundedRows } from "@/components/k/bounded-rows"
 import { shares } from "@/lib/format"
 import type { BandHolder } from "@/lib/investor-harbor"
 import { nodeId } from "@/lib/investor-harbor-ids"
@@ -16,25 +18,44 @@ type Account = Pick<
   "custodian" | "broker" | "name" | "shares"
 >
 
-// The holding's accounts, each custodian once, most shares first.
-const accountsOf = (
-  holder: BandHolder,
+const holdingOf = ({ code, holder }: Pick<BandHolder, "code" | "holder">) =>
+  Effect.succeed(`${code} ${holder}`)
+
+// Each above-5% holding's accounts, each custodian once, most shares first,
+// by `holdingOf`: one pass over the links, however many holdings.
+export const accountsByHolding = (
   links: ReadonlyArray<InvestorHarborCustodianLink>
 ) =>
-  Effect.sync(() => {
-    const byId = new Map<string, Account>()
+  Effect.gen(function* () {
+    const byHolding = new Map<string, Map<string, Account>>()
     for (const link of links) {
-      if (link.code !== holder.code || link.holder !== holder.holder) continue
+      const holding = yield* holdingOf(link)
+      const byId = byHolding.get(holding) ?? new Map<string, Account>()
+      byHolding.set(holding, byId)
       const known = byId.get(link.custodian)
       byId.set(link.custodian, {
         ...link,
         shares: (known?.shares ?? 0) + link.shares,
       })
     }
-    return [...byId.values()].sort(
-      (a, b) => b.shares - a.shares || a.name.localeCompare(b.name)
+    return new Map(
+      Array.from(byHolding, ([holding, byId]): [string, Array<Account>] => [
+        holding,
+        [...byId.values()].sort(
+          (a, b) => b.shares - a.shares || a.name.localeCompare(b.name)
+        ),
+      ])
     )
   })
+
+// A holder's accounts in `accountsByHolding`: an above-5% holding's alone.
+export const accountsOf = (
+  holder: BandHolder,
+  byHolding: ReadonlyMap<string, ReadonlyArray<Account>>
+) =>
+  Effect.map(holdingOf(holder), (holding) =>
+    holder.band === "5%" ? (byHolding.get(holding) ?? []) : []
+  )
 
 function AccountLine({ account }: { account: Account }) {
   const points = usePoints(
@@ -59,23 +80,26 @@ function AccountLine({ account }: { account: Account }) {
 }
 
 export function AccountLines({
-  holder,
   accounts,
+  bound,
   className,
 }: {
-  holder: BandHolder
-  // Every above-5% holding's shares at each custodian, as read.
-  accounts: ReadonlyArray<InvestorHarborCustodianLink>
+  // The holding's, from `accountsOf`.
+  accounts: ReadonlyArray<Account>
+  // How many the server renders: what the rows above left of their one bound.
+  bound: number
   className?: string
 }) {
-  if (holder.band !== "5%") return null
-  const lines = Effect.runSync(accountsOf(holder, accounts))
-  if (lines.length === 0) return null
+  if (accounts.length === 0) return null
   return (
     <ul aria-label="Securities accounts" className={className}>
-      {lines.map((account) => (
-        <AccountLine key={account.custodian} account={account} />
-      ))}
+      {/* Decision: a page renders a list of stored rows through BoundedRows
+          (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+      <BoundedRows rows={accounts} bound={bound}>
+        {(account): ReactNode => (
+          <AccountLine key={account.custodian} account={account} />
+        )}
+      </BoundedRows>
     </ul>
   )
 }

@@ -32,15 +32,20 @@ const nameOf = (segment: ControlSegment) =>
           count(segment.holders, "holder", "holders"),
           (holders) => `Rest of the ${BAND_TITLE["1%"]} band, ${holders}`
         )
-      : Effect.succeed("Under 1%")
+      : segment.kind === "more"
+        ? Effect.map(
+            count(segment.holders, "more holder", "more holders"),
+            (holders) => `${holders} at 5% or more`
+          )
+        : Effect.succeed("Under 1%")
 
 const fillOf = (segment: ControlSegment) =>
   Effect.succeed(
     segment.kind === "holder"
       ? ORIGIN_COLOR[segment.holder.origin ?? "unknown"]
-      : segment.kind === "rest"
-        ? "color-mix(in srgb, var(--text-secondary) 35%, transparent)"
-        : "var(--bg-elevated)"
+      : segment.kind === "under"
+        ? "var(--bg-elevated)"
+        : "color-mix(in srgb, var(--text-secondary) 35%, transparent)"
   )
 
 function Segment({ segment }: { segment: ControlSegment }) {
