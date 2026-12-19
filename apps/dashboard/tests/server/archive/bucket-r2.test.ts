@@ -7,6 +7,7 @@ import {
   MAX_LISTED_OBJECTS,
   PUT_PART_BYTES,
 } from "@/server/archive/bucket"
+import { sha256Hex } from "@/server/archive/hash"
 import { archiveBucketR2 } from "@/server/shareholding/bindings"
 
 // An R2 binding that lists `count` keys under reports/, 1000 to a page as R2
@@ -72,17 +73,20 @@ describe("the R2 archive bucket", () => {
   )
 })
 
-// An R2 binding that holds what putStreamIfAbsent writes: `sizes` is each
-// object's bytes by key, `writes` logs the calls in order and `parts` each
-// part's size. A put is refused, with null, when it asks for an empty key
-// (`if-none-match: *`) and the key holds an object, as R2 refuses it.
-// `failCopy` fails a put of a staged body, once set, and `loseComplete` the
-// completing of an upload R2 did complete, as when its answer is lost. A
-// staging key is logged as `staging/*`, since each upload makes up its own.
+// An R2 binding that holds what putBlob writes: `sizes` is each object's
+// bytes by key, `metadata` its custom metadata, `writes` logs the calls in
+// order and `parts` each part's size. A put is refused, with null, when it
+// asks for an empty key (`if-none-match: *`) and the key holds an object, as
+// R2 refuses it. `failCopy` fails a put of a staged body, once set, and
+// `loseComplete` the completing of an upload R2 did complete, as when its
+// answer is lost. A staging key is logged as `staging/*`, since each upload
+// makes up its own. A body read back streams as that many zero bytes.
 const STAGING = /^staging\/[^/]+$/
 
 const writing = () => {
   const sizes = new Map<string, number>()
+  const metadata = new Map<string, Record<string, string>>()
+  const contentTypes = new Map<string, string>()
   const writes: Array<string> = []
   const parts: Array<number> = []
   const staged = new Set<string>()
@@ -98,23 +102,44 @@ const writing = () => {
     head: (key: string) =>
       call(() => {
         const size = sizes.get(key)
-        return size === undefined ? null : { size }
+        return size === undefined
+          ? null
+          : { size, customMetadata: metadata.get(key) ?? {} }
       }),
     get: (key: string) =>
       call(() => {
         const size = sizes.get(key)
         if (size === undefined) return null
-        const body = {}
+        const body = new ReadableStream<Uint8Array>({
+          pull: (controller) => {
+            controller.enqueue(new Uint8Array(size))
+            controller.close()
+          },
+        })
         bodies.set(body, size)
         writes.push(`get ${named(key)}`)
-        return { body }
+        return {
+          body,
+          httpMetadata: { contentType: contentTypes.get(key) ?? "" },
+        }
       }),
     put: (
       key: string,
-      body: Uint8Array | object,
-      { onlyIf }: { onlyIf?: Headers }
+      body: Uint8Array | string | object,
+      {
+        onlyIf,
+        customMetadata,
+        httpMetadata,
+      }: {
+        onlyIf?: Headers
+        customMetadata: Record<string, string>
+        httpMetadata: { contentType: string }
+      }
     ) => {
-      const copied = body instanceof Uint8Array ? undefined : bodies.get(body)
+      const copied =
+        body instanceof Uint8Array || typeof body === "string"
+          ? undefined
+          : bodies.get(body)
       if (copied !== undefined && state.failCopy)
         return Effect.runPromise(Effect.fail(new Error("R2 is unavailable")))
       return call(() => {
@@ -125,6 +150,8 @@ const writing = () => {
         )
         if (once && sizes.has(key)) return null
         sizes.set(key, size)
+        metadata.set(key, customMetadata)
+        contentTypes.set(key, httpMetadata.contentType)
         return {}
       })
     },
@@ -169,100 +196,121 @@ const writing = () => {
       } as unknown as WorkerEnv["Service"])
     )
   )
-  return { sizes, writes, parts, staged, state, layer }
+  return { sizes, metadata, writes, parts, staged, state, layer }
 }
 
 const MIB = 2 ** 20
 
-// `size` bytes in chunks of 1 MiB, as a download streams in.
-const bodyOf = (size: number) =>
+// `size` bytes in chunks of 1 MiB, as a download streams in, each byte
+// `fill`.
+const bodyOf = (size: number, fill = 0) =>
   Stream.fromIterable(
-    Array.from(
-      { length: Math.ceil(size / MIB) },
-      (_, index) => new Uint8Array(Math.min(MIB, size - index * MIB))
+    Array.from({ length: Math.ceil(size / MIB) }, (_, index) =>
+      new Uint8Array(Math.min(MIB, size - index * MIB)).fill(fill)
     )
   )
 
-const KEY = "files/x.pdf"
+// The blob key of `size` bytes of `fill`, from Web Crypto's hash of them
+// whole.
+const blobKeyOf = (size: number, fill = 0) =>
+  Effect.map(
+    sha256Hex(new Uint8Array(size).fill(fill)),
+    (sha256) => `blobs/${sha256}`
+  )
 
-const putStreamIfAbsent = <E>(body: Stream.Stream<Uint8Array, E>) =>
+const putBlob = <E>(body: Stream.Stream<Uint8Array, E>) =>
   Effect.flatMap(ArchiveBucket, (bucket) =>
-    bucket.putStreamIfAbsent(KEY, body, { contentType: "application/pdf" })
+    bucket.putBlob(body, { contentType: "application/pdf" })
   )
 
 // A body of three parts, the last shorter.
 const LONG = 2 * PUT_PART_BYTES + 3 * MIB
 
-describe("the R2 archive bucket's streamed put", () => {
+describe("the R2 archive bucket's blob put", () => {
   it.effect(
-    "writes a body within one part as one put, which R2 takes only for an empty key",
+    "writes a body within one part at its SHA-256 as one put, which R2 takes only for an empty key",
     () =>
       Effect.gen(function* () {
         const { writes, layer } = writing()
-        const size = yield* putStreamIfAbsent(bodyOf(PUT_PART_BYTES)).pipe(
+        const key = yield* blobKeyOf(PUT_PART_BYTES, 7)
+        const blob = yield* putBlob(bodyOf(PUT_PART_BYTES, 7)).pipe(
           Effect.provide(layer)
         )
-        assert.strictEqual(size, PUT_PART_BYTES)
-        assert.deepStrictEqual(writes, [`put ${KEY} ${PUT_PART_BYTES} once`])
+        assert.deepStrictEqual(blob, {
+          key,
+          bytes: PUT_PART_BYTES,
+          sha256: key.slice("blobs/".length),
+        })
+        assert.deepStrictEqual(writes, [`put ${key} ${PUT_PART_BYTES} once`])
       })
   )
 
-  it.effect(
-    "leaves the object its key holds, and answers that object's size",
-    () =>
-      Effect.gen(function* () {
-        const { sizes, layer } = writing()
-        sizes.set(KEY, 7)
-        const size = yield* putStreamIfAbsent(bodyOf(MIB)).pipe(
-          Effect.provide(layer)
-        )
-        assert.strictEqual(size, 7)
-        assert.strictEqual(sizes.get(KEY), 7)
-      })
+  it.effect("names bodies that differ in one byte apart", () =>
+    Effect.gen(function* () {
+      const { sizes, layer } = writing()
+      const a = yield* putBlob(bodyOf(MIB, 1)).pipe(Effect.provide(layer))
+      const b = yield* putBlob(bodyOf(MIB, 2)).pipe(Effect.provide(layer))
+      assert.strictEqual(a.key, yield* blobKeyOf(MIB, 1))
+      assert.strictEqual(b.key, yield* blobKeyOf(MIB, 2))
+      assert.strictEqual(sizes.size, 2)
+    })
+  )
+
+  it.effect("leaves the blob its key holds, and answers it", () =>
+    Effect.gen(function* () {
+      const { sizes, writes, layer } = writing()
+      const key = yield* blobKeyOf(MIB)
+      sizes.set(key, MIB)
+      const blob = yield* putBlob(bodyOf(MIB)).pipe(Effect.provide(layer))
+      assert.strictEqual(blob.key, key)
+      assert.strictEqual(blob.bytes, MIB)
+      assert.deepStrictEqual(writes, [`put ${key} ${MIB} once`])
+      assert.deepStrictEqual([...sizes], [[key, MIB]])
+    })
   )
 
   it.effect(
-    "uploads a longer body in parts of one size to a staging key, copies it to an empty key in one put, and deletes the staged body",
+    "hashes a longer body as it uploads in parts of one size to a staging key, copies it to its empty blob key in one put, and deletes the staged body",
     () =>
       Effect.gen(function* () {
         const { sizes, writes, parts, staged, layer } = writing()
-        assert.strictEqual(
-          yield* putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer)),
-          LONG
+        const key = yield* blobKeyOf(LONG)
+        assert.deepInclude(
+          yield* putBlob(bodyOf(LONG)).pipe(Effect.provide(layer)),
+          { key, bytes: LONG }
         )
         assert.deepStrictEqual(writes, [
           "create staging/*",
           "complete 1,2,3",
           "get staging/*",
-          `put ${KEY} ${LONG} once copied`,
+          `put ${key} ${LONG} once copied`,
           "delete staging/*",
         ])
         assert.deepStrictEqual(parts, [PUT_PART_BYTES, PUT_PART_BYTES, 3 * MIB])
         assert.strictEqual(staged.size, 1, "one staging key")
-        assert.deepStrictEqual([...sizes], [[KEY, LONG]])
+        assert.deepStrictEqual([...sizes], [[key, LONG]])
       })
   )
 
   it.effect("stages each longer body at a key of its own", () =>
     Effect.gen(function* () {
       const { staged, layer } = writing()
-      yield* putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer))
-      yield* putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer))
+      yield* putBlob(bodyOf(LONG)).pipe(Effect.provide(layer))
+      yield* putBlob(bodyOf(LONG)).pipe(Effect.provide(layer))
       assert.strictEqual(staged.size, 2)
     })
   )
 
   it.effect(
-    "leaves the object its key holds when the body is a longer one, and answers that object's size",
+    "leaves the blob its key holds when the body is a longer one, and deletes the staged body",
     () =>
       Effect.gen(function* () {
         const { sizes, layer } = writing()
-        sizes.set(KEY, 7)
-        const size = yield* putStreamIfAbsent(bodyOf(LONG)).pipe(
-          Effect.provide(layer)
-        )
-        assert.strictEqual(size, 7)
-        assert.deepStrictEqual([...sizes], [[KEY, 7]])
+        const key = yield* blobKeyOf(LONG)
+        sizes.set(key, LONG)
+        const blob = yield* putBlob(bodyOf(LONG)).pipe(Effect.provide(layer))
+        assert.strictEqual(blob.key, key)
+        assert.deepStrictEqual([...sizes], [[key, LONG]])
       })
   )
 
@@ -270,7 +318,7 @@ describe("the R2 archive bucket's streamed put", () => {
     Effect.gen(function* () {
       const { sizes, writes, layer } = writing()
       const failed = yield* Effect.flip(
-        putStreamIfAbsent(
+        putBlob(
           Stream.concat(bodyOf(PUT_PART_BYTES + MIB), Stream.fail("reset"))
         ).pipe(Effect.provide(layer))
       )
@@ -291,7 +339,7 @@ describe("the R2 archive bucket's streamed put", () => {
         const { sizes, state, layer } = writing()
         state.loseComplete = true
         const failed = yield* Effect.flip(
-          putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer))
+          putBlob(bodyOf(LONG)).pipe(Effect.provide(layer))
         )
         assert.strictEqual(failed._tag, "BucketError")
         assert.deepStrictEqual([...sizes], [])
@@ -303,10 +351,73 @@ describe("the R2 archive bucket's streamed put", () => {
       const { sizes, state, layer } = writing()
       state.failCopy = true
       const failed = yield* Effect.flip(
-        putStreamIfAbsent(bodyOf(LONG)).pipe(Effect.provide(layer))
+        putBlob(bodyOf(LONG)).pipe(Effect.provide(layer))
       )
       assert.strictEqual(failed._tag, "BucketError")
       assert.deepStrictEqual([...sizes], [])
+    })
+  )
+})
+
+const KEY = "disclosures/x/files/x.pdf"
+
+const onBucket = <A, E>(
+  layer: Layer.Layer<ArchiveBucket>,
+  use: (bucket: ArchiveBucket["Service"]) => Effect.Effect<A, E>
+) => Effect.flatMap(ArchiveBucket, use).pipe(Effect.provide(layer))
+
+describe("the R2 archive bucket's pointer calls", () => {
+  it.effect(
+    "writes an object only at an empty key, and answers whether it did",
+    () =>
+      Effect.gen(function* () {
+        const { sizes, metadata, layer } = writing()
+        const put = (sha256: string) =>
+          onBucket(layer, (bucket) =>
+            bucket.putIfAbsent(KEY, new Uint8Array(0), {
+              contentType: "application/pdf",
+              customMetadata: { sha256 },
+            })
+          )
+        assert.isTrue(yield* put("a"))
+        assert.isFalse(yield* put("b"))
+        assert.strictEqual(sizes.get(KEY), 0)
+        assert.deepStrictEqual(metadata.get(KEY), { sha256: "a" })
+      })
+  )
+
+  it.effect("heads an object's size and custom metadata", () =>
+    Effect.gen(function* () {
+      const { sizes, metadata, layer } = writing()
+      sizes.set(KEY, 0)
+      metadata.set(KEY, { sha256: "a", bytes: "9" })
+      assert.deepStrictEqual(
+        yield* onBucket(layer, (bucket) => bucket.head(KEY)),
+        { size: 0, customMetadata: { sha256: "a", bytes: "9" } }
+      )
+      assert.isUndefined(
+        yield* onBucket(layer, (bucket) => bucket.head("none"))
+      )
+    })
+  )
+
+  it.effect("streams an object's bytes with its content type", () =>
+    Effect.gen(function* () {
+      const { layer } = writing()
+      yield* onBucket(layer, (bucket) =>
+        bucket.put(KEY, new Uint8Array(5), { contentType: "application/pdf" })
+      )
+      const read = yield* onBucket(layer, (bucket) =>
+        Effect.flatMap(bucket.getStream(KEY), (object) =>
+          object === undefined
+            ? Effect.succeed(undefined)
+            : Effect.map(Stream.runCollect(object.body), (chunks) => ({
+                bytes: chunks.reduce((sum, chunk) => sum + chunk.length, 0),
+                contentType: object.contentType,
+              }))
+        )
+      )
+      assert.deepStrictEqual(read, { bytes: 5, contentType: "application/pdf" })
     })
   )
 })

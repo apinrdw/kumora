@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { assert, describe, it } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
 import { Effect } from "effect"
@@ -7,7 +8,14 @@ import { registerReports } from "@/server/disclosures/disclosure-index"
 import { DisclosureKey } from "@/server/disclosures/key"
 
 import { plain } from "../../plain.ts"
-import { keyOf, pathOf, publish, type Published, replyOf } from "./fake-idx.ts"
+import {
+  bodyOf,
+  keyOf,
+  pathOf,
+  publish,
+  type Published,
+  replyOf,
+} from "./fake-idx.ts"
 import { world } from "./world.ts"
 
 const TITLE = "Laporan Bulanan Registrasi Pemegang Efek"
@@ -86,7 +94,8 @@ const OTHER: Published = {
   stock: "ASII",
 }
 
-const listed = (published: Published) => ({
+// `body`, when set, is the file IDX served in place of bodyOf's.
+const listed = (published: Published, body?: string) => ({
   disclosure: DisclosureKey.make(keyOf(published)),
   day: WibDate.make(
     `${published.stamp.slice(0, 4)}-${published.stamp.slice(4, 6)}-${published.stamp.slice(6, 8)}`
@@ -94,7 +103,12 @@ const listed = (published: Published) => ({
   stockCode: published.stock ?? "BBCA",
   title: published.title ?? "",
   path: pathOf(published.files[0] ?? ""),
-  objectKey: `disclosures/${encodeURIComponent(keyOf(published))}/files${pathOf(published.files[0] ?? "")}`,
+  // The blob of the file IDX served, by its SHA-256.
+  objectKey: `blobs/${createHash("sha256")
+    .update(
+      new TextEncoder().encode(body ?? bodyOf(pathOf(published.files[0] ?? "")))
+    )
+    .digest("hex")}`,
 })
 
 describe("the disclosure index's register reports", () => {
@@ -163,7 +177,7 @@ describe("the disclosure index's register reports", () => {
           listed(early),
           listed(REPORT),
           listed(CORRECTION),
-          listed(unstored),
+          listed(unstored, "%PDF"),
         ])
       })
   )

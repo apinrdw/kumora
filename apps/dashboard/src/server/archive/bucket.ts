@@ -51,6 +51,32 @@ interface StoredObject {
   readonly uploaded: Date
 }
 
+// An object as `head` reads it.
+export interface HeadObject {
+  readonly size: number
+  readonly customMetadata: Readonly<Record<string, string>>
+}
+
+// An object as `getStream` reads it.
+interface StreamedObject {
+  readonly body: Stream.Stream<Uint8Array, BucketError>
+  readonly contentType: string
+}
+
+// A file `putBlob` wrote, or found written: its key, size and SHA-256 as
+// lowercase hex.
+export interface StoredBlob {
+  readonly key: string
+  readonly bytes: number
+  readonly sha256: string
+}
+
+// Where each distinct file is stored once, at `blobs/<its SHA-256>`. Nothing
+// under it is ever overwritten or deleted.
+// Decision: a disclosure attachment points to its file, stored once by SHA-256
+// (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
+export const BLOBS_PREFIX = "blobs/"
+
 export interface PutOptions {
   readonly contentType: string
   readonly customMetadata?: Readonly<Record<string, string>>
@@ -84,35 +110,54 @@ export class ArchiveBucket extends Context.Service<
       body: Uint8Array | string,
       options: PutOptions
     ) => Effect.Effect<void, BucketError>
-    // Writes `body` as it streams in, holding PUT_PART_BYTES of it at most,
-    // whatever its size, unless `key` holds an object, which it never
-    // replaces: the bucket checks and writes in one step, so of any writers
-    // of one key the first's object stays. Answers the bytes of the object
-    // `key` then holds: `body`'s, or those of the object that was there. A
-    // body that fails, or a write that does, writes nothing at `key`.
+    // Writes `body` at `key` only while `key` holds no object: the bucket
+    // checks and writes in one step, so of any writers of one key the
+    // first's object stays. Answers whether it wrote.
     // Decision: a stored disclosure version or attachment is never fetched again
     // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
-    readonly putStreamIfAbsent: <E>(
+    readonly putIfAbsent: (
       key: string,
-      body: Stream.Stream<Uint8Array, E>,
+      body: Uint8Array | string,
       options: PutOptions
-    ) => Effect.Effect<number, BucketError | E>
+    ) => Effect.Effect<boolean, BucketError>
+    // The object at `key`'s size and custom metadata, without its bytes;
+    // undefined when there is none.
+    readonly head: (
+      key: string
+    ) => Effect.Effect<HeadObject | undefined, BucketError>
+    // The object at `key`'s bytes as they stream out, and its content type;
+    // undefined when there is none.
+    readonly getStream: (
+      key: string
+    ) => Effect.Effect<StreamedObject | undefined, BucketError>
+    // Writes `body` as it streams in at its blob key, `blobs/<its SHA-256>`,
+    // holding PUT_PART_BYTES of it at most, whatever its size, unless that
+    // key holds an object: the same hash is the same bytes, so the blob is
+    // there either way. Answers the blob. A body that fails, or a write that
+    // does, writes no blob.
+    // Decision: a disclosure attachment points to its file, stored once by SHA-256
+    // (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
+    readonly putBlob: <E>(
+      body: Stream.Stream<Uint8Array, E>,
+      options: Pick<PutOptions, "contentType">
+    ) => Effect.Effect<StoredBlob, BucketError | E>
   }
 >()("dashboard/archive/ArchiveBucket") {}
 
-// The bytes of a body putStreamIfAbsent holds at once: a body up to this
-// size is one put; a longer one a multipart upload of parts this size, the
-// last shorter. R2 takes parts of 5 MiB to 5 GiB, all but the last the same
-// size, and one put of up to 5 GiB, which is the longest body
-// putStreamIfAbsent writes (STAGING_PREFIX).
+// The bytes of a body putBlob holds at once: a body up to this size is one
+// put; a longer one a multipart upload of parts this size, the last shorter.
+// R2 takes parts of 5 MiB to 5 GiB, all but the last the same size, and one
+// put of up to 5 GiB, which is the longest body putBlob writes
+// (STAGING_PREFIX).
 export const PUT_PART_BYTES = 8 * 1024 * 1024
 
-// Where putStreamIfAbsent keeps a body over one part until one put copies
-// it to its key, at `staging/<a random id>`. R2 checks that a key is empty
-// only in a put, never when it completes a multipart upload, and a put takes
-// a body as it streams in only at a known length, which an object the bucket
-// holds has. The staged object is deleted once copied or refused; a Worker
-// cut off in between leaves it, and nothing reads it.
+// Where putBlob keeps a body over one part until one put copies it to its
+// blob key, at `staging/<a random id>`: its hash, and so its key, is known
+// only once it has all streamed in. R2 checks that a key is empty only in a
+// put, never when it completes a multipart upload, and a put takes a body as
+// it streams in only at a known length, which an object the bucket holds
+// has. The staged object is deleted once copied or refused; a Worker cut off
+// in between leaves it, and nothing reads it.
 // Decision: a stored disclosure version or attachment is never fetched again
 // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
 export const STAGING_PREFIX = "staging/"

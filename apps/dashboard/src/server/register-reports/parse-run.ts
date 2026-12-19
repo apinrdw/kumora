@@ -14,6 +14,7 @@ import { ArchiveBucket } from "../archive/bucket.ts"
 import { failingRun } from "../archive/failing-run.ts"
 import { sha256Hex } from "../archive/hash.ts"
 import { type Run, runError } from "../archive/run.ts"
+import { heldFile } from "../disclosures/attachment-file.ts"
 import { FIELDS_FROM_DAY } from "../disclosures/disclosure-day.ts"
 import {
   mainAttachmentsOf,
@@ -146,17 +147,20 @@ const unreadable = (message: string, period: Month | null = null) =>
 // (apps/dashboard/docs/adr/0154-a-register-reports-addresses-are-cut-as-its-table-is-read.md)
 const BROKEN = "The reader broke on the register report"
 
-// The candidate's file. Its size is checked before it is read: a main
-// attachment may be a scan of any size.
+// The candidate's file, through the pointer its object may be. Its size is
+// checked before it is read: a main attachment may be a scan of any size.
+// Decision: a disclosure attachment points to its file, stored once by SHA-256
+// (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
 const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
-  const bucket = yield* ArchiveBucket
-  const size = yield* bucket.size(objectKey)
-  if (size !== undefined && size > MAX_PDF_BYTES)
+  const file = yield* heldFile(objectKey)
+  if (file !== undefined && file.bytes > MAX_PDF_BYTES)
     return yield* unreadable(
       `The PDF is over ${MAX_PDF_BYTES.toLocaleString("en-US")} bytes`
     )
   const bytes =
-    size === undefined ? undefined : yield* bucket.getBytes(objectKey)
+    file === undefined
+      ? undefined
+      : yield* (yield* ArchiveBucket).getBytes(file.objectKey)
   if (bytes === undefined)
     return yield* unreadable("The disclosure archive has no such file")
   return bytes

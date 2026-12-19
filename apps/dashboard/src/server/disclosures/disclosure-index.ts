@@ -10,6 +10,7 @@ import { DateTime, Duration, Effect, Schema } from "effect"
 import { ArchiveDb } from "../archive/archive-db.ts"
 import type { PageRead } from "../archive/page-read.ts"
 import type { RunId } from "../archive/run.ts"
+import type { AttachmentFile } from "./attachment-file.ts"
 import { decodeRows, jsonChunks, type SqlValue, type Statement } from "../d1.ts"
 import {
   attachmentKey,
@@ -540,9 +541,9 @@ export const isAttachmentStored = Effect.fnUntraced(function* (
   return rows.length > 0
 })
 
-// Records the file stored, unless it is recorded stored already: of the
-// writers that store one file at once, the first's record stays, as its
-// object does. It clears the attachment's failures of both kinds and, as an
+// Records the attachment stored as `file`, unless it is recorded stored
+// already: of the writers that store one file at once, the first's record
+// stays, as its pointer does. It clears the attachment's failures of both kinds and, as an
 // admin may retry an unavailable one, that it was unavailable.
 // Decision: a stored disclosure version or attachment is never fetched again
 // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
@@ -552,20 +553,30 @@ export const isAttachmentStored = Effect.fnUntraced(function* (
 //
 // Decision: a storage failure is recorded apart and never makes an attachment unavailable
 // (apps/dashboard/docs/adr/0157-a-storage-failure-never-makes-an-attachment-unavailable.md)
+//
+// Decision: a disclosure attachment points to its file, stored once by SHA-256
+// (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
 export const markAttachmentStored = Effect.fnUntraced(function* (
   attachment: WaitingAttachment,
   storedAt: string,
-  bytes: number
+  { objectKey, bytes }: AttachmentFile
 ) {
   yield* (yield* ArchiveDb).batch([
     {
       sql:
-        "UPDATE disclosure_attachment SET stored_at = ?, bytes = ?, " +
+        "UPDATE disclosure_attachment SET stored_at = ?, object_key = ?, " +
+        "bytes = ?, " +
         "first_failed_at = NULL, last_error = NULL, last_status = NULL, " +
         "unavailable_at = NULL, storage_first_failed_at = NULL, " +
         "storage_error = NULL " +
         "WHERE disclosure_key = ? AND path = ? AND stored_at IS NULL",
-      params: [storedAt, bytes, attachment.disclosure, attachment.path],
+      params: [
+        storedAt,
+        objectKey,
+        bytes,
+        attachment.disclosure,
+        attachment.path,
+      ],
     },
   ])
 })
