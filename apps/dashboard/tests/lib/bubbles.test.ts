@@ -22,6 +22,7 @@ import {
   bubbleTone,
   bubblesOf,
   makeMarketFlow,
+  SIZE_METRICS,
   missingFromBackfill,
   sizeFigure,
   windowEnd,
@@ -841,21 +842,24 @@ describe("radii and labels", () => {
       Effect.gen(function* () {
         const sizes = [400, ...Array.from({ length: 100 }, () => 100)]
         // A desktop's map, where none of them floors.
-        const scale = yield* bubbleScale(sizes, 1600, 900)
+        const scale = yield* bubbleScale(sizes, 1600, 900, "value")
         const area = sizes.reduce(
           (total, size) => total + Math.PI * radiusOf(scale, size) ** 2,
           0
         )
         expect(area / (1600 * 900)).toBeCloseTo(0.34)
         expect(radiusOf(scale, 400)).toBeCloseTo(2 * radiusOf(scale, 100))
-        // The widest four-capital code, 3.5 em, fits alone at 11 px across
-        // 0.86 of the circle's width at the edge of its 1.1 line box.
-        expect(scale.minRadius).toBeCloseTo(23.2, 1)
+        // At Value's 41.6 px three-line floor the hundred would floor and
+        // take more than half the fill, so the floor drops to where they
+        // don't, but not past the widest code's 23.2 px.
+        expect(scale.minRadius).toBeLessThan(41.6)
+        expect(scale.minRadius).toBeGreaterThan(23.2)
         expect(
           (yield* bubbleScale(
             Array.from({ length: 301 }, () => 1),
             1000,
-            1000
+            1000,
+            "value"
           )).minRadius
         ).toBe(4)
       })
@@ -870,7 +874,7 @@ describe("radii and labels", () => {
           ...Array.from({ length: 20 }, () => 10_000),
           ...Array.from({ length: 80 }, () => 1),
         ]
-        const scale = yield* bubbleScale(sizes, 1000, 500)
+        const scale = yield* bubbleScale(sizes, 1000, 500, "value")
         expect(radiusOf(scale, 1)).toBe(scale.minRadius)
         const mid = radiusOf(scale, 10_000)
         expect(mid).toBeLessThan(scale.maxRadius)
@@ -887,7 +891,7 @@ describe("radii and labels", () => {
     Effect.gen(function* () {
       // One code far larger than the rest, on Market Live Waves' short panel.
       const sizes = [1_000_000, 1, 1]
-      const scale = yield* bubbleScale(sizes, 1300, 278)
+      const scale = yield* bubbleScale(sizes, 1300, 278, "value")
       expect(2 * radiusOf(scale, 1_000_000)).toBeLessThanOrEqual(278)
     })
   )
@@ -904,7 +908,7 @@ describe("radii and labels", () => {
           394,
           ...Array.from({ length: 97 }, (_, i) => 5 + i),
         ]
-        const scale = yield* bubbleScale(sizes, 963, 1690)
+        const scale = yield* bubbleScale(sizes, 963, 1690, "value")
         const cap = Math.sqrt(963 * 1690) / 15
         expect(radiusOf(scale, 1_350)).toBeCloseTo(cap)
         expect(radiusOf(scale, 1_340)).toBeCloseTo(cap)
@@ -918,7 +922,7 @@ describe("radii and labels", () => {
     () =>
       Effect.gen(function* () {
         // A few codes, each of which would fill past the cap.
-        const scale = yield* bubbleScale([100, 60, 30, 10], 1600, 1200)
+        const scale = yield* bubbleScale([100, 60, 30, 10], 1600, 1200, "value")
         const cap = Math.sqrt(1600 * 1200) / 15
         expect(radiusOf(scale, 100)).toBeCloseTo(cap)
         expect(radiusOf(scale, 100) / radiusOf(scale, 60)).toBeCloseTo(
@@ -930,17 +934,17 @@ describe("radii and labels", () => {
   it.effect("never caps below 60 px, room for a logo and all three lines", () =>
     Effect.gen(function* () {
       // A 2560 px desktop's map pane: a fifteenth of it is about 30 px.
-      const scale = yield* bubbleScale([400, 100, 50], 542, 369)
+      const scale = yield* bubbleScale([400, 196, 50], 542, 369, "value")
       expect(radiusOf(scale, 400)).toBeCloseTo(60)
-      expect(radiusOf(scale, 400) / radiusOf(scale, 100)).toBeCloseTo(2)
+      expect(radiusOf(scale, 400) / radiusOf(scale, 196)).toBeCloseTo(20 / 14)
     })
   )
 
   it.effect("scales every bubble to nothing on a canvas with no room", () =>
     Effect.gen(function* () {
       // A hidden tab's canvas, under the label band.
-      expect((yield* bubbleScale([400, 100], 0, -32)).k).toBe(0)
-      expect((yield* bubbleScale([400, 100], 390, 0)).k).toBe(0)
+      expect((yield* bubbleScale([400, 100], 0, -32, "value")).k).toBe(0)
+      expect((yield* bubbleScale([400, 100], 390, 0, "value")).k).toBe(0)
     })
   )
 
@@ -1015,29 +1019,6 @@ describe("radii and labels", () => {
   // Manrope: past MMMM's 3.44 and WOWS's 3.34, measured in Chromium.
   const WIDEST_CODE = 3.5
 
-  it.effect("writes the widest four-capital code in the smallest bubble", () =>
-    Effect.gen(function* () {
-      const widest = { ...WIDTHS, code: WIDEST_CODE }
-      // The floor of old, 18 px, wrote nothing for it.
-      expect((yield* written(18, false, widest)).lines).toEqual([])
-      for (const [width, height] of [
-        [1600, 900],
-        [963, 1690],
-      ] as const) {
-        const sizes = Array.from({ length: 300 }, (_, i) => 1 + i)
-        const { minRadius } = yield* bubbleScale(sizes, width, height)
-        expect(yield* written(minRadius, false, widest)).toMatchObject({
-          lines: ["code"],
-          sizes: [11],
-        })
-        // And no larger than the code needs.
-        expect((yield* written(minRadius - 0.5, false, widest)).lines).toEqual(
-          []
-        )
-      }
-    })
-  )
-
   // The widest labels each Size metric writes, at a 1 px font in the map's
   // Manrope, measured in Chromium: the widest four-capital code, a metric of
   // "▲ 99.99%" (a hair past "+100.00%" at 4.85), and "Rp999.99 M",
@@ -1047,28 +1028,107 @@ describe("radii and labels", () => {
     volume: { code: WIDEST_CODE, metric: 4.86, figure: 6.35 },
     freq: { code: WIDEST_CODE, metric: 4.86, figure: 7.53 },
   }
-  // A Top 100 as the market trades it: each code about half again the size
-  // of the one ten places below it.
+  const THREE_LINES = ["code", "metric", "figure"]
+  // A Top 100 as the market trades it: each code's size its rank's share of
+  // the leader's, so the tenth is a tenth of the first.
   const TOP_100 = Array.from({ length: 100 }, (_, i) => 10_000 / (1 + i))
+  // A desktop's map with room for that Top 100's three lines: a 5120 px
+  // screen's map pane, widened.
+  const DESKTOP = [2880, 1440] as const
+  const PHONE = [963, 1690] as const
 
   it.effect(
     "writes all three lines of the worst-case labels in a desktop's smallest bubble",
     () =>
       Effect.gen(function* () {
-        const { minRadius } = yield* bubbleScale(TOP_100, 1600, 900, "value")
-        expect((yield* written(minRadius, false, WORST.value)).lines).toEqual([
-          "code",
-          "metric",
-          "figure",
-        ])
+        for (const metric of SIZE_METRICS) {
+          const { minRadius } = yield* bubbleScale(TOP_100, ...DESKTOP, metric)
+          expect({
+            metric,
+            lines: (yield* written(minRadius, false, WORST[metric])).lines,
+          }).toEqual({ metric, lines: THREE_LINES })
+          // And no larger than the three lines need.
+          expect(
+            (yield* written(minRadius - 0.5, false, WORST[metric])).lines
+          ).not.toEqual(THREE_LINES)
+        }
+      })
+  )
+
+  it.effect(
+    "starts Volume's and Frequency's floor above Value's, for their wider figures",
+    () =>
+      Effect.gen(function* () {
+        const floor = (metric: SizeMetric) =>
+          Effect.map(
+            bubbleScale(TOP_100, ...DESKTOP, metric),
+            ({ minRadius }) => minRadius
+          )
+        // About 42 px for Value, as the spec's estimate put it.
+        expect(yield* floor("value")).toBeCloseTo(41.6, 1)
+        expect(yield* floor("volume")).toBeGreaterThan(yield* floor("value"))
+        expect(yield* floor("freq")).toBeGreaterThan(yield* floor("value"))
+      })
+  )
+
+  it.effect(
+    "lowers a phone's floor until its floored bubbles take at most half the fill",
+    () =>
+      Effect.gen(function* () {
+        const [width, height] = PHONE
+        for (const metric of SIZE_METRICS) {
+          const scale = yield* bubbleScale(TOP_100, width, height, metric)
+          const radii = TOP_100.map((size) => radiusOf(scale, size))
+          const floored = radii.filter((radius) => radius === scale.minRadius)
+          expect(
+            (floored.length * Math.PI * scale.minRadius ** 2) /
+              (0.34 * width * height)
+          ).toBeLessThanOrEqual(0.5)
+          // Short of the three lines, but past the widest code.
+          expect(scale.minRadius).toBeLessThan(41.6)
+          expect(
+            (yield* written(scale.minRadius, false, WORST[metric])).lines[0]
+          ).toBe("code")
+          // The larger codes still differ in size.
+          expect(new Set(radii.slice(0, 20)).size).toBeGreaterThanOrEqual(10)
+          for (const [i, radius] of radii.entries())
+            if (i > 0) expect(radius).toBeLessThanOrEqual(radii[i - 1]!)
+        }
+      })
+  )
+
+  it.effect(
+    "never lowers the floor past where the widest four-capital code fits",
+    () =>
+      Effect.gen(function* () {
+        const widest = { ...WIDTHS, code: WIDEST_CODE }
+        // The floor of old, 18 px, wrote nothing for it.
+        expect((yield* written(18, false, widest)).lines).toEqual([])
+        // 300 codes on a phone's map: no floor leaves half its fill.
+        const sizes = Array.from({ length: 300 }, (_, i) => 1 + i)
+        for (const metric of SIZE_METRICS) {
+          const { minRadius } = yield* bubbleScale(sizes, ...PHONE, metric)
+          expect(yield* written(minRadius, false, widest)).toMatchObject({
+            lines: ["code"],
+            sizes: [11],
+          })
+          // Where the code only just fits.
+          expect(
+            (yield* written(minRadius - 0.5, false, widest)).lines
+          ).toEqual([])
+        }
       })
   )
 
   it.effect("keeps a 4 px floor with more than 300 bubbles", () =>
     Effect.gen(function* () {
       const sizes = Array.from({ length: 301 }, (_, i) => 1 + i)
-      expect((yield* bubbleScale(sizes, 1600, 900)).minRadius).toBe(4)
-      expect((yield* bubbleScale(sizes, 963, 1690)).minRadius).toBe(4)
+      for (const metric of SIZE_METRICS) {
+        expect((yield* bubbleScale(sizes, ...DESKTOP, metric)).minRadius).toBe(
+          4
+        )
+        expect((yield* bubbleScale(sizes, ...PHONE, metric)).minRadius).toBe(4)
+      }
     })
   )
 

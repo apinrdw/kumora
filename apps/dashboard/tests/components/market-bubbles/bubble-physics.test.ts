@@ -40,7 +40,7 @@ const settled = (count: number) => {
   const targets = Array.from({ length: count }, (_, index) =>
     target(codeOf(index), 1 + (index % 7) * 10)
   )
-  Effect.runSync(physics.retarget(targets, ROOM))
+  Effect.runSync(physics.retarget(targets, ROOM, "value"))
   steps(physics, 600)
   return physics
 }
@@ -127,7 +127,9 @@ test("a hidden map's bodies stay where they are, and finite when it shows", () =
     { width: 0, height: 0 },
     { width: 600, height: 32 },
   ]) {
-    const none = Effect.runSync(physics.retarget([target(codeOf(99), 1)], room))
+    const none = Effect.runSync(
+      physics.retarget([target(codeOf(99), 1)], room, "value")
+    )
     const stepped = Effect.runSync(
       physics.step(room, { hovered: undefined, held: undefined })
     )
@@ -144,7 +146,11 @@ test("a code that leaves shrinks out, and its body goes", () => {
   const gone = physics.bodies.get(codeOf(0))!
   const was = gone.r
   Effect.runSync(
-    physics.retarget([target(codeOf(1), 11), target(codeOf(2), 21)], ROOM)
+    physics.retarget(
+      [target(codeOf(1), 11), target(codeOf(2), 21)],
+      ROOM,
+      "value"
+    )
   )
   steps(physics, 1)
   expect(gone.leaving).toBe(true)
@@ -206,7 +212,7 @@ describe("the settled layout", () => {
     targets: ReadonlyArray<BubbleTarget>,
     physics = Effect.runSync(makeBubblePhysics)
   ) => {
-    Effect.runSync(physics.retarget(targets, WIDE))
+    Effect.runSync(physics.retarget(targets, WIDE, "value"))
     rest(physics)
     return physics
   }
@@ -361,7 +367,8 @@ describe("the settled layout", () => {
     Effect.runSync(
       physics.retarget(
         market(40, (index) => 1 + (index % 3)),
-        WIDE
+        WIDE,
+        "value"
       )
     )
     rest(physics, { hovered: undefined, held })
@@ -403,7 +410,7 @@ describe("the settled layout", () => {
     ).toBeUndefined()
     expect(places(physics)).toEqual(before)
     const narrow = { width: 390, height: 600 }
-    Effect.runSync(physics.retarget(targets, narrow))
+    Effect.runSync(physics.retarget(targets, narrow, "value"))
     Effect.runSync(physics.rest(narrow, still))
     for (const { x, y, r } of physics.bodies.values()) {
       expect(x + r).toBeLessThanOrEqual(390 + 1e-9)

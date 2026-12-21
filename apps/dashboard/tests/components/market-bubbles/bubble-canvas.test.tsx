@@ -315,6 +315,19 @@ describe("the nodes", () => {
     expect(placeOf(label("Energy")).width).toBeGreaterThan(0)
   })
 
+  test("the smallest bubble grows to the Size metric's three lines when the metric changes", async () => {
+    // At Value's floor, about 41.6 px across its radius.
+    const value = placeOf(link("DDDD")).width / 2
+    expect(value).toBeCloseTo(41.6, 0)
+    // Frequency's figures, such as 999.99 K trades, are wider than rupiah's.
+    const freq = { view: { ...DEFAULT_VIEW, size: "freq" } } as const
+    await draw(MARKET, freq)
+    await frames(400)
+    // A recompute places the links where the bubbles came to rest.
+    await draw(MARKET, freq)
+    expect(placeOf(link("DDDD")).width / 2).toBeGreaterThan(value + 5)
+  })
+
   test("a code that leaves takes its link, and its sector its group", async () => {
     await draw(MARKET.slice(0, 1))
     expect(host.querySelectorAll("a")).toHaveLength(1)
@@ -556,7 +569,8 @@ describe("the active bubble", () => {
       ).mockImplementation(function (this: HTMLElement) {
         return this === tip() ? tipBox() : new DOMRect()
       })
-      // A bubble at the floor, about 23.2 px, hovered to 1.7 times that.
+      // A bubble at the floor, Value's three-line 41.6 px on a map of five
+      // codes, hovered to 1.7 times that.
       const market = [...MARKET, figuresOf("EEEE", 0.1)]
       await draw(market)
       await settle(market)
@@ -564,7 +578,7 @@ describe("the active bubble", () => {
       await point("pointermove", on, { buttons: 0 })
       await frames(60)
       const r = rings[0]!.r
-      expect(r).toBeCloseTo(1.7 * 23.2, 0)
+      expect(r).toBeCloseTo(1.7 * 41.6, 0)
       const cutOff: Array<string> = []
       const covered: Array<string> = []
       for (let x = r; x <= width - r; x += 10)
@@ -603,7 +617,8 @@ describe("the active bubble", () => {
     await focus(link("CCCC"))
     await point("pointermove", placeOf(link("BBBB")), { buttons: 0 })
     await draw(MARKET.filter(({ code }) => code !== "CCCC"))
-    expect(focused()).toBe("DDDD")
+    // What was nearest CCCC: its sector's label, above DDDD.
+    expect(focused()).toBe("Financials")
     expect(tipOf()).toBe("BBBB figures")
     // A key moves on from there.
     await press("Home")
@@ -860,9 +875,10 @@ describe("under reduced motion", () => {
   })
 
   test("a recompute draws its bubbles at rest and places their links there, with no frame between", async () => {
-    // DDDD, the smallest, grows: AAAA, the largest, is already at the cap.
+    // DDDD, the smallest, grows past the floor: AAAA, the largest, is
+    // already at the cap.
     const before = await ringed("DDDD")
-    await draw([...MARKET.slice(0, 3), figuresOf("DDDD", 40)], {
+    await draw([...MARKET.slice(0, 3), figuresOf("DDDD", 80)], {
       search: "DDDD",
     })
     const drawn = rings[0]!
@@ -873,7 +889,7 @@ describe("under reduced motion", () => {
     const labelled = placeOf(host.querySelector<HTMLElement>("button")!)
     await frames(60)
     expect(rings[0]).toEqual(drawn)
-    await draw([...MARKET.slice(0, 3), figuresOf("DDDD", 40)])
+    await draw([...MARKET.slice(0, 3), figuresOf("DDDD", 80)])
     expect(all()).toEqual(placed)
     expect(placeOf(host.querySelector<HTMLElement>("button")!)).toEqual(
       labelled

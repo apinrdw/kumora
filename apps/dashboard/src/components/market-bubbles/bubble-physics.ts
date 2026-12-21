@@ -15,7 +15,12 @@ import {
   type Velocity,
 } from "@/lib/bubble-drag"
 import { packSectors } from "@/lib/bubble-sectors"
-import { bubbleRadius, bubbleScale, type BubbleFigures } from "@/lib/bubbles"
+import {
+  bubbleRadius,
+  bubbleScale,
+  type BubbleFigures,
+  type SizeMetric,
+} from "@/lib/bubbles"
 
 import { LABEL_BAND, type BubbleLabels } from "./bubble-labels"
 
@@ -458,18 +463,21 @@ export const makeBubblePhysics = Effect.sync(() => {
     settledIn = room
   })
 
-  // A recompute, or a resize: new targets, joining bubbles in, the ones not in
-  // `targets` on their way out. False, with nothing changed, without room.
+  // A recompute, or a resize: new targets, sized by `metric`, joining bubbles
+  // in, the ones not in `targets` on their way out. False, with nothing
+  // changed, without room.
   const retarget = Effect.fnUntraced(function* (
     targets: ReadonlyArray<BubbleTarget>,
-    room: Room
+    room: Room,
+    metric: SizeMetric
   ) {
     if (!(yield* hasRoom(room))) return false
     const { width, height } = room
     const scale = yield* bubbleScale(
       targets.map(({ figures }) => figures.size),
       width,
-      height - LABEL_BAND
+      height - LABEL_BAND,
+      metric
     )
     const shown = new Set<StockCode>()
     for (const target of targets) {

@@ -214,7 +214,12 @@ export const bubbleMap = definePrimitive({
     }
 
     const retarget = () => {
-      if (!Effect.runSync(physics.retarget(picture.targets, room))) return
+      if (
+        !Effect.runSync(
+          physics.retarget(picture.targets, room, picture.view.size)
+        )
+      )
+        return
       dropped.clear()
       for (const { code, leaving, x, y } of bodies.values())
         if (leaving) dropped.set(code, { x, y })
