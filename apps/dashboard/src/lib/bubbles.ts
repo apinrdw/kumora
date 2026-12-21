@@ -1126,7 +1126,7 @@ const threeLineRadius = (widths: Readonly<Record<LabelLine, number>>) => {
   }
   return high
 }
-const THREE_LINE_RADIUS: Record<SizeMetric, number> = {
+export const THREE_LINE_RADIUS: Record<SizeMetric, number> = {
   value: threeLineRadius(WORST_LABELS.value),
   volume: threeLineRadius(WORST_LABELS.volume),
   freq: threeLineRadius(WORST_LABELS.freq),

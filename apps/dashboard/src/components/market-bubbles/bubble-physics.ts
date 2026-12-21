@@ -18,6 +18,7 @@ import { packSectors } from "@/lib/bubble-sectors"
 import {
   bubbleRadius,
   bubbleScale,
+  THREE_LINE_RADIUS,
   type BubbleFigures,
   type SizeMetric,
 } from "@/lib/bubbles"
@@ -59,7 +60,7 @@ export interface Body {
   targetR: number
   tone: number
   targetTone: number
-  // The radius drawn: r, or the hover's 1.7×, eased.
+  // The radius drawn: r, or the hover's grown radius, eased.
   shownR: number
   figures: BubbleFigures
   labels: BubbleLabels
@@ -95,7 +96,6 @@ const RADIUS_LANDED = 0.01
 const TONE_EASE = 0.1
 const HOVER_EASE = 0.25
 const HOVER_SCALE = 1.7
-const HOVER_MIN_RADIUS = 34
 const GAP = 1.5
 // Cluster centres ease 2 % of the way to their targets each frame, and pull
 // their bubbles in.
@@ -238,11 +238,15 @@ export const makeBubblePhysics = Effect.sync(() => {
   // The bubble drawn off its settled place, at the pointer, and that place.
   let displaced: { readonly body: Body; readonly from: Point } | undefined
 
-  // The radius a body is drawn at: 1.7 times its own when hovered.
+  // A hovered bubble is drawn at least this large: the last recompute's Size
+  // metric's three-line radius, where it writes its code, metric and figure.
+  // The scale's floor may sit under it, as on a crowded phone Map.
+  let hoverFloor = THREE_LINE_RADIUS.value
+
+  // The radius a body is drawn at: 1.7 times its own when hovered, and never
+  // under the three lines.
   const shownAt = (body: Body, hovered: StockCode | undefined) =>
-    body.code === hovered
-      ? Math.max(body.r * HOVER_SCALE, HOVER_MIN_RADIUS)
-      : body.r
+    body.code === hovered ? Math.max(body.r * HOVER_SCALE, hoverFloor) : body.r
 
   // One body's radius, tone and hover ease.
   const ease = (body: Body, hovered: StockCode | undefined) => {
@@ -471,6 +475,7 @@ export const makeBubblePhysics = Effect.sync(() => {
     room: Room,
     metric: SizeMetric
   ) {
+    hoverFloor = THREE_LINE_RADIUS[metric]
     if (!(yield* hasRoom(room))) return false
     const { width, height } = room
     const scale = yield* bubbleScale(
