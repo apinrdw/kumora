@@ -1,6 +1,6 @@
 // Market Ocean's market map, its smallest bubbles (spec apinrdw/kumora#1093):
 // where the map has room, the smallest bubble writes its stock code, its
-// delta % and its value.
+// delta % and its value, and a tapped one writes all three where it has not.
 import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
@@ -12,7 +12,7 @@ import {
   freshTradeNumbers,
   openIngest,
 } from "../support/ingest"
-import { bubbleOf, mapOf, settledAt } from "../support/market-map"
+import { bubbleOf, mapOf, settledAt, tipOf } from "../support/market-map"
 import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
@@ -27,24 +27,34 @@ const WIDE_CODE = "MMMM"
 
 const paneOf = (page: Page) => page.getByRole("region", { name: "Market map" })
 
-// The rows of text written in the middle of `bubble`, top to bottom: runs of
+// The rows of text written in the middle 70 % of `bubble`'s disc, inside the
+// white ring a hovered one wears, top to bottom: runs of
 // canvas pixel rows with a label's light pixel in them (each channel at
 // least 140, past the code's, the metric's and the figure's colours'
 // darkest), apart by at least one row with none. Its disc is dark there, its
-// tone only near the edge, so these are its written lines.
-const writtenRows = (page: Page, bubble: Locator) =>
+// tone only near the edge, so these are its written lines. A hovered bubble
+// is drawn at `drawn`, past its node's radius, moved in from the canvas's
+// edges so all of it shows.
+const writtenRows = (page: Page, bubble: Locator, drawn?: number) =>
   bubble.boundingBox().then((box) =>
     mapOf(page)
       .locator("canvas")
       .evaluate(
-        (surface: HTMLCanvasElement, { x, y, width }) =>
+        (surface: HTMLCanvasElement, { x, y, width, r }) =>
           new Promise<number>((resolve) =>
             requestAnimationFrame(() => {
               const canvas = surface.getBoundingClientRect()
               const ratio = surface.width / canvas.width
-              const half = Math.round((width / 2) * 0.7 * ratio)
-              const cx = Math.round((x + width / 2 - canvas.left) * ratio)
-              const cy = Math.round((y + width / 2 - canvas.top) * ratio)
+              const radius = r ?? width / 2
+              const inside = (at: number, side: number) =>
+                Math.min(Math.max(at, radius), side - radius)
+              const half = Math.round(radius * 0.7 * ratio)
+              const cx = Math.round(
+                inside(x + width / 2 - canvas.left, canvas.width) * ratio
+              )
+              const cy = Math.round(
+                inside(y + width / 2 - canvas.top, canvas.height) * ratio
+              )
               const side = 2 * half
               const { data } = surface
                 .getContext("2d")!
@@ -53,20 +63,21 @@ const writtenRows = (page: Page, bubble: Locator) =>
               let inRow = false
               for (let row = 0; row < side; row += 1) {
                 let lit = false
-                for (
-                  let at = row * side * 4;
-                  at < (row + 1) * side * 4;
-                  at += 4
-                )
-                  if (Math.min(data[at]!, data[at + 1]!, data[at + 2]!) >= 140)
+                for (let column = 0; column < side; column += 1) {
+                  const at = (row * side + column) * 4
+                  if (
+                    Math.hypot(row - half, column - half) <= half &&
+                    Math.min(data[at]!, data[at + 1]!, data[at + 2]!) >= 140
+                  )
                     lit = true
+                }
                 if (lit && !inRow) rows += 1
                 inRow = lit
               }
               resolve(rows)
             })
           ),
-        box!
+        { ...box!, r: drawn }
       )
   )
 
@@ -121,4 +132,73 @@ test("the smallest bubble writes its code, its delta % and its value, on a deskt
     expect(width).toBeLessThanOrEqual(85)
     await expect.poll(() => writtenRows(page, small)).toBe(3)
   }
+})
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  // Another sector no other test seeds, crowded by many small codes.
+  const CROWDED = "Consumer Non-Cyclicals"
+  // About as wide as MMMM, and kept in the Top 50 by a larger trade than the
+  // crowd's: Rp444.44 M, a figure 1.7 times the lowered floor has no room
+  // for, but Value's three-line radius has.
+  const TAPPED = "MMMN"
+
+  test("where the room limit lowered the floor, a tapped small bubble writes its code, its delta % and its value", async ({
+    page,
+  }) => {
+    const large = freshCode("BX")
+    const crowd = Array.from({ length: 24 }, () => freshCode("BY"))
+    seedStockSectors(
+      Object.fromEntries(
+        [large, TAPPED, ...crowd].map((code) => [code, CROWDED])
+      )
+    )
+    await page.goto(
+      `${DASHBOARD}/market-ocean?code=BBCA&sector=${encodeURIComponent(CROWDED)}`
+    )
+    await expect(paneOf(page)).toHaveAttribute("data-flow", "live")
+    const relay = await openIngest()
+    const base = freshTradeNumbers()
+    const time = wibTime(marketNow())
+    await relay.sendAjaib([
+      ajaibTradeToday({
+        seq: base + 1,
+        time,
+        ticker: large,
+        price: 50_000,
+        lot: 50_000,
+      }),
+      ajaibTradeToday({
+        seq: base + 2,
+        time,
+        ticker: TAPPED,
+        price: 44_444,
+        lot: 100,
+      }),
+      ...crowd.map((ticker, index) =>
+        ajaibTradeToday({
+          seq: base + 3 + index,
+          time,
+          ticker,
+          price: 50,
+          lot: 1,
+        })
+      ),
+    ])
+    relay.close()
+    await paneOf(page).scrollIntoViewIfNeeded()
+    const small = bubbleOf(page, TAPPED)
+    await settledAt(bubbleOf(page, large))
+    const at = await settledAt(small)
+
+    // The crowd lowered the floor so far that 1.7 times it falls short of the
+    // 41.6 px where Value's three lines fit.
+    const { width } = (await small.boundingBox())!
+    expect(width).toBeLessThan((2 * 41.6) / 1.7)
+
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(tipOf(page, TAPPED)).toBeVisible()
+    await expect.poll(() => writtenRows(page, small, 41.6)).toBe(3)
+  })
 })
