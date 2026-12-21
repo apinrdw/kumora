@@ -179,6 +179,31 @@ test("a hovered bubble is drawn 1.7 times its radius, and keeps its place", () =
   expect(body.r).toBeCloseTo(r, 3)
 })
 
+// 300 bubbles crowd the room until its floor is the code radius, 23.2 px, so
+// 1.7 times a small one is short of the lines a hovered bubble shows: the Size
+// metric's three-line radius, 41.6 px for Value and 45.8 for Volume.
+test.each([
+  ["value", 41.6],
+  ["volume", 45.8],
+] as const)(
+  "a hovered small bubble is drawn at the %s metric's three-line radius",
+  (metric, threeLine) => {
+    const physics = Effect.runSync(makeBubblePhysics)
+    const targets = Array.from({ length: 300 }, (_, index) =>
+      target(codeOf(index), index === 0 ? 1000 : 1)
+    )
+    Effect.runSync(physics.retarget(targets, ROOM, metric))
+    steps(physics, 120)
+    const body = physics.bodies.get(codeOf(1))!
+    expect(body.r * 1.7).toBeLessThan(threeLine - 1)
+    for (let step = 0; step < 120; step++)
+      Effect.runSync(
+        physics.step(ROOM, { hovered: body.code, held: undefined })
+      )
+    expect(body.shownR).toBeCloseTo(threeLine, 1)
+  }
+)
+
 // Under reduced motion.
 describe("the settled layout", () => {
   const SECTORS: ReadonlyArray<SectorName> = [
