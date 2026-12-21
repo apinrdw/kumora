@@ -21,6 +21,9 @@
   --border-subtle: #26394e;
   --border-strong: #3e566b;
   --text-primary: #edf4fb;
+  /* The darkest label colour, through --bubble-label-muted:
+     apps/e2e/tests/market-ocean-map-small-bubbles.spec.ts finds written lines
+     by pixels whose every channel reaches its LIT, 140. */
   --text-secondary: #b0c2d2;
   --text-muted: #839aae;
   --accent-primary: #55d9c7;

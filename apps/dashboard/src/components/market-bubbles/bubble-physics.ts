@@ -15,7 +15,13 @@ import {
   type Velocity,
 } from "@/lib/bubble-drag"
 import { packSectors } from "@/lib/bubble-sectors"
-import { bubbleRadius, bubbleScale, type BubbleFigures } from "@/lib/bubbles"
+import {
+  bubbleRadius,
+  bubbleScale,
+  THREE_LINE_RADIUS,
+  type BubbleFigures,
+  type SizeMetric,
+} from "@/lib/bubbles"
 
 import { LABEL_BAND, type BubbleLabels } from "./bubble-labels"
 
@@ -54,7 +60,7 @@ export interface Body {
   targetR: number
   tone: number
   targetTone: number
-  // The radius drawn: r, or the hover's 1.7×, eased.
+  // The radius drawn: r, or the hover's grown radius, eased.
   shownR: number
   figures: BubbleFigures
   labels: BubbleLabels
@@ -89,8 +95,8 @@ const RADIUS_EASE = 0.12
 const RADIUS_LANDED = 0.01
 const TONE_EASE = 0.1
 const HOVER_EASE = 0.25
+// Copied as HOVER_SCALE in apps/e2e/tests/market-ocean-map-small-bubbles.spec.ts.
 const HOVER_SCALE = 1.7
-const HOVER_MIN_RADIUS = 34
 const GAP = 1.5
 // Cluster centres ease 2 % of the way to their targets each frame, and pull
 // their bubbles in.
@@ -233,11 +239,15 @@ export const makeBubblePhysics = Effect.sync(() => {
   // The bubble drawn off its settled place, at the pointer, and that place.
   let displaced: { readonly body: Body; readonly from: Point } | undefined
 
-  // The radius a body is drawn at: 1.7 times its own when hovered.
+  // A hovered bubble is drawn at least this large: the last recompute's Size
+  // metric's three-line radius, where it writes its code, metric and figure.
+  // The scale's floor may sit under it, as on a crowded phone Map.
+  let hoverFloor = THREE_LINE_RADIUS.value
+
+  // The radius a body is drawn at: 1.7 times its own when hovered, and never
+  // under the three lines.
   const shownAt = (body: Body, hovered: StockCode | undefined) =>
-    body.code === hovered
-      ? Math.max(body.r * HOVER_SCALE, HOVER_MIN_RADIUS)
-      : body.r
+    body.code === hovered ? Math.max(body.r * HOVER_SCALE, hoverFloor) : body.r
 
   // One body's radius, tone and hover ease.
   const ease = (body: Body, hovered: StockCode | undefined) => {
@@ -458,18 +468,22 @@ export const makeBubblePhysics = Effect.sync(() => {
     settledIn = room
   })
 
-  // A recompute, or a resize: new targets, joining bubbles in, the ones not in
-  // `targets` on their way out. False, with nothing changed, without room.
+  // A recompute, or a resize: new targets, sized by `metric`, joining bubbles
+  // in, the ones not in `targets` on their way out. False, with nothing
+  // changed, without room.
   const retarget = Effect.fnUntraced(function* (
     targets: ReadonlyArray<BubbleTarget>,
-    room: Room
+    room: Room,
+    metric: SizeMetric
   ) {
     if (!(yield* hasRoom(room))) return false
+    hoverFloor = THREE_LINE_RADIUS[metric]
     const { width, height } = room
     const scale = yield* bubbleScale(
       targets.map(({ figures }) => figures.size),
       width,
-      height - LABEL_BAND
+      height - LABEL_BAND,
+      metric
     )
     const shown = new Set<StockCode>()
     for (const target of targets) {

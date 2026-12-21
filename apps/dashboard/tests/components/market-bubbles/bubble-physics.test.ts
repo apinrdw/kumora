@@ -40,7 +40,7 @@ const settled = (count: number) => {
   const targets = Array.from({ length: count }, (_, index) =>
     target(codeOf(index), 1 + (index % 7) * 10)
   )
-  Effect.runSync(physics.retarget(targets, ROOM))
+  Effect.runSync(physics.retarget(targets, ROOM, "value"))
   steps(physics, 600)
   return physics
 }
@@ -127,7 +127,9 @@ test("a hidden map's bodies stay where they are, and finite when it shows", () =
     { width: 0, height: 0 },
     { width: 600, height: 32 },
   ]) {
-    const none = Effect.runSync(physics.retarget([target(codeOf(99), 1)], room))
+    const none = Effect.runSync(
+      physics.retarget([target(codeOf(99), 1)], room, "value")
+    )
     const stepped = Effect.runSync(
       physics.step(room, { hovered: undefined, held: undefined })
     )
@@ -144,7 +146,11 @@ test("a code that leaves shrinks out, and its body goes", () => {
   const gone = physics.bodies.get(codeOf(0))!
   const was = gone.r
   Effect.runSync(
-    physics.retarget([target(codeOf(1), 11), target(codeOf(2), 21)], ROOM)
+    physics.retarget(
+      [target(codeOf(1), 11), target(codeOf(2), 21)],
+      ROOM,
+      "value"
+    )
   )
   steps(physics, 1)
   expect(gone.leaving).toBe(true)
@@ -171,6 +177,47 @@ test("a hovered bubble is drawn 1.7 times its radius, and keeps its place", () =
   expect(body.shownR).toBeCloseTo(r * 1.7, 1)
   expect(Math.hypot(body.x - x, body.y - y)).toBeLessThan(0.5)
   expect(body.r).toBeCloseTo(r, 3)
+})
+
+// 300 bubbles crowd the room until its floor is the code radius, 23.2 px, so
+// 1.7 times a small one is short of the lines a hovered bubble shows: the Size
+// metric's three-line radius, 42.4 px for Value and 47.2 for Volume.
+test.each([
+  ["value", 42.4],
+  ["volume", 47.2],
+] as const)(
+  "a hovered small bubble is drawn at the %s metric's three-line radius",
+  (metric, threeLine) => {
+    const physics = Effect.runSync(makeBubblePhysics)
+    const targets = Array.from({ length: 300 }, (_, index) =>
+      target(codeOf(index), index === 0 ? 1000 : 1)
+    )
+    Effect.runSync(physics.retarget(targets, ROOM, metric))
+    steps(physics, 120)
+    const body = physics.bodies.get(codeOf(1))!
+    expect(body.r * 1.7).toBeLessThan(threeLine - 1)
+    for (let step = 0; step < 120; step++)
+      Effect.runSync(
+        physics.step(ROOM, { hovered: body.code, held: undefined })
+      )
+    expect(body.shownR).toBeCloseTo(threeLine, 1)
+  }
+)
+
+test("a retarget without room keeps the hovered bubble at the last metric's three lines", () => {
+  const physics = Effect.runSync(makeBubblePhysics)
+  const targets = Array.from({ length: 300 }, (_, index) =>
+    target(codeOf(index), index === 0 ? 1000 : 1)
+  )
+  Effect.runSync(physics.retarget(targets, ROOM, "value"))
+  // A hidden tab's recompute to Frequency changes nothing.
+  expect(
+    Effect.runSync(physics.retarget(targets, { width: 0, height: 0 }, "freq"))
+  ).toBe(false)
+  const body = physics.bodies.get(codeOf(1))!
+  for (let step = 0; step < 120; step++)
+    Effect.runSync(physics.step(ROOM, { hovered: body.code, held: undefined }))
+  expect(body.shownR).toBeCloseTo(42.4, 1)
 })
 
 // Under reduced motion.
@@ -206,7 +253,7 @@ describe("the settled layout", () => {
     targets: ReadonlyArray<BubbleTarget>,
     physics = Effect.runSync(makeBubblePhysics)
   ) => {
-    Effect.runSync(physics.retarget(targets, WIDE))
+    Effect.runSync(physics.retarget(targets, WIDE, "value"))
     rest(physics)
     return physics
   }
@@ -361,7 +408,8 @@ describe("the settled layout", () => {
     Effect.runSync(
       physics.retarget(
         market(40, (index) => 1 + (index % 3)),
-        WIDE
+        WIDE,
+        "value"
       )
     )
     rest(physics, { hovered: undefined, held })
@@ -403,7 +451,7 @@ describe("the settled layout", () => {
     ).toBeUndefined()
     expect(places(physics)).toEqual(before)
     const narrow = { width: 390, height: 600 }
-    Effect.runSync(physics.retarget(targets, narrow))
+    Effect.runSync(physics.retarget(targets, narrow, "value"))
     Effect.runSync(physics.rest(narrow, still))
     for (const { x, y, r } of physics.bodies.values()) {
       expect(x + r).toBeLessThanOrEqual(390 + 1e-9)
