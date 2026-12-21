@@ -1,7 +1,7 @@
 import { Effect, Option, Order, Schema, SchemaGetter } from "effect"
 
 import { BookEvent } from "./book-events.ts"
-import { BookFigures } from "./book-figures.ts"
+import { BaselineVolumes, BookFigures } from "./book-figures.ts"
 import { OrderFlowEvent } from "./order-flow-events.ts"
 import { BookReadings } from "./book-readings.ts"
 import { StockCode } from "./codes.ts"
@@ -43,13 +43,17 @@ const acceptedIngestVersions: ReadonlyArray<unknown> = [
 // apinrdw/kumora#908).
 // 13: snapshots and deltas carry the selected and watched codes' book figures,
 // with their baseline volume (spec apinrdw/kumora#974).
+// 14: snapshots and deltas carry every code's baseline volume.
 //
 // Decision: watched codes' best 5 levels ride every viewer message
 // (packages/relay/docs/adr/0029-watched-codes-best-5-levels-ride-every-viewer-message.md)
 //
 // Decision: book figures count the trades still inside their merge window
 // (packages/relay/docs/adr/0030-book-figures-count-the-trades-still-inside-their-merge-window.md)
-export const ViewerProtocolVersion = 13
+//
+// Decision: every viewer gets every code's baseline volume once a minute
+// (packages/relay/docs/adr/0036-every-viewer-gets-every-code-s-baseline-volume-once-a-minute.md)
+export const ViewerProtocolVersion = 14
 
 // Decision: 4403 refuses the token, 4426 a protocol; both stop ingest retries
 // (packages/relay/docs/adr/0003-ingest-socket-closes-4403-and-4426-stop-retries.md)
@@ -547,6 +551,9 @@ const Snapshot = Schema.TaggedStruct("Snapshot", {
   // The selected and watchlist codes' that have a regular-board trade. Absent
   // when none has.
   bookFigures: Schema.optionalKey(Schema.Array(BookFigures)),
+  // Every code's baseline volume at the snapshot's minute. Absent when no
+  // code has one yet.
+  baselineVolumes: Schema.optionalKey(BaselineVolumes),
   conditions: MarketConditions,
   // The selected and watchlist codes' that have one, so the watchlist shows
   // them during an auction. Absent when none has.
@@ -624,6 +631,10 @@ const Delta = Schema.TaggedStruct("Delta", {
   // regular-board trade to another board. The page drops its copy. Absent
   // when none has.
   droppedBookFigures: Schema.optionalKey(Schema.Array(StockCode)),
+  // Every code's baseline volume at a new minute, or once a read landed,
+  // whole: the page replaces its copy. Absent when the minute and the read
+  // are those last sent, or no code has one.
+  baselineVolumes: Schema.optionalKey(BaselineVolumes),
   // The readings of every code whose served book changed since the last
   // delta, whatever each viewer selected, taken only in Sessions 1 and 2.
   // Absent when none changed.

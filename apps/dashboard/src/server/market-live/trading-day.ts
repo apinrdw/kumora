@@ -1088,6 +1088,32 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     return handed
   })
 
+  // The baselines' stamp when every code's baseline volume was last sent to
+  // the viewers: another minute, or a read landing, sends them all again.
+  // Decision: every viewer gets every code's baseline volume once a minute
+  // (packages/relay/docs/adr/0036-every-viewer-gets-every-code-s-baseline-volume-once-a-minute.md)
+  let sentBaselinesStamp = ""
+  const baselinesPending = Effect.gen(function* () {
+    if ((yield* options.viewers).length === 0) return false
+    return (
+      (yield* baselines.stamp(yield* Clock.currentTimeMillis)) !==
+      sentBaselinesStamp
+    )
+  })
+  // Every code's baseline volume for a delta, once its stamp moved; none
+  // when it hasn't, or no code has one.
+  const changedBaselines = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const stamp = yield* baselines.stamp(now)
+    if (stamp === sentBaselinesStamp) return {}
+    sentBaselinesStamp = stamp
+    return yield* baselineVolumesOf(now)
+  })
+  const baselineVolumesOf = Effect.fnUntraced(function* (now: number) {
+    const every = yield* baselines.everyAt(now)
+    return Object.keys(every).length === 0 ? {} : { baselineVolumes: every }
+  })
+
   // A code's scanner figures, for a snapshot and a delta.
   const figuresOf = Effect.fnUntraced(function* (code: StockCode) {
     const prices = yield* dayStates.pricesOf(code, yield* stockbitLive)
@@ -1185,22 +1211,25 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     const conditionsChanged = encoded !== sentConditions
     sentConditions = encoded
     const bookFigures = yield* changedBookFigures
-    const optional = yield* nonEmpty({
-      footprints: changed.footprints,
-      sweeps: changed.sweeps,
-      sweepAlerts: changed.sweepAlerts,
-      standoutSweeps: changed.standoutSweeps,
-      orderBooks,
-      watchedBooks: yield* changedWatched(changedBooks),
-      bookFigures: bookFigures.changed,
-      droppedBookFigures: bookFigures.dropped,
-      bookReadings,
-      scannerFigures: yield* changedFigures,
-      bookEvents: yield* bookEvents.takeDelta,
-      orderFlowEvents: yield* orderFlowEvents.takeDelta,
-      dayStates: states,
-      indicative: yield* market.indicativeChanges,
-    })
+    const optional = {
+      ...(yield* changedBaselines),
+      ...(yield* nonEmpty({
+        footprints: changed.footprints,
+        sweeps: changed.sweeps,
+        sweepAlerts: changed.sweepAlerts,
+        standoutSweeps: changed.standoutSweeps,
+        orderBooks,
+        watchedBooks: yield* changedWatched(changedBooks),
+        bookFigures: bookFigures.changed,
+        droppedBookFigures: bookFigures.dropped,
+        bookReadings,
+        scannerFigures: yield* changedFigures,
+        bookEvents: yield* bookEvents.takeDelta,
+        orderFlowEvents: yield* orderFlowEvents.takeDelta,
+        dayStates: states,
+        indicative: yield* market.indicativeChanges,
+      })),
+    }
     if (
       trades.length === 0 &&
       changed.candles.length === 0 &&
@@ -1233,6 +1262,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       !(yield* conditionsPending) &&
       !(yield* figuresPending) &&
       !(yield* bookFiguresPending) &&
+      !(yield* baselinesPending) &&
       !(yield* orderFlow.due(yield* Clock.currentTimeMillis))
     )
       return
@@ -2126,6 +2156,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
           bookFigures: yield* bookFiguresFor(watching),
         })),
         ...(bookReadings.length === 0 ? {} : { bookReadings, scannerFigures }),
+        ...(yield* baselineVolumesOf(yield* Clock.currentTimeMillis)),
       })
       yield* socket.send(snapshot)
       yield* socket.setState("ready")

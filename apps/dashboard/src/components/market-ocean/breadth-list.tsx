@@ -9,7 +9,8 @@ import { Delta } from "@/components/k/delta"
 import type { KDataState } from "@/components/k/empty-state"
 import { KInput } from "@/components/k/input"
 import { sortRows, type KSort } from "@/components/k/sort"
-import { compact, plain, price, rupiah, toneClass } from "@/lib/format"
+import { RVOL_WARN, rvolText } from "@/lib/book-figures"
+import { NONE, compact, plain, price, rupiah, toneClass } from "@/lib/format"
 import {
   BREADTH_GROUPS,
   BreadthColumn,
@@ -102,6 +103,21 @@ const COLUMNS: ReadonlyArray<KColumn<BreadthRow>> = [
     align: "right",
     sortable: true,
     cell: (row) => Effect.runSync(compact(row.volume)),
+  },
+  {
+    key: "rvol",
+    label: "RVOL",
+    align: "right",
+    sortable: true,
+    // As the book shows it: amber from 2x, a muted dash without a baseline.
+    cell: (row) =>
+      row.rvol === undefined ? (
+        <span className="text-muted-foreground">{NONE}</span>
+      ) : (
+        <span className={row.rvol >= RVOL_WARN ? "text-warning" : undefined}>
+          {Effect.runSync(rvolText(row.rvol))}
+        </span>
+      ),
   },
   {
     key: "frequency",

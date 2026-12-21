@@ -6,6 +6,8 @@
 // group's list in a popover; on a recorded day there are no such buttons.
 // Ticket #1027: a column header sorts every list, remembered across a reload,
 // and one code search narrows them.
+// Each row shows its RVOL beside its volume: a dash without a Volume baseline,
+// amber from 2x, and sorting by it puts the codes without one last.
 import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
@@ -190,6 +192,99 @@ test("a Breadth column sorts from the keyboard, the sort is remembered, and a co
   await search.fill("")
   await expect(async () => {
     expect(await orderOf(upList, ours)).toEqual([c, b, a])
+  }).toPass()
+})
+
+test("each Breadth row shows its RVOL, amber from 2x and a dash without a baseline, and an RVOL sort puts codes without one last", async ({
+  page,
+}) => {
+  // A code's previous close reaches the map's flow in the backfill it asks
+  // for each minute: up to a minute's wait.
+  test.setTimeout(150_000)
+  // 50 lots over 25 (2.0x), 10 over 100 (0.1x), 30 with no baseline.
+  const [hot, quiet, none] = [freshCode("RH"), freshCode("RQ"), freshCode("RN")]
+  const ours = [hot, quiet, none]
+  const base = freshTradeNumbers()
+  // The Test stage records no earlier days, so the page's socket goes
+  // through Playwright, which gives every message the baseline volumes
+  // today's object would send from 20 recorded days.
+  await page.routeWebSocket(/\/market-live\/live$/, (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage((message) => {
+      if (typeof message !== "string") return socket.send(message)
+      const parsed = JSON.parse(message) as Record<string, unknown>
+      parsed.baselineVolumes = { [hot]: 25, [quiet]: 100 }
+      socket.send(JSON.stringify(parsed))
+    })
+  })
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=breadth`)
+  await expect(
+    page.getByRole("region", { name: "Market map", includeHidden: true })
+  ).toHaveAttribute("data-flow", "live")
+
+  const time = wibTime(marketNow())
+  const relay = await openIngest()
+  await relay.sendStockbit([
+    stockbitLivePriceFrameNow(hot, 1_050, 1_000),
+    stockbitLivePriceFrameNow(quiet, 1_030, 1_000),
+    stockbitLivePriceFrameNow(none, 1_010, 1_000),
+  ])
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: base + 1,
+      time,
+      ticker: hot,
+      price: 1_050,
+      lot: 50,
+    }),
+    ajaibTradeToday({
+      seq: base + 2,
+      time,
+      ticker: quiet,
+      price: 1_030,
+      lot: 10,
+    }),
+    ajaibTradeToday({
+      seq: base + 3,
+      time,
+      ticker: none,
+      price: 1_010,
+      lot: 30,
+    }),
+  ])
+  relay.close()
+
+  const upList = breadth(page).getByRole("table", { name: "Up codes" })
+  await expect(async () => {
+    expect(await orderOf(upList, ours)).toEqual([hot, quiet, none])
+  }).toPass({ timeout: 90_000 })
+  await expect(upList.getByRole("columnheader").nth(6)).toHaveText("RVOL")
+  // The RVOL cell's figure of `code`'s row.
+  const rvol = (code: string) =>
+    upList
+      .getByRole("row")
+      .filter({ hasText: code })
+      .getByRole("cell")
+      .nth(6)
+      .locator("span")
+  await expect(rvol(hot)).toHaveText("2.0x")
+  await expect(rvol(hot)).toHaveClass(/\btext-warning\b/)
+  await expect(rvol(quiet)).toHaveText("0.1x")
+  await expect(rvol(quiet)).not.toHaveClass(/\btext-warning\b/)
+  await expect(rvol(none)).toHaveText("—")
+
+  // Sorted by RVOL, most first, then least first: no baseline last both ways.
+  const rvolHeader = upList.getByRole("columnheader", { name: "RVOL" })
+  await rvolHeader.getByRole("button").click()
+  await expect(rvolHeader).toHaveAttribute("aria-sort", "descending")
+  await expect(async () => {
+    expect(await orderOf(upList, ours)).toEqual([hot, quiet, none])
+  }).toPass()
+  await rvolHeader.getByRole("button").click()
+  await expect(rvolHeader).toHaveAttribute("aria-sort", "ascending")
+  await expect(async () => {
+    expect(await orderOf(upList, ours)).toEqual([quiet, hot, none])
   }).toPass()
 })
 
