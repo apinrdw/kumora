@@ -27,7 +27,9 @@ import {
   windowEnd,
   type BubbleView,
   type BubbleWindow,
+  type LabelLine,
   type MarketFlow,
+  type SizeMetric,
 } from "@/lib/bubbles"
 import { marketStrip } from "@/lib/market-strip"
 
@@ -1034,6 +1036,32 @@ describe("radii and labels", () => {
         )
       }
     })
+  )
+
+  // The widest labels each Size metric writes, at a 1 px font in the map's
+  // Manrope, measured in Chromium: the widest four-capital code, a metric of
+  // "▲ 99.99%" (a hair past "+100.00%" at 4.85), and "Rp999.99 M",
+  // "100.00 M lots" and "999.99 K trades".
+  const WORST: Record<SizeMetric, Readonly<Record<LabelLine, number>>> = {
+    value: { code: WIDEST_CODE, metric: 4.86, figure: 5.67 },
+    volume: { code: WIDEST_CODE, metric: 4.86, figure: 6.35 },
+    freq: { code: WIDEST_CODE, metric: 4.86, figure: 7.53 },
+  }
+  // A Top 100 as the market trades it: each code about half again the size
+  // of the one ten places below it.
+  const TOP_100 = Array.from({ length: 100 }, (_, i) => 10_000 / (1 + i))
+
+  it.effect(
+    "writes all three lines of the worst-case labels in a desktop's smallest bubble",
+    () =>
+      Effect.gen(function* () {
+        const { minRadius } = yield* bubbleScale(TOP_100, 1600, 900, "value")
+        expect((yield* written(minRadius, false, WORST.value)).lines).toEqual([
+          "code",
+          "metric",
+          "figure",
+        ])
+      })
   )
 
   it.effect("keeps a 4 px floor with more than 300 bubbles", () =>
