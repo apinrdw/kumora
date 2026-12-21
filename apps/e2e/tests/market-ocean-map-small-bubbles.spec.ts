@@ -21,9 +21,10 @@ test.use({ storageState: MEMBER.storageState })
 // A sector no other test seeds, shown alone: the specs share one day.
 const SECTOR = "Consumer Cyclicals"
 
-// Four of the widest capitals in the map's bold, so as wide as a market code
-// gets. No other test trades it; each run adds one tiny trade, which keeps it
-// the sector's smallest bubble.
+// Four of the widest capitals in the map's bold, past every listed code's
+// width (WIDEST_CODE in apps/dashboard/src/lib/bubbles.ts). No other test
+// trades it; each run adds one tiny trade, which keeps it the sector's
+// smallest bubble.
 const WIDE_CODE = "MMMM"
 
 const paneOf = (page: Page) => page.getByRole("region", { name: "Market map" })
@@ -152,7 +153,7 @@ test.describe("on a phone", () => {
   // crowd's: Rp900.00 M, as wide as a real Value figure gets (a 0 is
   // Manrope's widest digit, 9 the widest that can lead), which 1.7 times the
   // lowered floor has no room for, but Value's three-line radius has. A
-  // single buy writes the widest delta, +100.00%.
+  // single buy writes the widest Buy/Sell delta %, +100.00%.
   const TAPPED = "MMMN"
 
   test("where the room limit lowered the floor, a tapped small bubble writes its code, its delta % and its value", async ({

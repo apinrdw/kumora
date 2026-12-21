@@ -1016,13 +1016,15 @@ describe("radii and labels", () => {
   )
 
   // The widest four-capital code's width at a 1 px font in the map's 800
-  // Manrope: past WOWS's 3.34 and WMUU's 3.31, measured in Chromium.
+  // Manrope: past WOWS's 3.34 and WMUU's 3.31, measured in Chromium. A copy
+  // of WIDEST_CODE in apps/dashboard/src/lib/bubbles.ts.
   const WIDEST_CODE = 3.5
 
   // The widest labels each Size metric writes, at a 1 px font in the map's
   // Manrope, measured in Chromium with a 0, Manrope's widest digit, in every
   // digit's place: the widest four-capital code, a metric of "▲ 00.00%" and
-  // "Rp000.00 M", "000.00 M lots" and "000.00 K trades".
+  // "Rp000.00 M", "000.00 M lots" and "000.00 K trades". A copy of
+  // WORST_LABELS in apps/dashboard/src/lib/bubbles.ts.
   const WORST: Record<SizeMetric, Readonly<Record<LabelLine, number>>> = {
     value: { code: WIDEST_CODE, metric: 5.03, figure: 5.8 },
     volume: { code: WIDEST_CODE, metric: 5.03, figure: 6.57 },

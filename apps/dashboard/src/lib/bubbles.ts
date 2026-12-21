@@ -1035,7 +1035,8 @@ const LINE_HEIGHT = 1.1
 // Manrope, measured in Chromium and fixed rather than measured while the page
 // runs: past the widest listed codes found, WOWS 3.34 and WMUU 3.31 (BBCA
 // 2.69). Wider runs of M and W, as MMMM 3.44 and WWWW 3.96, aren't listed
-// codes.
+// codes. Copied as an expected value in
+// apps/dashboard/tests/lib/bubbles.test.ts.
 const WIDEST_CODE = 3.5
 // The smallest radius a bubble is drawn at, up to 300 shown: where that code
 // fits alone at TEXT_FLOOR, its width across WIDTH_SHARE of the circle's at
@@ -1094,7 +1095,7 @@ const stack = (radius: number, rows: ReadonlyArray<LabelRow>, logo: number) => {
 // their shares of it; none is under the text floor. Lines are added in turn
 // while all fit; the logo only when all three fit with it. Plain, not an
 // Effect: the painter lays out every bubble's lines each frame through
-// bubbleLabel, and threeLineRadius halves over it.
+// bubbleLabel.
 const labelOf = (
   radius: number,
   widths: Readonly<Record<LabelLine, number>>,
@@ -1131,10 +1132,12 @@ export const bubbleLabel = (
 // Chromium with a 0, Manrope's widest digit (0.64 em against 9's 0.62 at
 // 600), in every digit's place: the widest four-capital code, a metric of
 // "▲ 00.00%" (5.03, past "+100.00%" at 4.85: a change can't reach 100 %
-// between auto-rejections, nor a delta pass it), and the figure "Rp000.00 M"
+// between auto-rejections, nor a Buy/Sell delta % pass it), and the figure
+// "Rp000.00 M"
 // (5.80, past B and T and "Rp999.90 M" at 5.69), "000.00 M lots" (6.57: a
 // busy code's day passes 100 M lots) or "000.00 K trades" (7.64: no code's
-// day reaches a million trades).
+// day reaches a million trades). Copied as expected values in WORST in
+// apps/dashboard/tests/lib/bubbles.test.ts.
 const WORST_LABELS: Record<SizeMetric, Readonly<Record<LabelLine, number>>> = {
   value: { code: WIDEST_CODE, metric: 5.03, figure: 5.8 },
   volume: { code: WIDEST_CODE, metric: 5.03, figure: 6.57 },
