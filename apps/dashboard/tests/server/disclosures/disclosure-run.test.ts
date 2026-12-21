@@ -1739,3 +1739,107 @@ describe("a disclosure attachment's file", () => {
       })
   )
 })
+
+// A disclosure of OLDER_DAY by its Id2 that IDX lists on 2026-11-18, as it
+// lists ITMA's 20260407173907-01/CS/ITMA/IV/2026 on 2026-04-03 alone.
+const LISTED_ELSEWHERE: Published = {
+  stamp: "20261119173907",
+  number: "01/CS/ITMA/IV/2026",
+  files: ["late.pdf"],
+}
+
+const LISTED_ON = WibDate.make("2026-11-18")
+
+// LISTED_ELSEWHERE's reply in `language`, listed on LISTED_ON, and its file served.
+const publishElsewhere = (idx: FakeIdx, language: "id" | "en") => {
+  const reply = replyOf(LISTED_ELSEWHERE, language)
+  idx.versions[language].push({
+    ...reply,
+    pengumuman: {
+      ...reply.pengumuman,
+      TglPengumuman: `${LISTED_ON}T00:04:36`,
+    },
+  })
+  idx.files.set(pathOf("late.pdf"), { body: bodyOf(pathOf("late.pdf")) })
+}
+
+const COMPLETE_AT = "2026-11-21T03:00:00.000Z"
+
+// Records OLDER_DAY listed whole and complete, as a run before did.
+const seedOlderComplete = (db: MemoryArchiveDb) =>
+  db.database
+    .prepare(
+      "INSERT INTO disclosure_day (day, listed_at, complete_at) VALUES (?, ?, ?)"
+    )
+    .run(OLDER_DAY, `${OLDER_DAY}T20:00:00.000Z`, COMPLETE_AT)
+
+describe("a disclosure IDX lists on a day its Id2 doesn't name", () => {
+  it.effect(
+    "reopens its complete day, which the next run takes up and completes again",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        seedOlderComplete(db)
+        publishElsewhere(idx, "id")
+
+        const first = yield* run()
+
+        assert.include(first.backfillDays, LISTED_ON)
+        assert.notInclude(first.backfillDays, OLDER_DAY)
+        assert.isNull((yield* olderDay(db)).completeAt)
+        idx.requests.length = 0
+
+        const second = yield* run()
+
+        assert.strictEqual(second.backfillDays[0], OLDER_DAY)
+        assert.notInclude(listedDates(idx), "20261119")
+        assert.deepStrictEqual(fileRequests(idx), [pathOf("late.pdf")])
+        const completeAt = (yield* olderDay(db)).completeAt
+        assert.isNotNull(completeAt)
+        assert.notStrictEqual(completeAt, COMPLETE_AT)
+      }),
+    { timeout: 30_000 }
+  )
+
+  it.effect(
+    "leaves its complete day complete when listing it again finds each of its attachments stored",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        seedOlderComplete(db)
+        db.database
+          .prepare(
+            "INSERT INTO disclosure_attachment " +
+              "(disclosure_key, path, day, object_key, stored_at, bytes) " +
+              "VALUES (?, ?, ?, ?, ?, 12)"
+          )
+          .run(
+            keyOf(LISTED_ELSEWHERE),
+            pathOf("late.pdf"),
+            OLDER_DAY,
+            `blobs/${"cd".repeat(32)}`,
+            COMPLETE_AT
+          )
+        db.database
+          .prepare(
+            "INSERT INTO disclosure_version " +
+              "(disclosure_key, language, day, object_key, stored_at) " +
+              "VALUES (?, 'en', ?, ?, ?)"
+          )
+          .run(
+            keyOf(LISTED_ELSEWHERE),
+            OLDER_DAY,
+            `${encoded(LISTED_ELSEWHERE)}/en.json`,
+            COMPLETE_AT
+          )
+        publishElsewhere(idx, "en")
+
+        const result = yield* run()
+
+        assert.include(result.backfillDays, LISTED_ON)
+        assert.strictEqual((yield* olderDay(db)).completeAt, COMPLETE_AT)
+        assert.deepStrictEqual(fileRequests(idx), [])
+      }),
+    { timeout: 30_000 }
+  )
+})

@@ -137,13 +137,24 @@ export const indexVersions = Effect.fnUntraced(function* (
         yield* isMain(version.fields, path),
       ])
   }
-  // Attachments first: a version indexed is one whose attachments wait to
-  // be stored, should the batch after this one fail.
+  // Attachments first, then the days they reopen: a version indexed is one
+  // whose attachments wait to be stored on a day not complete, should the
+  // batch after this one fail.
   yield* runBatches([
     ...(yield* jsonChunks(attachmentRows)).map((chunk) => ({
       sql: INSERT_ATTACHMENTS,
       params: [chunk],
     })),
+    ...(attachmentRows.length === 0
+      ? []
+      : [
+          {
+            sql: REOPEN_DAYS,
+            params: [
+              JSON.stringify([...new Set(versions.map(({ day }) => day))]),
+            ],
+          },
+        ]),
     ...(yield* jsonChunks(versionRows)).map((chunk) => ({
       sql: INSERT_VERSIONS,
       params: [chunk],
@@ -344,7 +355,9 @@ export const recordDayListed = Effect.fnUntraced(function* (
 })
 
 // An attachment row that waits to be stored: what keeps its day from being
-// complete. The one place that says so, for the runs and the coverage alike.
+// complete. The one place that says so, for the runs and the coverage alike,
+// but for archive-migrations/0014_disclosure_day_reopen_waiting.sql, which
+// copies it.
 // An unavailable attachment no longer waits.
 // Decision: an attachment whose failures span 7 days is unavailable
 // (apps/dashboard/docs/adr/0139-an-attachment-failing-for-7-days-is-unavailable.md)
@@ -359,6 +372,15 @@ export const FIRST_FAILURE =
 
 // Rows of the days in a bound JSON array.
 const IN_DAYS = "day IN (SELECT value FROM json_each(?))"
+
+// Of the days in a bound JSON array, those complete that an attachment waits
+// on again: IDX listed one of their disclosures under another day.
+// Decision: a disclosure is keyed by IDX's Id2 without its language
+// (apps/dashboard/docs/adr/0136-a-disclosure-is-keyed-by-id2-without-its-language.md)
+const REOPEN_DAYS =
+  "UPDATE disclosure_day SET complete_at = NULL " +
+  `WHERE complete_at IS NOT NULL AND ${IN_DAYS} AND EXISTS (SELECT 1 FROM ` +
+  `disclosure_attachment AS a WHERE a.day = disclosure_day.day AND ${WAITING})`
 
 // A disclosure day a run has listed: when it last did, when the day became
 // complete, and how many of its attachments wait to be stored.
