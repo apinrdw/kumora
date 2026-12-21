@@ -1,6 +1,7 @@
 // Writes a frame of Investor Harbor to the SVG `map-drawing.tsx` renders: what
-// a zoom, a tween or the active node moves. React renders none of these
-// attributes, so it never undoes a frame.
+// a zoom, a tween or the active node moves, and the lines of a name lent to a
+// node. React renders none of these attributes, nor a spare name's text
+// again, so it never undoes a frame.
 // Decision: ui-sdk's Canvas behaviours draw Investor Harbor as one SVG
 // (apps/dashboard/docs/adr/0144-ui-sdk-canvas-draws-investor-harbor-as-one-svg.md)
 import { Effect } from "effect"
@@ -19,6 +20,7 @@ import {
   codePrinted,
   dotRadius,
   labelOpacity,
+  labelScale,
   linkWidth,
   type Scene,
   type SceneNode,
@@ -59,7 +61,12 @@ export interface MapParts {
   // leaving.
   readonly shares?: ReadonlyMap<string, SVGElement>
   readonly moves?: ReadonlyMap<string, SVGElement>
+  // The name of each node named at rest; and the spare names, those lent to
+  // a node while its name shows, by node, and the rest (`lend`). What leaves
+  // has neither.
   readonly labels: ReadonlyMap<string, SVGElement>
+  readonly lent?: Map<string, SVGElement>
+  readonly spares?: Array<SVGElement>
   readonly links: ReadonlyMap<string, SVGElement>
   // The one round the active node, and the one round the selected node.
   readonly ring: SVGElement | null
@@ -70,7 +77,8 @@ export interface MapParts {
 export const PLACED = 100
 // How far a code's baseline is under its dot's centre, in px.
 const CODE_DROP = 3.5
-// The gap between a dot and its label's middle, and its ring, in px.
+// The gap between a dot and its label's middle, at a label scale of 1, and its
+// ring, in px.
 const LABEL_GAP = 12
 const RING_GAP = 3
 const SELECTION_GAP = 7
@@ -92,7 +100,20 @@ const byKey = (map: Element, key: string) =>
       )
   )
 
+// Every spare name of `map`, each taken back from the node it was lent to
+// and hidden: a new picture lends them anew, whatever its nodes are named.
+const sparesOf = (map: Element) =>
+  Effect.sync(() =>
+    Array.from(map.querySelectorAll<SVGElement>("[data-spare]"), (spare) => {
+      spare.removeAttribute("data-label")
+      spare.setAttribute("display", "none")
+      return spare
+    })
+  )
+
 export const mapParts = Effect.fnUntraced(function* (map: Element) {
+  // Before the labels are read: a spare lent carries its node's.
+  const spares = yield* sparesOf(map)
   return {
     circles: yield* byKey(map, "circle"),
     captions: yield* byKey(map, "caption"),
@@ -101,6 +122,8 @@ export const mapParts = Effect.fnUntraced(function* (map: Element) {
     shares: yield* byKey(map, "share"),
     moves: yield* byKey(map, "move"),
     labels: yield* byKey(map, "label"),
+    lent: new Map(),
+    spares,
     links: yield* byKey(map, "link"),
     ring: map.querySelector<SVGElement>("[data-ring]"),
     selection: map.querySelector<SVGElement>("[data-selection]"),
@@ -160,9 +183,55 @@ const placeDot = (
 }
 
 // Places what an SVG of its own draws round its (0, 0) at `at` in px, by its
-// `viewBox`, as `placeDot` does a dot: a ring's name, a move's mark.
-const placeText = (el: Element | null | undefined, at: Place) => {
-  write(el, "viewBox", `${-at.x} ${-at.y} ${PLACED} ${PLACED}`)
+// `viewBox`, as `placeDot` does a dot, `scale` times its size: a ring's name,
+// a move's mark, a node's label, which grows with the zoom (`labelScale`).
+// A CSS variable or a `font-size` written instead has the browser style every
+// name again.
+const placeText = (el: Element | null | undefined, at: Place, scale = 1) => {
+  const size = PLACED / scale
+  write(el, "viewBox", `${-at.x / scale} ${-at.y / scale} ${size} ${size}`)
+}
+
+// A line of a spare name: its text node's, which React rendered, or none of
+// it.
+const writeLine = (tspan: Element | undefined, line: string | undefined) => {
+  write(tspan, "display", line === undefined ? "none" : null)
+  const text = tspan?.firstChild
+  if (text && line !== undefined && text.nodeValue !== line)
+    text.nodeValue = line
+}
+
+// Lends `node` a spare name, its lines and stake written into it, if one is
+// left: the active node's, the searched one's and the satellites' named round
+// the node selected are few at once (map-drawing.tsx renders `SPARES`). Only
+// its text and attributes are written. An element drawn in the map, or a text
+// node put in place of another, has a browser style every element of the map
+// again, as the app's `:has()` rules do for whatever enters an element that
+// holds an SVG: 119 ms for one name of a 3,000-node map, against 0.2 ms
+// (a trace of `vp run bench:investor-harbor`'s page).
+const lend = (
+  parts: MapParts,
+  node: Pick<SceneNode, "id" | "lines" | "stake">
+) => {
+  const spare = parts.spares?.pop()
+  if (spare === undefined) return undefined
+  const [first, second, under] = spare.querySelectorAll("tspan")
+  writeLine(first, node.lines[0])
+  writeLine(second, node.lines[1])
+  writeLine(under, node.stake)
+  spare.setAttribute("data-label", node.id)
+  parts.lent?.set(node.id, spare)
+  return spare
+}
+
+// Takes back the spare name lent to the node of `id`, hidden.
+const takeBack = (parts: MapParts, id: string) => {
+  const spare = parts.lent?.get(id)
+  if (spare === undefined) return
+  spare.removeAttribute("data-label")
+  write(spare, "display", "none")
+  parts.lent?.delete(id)
+  parts.spares?.push(spare)
 }
 
 const CENTRE: Place = { x: 0, y: 0 }
@@ -213,6 +282,29 @@ const paintCorner = (
   writeOpacity(mark, presence * labelFactor(weight))
 }
 
+// A node's name at `at` in px, `scale` times its size and as far in as
+// `opacity`; hidden with none. Its own where it is named at rest, else a spare
+// lent to it for as long as it shows.
+const paintLabel = (
+  parts: MapParts,
+  node: Pick<SceneNode, "id" | "lines" | "stake">,
+  at: Place,
+  scale: number,
+  opacity: number | undefined
+) => {
+  const own = parts.labels.get(node.id)
+  if (opacity === undefined) {
+    if (own === undefined) takeBack(parts, node.id)
+    else write(own, "display", "none")
+    return
+  }
+  const label = own ?? parts.lent?.get(node.id) ?? lend(parts, node)
+  if (label === undefined) return
+  write(label, "display", null)
+  placeText(label.firstElementChild, at, scale)
+  writeOpacity(label, opacity)
+}
+
 // Each of `nodes`: its dot, its code and its label. A dot is scaled back from
 // the world's zoom, and a text is in a layer that isn't zoomed, so both keep
 // their sizes on screen.
@@ -223,6 +315,7 @@ export const paintNodes = (
 ) =>
   Effect.sync(() => {
     const { zoom, emphasis } = frame
+    const scale = labelScale(zoom)
     for (const node of nodes) {
       const at = frame.places.get(node.id) ?? node
       const weight = emphasis.nodes.get(node.id) ?? 0
@@ -244,18 +337,18 @@ export const paintNodes = (
       } else write(code, "display", "none")
       const centre = { x: at.x * zoom, y: at.y * zoom }
       paintCorner(parts, node.id, centre, radius, presence, weight)
-      const label = parts.labels.get(node.id)
       const shown = labelOpacity(node, zoom, {
         active: emphasis.active.get(node.id) ?? 0,
         searched: emphasis.searched.get(node.id) ?? 0,
-        revealed,
+        named: emphasis.named.get(node.id) ?? 0,
       })
-      if (shown > 0) {
-        write(label, "display", null)
-        write(label, "x", `${at.x * zoom}`)
-        write(label, "y", `${at.y * zoom + radius + LABEL_GAP}`)
-        writeOpacity(label, shown * labelFactor(weight) * presence)
-      } else write(label, "display", "none")
+      paintLabel(
+        parts,
+        node,
+        { x: centre.x, y: centre.y + radius + LABEL_GAP * scale },
+        scale,
+        shown > 0 ? shown * labelFactor(weight) * presence : undefined
+      )
     }
   })
 

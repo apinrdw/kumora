@@ -23,10 +23,12 @@ import { ADDRESS, fixture } from "../register-reports/world.ts"
 import { type File, naming, parsed, type Parsed } from "./owners-world.ts"
 
 const readOf = (w: Parsed, code: string, day?: string) =>
-  investorHarborRead({
-    focus: { kind: "stock", code: StockCode.make(code) },
-    day: day === undefined ? undefined : WibDate.make(day),
-  }).pipe(
+  investorHarborRead(
+    {
+      focus: { kind: "stock", code: StockCode.make(code) },
+    },
+    day === undefined ? undefined : WibDate.make(day)
+  ).pipe(
     Effect.provide(Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer))
   )
 
@@ -735,7 +737,6 @@ describe("Investor Harbor, a register report that isn't there", () => {
       ])
       const read = yield* investorHarborRead({
         focus: { kind: "holder", key: HolderKey.make("DJONI") },
-        day: undefined,
       }).pipe(
         Effect.provide(
           Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer)
@@ -843,7 +844,6 @@ describe("Investor Harbor, the register report as of a day", () => {
       const w = yield* aadi
       const read = yield* investorHarborRead({
         focus: { kind: "holder", key: HolderKey.make("EDWIN SOERYADJAYA") },
-        day: undefined,
       }).pipe(
         Effect.provide(
           Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer)

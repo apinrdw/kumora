@@ -57,16 +57,24 @@ export const code = (text: string) => StockCode.make(text)
 export const key = (text: string) => HolderKey.make(text)
 export const day = (text: string) => WibDate.make(text)
 
-export const readOf = (w: Parsed, search: InvestorHarborSearch) =>
-  Effect.flatMap(queryOf(search), investorHarborRead).pipe(
+// The map of `search`, as of `asOf` where a test pins a day.
+export const readOf = (
+  w: Parsed,
+  search: InvestorHarborSearch,
+  asOf?: WibDate
+) =>
+  Effect.flatMap(queryOf(search), (query) =>
+    investorHarborRead(query, asOf)
+  ).pipe(
     Effect.provide(Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer))
   )
 
 export const focusOf = Effect.fnUntraced(function* (
   w: Parsed,
-  search: InvestorHarborSearch
+  search: InvestorHarborSearch,
+  asOf?: WibDate
 ) {
-  const { focus } = yield* investorHarborView(yield* readOf(w, search))
+  const { focus } = yield* investorHarborView(yield* readOf(w, search, asOf))
   assert.isDefined(focus)
   return focus
 })

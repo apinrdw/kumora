@@ -1,13 +1,17 @@
 // What changed on Investor Harbor (spec apinrdw/kumora#733, "Moves"): each
-// link's move, stored or its key's blocks summed, its gap-holder mark and
-// its crossing of 5%, and the leavings its Off list comes from.
+// link's move, stored or its key's blocks summed, and its crossing of 5%,
+// and the leavings its Off list comes from.
 //
 // Decision: Holder moves are derived at parse time
 // (apps/dashboard/docs/adr/0134-holder-moves-are-derived-at-parse-time.md)
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import { type CustodianId, HolderKey } from "@/domain/holdings"
+import {
+  type CustodianId,
+  HolderKey,
+  REPORT_THRESHOLD,
+} from "@/domain/holdings"
 import { placeOf } from "@/lib/investor-harbor-ids"
 
 import { type Account, custodianOf } from "./investor-harbor-custodians.ts"
@@ -25,7 +29,7 @@ import {
 } from "./investor-harbor-schema.ts"
 
 // The 5% band's threshold, % × 100.
-const FIVE_PERCENT = 500
+const FIVE_PERCENT = REPORT_THRESHOLD.daily * 100
 
 // A holding's leaving of its list: an above-5% day's or an above-1%
 // month's Off-list line.
@@ -203,8 +207,9 @@ const crossedCustodians = Effect.fnUntraced(function* (
 })
 
 // What changed since each band's period before, and across the bands'
-// periods: a stock's links' stored moves, the gap-holder mark, and a
-// crossing of 5%.
+// periods: a stock's links' stored moves and a crossing of 5%. A ≥1% holder
+// at 5% or more with no above-5% holder of its key that day is drawn like any
+// other of the 1% band: no mark.
 export const changesOf = Effect.fnUntraced(function* (
   periods: {
     readonly day: WibDate | undefined
@@ -232,10 +237,6 @@ export const changesOf = Effect.fnUntraced(function* (
         link.band === "5%"
           ? yield* dayMove(link.holder, stock.day, stored)
           : stored,
-      gap:
-        link.band === "1%" &&
-        periods.day !== undefined &&
-        link.percentageHundredths >= FIVE_PERCENT,
       crossing: yield* crossingOf(
         link,
         periods.month,

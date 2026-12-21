@@ -379,9 +379,11 @@ export const CustodianId = Schema.String.check(
 ).pipe(Schema.brand("CustodianId"))
 export type CustodianId = typeof CustodianId.Type
 
-// What Investor Harbor is drawn around, and as of which trading day: a
-// stock, a holder, a custodian, or nothing for the landing view; the day
-// absent for the newest parsed.
+// What Investor Harbor is drawn around: a stock, a holder, a custodian, or
+// nothing for the landing view. It is drawn as of the latest trading day.
+//
+// Decision: Investor Harbor shows only the latest trading day
+// (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
 export const InvestorHarborQuery = Schema.Struct({
   focus: Schema.UndefinedOr(
     Schema.Union([
@@ -396,6 +398,5 @@ export const InvestorHarborQuery = Schema.Struct({
       Schema.Struct({ kind: Schema.Literal("custodian"), id: CustodianId }),
     ])
   ),
-  day: Schema.UndefinedOr(WibDate),
 })
 export type InvestorHarborQuery = typeof InvestorHarborQuery.Type

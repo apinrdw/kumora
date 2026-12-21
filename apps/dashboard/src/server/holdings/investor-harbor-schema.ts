@@ -98,15 +98,12 @@ export const InvestorHarborLink = Schema.Struct({
   investorType: Schema.UndefinedOr(KseiType),
   // Undefined when it holds as it did, or nothing is compared.
   move: Schema.UndefinedOr(InvestorHarborMove),
-  // A gap holder: in the 1% band at 5% or more in the month, with no
-  // above-5% holder of its key on the day.
-  gap: Schema.Boolean,
   crossing: Schema.UndefinedOr(InvestorHarborCrossing),
 })
 export type InvestorHarborLink = typeof InvestorHarborLink.Type
 
 // A link before its changes are read.
-export type StockLink = Omit<InvestorHarborLink, "move" | "gap" | "crossing">
+export type StockLink = Omit<InvestorHarborLink, "move" | "crossing">
 
 // A holding the focus left: a stock focus's holder, or a holder focus's
 // stock, off the day's above-5% list or the month's ≥1% list.
@@ -249,14 +246,11 @@ const InvestorHarborFocus = Schema.Union([
 export type InvestorHarborFocus = typeof InvestorHarborFocus.Type
 
 export const InvestorHarborRead = Schema.Struct({
-  // The 5% band's trading day: the one asked for, else the newest;
-  // undefined when it is refused or no above-5% day is parsed.
+  // The 5% band's trading day: the latest parsed; undefined when none is.
+  //
+  // Decision: Investor Harbor shows only the latest trading day
+  // (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
   day: Schema.UndefinedOr(WibDate),
-  // The day asked for when no above-5% report of it is parsed: the map is
-  // then drawn as of no day, with no links and no stocks.
-  refused: Schema.UndefinedOr(WibDate),
-  // Every parsed above-5% day, oldest first: the as-of picker's days.
-  days: Schema.Array(WibDate),
   // The 1% band's above-1% report: the newest on or before the day.
   month: Schema.UndefinedOr(WibDate),
   focus: Schema.UndefinedOr(InvestorHarborFocus),
@@ -327,8 +321,9 @@ export const MONTH_ROWS = MAX_HOLDING_ROWS
 export const OWNER_ROWS = MAX_OWNER_ROWS
 
 // The day the map is drawn as of, `asof`, and the 1% band's month,
-// `band_month`. ?1 is the day asked for, null for the newest; a day asked
-// for that has no above-5% report leaves both null, so nothing is read.
+// `band_month`. ?1 is null for the newest, or the day a read pins, as a
+// custodian focus's spellings are of (`custodianSpellings`); one with no
+// above-5% report leaves both null, so nothing is read.
 // With no above-5% day parsed, the newest month is the 1% band's.
 export const PERIODS = `WITH asof AS (
     SELECT CASE WHEN ?1 IS NULL

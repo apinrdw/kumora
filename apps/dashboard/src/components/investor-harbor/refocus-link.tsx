@@ -7,7 +7,9 @@ import { kFocus } from "@/components/k/styles"
 import type { Refocus } from "@/lib/investor-harbor-graph"
 import { refocused } from "@/lib/investor-harbor-search"
 
-// A link to the map refocused, keeping the day picked.
+import { TAP } from "./phone"
+
+// A link to the map refocused, keeping its filters.
 export function RefocusLink({
   to,
   children,
@@ -29,7 +31,11 @@ export function RefocusLink({
       search={(previous) => Effect.runSync(refocused(previous, to))}
       data-cut={cut ? "" : undefined}
       data-points={points}
-      className={cn(kFocus, className)}
+      // On a phone a box of its own, which a name wrapped over lines fills
+      // whole: inline, the tap past it would sit on one line's ends.
+      // Decision: on a phone, Investor Harbor's controls take a 44 px tap
+      // (apps/dashboard/docs/adr/0190-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
+      className={cn(kFocus, TAP, "max-md:inline-block", className)}
     >
       {children}
     </Link>

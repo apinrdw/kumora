@@ -228,6 +228,12 @@ export const duration = (ms: number) =>
       : `${minutes} min ${seconds - minutes * 60} s`
   })
 
+const AND = new Intl.ListFormat("en", { type: "conjunction" })
+
+/** "A, B, and C" */
+export const listed = (items: ReadonlyArray<string>) =>
+  Effect.sync(() => AND.format(items))
+
 /** 1 report, 147 reports */
 export const count = (n: number, one: string, many: string) =>
   Effect.sync(() => `${n} ${n === 1 ? one : many}`)

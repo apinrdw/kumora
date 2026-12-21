@@ -1,5 +1,5 @@
 // Investor Harbor's filters (spec apinrdw/kumora#790, "Legend"): what each of
-// the legend's entries hides, and what the map shows with some hidden.
+// the chip bar's chips hides, and what the map shows with some hidden.
 import { Effect } from "effect"
 
 import {
@@ -13,7 +13,7 @@ import {
   MOVE_LABEL,
 } from "./investor-harbor-graph"
 
-// One entry of the legend, and what hiding it hides.
+// What one chip of the chip bar hides.
 export type Filter =
   | Exclude<MapKind, "holder">
   | Band
@@ -21,12 +21,15 @@ export type Filter =
   | "local"
   | "foreign"
 
-export interface LegendEntry {
+// A chip of the chip bar: its filter and what it reads.
+export interface FilterChip {
   readonly key: Filter
   readonly label: string
+  // The Off list's alone: how many holdings it hides, what showing it adds.
+  readonly count?: number
 }
 
-// In the legend's order.
+// In the chip bar's order.
 const FILTER_LABEL: Record<Filter, string> = {
   stock: "Stock",
   "5%": BAND_TITLE["5%"],
@@ -173,7 +176,7 @@ export const shownGraph = Effect.fnUntraced(function* (
 })
 
 // The entries whose nodes are all drawn on demand, of the hop beyond or
-// custodians, which the legend starts hidden: a hidden one then shows its
+// custodians, which the chip bar starts hidden: a hidden one then shows its
 // nodes round the node emphasised alone, and a shown one for all. The owners'
 // and the Off list's hide marks and nodes of the first hop, kept in the URL.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
@@ -212,12 +215,15 @@ export const drawnGraph = Effect.fnUntraced(function* (
   return { ...shown, dormant: dormant as ReadonlySet<string> }
 })
 
-// The entries with something on the map that they hide, shown or not.
-export const legendOf = Effect.fnUntraced(function* (graph: MapGraph) {
+// The chips with something on the map that they hide, shown or not, the
+// Off list's with how many it hides.
+export const chipsOf = Effect.fnUntraced(function* (graph: MapGraph) {
   const drawn = new Set((yield* Effect.forEach(graph.nodes, filtersOf)).flat())
   if (yield* ownersHideable(graph)) drawn.add("owner")
-  return FILTERS.filter((key) => drawn.has(key)).map((key): LegendEntry => ({
-    key,
-    label: FILTER_LABEL[key],
-  }))
+  const offList = graph.nodes.filter((node) => node.offList).length
+  return FILTERS.filter((key) => drawn.has(key)).map((key): FilterChip =>
+    key === "off list"
+      ? { key, label: FILTER_LABEL[key], count: offList }
+      : { key, label: FILTER_LABEL[key] }
+  )
 })

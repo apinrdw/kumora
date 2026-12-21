@@ -18,6 +18,7 @@ import {
   type OwnerRow,
 } from "./investor-harbor-owners"
 import type { ReportedStock } from "./investor-harbor-reported"
+import { dayDateLabel, monthLabel } from "./stock-page-display"
 
 export type Band = InvestorHarborLink["band"]
 
@@ -66,8 +67,6 @@ export interface MapNode {
   readonly name: string
   // A stock's issuer name; undefined on a holder.
   readonly issuerName: string | undefined
-  // The name shortened for a label under the dot.
-  readonly label: string
   // What the dot prints inside: a stock's code, a custodian's broker code.
   readonly inside: string | undefined
   // Its holding's band, filled or outlined; undefined on the focus and a
@@ -188,6 +187,10 @@ export const BAND_TITLE: Record<Band, string> = {
   "1%": "1% to 5%",
 }
 
+// The period a band's report is of: a trading day or an above-1% month.
+export const periodLabel = (band: Band, date: WibDate) =>
+  band === "5%" ? dayDateLabel(date) : monthLabel(date)
+
 export const ORIGIN_LABEL: Record<NonNullable<Origin>, string> = {
   local: "Local",
   foreign: "Foreign",
@@ -205,9 +208,6 @@ export const MOVE_LABEL: Record<NodeMove["kind"], string> = {
   "down out of 5%": "Down out of 5%",
   "off list": "Off list",
 }
-
-// A label's longest name before it is cut.
-const LABEL_LENGTH = 28
 
 // The focus's radius; a satellite's, a holder's or, with its code inside, a
 // stock's; and a node of nothing yet, an owner's. The focus's own stakes are
@@ -260,11 +260,6 @@ export const valueOf = (
     return close === undefined ? undefined : shares * close
   })
 
-const labelOf = (name: string) =>
-  Effect.succeed(
-    name.length > LABEL_LENGTH ? `${name.slice(0, LABEL_LENGTH)}…` : name
-  )
-
 // A stake's radius by its value, out of the map's `largest`: fixed and small
 // with none, as with no close that day.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
@@ -294,7 +289,6 @@ const bare = Effect.fnUntraced(function* (
     kind,
     name,
     issuerName: undefined,
-    label: yield* labelOf(name),
     inside: undefined,
     band: undefined,
     origin: undefined,
@@ -832,7 +826,7 @@ export const graphOf = Effect.fnUntraced(function* (
 })
 
 // Whether the page draws the map: only with a node but its focus, hidden or
-// not, as the legend over the map shows them again. A search highlights only
+// not, as the chip bar over the map shows them again. A search highlights only
 // such a node (`pickOf` in lib/investor-harbor-search.ts), so a highlight always
 // has a map to show it.
 export const mapDrawn = (nodes: ReadonlyArray<{ readonly focus: boolean }>) =>

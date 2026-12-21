@@ -31,14 +31,7 @@ import type { Layout } from "@/lib/investor-harbor-layout"
 import { EASE, jumps, makeFrameLoop } from "./frame-loop"
 import { makeDrag } from "./map-drag"
 import { makeEmphasis, ringed } from "./map-emphasis"
-import {
-  fitted,
-  MAX_ZOOM,
-  MIN_ZOOM,
-  type Over,
-  revealed,
-  type Size,
-} from "./map-fit"
+import { fitted, MAX_ZOOM, MIN_ZOOM, revealed, type Size } from "./map-fit"
 import { makeGesture } from "./map-gesture"
 import { putUpLeavers } from "./map-leavers"
 import { morphOf, type Shown } from "./map-morph"
@@ -74,10 +67,10 @@ type MapCanvasOptions = {
   // refits the map, but one the reader has moved keeps its centre and scale
   // unless `dragOn` refits it.
   size?: Size
-  // What lies over the frame, which a fit and a reveal keep clear of, compared
-  // as `size` is.
+  // The px of the frame's top that something lies over, which a fit and a
+  // reveal keep clear of, compared as `size` is.
   // A map the reader has moved stays as it is as it changes.
-  over?: Over
+  overTop?: number
   // What is to be drawn, whose dots a fit keeps out from under it.
   scene?: Scene
   // What else refits the map as it changes: an extent equal to the last one
@@ -130,7 +123,6 @@ type Drawn = Picture &
     readonly leavingParts: MapParts
   }
 
-const OVER_NOTHING: Over = { top: 0, corner: { width: 0, height: 0 } }
 const NOTHING: Scene = { rings: [], nodes: [], links: [] }
 const UNSHOWN: Shown = { places: new Map(), presence: new Map() }
 
@@ -196,14 +188,7 @@ const resized = (was: Size | undefined, now: Size) =>
   Effect.succeed(was?.width !== now.width || was.height !== now.height)
 
 // Whether something else lies over the map than did.
-const uncovered = (
-  was: Over = OVER_NOTHING,
-  { top, corner }: Over = OVER_NOTHING
-) =>
-  Effect.map(
-    resized(was.corner, corner),
-    (changed) => changed || was.top !== top
-  )
+const uncovered = (was = 0, now = 0) => Effect.succeed(was !== now)
 
 // What of the options changed that a fit goes by: what it fits, or the frame it
 // fits it in.
@@ -214,7 +199,7 @@ const changeOf = Effect.fnUntraced(function* (
   if (yield* refits(was, now)) return "extent"
   const changed =
     (now.size !== undefined && (yield* resized(was.size, now.size))) ||
-    (yield* uncovered(was.over, now.over))
+    (yield* uncovered(was.overTop, now.overTop))
   return changed ? "frame" : undefined
 })
 
@@ -226,7 +211,7 @@ export const mapCanvas = definePrimitive({
     extentOver: "callback",
     dragOn: "value",
     size: "value",
-    over: "value",
+    overTop: "value",
     scene: "value",
     fitOn: "value",
     tooltip: "value",
@@ -353,20 +338,20 @@ export const mapCanvas = definePrimitive({
     // Refitted, with the nodes a drag has moved where they are.
     const refit = (details?: { reason: ViewportReason; event?: Event }) => {
       const { extent, extentOver, size, scene } = context.options()
-      const { over = OVER_NOTHING } = context.options()
+      const { overTop = 0 } = context.options()
       if (extent === undefined || size === undefined) return
       const moved = drag.moved()
       const shown = (moved.size > 0 && extentOver?.(moved)) || extent
       const dots = scene?.nodes ?? []
-      const fit = Effect.runSync(fitted(shown, size, over, dots, moved))
+      const fit = Effect.runSync(fitted(shown, size, overTop, dots, moved))
       goal.setViewport(fit, details)
       byReader = false
     }
     // Brings a node into view.
     const reveal = (node: SceneNode, event: Event) => {
-      const { size, over = OVER_NOTHING } = context.options()
+      const { size, overTop = 0 } = context.options()
       if (size === undefined) return
-      const to = Effect.runSync(revealed(goal.get(), size, over, node))
+      const to = Effect.runSync(revealed(goal.get(), size, overTop, node))
       goal.setViewport(to, { reason: "focus-in", event })
     }
     // The reader's Fit, which puts the nodes a drag has moved back.
@@ -617,6 +602,8 @@ export const mapCanvas = definePrimitive({
         ),
         byId: new Map(scene.nodes.map((node) => [node.id, node])),
         gliding: change === "glide",
+        // After the leavers are put up: it takes back the spare names lent,
+        // which a leaver's name is copied from.
         parts: Effect.runSync(mapParts(map)),
       }
       const step = (done: number) => {
@@ -630,8 +617,11 @@ export const mapCanvas = definePrimitive({
       }
       Effect.runSync(morph.start(step, jump))
       if (morph.running()) paint()
-      // Fitted at once, as the rest of it.
-      if (was !== undefined && large && laidOut) {
+      // Fitted at once, as the rest of it: a filter's too, whose fit is the
+      // band discs' and so another with every filter. Eased, each of its
+      // frames wrote every dot, a filter of 3,000 nodes 61 ms a frame against
+      // 43 (`vp run bench:investor-harbor`'s page, unminified).
+      if (was !== undefined && large) {
         Effect.runSync(ease.stop)
         Effect.runSync(gesture.shift)
         context.store.set({ viewport: goal.get() })

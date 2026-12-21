@@ -24,12 +24,22 @@ export const Route = createFileRoute("/_app/investor-harbor")({
   },
   validateSearch: (raw: Record<string, unknown>) =>
     Effect.runSync(parseInvestorHarborSearch(raw)),
-  // A URL naming no focus opens the default stock's map, in place of this
-  // entry, so Back doesn't return to it.
-  beforeLoad: ({ search }) => {
+  // A URL naming no focus opens the default stock's map, and one naming a day
+  // opens the latest's, in place of this entry, so Back doesn't return to it.
+  //
+  // Decision: Investor Harbor shows only the latest trading day
+  // (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
+  beforeLoad: ({ search, location }) => {
     const focused = Effect.runSync(defaultFocus(search))
-    if (focused !== undefined)
-      throw redirect({ to: "/investor-harbor", search: focused, replace: true })
+    if (
+      focused !== undefined ||
+      new URLSearchParams(location.searchStr).has("day")
+    )
+      throw redirect({
+        to: "/investor-harbor",
+        search: focused ?? search,
+        replace: true,
+      })
   },
   loaderDeps: ({ search }) => ({ query: Effect.runSync(queryOf(search)) }),
   // The return type is declared, so the route's type doesn't depend on
@@ -72,21 +82,17 @@ function InvestorHarborRoute() {
       resetScroll: false,
     })
   const map = useMemo(() => Effect.runSync(investorHarborView(read)), [read])
-  const list = useMapFocusList(opened, read, search.day)
+  const list = useMapFocusList(opened, read)
   return (
     <InvestorHarborPage
       map={map}
       list={list}
       // A new focus is a new entry, so back returns to the one before; it
-      // clears the focus before it and keeps the day.
+      // clears the focus before it.
       onRefocus={(refocus) =>
         void navigate({
           search: (previous) => Effect.runSync(refocused(previous, refocus)),
         })
-      }
-      // A new day is a new entry too, and keeps the focus.
-      onDay={(day) =>
-        void navigate({ search: (previous) => ({ ...previous, day }) })
       }
       // Filters, so each a new entry too, and the page stays where it is
       // scrolled to. The Off list's hides the map's nodes and its rows, the

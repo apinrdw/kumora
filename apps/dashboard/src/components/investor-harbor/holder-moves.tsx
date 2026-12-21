@@ -4,6 +4,8 @@
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
+import { periodLabel } from "@/lib/investor-harbor-graph"
+
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { Delta } from "@/components/k/delta"
 import {
@@ -16,7 +18,7 @@ import { directionTone, rupiah } from "@/lib/format"
 import type { HolderMove, MapHolder } from "@/lib/investor-harbor"
 import type { InvestorHarborLink } from "@/server/holdings/investor-harbor-schema"
 
-import { periodLabel } from "./ladder"
+import { TAP } from "./phone"
 import { crossingText, ShownMoveChip } from "./move-chip"
 import { usePoints } from "./pointing"
 import { SelectButton } from "./select-button"
@@ -53,7 +55,7 @@ export function ValueChange({
 }
 
 // A holding's move in figures, " · " apart, of the comparison its chip is:
-// a crossing's other side of 5%, as its rung says it, else its % change and
+// a crossing's other side of 5%, as its holder row says it, else its % change and
 // lots; and where given its change in value and its stake now.
 export function MoveFigures({
   holding,
@@ -105,32 +107,24 @@ export function HolderMoves({
         <h3 id="holder-moves" className="text-[15px] font-semibold">
           Holder moves
         </h3>
-        {moves.length > 0 && (
-          <p className="text-[12px] text-muted-foreground">
-            Against each report's period before
-          </p>
-        )}
-      </div>
-      {moves.length === 0 ? (
-        <p className="rounded-md border border-dashed border-border px-3.5 py-3 text-[13px] text-muted-foreground">
-          No holding moved against its period before.
+        <p className="text-[12px] text-muted-foreground">
+          Against each report's period before
         </p>
-      ) : (
-        <ul aria-label="Holder moves" className="text-[13px]">
-          {/* Decision: a page renders a list of stored rows through BoundedRows
+      </div>
+      <ul aria-label="Holder moves" className="text-[13px]">
+        {/* Decision: a page renders a list of stored rows through BoundedRows
               (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
-          <BoundedRows rows={moves}>
-            {(move) => (
-              <MoveRow
-                key={`${move.kind} ${move.node}`}
-                move={move}
-                focus={focus}
-                onSelect={onSelect}
-              />
-            )}
-          </BoundedRows>
-        </ul>
-      )}
+        <BoundedRows rows={moves}>
+          {(move) => (
+            <MoveRow
+              key={`${move.kind} ${move.node}`}
+              move={move}
+              focus={focus}
+              onSelect={onSelect}
+            />
+          )}
+        </BoundedRows>
+      </ul>
     </section>
   )
 }
@@ -175,6 +169,7 @@ function MoveRow({
           move="off list"
           since={undefined}
           offListTip={Effect.runSync(leftTip(move.left.band))}
+          className={TAP}
         />
       ) : (
         <ShownMoveChip move={move.holding.shownMove} />
@@ -182,7 +177,10 @@ function MoveRow({
       <SelectButton
         node={move.node}
         onSelect={onSelect}
-        className="min-w-0 truncate text-left font-semibold"
+        // Wrapped on a phone, where a cut would clip its tap (phone.ts).
+        // Decision: on a phone, Investor Harbor's controls take a 44 px tap
+        // (apps/dashboard/docs/adr/0190-on-a-phone-investor-harbors-controls-take-a-44-px-tap.md)
+        className="min-w-0 text-left font-semibold wrap-anywhere md:truncate"
       >
         {label}
       </SelectButton>

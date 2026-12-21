@@ -35,7 +35,6 @@ const held = (
   investorType: "CP",
   move: undefined,
   crossing: undefined,
-  gap: false,
   ...more,
 })
 
@@ -68,8 +67,6 @@ const readOf = (
 ): InvestorHarborRead => ({
   day: DAY,
   month: WibDate.make("2026-10-30"),
-  refused: undefined,
-  days: [DAY],
   hops: [],
   custodians: [],
   issuers: [],

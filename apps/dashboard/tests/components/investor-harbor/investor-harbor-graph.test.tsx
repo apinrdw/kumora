@@ -14,7 +14,6 @@ import { fitExtent, type Layout } from "@/lib/investor-harbor-layout"
 
 import {
   holdFrames,
-  onPhone,
   passes,
   prefersReducedMotion,
   releaseFrames,
@@ -38,8 +37,6 @@ const focus = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
     links: [
       {
@@ -53,7 +50,6 @@ const focus = Effect.runSync(
         investorType: "ID",
         move: undefined,
         crossing: undefined,
-        gap: false,
       },
     ],
     hops: [],
@@ -132,7 +128,7 @@ const drawn = () => {
 }
 
 // What of the layout the map last showed, side to side or top to bottom, below
-// the 60 px that the search and the view's buttons take.
+// the 60 px that a search's note takes.
 const fitted = (shown: ReadonlyArray<MapNode>) => {
   const extent = Effect.runSync(fitExtent(mocks.layout ?? LAYOUT, shown))
   const zoom = Math.min(
@@ -208,7 +204,8 @@ const renderOpening = (
 const renderHiding = (
   hidden: ReadonlySet<Filter>,
   graphFocus: typeof focus = focus,
-  searched?: string
+  searched?: string,
+  selected?: string
 ) =>
   act(async () =>
     root.render(
@@ -221,6 +218,7 @@ const renderHiding = (
           onSelect={onSelect}
           searched={searched}
           onClearSearched={() => undefined}
+          selected={selected}
         />
       )
     )
@@ -304,29 +302,6 @@ describe("InvestorHarborGraph's viewport", () => {
     const { x, y, zoom } = drawn()
     await resize(800, 600)
     expect(drawn()).toEqual({ x, y: expect.closeTo(y - 150), zoom })
-  })
-
-  test("folds its legend away", async () => {
-    await render(true)
-    const trigger = () =>
-      [...host.querySelectorAll("button")].find(
-        (each) => each.textContent === "Legend"
-      )
-    expect(trigger()?.getAttribute("aria-expanded")).toBe("true")
-    await act(async () => trigger()?.click())
-    expect(trigger()?.getAttribute("aria-expanded")).toBe("false")
-  })
-
-  test("starts with its legend open on a wide screen, however narrow the map", async () => {
-    width = 360
-    await render(true)
-    expect(host.querySelector('[aria-expanded="true"]')).not.toBeNull()
-  })
-
-  test("starts with its legend folded on a phone", async () => {
-    onPhone()
-    await render(true)
-    expect(host.querySelector('[aria-expanded="true"]')).toBeNull()
   })
 
   // A mouse's pointer event at `x`.
@@ -422,8 +397,6 @@ describe("InvestorHarborGraph's viewport", () => {
   })
 
   test("refits on the toggle, though the Off list lies inside the rest", async () => {
-    // Its legend folded, clear of them all.
-    onPhone()
     mocks.layout = {
       rings: [],
       orbits: [],
@@ -465,8 +438,8 @@ const DJONI = "holder:DJONI"
 const BSDE = "stock:BSDE"
 const TRUE = "stock:TRUE"
 
-// BSDE under the open legend, not the folded, of a map as wide as the frame,
-// and TRUE by the view's buttons.
+// BSDE in the bottom left corner of a map as wide as the frame, and TRUE by
+// its top edge.
 const CORNERED: Layout = {
   rings: [],
   orbits: [],
@@ -502,15 +475,23 @@ const onScreen = (el: Element | null) => {
 }
 // A label's, under the texts' transform, which isn't zoomed.
 const textAt = (id: string) => {
-  const el = host.querySelector(`[data-label="${id}"]`)
+  const el = host.querySelector(`[data-label="${id}"] > svg`)
   const layer = host.querySelector('[data-slot="investor-harbor-canvas-texts"]')
   expect(layer?.getAttribute("style")).not.toContain("scale")
   const { x: left, y: top } = drawn()
-  return {
-    x: left + Number(el?.getAttribute("x")),
-    y: top + Number(el?.getAttribute("y")),
-  }
+  // Placed by its viewBox, its first line's middle at its (0, 0), and scaled
+  // by it: its 100 by 100 drawn in so many of its own units.
+  const [x, y, size] = (el?.getAttribute("viewBox") ?? "")
+    .split(" ")
+    .map(Number)
+  const scale = 100 / (size ?? NaN)
+  return { x: left - (x ?? NaN) * scale, y: top - (y ?? NaN) * scale }
 }
+// A label's lines as drawn, its stake last.
+const linesOf = (id: string) =>
+  [...host.querySelectorAll(`[data-label="${id}"] tspan`)]
+    .filter((line) => line.getAttribute("display") !== "none")
+    .map((line) => line.textContent)
 // A dot's radius on screen: a circle's, or how far a polygon's corners
 // reach, a rounded square's 1.0485 of it.
 const radiusOf = (id: string) => {
@@ -638,6 +619,32 @@ describe("InvestorHarborGraph's drawing", () => {
     expect(shownTexts("label")).toEqual([TRUE, BSDE, DJONI])
   })
 
+  test("draws a name anew as its stake changes", async () => {
+    if (!focus) throw new Error("no focus")
+    await render(true)
+    for (let zoom = 0; zoom < 12; zoom++) await press("Zoom out")
+    expect(linesOf(BSDE)).toEqual(["BSDE", "2.00%"])
+    await render(true, {
+      ...focus,
+      graph: {
+        ...focus.graph,
+        nodes: nodes.map((node) =>
+          node.id === BSDE ? { ...node, stakeHundredths: 300 } : node
+        ),
+      },
+    })
+    expect(shownTexts("label")).toContain(BSDE)
+    expect(linesOf(BSDE)).toEqual(["BSDE", "3.00%"])
+  })
+
+  // A chip's colours ease as it is pressed: painted with the rest of the page,
+  // the map's every dot would be gone over again each frame of it.
+  test("paints its frame apart from the page", async () => {
+    await render(true)
+    const frame = host.querySelector('[data-slot="investor-harbor-canvas"]')
+    expect(frame?.classList.contains("contain-paint")).toBe(true)
+  })
+
   test("draws an Off list dot's ring in 12 dashes, whatever its size", async () => {
     await render(true)
     const ring = () => nodeOf(TRUE).querySelector("polygon")
@@ -718,7 +725,7 @@ describe("InvestorHarborGraph's drawing", () => {
     // and a move's mark placed by their `viewBox`es.
     expect(
       new Set([...written].filter((each) => !each?.includes(":")))
-    ).toEqual(new Set(["viewBox", "x", "y", "points"]))
+    ).toEqual(new Set(["viewBox", "points"]))
   })
 
   test("draws the same picture when it is drawn again", async () => {
@@ -952,8 +959,6 @@ describe("InvestorHarborGraph's custodians", () => {
     investorHarborView({
       day: WibDate.make("2026-11-20"),
       month: WibDate.make("2026-10-30"),
-      refused: undefined,
-      days: [WibDate.make("2026-11-20")],
       focus: {
         kind: "stock",
         code: StockCode.make("TRUE"),
@@ -971,7 +976,6 @@ describe("InvestorHarborGraph's custodians", () => {
           investorType: "ID",
           move: undefined,
           crossing: undefined,
-          gap: false,
         },
       ],
       hops: [],
@@ -1041,16 +1045,14 @@ describe("InvestorHarborGraph's custodians", () => {
   })
 })
 
-describe("InvestorHarborGraph's legend", () => {
+describe("InvestorHarborGraph's chip bar", () => {
+  const chips = () => [
+    ...host.querySelectorAll<HTMLElement>('[aria-label="Filters"] button'),
+  ]
   const entries = () =>
-    [...host.querySelectorAll('[role="checkbox"]')].map((el) => [
-      el.textContent,
-      el.getAttribute("aria-checked"),
-    ])
+    chips().map((el) => [el.textContent, el.getAttribute("aria-pressed")])
   const entry = (label: string) =>
-    [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
-      (el) => el.textContent === label
-    )
+    chips().find((el) => el.textContent?.startsWith(label))
   const says = () => host.querySelector('[role="status"]')?.textContent
   const shownIds = () =>
     [...host.querySelectorAll<SVGElement>("[data-node]")].map(
@@ -1058,11 +1060,11 @@ describe("InvestorHarborGraph's legend", () => {
     )
   beforeEach(() => onHide.mockClear())
 
-  test("has an entry for each filter, checked while it shows", async () => {
+  test("has a chip for each filter, pressed while it shows", async () => {
     await renderHiding(new Set(["1%"]))
     expect(entries()).toEqual([
       ["1% to 5%", "false"],
-      ["Off list", "true"],
+      ["Off list 1", "true"],
     ])
   })
 
@@ -1102,7 +1104,7 @@ describe("InvestorHarborGraph's legend", () => {
     await renderHiding(new Set(["1%"]))
     expect(says()).toBe("")
     await renderHiding(new Set(["1%", "off list"]))
-    expect(says()).toBe("The legend hides every node but DJONI.")
+    expect(says()).toBe("The filters hide every node but DJONI.")
     expect(shownIds()).toEqual([DJONI])
   })
 
@@ -1121,26 +1123,10 @@ describe("InvestorHarborGraph's legend", () => {
     expect(Number(nodeOf(BSDE).getAttribute("opacity"))).toBeGreaterThan(0)
   })
 
-  test("a fit clears it, open or folded, unless the reader moved the map", async () => {
+  test("lies over none of the map: a fit spans its bottom left corner too", async () => {
     mocks.layout = CORNERED
     await render(true)
-    // Its note, its two rows, its trigger, padding and borders, and its gap.
-    const clear = (tall: number) => {
-      const { x, y } = onScreen(nodeOf(BSDE))
-      const radius = radiusOf(BSDE)
-      return x - radius >= 188 || y + radius <= 480 - 12 - tall
-    }
-    expect(clear(126)).toBe(true)
-    const opened = drawn()
-    await press("Legend")
-    expect(clear(38)).toBe(true)
-    expect(drawn()).not.toEqual(opened)
-    await press("Legend")
-    expect(drawn()).toEqual(opened)
-    await press("Zoom in")
-    const zoomed = drawn()
-    await press("Legend")
-    expect(drawn()).toEqual(zoomed)
+    expect(drawn()).toEqual(fits(nodes))
   })
 })
 
@@ -1193,7 +1179,7 @@ describe("InvestorHarborGraph's keyboard", () => {
   test("reveals the node focused, and zooms and fits from it", async () => {
     await render(true)
     await tabIn()
-    for (let zoom = 0; zoom < 4; zoom++) await key("+")
+    for (let zoom = 0; zoom < 6; zoom++) await key("+")
     const inView = () => {
       const { x } = onScreen(nodeOf(TRUE))
       return x > 0 && x < width
@@ -1207,7 +1193,7 @@ describe("InvestorHarborGraph's keyboard", () => {
     expect(drawn()).toEqual(fits(nodes))
   })
 
-  describe("reveals the node focused clear of", () => {
+  describe("reveals the node focused inside", () => {
     beforeEach(async () => {
       mocks.layout = CORNERED
       await render(true)
@@ -1231,23 +1217,12 @@ describe("InvestorHarborGraph's keyboard", () => {
     const inFrame = ({ left, right, top, bottom }: ReturnType<typeof box>) =>
       left > 0 && right < 800 && top > 0 && bottom < 480
 
-    test("the open legend", async () => {
+    test("the map's bottom left corner", async () => {
       await reveal(BSDE)
-      const dot = box(BSDE)
-      expect(inFrame(dot)).toBe(true)
-      expect(dot.left > 188 || dot.bottom < 480 - 138).toBe(true)
+      expect(inFrame(box(BSDE))).toBe(true)
     })
 
-    test("the folded legend", async () => {
-      await press("Legend")
-      await tabIn()
-      await reveal(BSDE)
-      const dot = box(BSDE)
-      expect(inFrame(dot)).toBe(true)
-      expect(dot.left > 188 || dot.bottom < 480 - 50).toBe(true)
-    })
-
-    test("the search and the view's buttons", async () => {
+    test("the map, clear of a search's note along its top", async () => {
       await reveal(TRUE)
       const dot = box(TRUE)
       expect(inFrame(dot)).toBe(true)
@@ -1417,14 +1392,11 @@ const bsdeHolder = (name: string) => ({
   investorType: "ID" as const,
   move: undefined,
   crossing: undefined,
-  gap: false,
 })
 const bsde = Effect.runSync(
   investorHarborView({
     day: WibDate.make("2026-11-20"),
     month: WibDate.make("2026-10-30"),
-    refused: undefined,
-    days: [WibDate.make("2026-11-20")],
     focus: {
       kind: "stock",
       code: StockCode.make("BSDE"),
@@ -1525,6 +1497,9 @@ describe("InvestorHarborGraph's morph", () => {
   })
 
   test("glides the nodes of both with their link, fading the rest out and in", async () => {
+    // Tall enough for BSDE's names and stakes under its dots, fitted by its
+    // extent alone.
+    height = 560
     await render(true)
     const x = LAYOUT.positions[BSDE]?.x ?? NaN
     const bsdeEl = nodeOf(BSDE)
@@ -1683,6 +1658,8 @@ describe("InvestorHarborGraph's morph", () => {
 
   test("jumps under reduced motion", async () => {
     prefersReducedMotion(true)
+    // As the glide's.
+    height = 560
     await render(true)
     await laidOut()
     for (const id of [BSDE, DJONI, ANI])
@@ -2037,8 +2014,6 @@ describe("InvestorHarborGraph's dragged nodes", () => {
     investorHarborView({
       day: WibDate.make("2026-11-20"),
       month: WibDate.make("2026-10-30"),
-      refused: undefined,
-      days: [WibDate.make("2026-11-20")],
       focus: {
         kind: "stock",
         code: StockCode.make("BSDE"),
@@ -2516,7 +2491,7 @@ describe("InvestorHarborGraph's morph of a hub", () => {
         nodes: Array.from({ length: size }, (_, n) => {
           const node = nodes[n] ?? nodes[1]
           if (node === undefined) throw new Error("no nodes")
-          const nameless = { ...node, label: "" }
+          const nameless = { ...node, name: "", issuerName: undefined }
           return n < nodes.length ? nameless : { ...nameless, id: `stock:${n}` }
         }),
       },
@@ -2603,12 +2578,14 @@ describe("InvestorHarborGraph's morph of a hub", () => {
     expect(host.querySelectorAll('[data-leaving="node"] > *')).toHaveLength(1)
   })
 
-  // DJONI's map with `size` nodes drawn, TRUE on the Off list.
+  // DJONI's map with `size` nodes drawn, TRUE on the Off list. A zoom's
+  // frame writes every dot: one that jumps takes its fit along, as a new
+  // layout's does.
   test.for([
-    [700, 0],
-    [701, 1],
+    [700, 0, "eases"],
+    [701, 1, "jumps with it"],
   ] as const)(
-    "the Off list toggle of %i nodes starts at %i, and its refit eases",
+    "the Off list toggle of %i nodes starts at %i, and its refit %s",
     { timeout: 20_000 },
     async ([size, start]) => {
       const whole = hub(size)
@@ -2629,16 +2606,20 @@ describe("InvestorHarborGraph's morph of a hub", () => {
       expect(zoom).toBeCloseTo(fitted(hidden).zoom)
       await render(true, whole)
       expect(Number(nodeOf(TRUE).getAttribute("opacity") ?? 1)).toBe(start)
-      expect(drawn().zoom).toBe(zoom)
+      const end = fitted(whole?.graph.nodes ?? []).zoom
+      expect(end).toBeLessThan(zoom)
+      // How far the refit is, from 0 to about 1, as its end keeps a name in
+      // too: as far as its nodes are in.
+      const refit = () => (zoom - drawn().zoom) / (zoom - end)
+      expect(refit()).toBeCloseTo(start, 0)
       await act(async () => {
         passes(16)
       })
       await act(async () => {
         passes(64)
       })
-      const end = fitted(whole?.graph.nodes ?? []).zoom
-      expect(drawn().zoom).toBeLessThan(zoom)
-      expect(drawn().zoom).toBeGreaterThan(end)
+      expect(refit()).toBeGreaterThan(0)
+      expect(refit() < 0.9).toBe(start === 0)
       await act(async () => {
         passes(1_000)
       })
@@ -2850,20 +2831,21 @@ describe("InvestorHarborGraph's emphasis", () => {
     await render(true, crowded(bare))
     // The topmost of a crowd none of which is labelled at rest.
     const CROWD = "stock:CROWD300"
-    const label = partOf("label", CROWD)
+    // Its name is a spare one's while it shows, and no element before.
+    const label = () => host.querySelector(`[data-label="${CROWD}"]`)
     const ring = host.querySelector("[data-ring]")
     const shownAs = (el: Element | null) =>
-      el?.getAttribute("display") === "none" ? 0 : opacity(el)
-    expect(shownAs(label)).toBe(0)
+      el === null || el.getAttribute("display") === "none" ? 0 : opacity(el)
+    expect(label()).toBeNull()
     await hoverOn(CROWD)
-    expectEase(await through(() => shownAs(label)), 0, 1)
+    expectEase(await through(() => shownAs(label())), 0, 1)
     expect(shownAs(ring)).toBe(1)
     await at("pointermove", NOWHERE)
     const rings: Array<number> = []
     expectEase(
       await through(() => {
         rings.push(shownAs(ring))
-        return shownAs(label)
+        return shownAs(label())
       }),
       1,
       0
@@ -2876,11 +2858,15 @@ describe("InvestorHarborGraph's emphasis", () => {
     const many = crowded(focus)
     await render(true, many)
     await render(true, many, "stock:CROWD5")
-    const label = partOf("label", "stock:CROWD5")
-    expect(label.textContent).toBe("BSDE")
+    // A spare name's while it shows.
+    const label = () => host.querySelector('[data-label="stock:CROWD5"]')
     const shownAs = () =>
-      label.getAttribute("display") === "none" ? 0 : opacity(label)
+      label() === null || label()?.getAttribute("display") === "none"
+        ? 0
+        : opacity(label())
     expectEase(await through(shownAs), 0, 1)
+    // Its name, and its stake under it, written as it shows.
+    expect(linesOf("stock:CROWD5")).toEqual(["BSDE", "2.00%"])
     await render(true, many)
     expectEase(await through(shownAs), 1, 0)
   })
@@ -3037,8 +3023,6 @@ describe("InvestorHarborGraph on demand", () => {
     investorHarborView({
       day: WibDate.make("2026-11-20"),
       month: WibDate.make("2026-10-30"),
-      refused: undefined,
-      days: [WibDate.make("2026-11-20")],
       focus: { kind: "holder", key: HolderKey.make("DJONI"), name: "DJONI" },
       links: [bsdeHolder("DJONI")],
       hops: [bsdeHolder("ANI")],
@@ -3067,7 +3051,7 @@ describe("InvestorHarborGraph on demand", () => {
   const opacity = (el: Element | null) =>
     Number(el?.getAttribute("opacity") ?? 1)
   const link = () => host.querySelector(`[data-link="${BSDE}->${ANI}"]`)
-  // As the legend starts: ANI's entry, Local, of the hop beyond alone.
+  // As the chip bar starts: ANI's chip, Local, of the hop beyond alone.
   const atRest = () => renderHiding(new Set(["local"]), ANI_HOP)
 
   test("draws a satellite only round the node emphasised, its name and link with it", async () => {
@@ -3079,18 +3063,51 @@ describe("InvestorHarborGraph on demand", () => {
     expect(opacity(link())).toBe(0)
     await at("pointermove", onScreen(nodeOf(ANI)))
     expect(tooltip() ?? "").not.toContain("ANI")
-    // Round BSDE hovered, with its name.
+    // Round BSDE hovered, unnamed: named only while BSDE is selected
+    // (spec apinrdw/kumora#1053, "Map labels").
     await at("pointermove", onScreen(nodeOf(BSDE)))
     expect(opacity(nodeOf(ANI))).toBe(1)
     expect(opacity(link())).toBe(1)
-    expect(shownTexts("label")).toContain(ANI)
-    // And while it is hovered itself.
+    expect(shownTexts("label")).not.toContain(ANI)
+    // And while it is hovered itself, named.
     await at("pointermove", onScreen(nodeOf(ANI)))
     expect(tooltip()).toContain("ANI")
     expect(opacity(nodeOf(ANI))).toBe(1)
+    expect(shownTexts("label")).toContain(ANI)
     await at("pointermove", { x: 1, y: 1 })
     expect(opacity(nodeOf(ANI))).toBe(0)
     expect(shownTexts("label")).not.toContain(ANI)
+    // Round BSDE selected, with its name.
+    await renderHiding(new Set(["local"]), ANI_HOP, undefined, BSDE)
+    expect(opacity(nodeOf(ANI))).toBe(1)
+    expect(shownTexts("label")).toContain(ANI)
+  })
+
+  // A map of 3,000 nodes names 24 at rest. A name for each of the rest would
+  // be six elements to style for nothing; one drawn as it shows would have a
+  // browser style every element of the map again, as the app's `:has()` rules
+  // do for any element put in it. So it is lent one of a few spare names,
+  // whose text and attributes alone are written.
+  test("names a node on demand in a spare name, and draws no element for it", async () => {
+    mocks.layout = ON_DEMAND
+    await atRest()
+    const elements = () => host.querySelectorAll('svg[role="group"] *').length
+    const rest = elements()
+    const named = (id: string) => host.querySelector(`[data-label="${id}"]`)
+    expect(linesOf(DJONI)).toEqual(["DJONI"])
+    expect(named(ANI)).toBeNull()
+    await at("pointermove", onScreen(nodeOf(BSDE)))
+    await at("pointermove", onScreen(nodeOf(ANI)))
+    expect(shownTexts("label")).toContain(ANI)
+    expect(linesOf(ANI)).toEqual(["ANI"])
+    expect(textAt(ANI).x).toBeCloseTo(onScreen(nodeOf(ANI)).x)
+    expect(elements()).toBe(rest)
+    // Its spare is another's once it is hidden.
+    await at("pointermove", { x: 1, y: 1 })
+    expect(named(ANI)).toBeNull()
+    await renderHiding(new Set(["local"]), ANI_HOP, undefined, BSDE)
+    expect(linesOf(ANI)).toEqual(["ANI"])
+    expect(elements()).toBe(rest)
   })
 
   test("draws it for all while its entry is shown, and fits it only then", async () => {

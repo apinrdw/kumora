@@ -1,4 +1,4 @@
-// The Investor Harbor search's stocks and holders as of the map's day, loaded once the page opens and again for each day picked.
+// The Investor Harbor search's stocks and holders as of the map's day, loaded once the page opens and again when the map is read as of a newer day.
 import { isRedirect } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { Effect, Fiber } from "effect"
@@ -20,9 +20,9 @@ const LOADING: FocusListState = { _tag: "Loading" }
 // arrives as the router's redirect, and sends them there, the list still
 // loading. A failed load keeps the search loading, with a warning logged;
 // the page itself still shows.
-// `day` is the map's as-of day, undefined for the newest. A list loaded for
-// another day is never shown: the search loads until its own day's list
-// arrives.
+// `day` is the day the map was read as of, the latest trading day then
+// (ADR 0189), undefined with none. A list loaded for another day is never
+// shown: the search loads until its own day's list arrives.
 export function useFocusList(
   href: string,
   day: WibDate | undefined
@@ -58,14 +58,11 @@ export function useFocusList(
   )
 }
 
-// The search list of the map `read`, `asked` the day its URL asks for: as
-// of the day the map was read as of, so a map with no day asked that moves
-// onto a newer parsed day lists that day's, or the day asked for where the
-// read refused it.
+// The search list of the map `read`: as of the day it was read as of, so a
+// map that moves onto a newer parsed day lists that day's.
 export function useMapFocusList(
   href: string,
-  read: Pick<InvestorHarborRead, "day">,
-  asked: WibDate | undefined
+  read: Pick<InvestorHarborRead, "day">
 ): FocusListState {
-  return useFocusList(href, read.day ?? asked)
+  return useFocusList(href, read.day)
 }

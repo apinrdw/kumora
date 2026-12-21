@@ -49,7 +49,6 @@ const held = (
   investorType: "CP",
   move: undefined,
   crossing: undefined,
-  gap: false,
   ...more,
 })
 
@@ -79,8 +78,6 @@ const viewOf = (
     investorHarborView({
       day: DAY,
       month: MONTH,
-      refused: undefined,
-      days: [DAY],
       hops: [],
       custodians: [],
       issuers: [],
@@ -118,7 +115,7 @@ const stockRead: Parameters<typeof viewOf>[0] = {
         since: WibDate.make("2026-11-18"),
       },
     }),
-    held("MISSING", "TRUE", 480, { gap: true, origin: undefined }),
+    held("MISSING", "TRUE", 480, { origin: undefined }),
   ],
   hops: [held("DJONI", "TLKM", 240), held("DJONI", "BSDE", 270)],
   custodians: [through("DJONI", "TRUE", "YP")],
@@ -255,7 +252,6 @@ const mount = (view: View, showOwners = true) => {
       map={view}
       list={{ _tag: "Loading" }}
       onRefocus={refocused}
-      onDay={() => undefined}
       showOffList
       onShowOffList={() => undefined}
       showOwners={showOwners}
@@ -270,155 +266,128 @@ const textOf = (el: Element | null | undefined) =>
 // Its overview, or a node's details.
 const panel = () => host.querySelector("[data-scroll-restoration-id]")
 
-const tiles = () =>
-  [...(panel()?.querySelectorAll("dl > div") ?? [])].map((tile) =>
-    [...tile.children].map(textOf)
+const figures = () =>
+  [...(panel()?.querySelectorAll("dl > div") ?? [])].map((item) =>
+    [...item.children].map(textOf)
   )
 
-const ladder = (name: string) => [
-  ...(panel()?.querySelectorAll(`ol[aria-label="${name}"] > li`) ?? []),
+// The Holders section's rows, ranked by stake, a stock's Under 1% last.
+const holderRows = () => [
+  ...(panel()?.querySelectorAll(
+    'ol:is([aria-label="Holders"], [aria-label="Stocks it holds"]) > li'
+  ) ?? []),
 ]
 
-const rung = (name: string, holding: string) => {
-  const row = ladder(name).find((each) => each.textContent.includes(holding))
+const holderRow = (holding: string) => {
+  const row = holderRows().find((each) => each.textContent.includes(holding))
   if (row === undefined) throw new Error(`no row of ${holding}`)
   return row
+}
+
+// Its words as read, each element's apart from the next.
+const wordsOf = (el: Element) => {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const words: Array<string> = []
+  while (walker.nextNode()) words.push(walker.currentNode.textContent ?? "")
+  return words.join(" ").replaceAll(/\s+/g, " ").trim()
 }
 
 const hrefsOf = (el: Element) =>
   [...el.querySelectorAll("a")].map((a) => a.getAttribute("href"))
 
-describe("The side panel's tiles", () => {
-  test("show a stock focus's total % and holders by band", async () => {
+describe("The side panel's Holdings summary", () => {
+  test("are none around a stock, whose Control bar leads instead", async () => {
     await mount(stock)
-    expect(tiles()).toEqual([
-      ["5% and above", "64.88%", "3 holders · 20 Nov 2026"],
-      ["1% to 5%", "9.70%", "2 holders · Oct 2026"],
-      ["Value held", "—", "No close that day"],
-    ])
+    expect(figures()).toEqual([])
+    expect(panel()?.querySelector("h3")?.textContent).toBe("Control bar")
   })
 
-  test("show how many stocks a holder focus holds by band", async () => {
+  test("are a holder focus's Holdings summary: its value, stocks and largest stake", async () => {
     await mount(holder)
-    expect(tiles()).toEqual([
-      ["5% and above", "1", "stock · 20 Nov 2026"],
-      ["1% to 5%", "2", "stocks · Oct 2026"],
+    expect(figures()).toEqual([
       ["Value held", "—", "No close that day"],
+      ["Stocks", "3", "1 at 5% or more"],
+      ["Largest stake", "6.95%", "TRUE"],
     ])
   })
 
-  test("draw the swatch that the legend's bands do, by what the focus's are", async () => {
-    const swatch = (of: Element | undefined) => {
-      const dot = of?.querySelector("svg > *")
-      return [dot?.tagName, dot?.getAttribute("stroke")]
-    }
-    const entry = (label: string) =>
-      [...host.querySelectorAll('[role="checkbox"]')].find(
-        (each) => each.textContent === label
-      )
-    const swatches = async (view: View) => {
-      await mount(view)
-      const [five, one] = panel()?.querySelectorAll("dl > div") ?? []
-      expect(swatch(five)).toEqual(swatch(entry("5% and above")))
-      expect(swatch(one)).toEqual(swatch(entry("1% to 5%")))
-      return swatch(one)
-    }
-    // A holder's circle, of no one origin; a stock's square, neutral.
-    expect(await swatches(stock)).toEqual([
-      "circle",
-      expect.stringContaining("var(--text-secondary)"),
-    ])
-    expect(await swatches(holder)).toEqual([
-      "polygon",
-      expect.stringContaining("var(--text-secondary)"),
-    ])
-  })
-
-  test("are none for a custodian's book", async () => {
+  test("are a custodian's Holdings summary, with no band", async () => {
     await mount(custodian)
-    expect(tiles()).toEqual([])
+    expect(figures()).toEqual([
+      ["Value through it", "—", "No close that day"],
+      ["Stocks", "2", "2 holders"],
+      ["Holdings", "2", "Holder-and-stock pairs"],
+    ])
     expect(panel()?.textContent).toContain("Holders through it")
   })
 })
 
-describe("The side panel's ladder", () => {
+describe("The side panel's holder rows", () => {
   test("lists a stock focus's holders by stake, each with its %, name, move and details", async () => {
     await mount(stock)
-    expect(ladder("5% and above").map(textOf)).toEqual([
+    expect(holderRows().map(wordsOf)).toEqual([
+      `52.83% ${LONG} 5% and above Local · Corporate · in 1 stock · 5.28 B shares · Unchanged`,
+      "6.95% DJONI 5% and above Local · Individual · in 3 stocks · 695 M shares · Down ▼ 0.77% turun ▼ 50,000 turun lots YP BROKER YP 600 K shares",
       expect.stringMatching(
-        new RegExp(
-          `^52\\.83% ?${LONG} ?Unchanged ?Local · Corporate · in 1 stock · 5\\.28 B shares$`
-        )
+        /^5\.10% RISEN 5% and above 4\.50% at month-end · Foreign · Type unknown · .* · Up into 5%$/
       ),
       expect.stringMatching(
-        /^6\.95% ?▼ 0\.77% turun ?DJONI ?Down ?Local · Individual · in 3 stocks · 695 M shares ?▼ 50,000 turun lots$/
+        /^4\.90% FALLEN Off the above-5% list since 18 Nov 2026 · Local · .* · Down out of 5%$/
       ),
-      expect.stringMatching(
-        /^5\.10% ?RISEN ?Up into 5% ?4\.50% at month-end · Foreign · Type unknown · /
-      ),
-    ])
-    expect(ladder("1% to 5%").map(textOf)).toEqual([
-      expect.stringMatching(
-        /^4\.90% ?FALLEN ?Down out of 5% ?Off the above-5% list since 18 Nov 2026 · Local · /
-      ),
-      expect.stringMatching(
-        /^4\.80% ?MISSING ?Unchanged ?≥5% at month-end ?Origin unknown · Corporate · in 1 stock · 480 M shares · not on 20 Nov 2026's above-5% list$/
-      ),
+      "4.80% MISSING Origin unknown · Corporate · in 1 stock · 480 M shares · Unchanged",
+      expect.stringMatching(/^25\.42% Under 1% /),
     ])
   })
 
   test("lists a holder focus's stocks, each with its issuer and shares", async () => {
     await mount(holder)
-    expect(ladder("5% and above").map(textOf)).toEqual([
-      expect.stringMatching(
-        /^6\.95% ?TRUE ?TRINITI Tbk ?Unchanged ?695 M shares$/
-      ),
-    ])
-    expect(ladder("1% to 5%").map(textOf)).toEqual([
-      expect.stringMatching(/^2\.70% ?BSDE ?Issuer unknown/),
-      expect.stringMatching(/^2\.40% ?TLKM ?Issuer unknown/),
+    expect(holderRows().map(wordsOf)).toEqual([
+      "6.95% TRUE TRINITI Tbk 5% and above Local · Corporate · 695 M shares · Unchanged YP BROKER YP 600 K shares",
+      expect.stringMatching(/^2\.70% BSDE Issuer unknown /),
+      expect.stringMatching(/^2\.40% TLKM Issuer unknown /),
     ])
   })
 
   test("selects each row's node, and refocuses on it from its details", async () => {
     await mount(stock)
-    expect(hrefsOf(rung("5% and above", "DJONI"))).toEqual([])
-    await act(async () =>
-      rung("5% and above", "DJONI").querySelector("button")?.click()
-    )
+    expect(hrefsOf(holderRow("DJONI"))).toEqual([])
+    await act(async () => holderRow("DJONI").querySelector("button")?.click())
     expect(textOf(host.querySelector("#investor-harbor-node"))).toBe("DJONI")
     expect(document.activeElement?.id).toBe("investor-harbor-node")
     expect(
       [...(panel()?.querySelectorAll("button") ?? [])].map(textOf)
     ).toContain("Center on DJONI")
     await mount(holder)
-    await act(async () =>
-      rung("5% and above", "TRUE").querySelector("button")?.click()
-    )
+    await act(async () => holderRow("TRUE").querySelector("button")?.click())
     expect(textOf(host.querySelector("#investor-harbor-node"))).toBe(
       "TRUE TRINITI Tbk"
     )
   })
 
-  test("draws each row's node as the map does", async () => {
+  test("draws each row's node as the map does, and its bar in its origin's colour", async () => {
     await mount(stock)
-    const looks = (name: string) =>
-      ladder(name).map((row) => {
-        const dot = row.querySelector("svg > *")
-        return [dot?.tagName, dot?.getAttribute("fill")]
-      })
-    const onMap = (id: string) => {
-      const dot = host.querySelector(`[data-node="${id}"] svg > *`)
+    const rows = holderRows().slice(0, -1)
+    const dotOf = (el: Element | null) => {
+      const dot = el?.querySelector("svg > *")
       return [dot?.tagName, dot?.getAttribute("fill")]
     }
-    expect(looks("5% and above")).toEqual([
-      onMap(`holder:${LONG}`),
-      onMap("holder:DJONI"),
-      onMap("holder:RISEN"),
-    ])
-    expect(looks("1% to 5%")).toEqual([
-      onMap("holder:FALLEN"),
-      onMap("holder:MISSING"),
+    const onMap = (id: string) =>
+      dotOf(host.querySelector(`[data-node="${id}"]`))
+    expect(rows.map(dotOf)).toEqual(
+      [LONG, "DJONI", "RISEN", "FALLEN", "MISSING"].map((key) =>
+        onMap(`holder:${key}`)
+      )
+    )
+    expect(
+      rows.map(
+        (row) => row.querySelector<HTMLElement>("[data-bar]")?.style.background
+      )
+    ).toEqual([
+      "var(--origin-local)",
+      "var(--origin-local)",
+      "var(--origin-foreign)",
+      "var(--origin-local)",
+      "var(--text-muted)",
     ])
   })
 })
@@ -463,7 +432,7 @@ describe("The side panel's ultimate beneficial owners", () => {
     expect(link?.getAttribute("rel")).toContain("noreferrer")
   })
 
-  test("are drawn as the map draws them, and a holder's marked on its rung too", async () => {
+  test("are drawn as the map draws them, and a holder's marked on its holder row too", async () => {
     await mount(viewOf(ownedRead))
     const shapes = (el: Element | null | undefined) =>
       [...(el?.querySelectorAll("polygon") ?? [])].map((dot) => [
@@ -480,19 +449,19 @@ describe("The side panel's ultimate beneficial owners", () => {
     expect(shapes(host.querySelector('[data-node="holder:DJONI"]'))).toEqual(
       marked
     )
-    expect(shapes(rung("5% and above", "DJONI"))).toEqual(marked)
-    // After the shares: what doesn't fit is cut off at the line's end.
-    expect(textOf(rung("5% and above", "DJONI"))).toContain(
-      "Local · Individual · in 3 stocks · 695 M shares · Ultimate beneficial owner"
+    expect(shapes(holderRow("DJONI"))).toEqual(marked)
+    // After the shares, before its move.
+    expect(wordsOf(holderRow("DJONI"))).toContain(
+      "Local · Individual · in 3 stocks · 695 M shares · Ultimate beneficial owner · Down"
     )
-    expect(textOf(rung("5% and above", "RISEN"))).not.toContain("beneficial")
+    expect(textOf(holderRow("RISEN"))).not.toContain("beneficial")
   })
 
-  test("change no tile, and no ladder's order", async () => {
+  test("change no lead figure, and no holder rows' order", async () => {
     await mount(stock)
-    const before = [tiles(), ladder("5% and above").length]
+    const before = [figures(), holderRows().length]
     await mount(viewOf(ownedRead))
-    expect([tiles(), ladder("5% and above").length]).toEqual(before)
+    expect([figures(), holderRows().length]).toEqual(before)
   })
 
   test("are listed for a stock with no holders", async () => {
@@ -551,22 +520,23 @@ describe("The side panel's ultimate beneficial owners", () => {
     expect(section()?.querySelector("ul")).toBeNull()
   })
 
-  test("have no section of another focus, or a refused day", async () => {
+  test("say in a line that none is named around another focus, or with no trading day read", async () => {
+    const none =
+      "Ultimate beneficial ownersNo register report by then names an ultimate beneficial owner."
     await mount(holder)
-    expect(section()).toBeNull()
+    expect(textOf(section())).toBe(none)
     await mount(
       viewOf({
         ...stockRead,
         day: undefined,
         month: undefined,
-        refused: DAY,
         links: [],
         hops: [],
         custodians: [],
         offList: [],
       })
     )
-    expect(section()).toBeFalsy()
+    expect(textOf(section())).toBe(none)
   })
 
   test("list the rows not drawn, as printed, with no link", async () => {
@@ -641,7 +611,7 @@ describe("The side panel's ultimate beneficial owners", () => {
       "DJONIDirectly: 30,31 %The map draws 6.95%, from the 5% and above band",
       "MEITYThrough FALLEN, which holds 41,096 %The map draws that holder's 4.90%, from the 1% to 5% band",
     ])
-    expect(textOf(rung("5% and above", "DJONI"))).toMatch(/^6\.95%/)
+    expect(textOf(holderRow("DJONI"))).toMatch(/^6\.95%/)
   })
 
   const chip = () =>
@@ -649,17 +619,17 @@ describe("The side panel's ultimate beneficial owners", () => {
       (each) => textOf(each) === "Show on map: ultimate beneficial owners"
     )
   const entry = () =>
-    [...host.querySelectorAll<HTMLElement>('[role="checkbox"]')].find(
-      (each) => each.textContent === "Ultimate beneficial owner"
-    )
+    [
+      ...host.querySelectorAll<HTMLElement>('[aria-label="Filters"] button'),
+    ].find((each) => each.textContent?.startsWith("Ultimate beneficial owner"))
   const node = (key: string) =>
     host.querySelector(`[data-node="holder:${key}"]`)
   const ownerLink = `[data-link^="holder:MEITY->"]`
 
-  test("are hidden on the map by the legend's entry and the panel's toggle", async () => {
+  test("are hidden on the map by the chip bar's chip and the panel's toggle", async () => {
     await mount(viewOf(ownedRead))
     expect(entry()?.querySelector("polygon")).not.toBeNull()
-    expect(entry()?.getAttribute("aria-checked")).toBe("true")
+    expect(entry()?.getAttribute("aria-pressed")).toBe("true")
     expect(chip()?.getAttribute("aria-pressed")).toBe("true")
     await act(async () => entry()?.click())
     await act(async () => chip()?.click())
@@ -672,7 +642,7 @@ describe("The side panel's ultimate beneficial owners", () => {
     const focusLinks = rows().map(hrefsOf)
 
     await mount(viewOf(ownedRead), false)
-    expect(entry()?.getAttribute("aria-checked")).toBe("false")
+    expect(entry()?.getAttribute("aria-pressed")).toBe("false")
     expect(chip()?.getAttribute("aria-pressed")).toBe("false")
     expect(node("MEITY")).toBeNull()
     expect(host.querySelector(ownerLink)).toBeNull()
@@ -735,57 +705,58 @@ describe("The side panel's values", () => {
   const named = () =>
     textOf(panel())?.match(/at the close of 20 Nov 2026/g)?.length ?? 0
 
-  test("show a stock focus's on each rung, the day named once", async () => {
+  test("show a stock focus's on each holder row, the day named once", async () => {
     await mount(
       viewOf({ ...stockRead, closes: [close("TRUE", 150), close("TLKM", 9)] })
     )
-    expect(textOf(rung("5% and above", "DJONI"))).toContain(
-      "in 3 stocks · 695 M shares · Rp104.25 B"
+    expect(wordsOf(holderRow("DJONI"))).toMatch(
+      /^6\.95% DJONI 5% and above Rp104\.25 B Local · /
     )
-    expect(textOf(rung("1% to 5%", "FALLEN"))).toContain(
-      "490 M shares · Rp73.5 B"
-    )
-    expect(tiles()[0]).toEqual([
-      "5% and above",
-      "64.88%",
-      "3 holders · 20 Nov 2026",
-    ])
+    expect(wordsOf(holderRow("FALLEN"))).toMatch(/^4\.90% FALLEN Rp73\.5 B /)
     expect(named()).toBe(1)
   })
 
-  test("are never in what a rung cuts off", async () => {
+  test("are never in what a holder row cuts off", async () => {
     await mount(viewOf({ ...stockRead, closes: [close("TRUE", 150)] }))
-    const row = rung("5% and above", "DJONI")
+    const row = holderRow("DJONI")
     expect(textOf(row)).toContain("Rp104.25 B")
     for (const cut of row.querySelectorAll("[data-cut]"))
       expect(cut.textContent).not.toContain("Rp")
   })
 
-  test("sum a holder focus's on each tile, the stocks without one counted", async () => {
+  test("sum a holder focus's in its Holdings summary, the stocks without one counted", async () => {
     await mount(
       viewOf({
         ...holderRead,
         closes: [close("TRUE", 150), close("TLKM", 2_800)],
       })
     )
-    expect(tiles()).toEqual([
-      ["5% and above", "Rp104.25 B", "1 stock · 20 Nov 2026"],
-      ["1% to 5%", "Rp672 B", "2 stocks, 1 without a close · Oct 2026"],
-      ["Value held", "Rp776.25 B", "At the day's close, 1 stock without one"],
+    expect(figures()[0]).toEqual([
+      "Value held",
+      "Rp776.25 B",
+      "At the close of 20 Nov 2026",
     ])
-    expect(textOf(rung("1% to 5%", "TLKM"))).toContain("240 M shares · Rp672 B")
-    expect(textOf(rung("1% to 5%", "BSDE"))).toMatch(/270 M shares$/)
-    expect(named()).toBe(1)
+    expect(textOf(panel())).toContain(
+      "1 of 3 holdings has no value: BSDE has no close on 20 Nov 2026."
+    )
+    expect(wordsOf(holderRow("TLKM"))).toMatch(
+      /^2\.40% TLKM Issuer unknown Rp672 B /
+    )
+    expect(wordsOf(holderRow("BSDE"))).toMatch(
+      /^2\.70% BSDE Issuer unknown Local /
+    )
   })
 
-  test("show no total on a tile of no close, and say none has one", async () => {
+  test("leave the stocks of no close out of a holder's sum, and name them", async () => {
     await mount(viewOf({ ...holderRead, closes: [close("TRUE", 150)] }))
-    expect(tiles()).toEqual([
-      ["5% and above", "Rp104.25 B", "1 stock · 20 Nov 2026"],
-      ["1% to 5%", "2", "stocks, none with a close · Oct 2026"],
-      // The band of no close is left out of the sum, and counted.
-      ["Value held", "Rp104.25 B", "At the day's close, 2 stocks without one"],
+    expect(figures()[0]).toEqual([
+      "Value held",
+      "Rp104.25 B",
+      "At the close of 20 Nov 2026",
     ])
+    expect(textOf(panel())).toContain(
+      "2 of 3 holdings have no value: BSDE and TLKM have no close on 20 Nov 2026."
+    )
   })
 
   test("show none with no close, and name no day for them", async () => {
@@ -823,9 +794,7 @@ test.for([
 
 test("The side panel lists the hop beyond in its hub's details, each a link to its map", async () => {
   await mount(stock)
-  await act(async () =>
-    rung("5% and above", "DJONI").querySelector("button")?.click()
-  )
+  await act(async () => holderRow("DJONI").querySelector("button")?.click())
   const others = [
     ...(panel()?.querySelectorAll('ul[aria-label="Its other stocks"] > li') ??
       []),
@@ -906,9 +875,7 @@ describe("The side panel's selection", () => {
 
   test("keeps the focus in the panel as Esc closes the details it holds", async () => {
     await mount(stock)
-    await act(async () =>
-      rung("5% and above", "DJONI").querySelector("button")?.click()
-    )
+    await act(async () => holderRow("DJONI").querySelector("button")?.click())
     expect(document.activeElement?.id).toBe("investor-harbor-node")
     await press("Escape", document.activeElement ?? document.body)
     expect(details()).toBeUndefined()
@@ -926,17 +893,16 @@ describe("The side panel's selection", () => {
     expect(document.activeElement).toBe(node)
   })
 
-  test("keeps the overview's tab while a node's details show", async () => {
-    const tab = (name: string) =>
-      [...(panel()?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].find(
-        (each) => textOf(each)?.startsWith(name)
-      )
+  test("comes back to the overview's sections from a node's details", async () => {
+    const headings = () =>
+      [...(panel()?.querySelectorAll("h3") ?? [])].map((h) => textOf(h))
     await mount(stock)
-    await act(async () => tab("Custodians")?.click())
-    expect(tab("Custodians")?.getAttribute("aria-selected")).toBe("true")
+    const sections = headings()
+    expect(sections).toContain("Off list")
     await choose("holder:DJONI")
+    expect(headings()).not.toContain("Off list")
     await act(async () => button("Overview")?.click())
-    expect(tab("Custodians")?.getAttribute("aria-selected")).toBe("true")
+    expect(headings()).toEqual(sections)
   })
 
   test("refocuses on Center on, and opens a stock's page", async () => {
@@ -958,7 +924,7 @@ describe("The side panel's selection", () => {
     )
     await choose("holder:DJONI")
     const moved = [...(panel()?.querySelectorAll("dl > div") ?? [])].find(
-      (tile) => tile.firstElementChild?.textContent === "Holder move"
+      (item) => item.firstElementChild?.textContent === "Holder move"
     )
     expect(textOf(moved)).toMatch(
       /^Holder move ?Down ?▼ 0\.77% turun · ▼ 50,000 turun lots · Rp750 M$/
@@ -989,10 +955,10 @@ describe("The side panel's selection", () => {
       "Local · Corporate · 5% and above in TLKM"
     )
     expect(textOf(panel())).not.toContain("DJONI ")
-    const figures = [...(panel()?.querySelectorAll("dl > div") ?? [])].map(
-      (tile) => [...tile.children].map(textOf)
+    const shown = [...(panel()?.querySelectorAll("dl > div") ?? [])].map(
+      (item) => [...item.children].map(textOf)
     )
-    expect(figures).toEqual([
+    expect(shown).toEqual([
       ["Stake in TLKM", "10.00%"],
       ["Value at the close", "Rp2,800 B"],
       ["Shares", "1 B shares"],
@@ -1106,7 +1072,7 @@ describe("A crossing that moved today", () => {
         ?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }))
     })
     const moved = [...(panel()?.querySelectorAll("dl > div") ?? [])].find(
-      (tile) => tile.firstElementChild?.textContent === "Holder move"
+      (item) => item.firstElementChild?.textContent === "Holder move"
     )
     expect(textOf(moved)).toMatch(
       /^Holder move ?Up into 5% ?4\.50% at month-end$/
@@ -1124,9 +1090,9 @@ describe("A crossing that moved today", () => {
     )
   })
 
-  test("shows its other side of 5% on its rung, not the day's move", async () => {
+  test("shows its other side of 5% on its holder row, not the day's move", async () => {
     await crossed()
-    const text = textOf(rung("5% and above", "RISEN"))
+    const text = textOf(holderRow("RISEN"))
     expect(text).toContain("4.50% at month-end")
     expect(text).not.toMatch(/[▲▼]/)
   })
@@ -1209,11 +1175,11 @@ describe("The side panel and its map", () => {
   test("emphasise the node of the row hovered, with no tooltip of it, until it is left", async () => {
     await mount(stock)
     expect(lowered(LONGEST)).toBe(false)
-    await over(rung("5% and above", "DJONI"))
+    await over(holderRow("DJONI"))
     expect([lowered("holder:DJONI"), lowered(LONGEST)]).toEqual([false, true])
     expect(ringShown()).toBe(true)
     expect(tip()).toBeNull()
-    // Its holder move's row and its rung.
+    // Its holder move's row and its holder row.
     expect(marked()).toEqual(["holder:DJONI", "holder:DJONI"])
     await offPanel()
     expect(lowered(LONGEST)).toBe(false)
@@ -1223,7 +1189,7 @@ describe("The side panel and its map", () => {
 
   test("emphasise the node of the row focused from the keyboard, until it is left", async () => {
     await mount(stock)
-    const link = linkIn(rung("1% to 5%", "FALLEN"))
+    const link = linkIn(holderRow("FALLEN"))
     await focusOn(link)
     expect([lowered("holder:FALLEN"), lowered(LONGEST)]).toEqual([false, true])
     await act(async () => link.blur())
@@ -1232,7 +1198,7 @@ describe("The side panel and its map", () => {
 
   test("emphasise the node of a details row hovered", async () => {
     await mount(stock)
-    await act(async () => linkIn(rung("5% and above", "DJONI")).click())
+    await act(async () => linkIn(holderRow("DJONI")).click())
     const row = panel()?.querySelector('ul[aria-label="Its other stocks"] > li')
     if (!row) throw new Error("no hop beyond")
     await over(row)
@@ -1242,7 +1208,7 @@ describe("The side panel and its map", () => {
 
   test("take no hover from a finger", async () => {
     await mount(stock)
-    await over(rung("5% and above", "DJONI"), { pointerType: "touch" })
+    await over(holderRow("DJONI"), { pointerType: "touch" })
     expect(lowered(LONGEST)).toBe(false)
   })
 
@@ -1282,8 +1248,8 @@ describe("The side panel and its map", () => {
         else if (type === "childList") written.add("the map's elements")
     })
     observer.observe(host, { attributes: true, childList: true, subtree: true })
-    await over(rung("5% and above", "DJONI"))
-    await over(rung("5% and above", "RISEN"))
+    await over(holderRow("DJONI"))
+    await over(holderRow("RISEN"))
     observer.disconnect()
     expect([...written]).toEqual([
       "attributes holder:DJONI",
@@ -1293,7 +1259,7 @@ describe("The side panel and its map", () => {
 
   test("stop emphasising a row's node as the panel goes", async () => {
     await mount(stock)
-    await over(rung("5% and above", "DJONI"))
+    await over(holderRow("DJONI"))
     await mount(holder)
     expect(marked()).toEqual([])
     expect(lowered("stock:TRUE")).toBe(false)
@@ -1301,7 +1267,7 @@ describe("The side panel and its map", () => {
 
   test("show the name a row cuts off whole, on hover and on focus", async () => {
     await mount(stock)
-    const row = rung("5% and above", LONG)
+    const row = holderRow(LONG)
     Object.defineProperties(linkIn(row), {
       scrollWidth: { value: 500 },
       clientWidth: { value: 300 },
@@ -1312,7 +1278,7 @@ describe("The side panel and its map", () => {
     expect(tip()).toBeNull()
     await focusOn(linkIn(row))
     expect(textOf(tip())).toBe(LONG)
-    await over(rung("5% and above", "DJONI"))
+    await over(holderRow("DJONI"))
     expect(tip()).toBeNull()
   })
 })
@@ -1369,15 +1335,9 @@ describe("The side panel's stocks that report a focus", () => {
       ["/investor-harbor?stock=EMAS", "https://www.idx.id/StaticData/EMAS.pdf"],
       ["/investor-harbor?stock=TRUE", "https://www.idx.id/StaticData/TRUE.pdf"],
     ])
-    expect(tiles()).toEqual([
-      ["5% and above", "1", "stock · 20 Nov 2026"],
-      ["1% to 5%", "2", "stocks · Oct 2026"],
-      ["Value held", "—", "No close that day"],
-    ])
-    expect(textOf(rung("5% and above", "TRUE"))).toContain(
-      "Ultimate beneficial owner"
-    )
-    expect(textOf(rung("1% to 5%", "TLKM"))).not.toContain("beneficial")
+    expect(figures()[0]).toEqual(["Value held", "—", "No close that day"])
+    expect(textOf(holderRow("TRUE"))).toContain("Ultimate beneficial owner")
+    expect(textOf(holderRow("TLKM"))).not.toContain("beneficial")
     expect(toggles()).toEqual(["Show on map: ultimate beneficial owners"])
     expect(mapName()).toContain(
       "Investor Harbor of DJONI: 3 stocks and 1 Off list, 1 other holder a hop beyond, 1 stock that reports it as an ultimate beneficial owner."

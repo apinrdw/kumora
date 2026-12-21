@@ -13,7 +13,7 @@ import type {
   InvestorHarborRead,
 } from "@/server/holdings/investor-harbor-schema"
 
-import { type LegendEntry, legendOf } from "./investor-harbor-filters"
+import { type FilterChip, chipsOf } from "./investor-harbor-filters"
 import {
   type Band,
   type GraphFocus,
@@ -85,12 +85,16 @@ export interface BandSection {
 
 // A custodian focus's book: what it holds, for whom.
 export interface CustodianBook {
-  // Most shares first, then by name.
+  // The most value first, those with none last; then most shares, then by
+  // name.
   readonly holders: ReadonlyArray<{
     readonly key: HolderKey
     readonly name: string
     // Held through it, in every stock.
     readonly shares: number
+    // Those shares at their stocks' closes, summed; undefined when none has
+    // one.
+    readonly value: number | undefined
     // By code.
     readonly stocks: ReadonlyArray<StockCode>
   }>
@@ -131,7 +135,7 @@ export type FocusView = (
   // else its key or id.
   readonly title: string
   // The 5% band, then the 1% band; the 5% band only for a day before any
-  // above-1% month, none for a refused day or a custodian focus.
+  // above-1% month, none for a custodian focus.
   readonly bands: ReadonlyArray<BandSection>
   // The hop beyond, so the side panel lists every node the graph draws: a
   // stock focus's holders' other stocks, by the bands' order of their
@@ -150,11 +154,11 @@ export type FocusView = (
   // Whether some were left out: the read takes only so many rows.
   readonly reportedCut: boolean
   // What a stock focus's ultimate beneficial owners are missing, and why;
-  // none for another focus or a refused day.
+  // none for another focus or with no day parsed.
   readonly ownerNotes: ReadonlyArray<string>
   readonly graph: MapGraph
-  // In the legend's order, only those with nodes to hide.
-  readonly legend: ReadonlyArray<LegendEntry>
+  // The chip bar's, in its order, only those with nodes to hide.
+  readonly chips: ReadonlyArray<FilterChip>
   // Its earlier holdings, latest to leave first, then by name and stock.
   readonly offList: ReadonlyArray<InvestorHarborOffList>
   // Whether older leavings were left out: the read keeps the newest.
@@ -172,8 +176,6 @@ export type FocusView = (
 export interface InvestorHarborView {
   readonly day: WibDate | undefined
   readonly month: WibDate | undefined
-  readonly refused: WibDate | undefined
-  readonly days: ReadonlyArray<WibDate>
   readonly focus: FocusView | undefined
 }
 
@@ -254,6 +256,62 @@ const section = Effect.fnUntraced(function* (
   } satisfies BandSection as BandSection
 })
 
+// The holding of the most % in either band, the first in the bands' order on
+// a tie; undefined with none.
+export const largestOf = (bands: ReadonlyArray<BandSection>) =>
+  Effect.sync(() =>
+    bands
+      .flatMap(({ holders }) => holders)
+      .reduce<BandHolder | undefined>(
+        (most, holder) =>
+          most === undefined ||
+          holder.percentageHundredths > most.percentageHundredths
+            ? holder
+            : most,
+        undefined
+      )
+  )
+
+// All of a stock's listed shares, % × 100.
+export const ALL_SHARES = 10_000
+
+// What a stock's bands say of its listed shares: the stakes they list, and
+// whom those cover, every ≥1% holder with an above-1% month read, else only
+// the above-5%. Then either what they leave, which no holder they cover holds
+// (Under 1%, or not broken down below 5%), or, when their stakes sum past
+// 100% as a day's and a month's reports overlap, that, with nothing left.
+export type Coverage = {
+  readonly from: Band
+  readonly heldHundredths: number
+} & (
+  | { readonly kind: "left"; readonly leftHundredths: number }
+  | { readonly kind: "over" }
+)
+
+// What the bands leave is named by whom they cover: what no ≥1% holder holds
+// is Under 1%, but what no above-5% holder holds may hold ≥1% holders.
+export const LEFT_NAME = {
+  "1%": "Under 1%",
+  "5%": "Not broken down below 5%",
+} as const satisfies Record<Band, string>
+
+export const coverageOf = (bands: ReadonlyArray<BandSection>) =>
+  Effect.sync((): Coverage => {
+    const from = bands.some(({ band }) => band === "1%") ? "1%" : "5%"
+    const heldHundredths = bands.reduce(
+      (sum, { totalHundredths }) => sum + totalHundredths,
+      0
+    )
+    return heldHundredths > ALL_SHARES
+      ? { kind: "over", from, heldHundredths }
+      : {
+          kind: "left",
+          from,
+          heldHundredths,
+          leftHundredths: ALL_SHARES - heldHundredths,
+        }
+  })
+
 // The stocks of each holder of `holdings`.
 const stocksBy = (holdings: ReadonlyArray<InvestorHarborLink>) =>
   Effect.sync(() => {
@@ -316,60 +374,70 @@ const custodiansOf = (links: ReadonlyArray<InvestorHarborCustodianLink>) =>
   })
 
 // A custodian focus's book, from its own links.
-const bookOf = (
+// Decision: a stake is valued at the as-of day's close, and no other
+// (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
+const bookOf = Effect.fnUntraced(function* (
   id: CustodianId,
   custodians: ReadonlyArray<InvestorHarborCustodianLink>,
   holdings: ReadonlyArray<InvestorHarborLink>,
-  issuers: ReadonlyMap<StockCode, string>
-) =>
-  Effect.sync((): CustodianBook => {
-    const names = new Map(
-      holdings.map((holding) => [holding.holder, holding.name])
-    )
-    const holders = new Map<
-      HolderKey,
-      { shares: number; stocks: Set<StockCode> }
-    >()
-    const stocks = new Map<
-      StockCode,
-      { shares: number; holders: Set<HolderKey> }
-    >()
-    for (const link of custodians) {
-      if (link.custodian !== id) continue
-      const holder = holders.get(link.holder) ?? {
-        shares: 0,
-        stocks: new Set<StockCode>(),
-      }
-      holder.shares += link.shares
-      holder.stocks.add(link.code)
-      holders.set(link.holder, holder)
-      const stock = stocks.get(link.code) ?? {
-        shares: 0,
-        holders: new Set<HolderKey>(),
-      }
-      stock.shares += link.shares
-      stock.holders.add(link.holder)
-      stocks.set(link.code, stock)
+  { issuers, closes }: Stocks
+) {
+  const names = new Map(
+    holdings.map((holding) => [holding.holder, holding.name])
+  )
+  const holders = new Map<
+    HolderKey,
+    { shares: number; value: number | undefined; stocks: Set<StockCode> }
+  >()
+  const stocks = new Map<
+    StockCode,
+    { shares: number; holders: Set<HolderKey> }
+  >()
+  for (const link of custodians) {
+    if (link.custodian !== id) continue
+    const holder = holders.get(link.holder) ?? {
+      shares: 0,
+      value: undefined,
+      stocks: new Set<StockCode>(),
     }
-    return {
-      holders: [...holders]
-        .map(([key, { shares, stocks: of }]) => ({
-          key,
-          name: names.get(key) ?? key,
-          shares,
-          stocks: [...of].sort(),
-        }))
-        .sort((a, b) => b.shares - a.shares || a.name.localeCompare(b.name)),
-      stocks: [...stocks]
-        .map(([code, { shares, holders: of }]) => ({
-          code,
-          issuerName: issuers.get(code),
-          shares,
-          holders: of.size,
-        }))
-        .sort((a, b) => b.shares - a.shares || a.code.localeCompare(b.code)),
+    const value = yield* valueOf(link, closes)
+    holder.shares += link.shares
+    if (value !== undefined) holder.value = (holder.value ?? 0) + value
+    holder.stocks.add(link.code)
+    holders.set(link.holder, holder)
+    const stock = stocks.get(link.code) ?? {
+      shares: 0,
+      holders: new Set<HolderKey>(),
     }
-  })
+    stock.shares += link.shares
+    stock.holders.add(link.holder)
+    stocks.set(link.code, stock)
+  }
+  return {
+    holders: [...holders]
+      .map(([key, { shares, value, stocks: of }]) => ({
+        key,
+        name: names.get(key) ?? key,
+        shares,
+        value,
+        stocks: [...of].sort(),
+      }))
+      .sort(
+        (a, b) =>
+          (b.value ?? -1) - (a.value ?? -1) ||
+          b.shares - a.shares ||
+          a.name.localeCompare(b.name)
+      ),
+    stocks: [...stocks]
+      .map(([code, { shares, holders: of }]) => ({
+        code,
+        issuerName: issuers.get(code),
+        shares,
+        holders: of.size,
+      }))
+      .sort((a, b) => b.shares - a.shares || a.code.localeCompare(b.code)),
+  } satisfies CustodianBook as CustodianBook
+})
 
 // What changed of a stock's or holder's bands: each holding with a holder
 // move or a crossing of 5%, and each the focus left in its band's own period,
@@ -407,7 +475,7 @@ const holderMovesOf = Effect.fnUntraced(function* (
 const focusOf = Effect.fnUntraced(function* (
   read: InvestorHarborRead,
   focus: NonNullable<InvestorHarborRead["focus"]>,
-  issuers: ReadonlyMap<StockCode, string>
+  stocks: Stocks
 ) {
   if (focus.kind === "stock")
     return {
@@ -430,7 +498,7 @@ const focusOf = Effect.fnUntraced(function* (
     broker: focus.broker,
     name: focus.name,
     title: focus.name ?? focus.id,
-    book: yield* bookOf(focus.id, read.custodians, read.links, issuers),
+    book: yield* bookOf(focus.id, read.custodians, read.links, stocks),
   }
 })
 
@@ -453,15 +521,8 @@ const graphFocusOf = (named: Effect.Success<ReturnType<typeof focusOf>>) =>
 export const investorHarborView = Effect.fnUntraced(function* (
   read: InvestorHarborRead
 ): Effect.fn.Return<InvestorHarborView> {
-  const { day, month, refused, days, focus, links, offList } = read
-  if (focus === undefined)
-    return {
-      day,
-      month,
-      refused,
-      days,
-      focus: undefined,
-    }
+  const { day, month, focus, links, offList } = read
+  if (focus === undefined) return { day, month, focus: undefined }
   const issuers = new Map(
     read.issuers.map(({ code, issuerName }) => [code, issuerName])
   )
@@ -484,7 +545,7 @@ export const investorHarborView = Effect.fnUntraced(function* (
       a.name.localeCompare(b.name) ||
       a.code.localeCompare(b.code)
   )
-  const named = yield* focusOf(read, focus, issuers)
+  const named = yield* focusOf(read, focus, stocks)
   const custodians = (yield* custodiansOf(read.custodians)).filter(
     ({ id }) => focus.kind !== "custodian" || id !== focus.id
   )
@@ -509,8 +570,6 @@ export const investorHarborView = Effect.fnUntraced(function* (
   return {
     day,
     month,
-    refused,
-    days,
     focus: {
       ...named,
       bands,
@@ -527,7 +586,7 @@ export const investorHarborView = Effect.fnUntraced(function* (
           ? yield* ownerNotes(focus.code, asOf, owners, read.unreadReport)
           : [],
       graph,
-      legend: yield* legendOf(graph),
+      chips: yield* chipsOf(graph),
       offList: earlier,
       offListCut: read.offListCut,
       moves:

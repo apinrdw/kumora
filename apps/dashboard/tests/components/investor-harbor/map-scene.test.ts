@@ -31,7 +31,6 @@ const row = (code: string, name: string): InvestorHarborLink => ({
   investorType: "CP",
   move: undefined,
   crossing: undefined,
-  gap: false,
 })
 
 const holder = (move: MapNode["move"]): MapNode => ({
@@ -40,7 +39,6 @@ const holder = (move: MapNode["move"]): MapNode => ({
   issuerName: undefined,
   holding: row("TRUE", "PT PERINTIS TRINITI PROPERTI TBK"),
   name: "PT PERINTIS TRINITI PROPERTI TBK",
-  label: "PT PERINTIS TRINITI PROPERTI…",
   inside: undefined,
   band: "5%",
   origin: "local",
@@ -192,7 +190,6 @@ describe("mapScene", () => {
     kind: "stock",
     hop: 0,
     name: "BSDE",
-    label: "BSDE",
     inside: "BSDE",
     band: undefined,
     move: undefined,
@@ -207,7 +204,6 @@ describe("mapScene", () => {
     hop: 3,
     focus: false,
     name: "MIRAE",
-    label: "MIRAE",
     inside: "YP",
   }
   const link = (
@@ -513,7 +509,6 @@ describe("mapScene", () => {
           ...stock,
           id: "stock:TLKM",
           name: "TLKM",
-          label: "TLKM",
           inside: "TLKM",
           hop: 2,
           focus: false,
@@ -828,8 +823,8 @@ describe("sizes in px", () => {
     expect(labelOpacity(other, 1, { active: 0.3, searched: 0.6 })).toBe(0.6)
     const labelled = { ...other, labelled: true }
     expect(labelOpacity(labelled, 1, { active: 0.3, searched: 0 })).toBe(1)
-    // A satellite named as it is shown round what it circles.
-    const shown = { active: 0, searched: 0, revealed: 0.4 }
+    // A satellite named as what it circles is selected.
+    const shown = { active: 0, searched: 0, named: 0.4 }
     expect(labelOpacity(other, 1, shown)).toBe(0)
     expect(labelOpacity({ ...other, named: true }, 1, shown)).toBe(0.4)
   })
