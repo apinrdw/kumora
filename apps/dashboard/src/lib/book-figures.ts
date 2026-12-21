@@ -32,3 +32,10 @@ export const readBookFigures = (figures: BookFigures | undefined) =>
       rvol: baseline > 0 ? figures.volume / baseline : undefined,
     }
   })
+
+// Relative volume turns amber from 2x, wherever it shows.
+export const RVOL_WARN = 2
+
+// The real ratio to a tenth: 5.2x.
+export const rvolText = (rvol: number) =>
+  Effect.sync(() => `${rvol.toFixed(1)}x`)

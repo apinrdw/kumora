@@ -25,3 +25,11 @@ export const BookFigures = Schema.Struct({
   baselineVolume: Schema.optionalKey(Schema.Finite),
 })
 export type BookFigures = typeof BookFigures.Type
+
+// Every code's Volume baseline at the minute the message was sent, in lots,
+// by code: each code with a baseline and lots by then, whatever each viewer
+// selected or watches. A Breadth list reads each row's Relative volume from
+// it against the flow's volume.
+// Decision: every viewer gets every code's baseline volume once a minute
+// (packages/relay/docs/adr/0036-every-viewer-gets-every-code-s-baseline-volume-once-a-minute.md)
+export const BaselineVolumes = Schema.Record(StockCode, Schema.Finite)

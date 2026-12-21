@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { KMeter } from "@/components/k/meter"
-import { readBookFigures } from "@/lib/book-figures"
+import { RVOL_WARN, readBookFigures, rvolText } from "@/lib/book-figures"
 import { NONE, compact, directionTone, sign } from "@/lib/format"
 
 import { useBookFigures, type BookFiguresStore } from "./book-figures-store"
@@ -16,12 +16,9 @@ const netFlowText = Effect.fnUntraced(function* (netFlow: number) {
   return (yield* sign(netFlow)) + (yield* compact(netFlow))
 })
 
-// RVOL's meter is full at 3x, and the figure turns amber at 2x.
+// RVOL's meter is full at 3x; its figure shows the real ratio past the
+// meter's end too.
 const RVOL_FULL = 3
-const RVOL_WARN = 2
-
-// The real ratio, past the meter's end too: 5.2x.
-const rvolText = (rvol: number) => Effect.sync(() => `${rvol.toFixed(1)}x`)
 
 /**
  * A bar under its label and value, as the books show their meters: the value

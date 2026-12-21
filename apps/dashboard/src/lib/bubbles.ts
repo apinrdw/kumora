@@ -151,6 +151,11 @@ export interface MarketFlow {
   // snapshot's tape, which repeats trades a delta brought, counts each once,
   // and a later copy with another side or time replaces it.
   readonly seen: Map<number, Counted>
+  // Every code's Volume baseline at the newest minute the viewer socket
+  // sent one, in lots: what a Breadth row's Relative volume divides by.
+  // Decision: every viewer gets every code's baseline volume once a minute
+  // (packages/relay/docs/adr/0036-every-viewer-gets-every-code-s-baseline-volume-once-a-minute.md)
+  baselines: Readonly<Partial<Record<StockCode, number>>>
 }
 
 // Minutes a code keeps: the backfill's, the longest window and one before
@@ -319,6 +324,7 @@ export const makeMarketFlow = () =>
     socketFrom: undefined,
     recountFrom: undefined,
     seen: new Map(),
+    baselines: {},
   }))
 
 // A body's minute and day tuples as rows.
@@ -690,12 +696,15 @@ export const applyTrades = (
     }
   })
 
-// A viewer message into the flow: its tape, and a delta's candles and
-// emptied minutes.
+// A viewer message into the flow: its tape and baseline volumes, a snapshot's
+// replacing every code's and a delta's only when it carries them, and a
+// delta's candles and emptied minutes.
 export const applyMessage = (flow: MarketFlow, message: ViewerDown) =>
   Effect.gen(function* () {
     const at = DateTime.toEpochMillis(message.at)
     flow.heard = Math.max(flow.heard, at)
+    if (message._tag === "Snapshot" || message.baselineVolumes !== undefined)
+      flow.baselines = message.baselineVolumes ?? {}
     if (message._tag === "Snapshot") yield* startSocket(flow, at)
     yield* applyTrades(flow, message.tape)
     if (message._tag === "Snapshot") return

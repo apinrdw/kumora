@@ -208,6 +208,8 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
   // Bumped when a read lands, so the books' figures are sent again.
   let version = 0
   const held = new Map<Code, VolumeBaseline | undefined>()
+  // Whether `held` holds every stored code's, not only those asked one by one.
+  let heldEvery = false
 
   // The read's rows and the fact of its days. SQLite's refusal is a defect
   // in the day store; here it fails the read, which runs again.
@@ -267,6 +269,7 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
       rows.push([code, baseline.days, yield* encodeCurve(baseline.curve)])
     yield* store(rows, yield* encodeReadDays(kept))
     held.clear()
+    heldEvery = false
     read = true
     version++
   })
@@ -314,10 +317,34 @@ export const makeVolumeBaselines = Effect.fnUntraced(function* (options: {
     return yield* baselineVolumeAt(baseline, yield* wibMinuteOf(epochMs))
   })
 
+  // Every stored code's mean lots up to the minute `at` falls in, rounded to
+  // hundredths of a lot, which RVOL's tenths never show; a code with none by
+  // then is left out. Rows are read once per read landed.
+  const everyAt = Effect.fnUntraced(function* (epochMs: number) {
+    const every: Record<Code, number> = {}
+    if (!read) return every
+    if (!heldEvery) {
+      const rows = sql.exec("SELECT code, days, curve FROM volume_baselines")
+      for (const row of rows)
+        held.set(StockCode.make(String(row.code)), {
+          days: Number(row.days),
+          curve: yield* Effect.orDie(decodeCurve(String(row.curve))),
+        })
+      heldEvery = true
+    }
+    const minute = yield* wibMinuteOf(epochMs)
+    for (const [code, baseline] of held) {
+      if (baseline === undefined) continue
+      const lots = yield* baselineVolumeAt(baseline, minute)
+      if (lots !== undefined) every[code] = Math.round(lots * 100) / 100
+    }
+    return every
+  })
+
   // Changes when every baseline's reading may: each minute, and when a read
   // lands.
   const stamp = (epochMs: number) =>
     Effect.map(wibMinuteOf(epochMs), (minute) => `${minute}|${version}`)
 
-  return { load, at, stamp }
+  return { load, at, everyAt, stamp }
 })
