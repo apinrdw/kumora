@@ -7,7 +7,7 @@ import { ArchiveDb, ArchiveDbError } from "@/server/archive/archive-db"
 
 import { memoryD1, type MemoryD1 } from "../memory-d1.ts"
 
-const MIGRATIONS = import.meta.glob<string>(
+export const MIGRATIONS = import.meta.glob<string>(
   "../../../archive-migrations/*.sql",
   { query: "?raw", import: "default", eager: true }
 )
