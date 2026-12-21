@@ -845,7 +845,9 @@ describe("radii and labels", () => {
         )
         expect(area / (1000 * 500)).toBeCloseTo(0.34)
         expect(radiusOf(scale, 400)).toBeCloseTo(2 * radiusOf(scale, 100))
-        expect(scale.minRadius).toBe(18)
+        // The widest four-capital code, 3.5 em, fits alone at 11 px across
+        // 0.86 of the circle's width at the edge of its 1.1 line box.
+        expect(scale.minRadius).toBeCloseTo(23.2, 1)
         expect(
           (yield* bubbleScale(
             Array.from({ length: 301 }, () => 1),
@@ -950,7 +952,7 @@ describe("radii and labels", () => {
       logo: logo !== undefined,
     }))
 
-  it.effect("writes a four-capital code and nothing else at the floor", () =>
+  it.effect("writes a four-capital code and nothing else at 18 px", () =>
     Effect.gen(function* () {
       expect(yield* written(18)).toEqual({
         lines: ["code"],
@@ -997,12 +999,47 @@ describe("radii and labels", () => {
 
   it.effect("writes nothing in a bubble whose code is too wide at 11 px", () =>
     Effect.gen(function* () {
-      // Six wide capitals, like ANDA-W, at the floor: once shrunk to 7 px.
+      // Six wide capitals, like ANDA-W, at 18 px: once shrunk to 7 px.
       expect(yield* written(18, false, { ...WIDTHS, code: 4.6 })).toEqual({
         lines: [],
         sizes: [],
         logo: false,
       })
+    })
+  )
+
+  // The widest four-capital code's width at a 1 px font in the map's 800
+  // Manrope: past MMMM's 3.44 and WOWS's 3.34, measured in Chromium.
+  const WIDEST_CODE = 3.5
+
+  it.effect("writes the widest four-capital code in the smallest bubble", () =>
+    Effect.gen(function* () {
+      const widest = { ...WIDTHS, code: WIDEST_CODE }
+      // The floor of old, 18 px, wrote nothing for it.
+      expect((yield* written(18, false, widest)).lines).toEqual([])
+      for (const [width, height] of [
+        [1600, 900],
+        [963, 1690],
+      ] as const) {
+        const sizes = Array.from({ length: 300 }, (_, i) => 1 + i)
+        const { minRadius } = yield* bubbleScale(sizes, width, height)
+        expect(yield* written(minRadius, false, widest)).toMatchObject({
+          lines: ["code"],
+          sizes: [11],
+        })
+        // And no larger than the code needs.
+        expect((yield* written(minRadius - 0.5, false, widest)).lines).toEqual(
+          []
+        )
+      }
+    })
+  )
+
+  it.effect("keeps a 4 px floor with more than 300 bubbles", () =>
+    Effect.gen(function* () {
+      const sizes = Array.from({ length: 301 }, (_, i) => 1 + i)
+      expect((yield* bubbleScale(sizes, 1600, 900)).minRadius).toBe(4)
+      expect((yield* bubbleScale(sizes, 963, 1690)).minRadius).toBe(4)
     })
   )
 
