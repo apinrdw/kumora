@@ -3,6 +3,7 @@
 // delta % and its value, and a tapped one writes all three where it has not.
 import type { Locator, Page } from "@playwright/test"
 
+import { THREE_LINE_RADIUS } from "../../dashboard/src/lib/bubbles.ts"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
 import { seedStockSectors } from "../support/holdings"
@@ -27,11 +28,19 @@ const WIDE_CODE = "MMMM"
 
 const paneOf = (page: Page) => page.getByRole("region", { name: "Market map" })
 
+// How much larger a hovered or tapped bubble is drawn: HOVER_SCALE in
+// apps/dashboard/src/components/market-bubbles/bubble-physics.ts.
+const HOVER_SCALE = 1.7
+
+// The least each channel of a label's light pixel reaches: under the darkest
+// of the code's, metric's and figure's colours, --bubble-label-muted's
+// #b0c2d2 (176), in apps/dashboard/src/styles.css, and past the dark disc.
+const LIT = 140
+
 // The rows of text written in the middle 70 % of `bubble`'s disc, inside the
-// white ring a hovered one wears, top to bottom: runs of
-// canvas pixel rows with a label's light pixel in them (each channel at
-// least 140, past the code's, the metric's and the figure's colours'
-// darkest), apart by at least one row with none. Its disc is dark there, its
+// white ring a hovered one wears, top to bottom: runs of canvas pixel rows
+// with a label's light pixel in them (each channel at least LIT), apart by at
+// least one row with none. Its disc is dark there, its
 // tone only near the edge, so these are its written lines. A hovered bubble
 // is drawn at `drawn`, past its node's radius, moved in from the canvas's
 // edges so all of it shows.
@@ -40,7 +49,7 @@ const writtenRows = (page: Page, bubble: Locator, drawn?: number) =>
     mapOf(page)
       .locator("canvas")
       .evaluate(
-        (surface: HTMLCanvasElement, { x, y, width, r }) =>
+        (surface: HTMLCanvasElement, { x, y, width, r, least }) =>
           new Promise<number>((resolve) =>
             requestAnimationFrame(() => {
               const canvas = surface.getBoundingClientRect()
@@ -67,7 +76,7 @@ const writtenRows = (page: Page, bubble: Locator, drawn?: number) =>
                   const at = (row * side + column) * 4
                   if (
                     Math.hypot(row - half, column - half) <= half &&
-                    Math.min(data[at]!, data[at + 1]!, data[at + 2]!) >= 140
+                    Math.min(data[at]!, data[at + 1]!, data[at + 2]!) >= least
                   )
                     lit = true
                 }
@@ -77,7 +86,7 @@ const writtenRows = (page: Page, bubble: Locator, drawn?: number) =>
               resolve(rows)
             })
           ),
-        { ...box!, r: drawn }
+        { ...box!, r: drawn, least: LIT }
       )
   )
 
@@ -125,11 +134,11 @@ test("the smallest bubble writes its code, its delta % and its value, on a deskt
     // Away from every bubble, so none is hovered.
     await page.mouse.move(0, 0)
 
-    // At the floor, about 42 px across its radius: where the widest code,
-    // delta % and value all fit, with room to spare on a map of two codes.
+    // At the floor, Value's three-line radius of about 42 px: where the
+    // widest code, delta % and value all fit, with room to spare on a map of
+    // two codes.
     const { width } = (await small.boundingBox())!
-    expect(width).toBeGreaterThanOrEqual(81)
-    expect(width).toBeLessThanOrEqual(85)
+    expect(Math.abs(width - 2 * THREE_LINE_RADIUS.value)).toBeLessThanOrEqual(2)
     await expect.poll(() => writtenRows(page, small)).toBe(3)
   }
 })
@@ -140,8 +149,10 @@ test.describe("on a phone", () => {
   // Another sector no other test seeds, crowded by many small codes.
   const CROWDED = "Consumer Non-Cyclicals"
   // About as wide as MMMM, and kept in the Top 50 by a larger trade than the
-  // crowd's: Rp444.44 M, a figure 1.7 times the lowered floor has no room
-  // for, but Value's three-line radius has.
+  // crowd's: Rp900.00 M, as wide as a real Value figure gets (a 0 is
+  // Manrope's widest digit, 9 the widest that can lead), which 1.7 times the
+  // lowered floor has no room for, but Value's three-line radius has. A
+  // single buy writes the widest delta, +100.00%.
   const TAPPED = "MMMN"
 
   test("where the room limit lowered the floor, a tapped small bubble writes its code, its delta % and its value", async ({
@@ -173,7 +184,7 @@ test.describe("on a phone", () => {
         seq: base + 2,
         time,
         ticker: TAPPED,
-        price: 44_444,
+        price: 90_000,
         lot: 100,
       }),
       ...crowd.map((ticker, index) =>
@@ -192,13 +203,15 @@ test.describe("on a phone", () => {
     await settledAt(bubbleOf(page, large))
     const at = await settledAt(small)
 
-    // The crowd lowered the floor so far that 1.7 times it falls short of the
-    // 41.6 px where Value's three lines fit.
+    // The crowd lowered the floor so far that 1.7 times it falls short of
+    // where Value's three lines fit.
     const { width } = (await small.boundingBox())!
-    expect(width).toBeLessThan((2 * 41.6) / 1.7)
+    expect(width).toBeLessThan((2 * THREE_LINE_RADIUS.value) / HOVER_SCALE)
 
     await page.touchscreen.tap(at.x, at.y)
     await expect(tipOf(page, TAPPED)).toBeVisible()
-    await expect.poll(() => writtenRows(page, small, 41.6)).toBe(3)
+    await expect
+      .poll(() => writtenRows(page, small, THREE_LINE_RADIUS.value))
+      .toBe(3)
   })
 })

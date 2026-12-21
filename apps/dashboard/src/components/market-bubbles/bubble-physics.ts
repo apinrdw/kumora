@@ -95,6 +95,7 @@ const RADIUS_EASE = 0.12
 const RADIUS_LANDED = 0.01
 const TONE_EASE = 0.1
 const HOVER_EASE = 0.25
+// Copied as HOVER_SCALE in apps/e2e/tests/market-ocean-map-small-bubbles.spec.ts.
 const HOVER_SCALE = 1.7
 const GAP = 1.5
 // Cluster centres ease 2 % of the way to their targets each frame, and pull

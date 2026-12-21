@@ -52,6 +52,8 @@
   --bubble-ring: var(--text-primary);
   --bubble-label: var(--text-primary);
   --bubble-label-secondary: #d8e4ee;
+  /* The darkest label colour: apps/e2e/tests/market-ocean-map-small-bubbles.spec.ts
+     finds written lines by pixels whose every channel reaches its LIT, 140. */
   --bubble-label-muted: var(--text-secondary);
   --bubble-snapshot: var(--bg-canvas);
   --bubble-caption: var(--bg-surface);
