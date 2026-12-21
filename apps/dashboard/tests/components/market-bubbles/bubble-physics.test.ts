@@ -181,10 +181,10 @@ test("a hovered bubble is drawn 1.7 times its radius, and keeps its place", () =
 
 // 300 bubbles crowd the room until its floor is the code radius, 23.2 px, so
 // 1.7 times a small one is short of the lines a hovered bubble shows: the Size
-// metric's three-line radius, 41.6 px for Value and 45.8 for Volume.
+// metric's three-line radius, 42.4 px for Value and 47.2 for Volume.
 test.each([
-  ["value", 41.6],
-  ["volume", 45.8],
+  ["value", 42.4],
+  ["volume", 47.2],
 ] as const)(
   "a hovered small bubble is drawn at the %s metric's three-line radius",
   (metric, threeLine) => {
@@ -203,6 +203,22 @@ test.each([
     expect(body.shownR).toBeCloseTo(threeLine, 1)
   }
 )
+
+test("a retarget without room keeps the hovered bubble at the last metric's three lines", () => {
+  const physics = Effect.runSync(makeBubblePhysics)
+  const targets = Array.from({ length: 300 }, (_, index) =>
+    target(codeOf(index), index === 0 ? 1000 : 1)
+  )
+  Effect.runSync(physics.retarget(targets, ROOM, "value"))
+  // A hidden tab's recompute to Frequency changes nothing.
+  expect(
+    Effect.runSync(physics.retarget(targets, { width: 0, height: 0 }, "freq"))
+  ).toBe(false)
+  const body = physics.bodies.get(codeOf(1))!
+  for (let step = 0; step < 120; step++)
+    Effect.runSync(physics.step(ROOM, { hovered: body.code, held: undefined }))
+  expect(body.shownR).toBeCloseTo(42.4, 1)
+})
 
 // Under reduced motion.
 describe("the settled layout", () => {

@@ -316,9 +316,9 @@ describe("the nodes", () => {
   })
 
   test("the smallest bubble grows to the Size metric's three lines when the metric changes", async () => {
-    // At Value's floor, about 41.6 px across its radius.
+    // At Value's floor, about 42.4 px across its radius.
     const value = placeOf(link("DDDD")).width / 2
-    expect(value).toBeCloseTo(41.6, 0)
+    expect(value).toBeCloseTo(42.4, 0)
     // Frequency's figures, such as 999.99 K trades, are wider than rupiah's.
     const freq = { view: { ...DEFAULT_VIEW, size: "freq" } } as const
     await draw(MARKET, freq)
@@ -569,7 +569,7 @@ describe("the active bubble", () => {
       ).mockImplementation(function (this: HTMLElement) {
         return this === tip() ? tipBox() : new DOMRect()
       })
-      // A bubble at the floor, Value's three-line 41.6 px on a map of five
+      // A bubble at the floor, Value's three-line 42.4 px on a map of five
       // codes, hovered to 1.7 times that.
       const market = [...MARKET, figuresOf("EEEE", 0.1)]
       await draw(market)
@@ -578,7 +578,7 @@ describe("the active bubble", () => {
       await point("pointermove", on, { buttons: 0 })
       await frames(60)
       const r = rings[0]!.r
-      expect(r).toBeCloseTo(1.7 * 41.6, 0)
+      expect(r).toBeCloseTo(1.7 * 42.4, 0)
       const cutOff: Array<string> = []
       const covered: Array<string> = []
       for (let x = r; x <= width - r; x += 10)

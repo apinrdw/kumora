@@ -849,10 +849,10 @@ describe("radii and labels", () => {
         )
         expect(area / (1600 * 900)).toBeCloseTo(0.34)
         expect(radiusOf(scale, 400)).toBeCloseTo(2 * radiusOf(scale, 100))
-        // At Value's 41.6 px three-line floor the hundred would floor and
+        // At Value's 42.4 px three-line floor the hundred would floor and
         // take more than half the fill, so the floor drops to where they
         // don't, but not past the widest code's 23.2 px.
-        expect(scale.minRadius).toBeLessThan(41.6)
+        expect(scale.minRadius).toBeLessThan(42.4)
         expect(scale.minRadius).toBeGreaterThan(23.2)
         expect(
           (yield* bubbleScale(
@@ -1016,17 +1016,17 @@ describe("radii and labels", () => {
   )
 
   // The widest four-capital code's width at a 1 px font in the map's 800
-  // Manrope: past MMMM's 3.44 and WOWS's 3.34, measured in Chromium.
+  // Manrope: past WOWS's 3.34 and WMUU's 3.31, measured in Chromium.
   const WIDEST_CODE = 3.5
 
   // The widest labels each Size metric writes, at a 1 px font in the map's
-  // Manrope, measured in Chromium: the widest four-capital code, a metric of
-  // "▲ 99.99%" (a hair past "+100.00%" at 4.85), and "Rp999.99 M",
-  // "100.00 M lots" and "999.99 K trades".
+  // Manrope, measured in Chromium with a 0, Manrope's widest digit, in every
+  // digit's place: the widest four-capital code, a metric of "▲ 00.00%" and
+  // "Rp000.00 M", "000.00 M lots" and "000.00 K trades".
   const WORST: Record<SizeMetric, Readonly<Record<LabelLine, number>>> = {
-    value: { code: WIDEST_CODE, metric: 4.86, figure: 5.67 },
-    volume: { code: WIDEST_CODE, metric: 4.86, figure: 6.35 },
-    freq: { code: WIDEST_CODE, metric: 4.86, figure: 7.53 },
+    value: { code: WIDEST_CODE, metric: 5.03, figure: 5.8 },
+    volume: { code: WIDEST_CODE, metric: 5.03, figure: 6.57 },
+    freq: { code: WIDEST_CODE, metric: 5.03, figure: 7.64 },
   }
   const THREE_LINES = ["code", "metric", "figure"]
   // A Top 100 as the market trades it: each code's size its rank's share of
@@ -1065,7 +1065,7 @@ describe("radii and labels", () => {
             ({ minRadius }) => minRadius
           )
         // About 42 px for Value, as the spec's estimate put it.
-        expect(yield* floor("value")).toBeCloseTo(41.6, 1)
+        expect(yield* floor("value")).toBeCloseTo(42.4, 1)
         expect(yield* floor("volume")).toBeGreaterThan(yield* floor("value"))
         expect(yield* floor("freq")).toBeGreaterThan(yield* floor("value"))
       })
@@ -1085,7 +1085,7 @@ describe("radii and labels", () => {
               (0.34 * width * height)
           ).toBeLessThanOrEqual(0.5)
           // Short of the three lines, but past the widest code.
-          expect(scale.minRadius).toBeLessThan(41.6)
+          expect(scale.minRadius).toBeLessThan(42.4)
           expect(
             (yield* written(scale.minRadius, false, WORST[metric])).lines[0]
           ).toBe("code")
