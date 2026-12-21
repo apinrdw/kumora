@@ -868,10 +868,6 @@ export const bubbleTone = (bubble: BubbleFigures, view: BubbleView) =>
 // Share of the canvas the bubbles' area fills.
 const FILL = 0.34
 
-// The smallest radius a bubble is drawn at, up to 300 shown: room for its
-// code at 11 px, read across a 5120 px screen.
-const MIN_RADIUS = 18
-
 // The largest radius a bubble is drawn at, as a share of the canvas's mean
 // side √(width·height): about INET's on a phone's Top 100 map, so one or two
 // codes far larger than the rest don't take the map from the others.
@@ -903,9 +899,9 @@ export const bubbleRadius = (
 
 // The radius scale: a bubble's radius is k·√size, so the bubbles of `sizes`
 // fill FILL of a `width` × `height` canvas (px), but no smaller than the
-// floor, which is smaller when more than 300 are shown. The floored bubbles'
-// area comes out of the larger ones', so the larger shrink to make room for
-// the small ones' codes. No bubble is larger than the cap, never under
+// floor, CODE_RADIUS, or 4 px when more than 300 are shown. The floored
+// bubbles' area comes out of the larger ones', so the larger shrink to make
+// room for the small ones' codes. No bubble is larger than the cap, never under
 // MIN_CAP but at most half the height: the largest tenth may be clipped to it, and when more would reach
 // it, every bubble shrinks until only they do. A canvas with no room, as a
 // hidden tab's, scales every bubble to nothing.
@@ -915,7 +911,7 @@ export const bubbleScale = (
   height: number
 ) =>
   Effect.sync((): BubbleScale => {
-    const minRadius = sizes.length > 300 ? 4 : MIN_RADIUS
+    const minRadius = sizes.length > 300 ? 4 : CODE_RADIUS
     const maxRadius = Math.max(
       minRadius,
       Math.min(
@@ -989,6 +985,19 @@ const FIT_SLACK = 1e-9
 // A line's font size against the code's, and its height against its font.
 const LINE_SHARES = { code: 1, metric: 0.58, figure: 0.5 } as const
 const LINE_HEIGHT = 1.1
+
+// The widest four-capital code's width at a 1 px font in the map's 800
+// Manrope (MMMM 3.44, WOWS 3.34, BBCA 2.69, measured in Chromium), fixed
+// rather than measured while the page runs.
+const WIDEST_CODE = 3.5
+// The smallest radius a bubble is drawn at, up to 300 shown: where that code
+// fits alone at TEXT_FLOOR, its width across WIDTH_SHARE of the circle's at
+// the edge of its line box, about 23.2 px. Under it, as at the 18 px of
+// old, a wide code writes nothing.
+const CODE_RADIUS = Math.hypot(
+  (WIDEST_CODE * TEXT_FLOOR) / (2 * WIDTH_SHARE),
+  (TEXT_FLOOR * LINE_HEIGHT) / 2
+)
 // A logo's side, as a share of its bubble's radius up to a cap, and the gap
 // below it, as a share of its side.
 const LOGO_SHARE = 0.55

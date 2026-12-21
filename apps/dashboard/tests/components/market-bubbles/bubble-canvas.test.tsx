@@ -556,7 +556,7 @@ describe("the active bubble", () => {
       ).mockImplementation(function (this: HTMLElement) {
         return this === tip() ? tipBox() : new DOMRect()
       })
-      // A bubble at the least a hover grows one to, 34 px.
+      // A bubble at the floor, about 23.2 px, hovered to 1.7 times that.
       const market = [...MARKET, figuresOf("EEEE", 0.1)]
       await draw(market)
       await settle(market)
@@ -564,7 +564,7 @@ describe("the active bubble", () => {
       await point("pointermove", on, { buttons: 0 })
       await frames(60)
       const r = rings[0]!.r
-      expect(r).toBeCloseTo(34, 0)
+      expect(r).toBeCloseTo(1.7 * 23.2, 0)
       const cutOff: Array<string> = []
       const covered: Array<string> = []
       for (let x = r; x <= width - r; x += 10)

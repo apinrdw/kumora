@@ -838,12 +838,13 @@ describe("radii and labels", () => {
     () =>
       Effect.gen(function* () {
         const sizes = [400, ...Array.from({ length: 100 }, () => 100)]
-        const scale = yield* bubbleScale(sizes, 1000, 500)
+        // A desktop's map, where none of them floors.
+        const scale = yield* bubbleScale(sizes, 1600, 900)
         const area = sizes.reduce(
           (total, size) => total + Math.PI * radiusOf(scale, size) ** 2,
           0
         )
-        expect(area / (1000 * 500)).toBeCloseTo(0.34)
+        expect(area / (1600 * 900)).toBeCloseTo(0.34)
         expect(radiusOf(scale, 400)).toBeCloseTo(2 * radiusOf(scale, 100))
         // The widest four-capital code, 3.5 em, fits alone at 11 px across
         // 0.86 of the circle's width at the edge of its 1.1 line box.
