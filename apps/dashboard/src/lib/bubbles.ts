@@ -17,7 +17,7 @@ import {
   type StockCode,
   type ViewerDown,
 } from "@workspace/relay"
-import { DateTime, Effect } from "effect"
+import { DateTime, Effect, Record as Records } from "effect"
 
 export const BUBBLE_WINDOWS = [
   "30s",
@@ -904,18 +904,22 @@ export const bubbleRadius = (
 // unless the bubbles floored there would take more than half of that fill.
 // Then it is the largest at which they take at most half, so the larger
 // bubbles keep room to differ in size, but never under CODE_RADIUS, so each
-// still writes its code. The floored bubbles' area comes out of the larger
-// ones', so the larger shrink to make room for the small ones' lines. No bubble is larger than the cap, never under
-// MIN_CAP but at most half the height: the largest tenth may be clipped to it, and when more would reach
-// it, every bubble shrinks until only they do. A canvas with no room, as a
-// hidden tab's, scales every bubble to nothing.
+// still writes its code: on a real Map pane, a phone's or a desktop's, a Top
+// 100 floors at CODE_RADIUS, and its floored bubbles then take more than
+// half, all of them the same size on a phone.
+// The floored bubbles' area comes out of the larger ones', so the larger
+// shrink to make room for the small ones' lines. No bubble is larger than the
+// cap, never under MIN_CAP but at most half the height: the largest tenth may
+// be clipped to it, and when more would reach it, every bubble shrinks until
+// only they do. A canvas with no room, as a hidden tab's, scales every bubble
+// to nothing.
 export const bubbleScale = (
   sizes: ReadonlyArray<number>,
   width: number,
   height: number,
   metric: SizeMetric
 ) =>
-  Effect.sync((): BubbleScale => {
+  Effect.gen(function* () {
     const total = sizes.reduce((held, size) => held + size, 0)
     const room = FILL * width * height
     const cap = Math.min(
@@ -940,23 +944,42 @@ export const bubbleScale = (
       return { k, minRadius, maxRadius }
     }
     if (sizes.length > 300) return scaleAt(4)
-    // The floored bubbles take at most half of `room`.
-    const fits = ({ k, minRadius }: BubbleScale) =>
-      sizes.filter((size) => k * Math.sqrt(size) < minRadius).length *
-        Math.PI *
-        minRadius ** 2 <=
-      room / 2
-    let high = scaleAt(THREE_LINE_RADIUS[metric])
-    if (fits(high)) return high
-    let low = scaleAt(CODE_RADIUS)
-    if (!fits(low)) return low
-    // A lower floor floors fewer bubbles, each smaller: halve between the two.
-    while (high.minRadius - low.minRadius > 0.01) {
-      const mid = scaleAt((low.minRadius + high.minRadius) / 2)
-      if (fits(mid)) low = mid
-      else high = mid
+    // Whether the bubbles floored at `minRadius` take at most half of `room`.
+    const fits = (minRadius: number) => {
+      const { k } = scaleAt(minRadius)
+      return (
+        sizes.filter((size) => k * Math.sqrt(size) < minRadius).length *
+          Math.PI *
+          minRadius ** 2 <=
+        room / 2
+      )
     }
-    return low
+    const threeLines = THREE_LINE_RADIUS[metric]
+    if (fits(threeLines)) return scaleAt(threeLines)
+    // The code radius holds, however much its floored bubbles take.
+    if (!fits(CODE_RADIUS)) return scaleAt(CODE_RADIUS)
+    // A lower floor floors fewer bubbles, each smaller.
+    return scaleAt(yield* edgeBetween(CODE_RADIUS, threeLines, fits, 0.01))
+  })
+
+// The edge between `holds` and not, to within `within`: halved from `from`,
+// where `holds` is true, towards `to`, where it is false. The last value
+// found on `from`'s side.
+const edgeBetween = (
+  from: number,
+  to: number,
+  holds: (at: number) => boolean,
+  within: number
+) =>
+  Effect.sync(() => {
+    let held = from
+    let failed = to
+    while (Math.abs(failed - held) > within) {
+      const mid = (held + failed) / 2
+      if (holds(mid)) held = mid
+      else failed = mid
+    }
+    return held
   })
 
 // The scale at which the bubbles above the floor at `k` fill what the
@@ -1009,8 +1032,10 @@ const LINE_SHARES = { code: 1, metric: 0.58, figure: 0.5 } as const
 const LINE_HEIGHT = 1.1
 
 // The widest four-capital code's width at a 1 px font in the map's 800
-// Manrope (MMMM 3.44, WOWS 3.34, BBCA 2.69, measured in Chromium), fixed
-// rather than measured while the page runs.
+// Manrope, measured in Chromium and fixed rather than measured while the page
+// runs: past the widest listed codes found, WOWS 3.34 and WMUU 3.31 (BBCA
+// 2.69). Wider runs of M and W, as MMMM 3.44 and WWWW 3.96, aren't listed
+// codes.
 const WIDEST_CODE = 3.5
 // The smallest radius a bubble is drawn at, up to 300 shown: where that code
 // fits alone at TEXT_FLOOR, its width across WIDTH_SHARE of the circle's at
@@ -1065,9 +1090,11 @@ const stack = (radius: number, rows: ReadonlyArray<LabelRow>, logo: number) => {
 
 // What a bubble of `radius` writes, given each line's width at a 1 px font
 // and whether its code has a logo. The code is a third of the radius up to
-// 30 px, shrunk to fit the bubble on its own; the metric and size figure keep their
-// shares of it; none is under the text floor. Lines are added in turn while
-// all fit; the logo only when all three fit with it.
+// 30 px, shrunk to fit the bubble on its own; the metric and size figure keep
+// their shares of it; none is under the text floor. Lines are added in turn
+// while all fit; the logo only when all three fit with it. Plain, not an
+// Effect: the painter lays out every bubble's lines each frame through
+// bubbleLabel, and threeLineRadius halves over it.
 const labelOf = (
   radius: number,
   widths: Readonly<Record<LabelLine, number>>,
@@ -1100,37 +1127,34 @@ export const bubbleLabel = (
 ) => Effect.sync(() => labelOf(radius, widths, hasLogo))
 
 // The widest labels each Size metric writes, at a 1 px font in the map's
-// Manrope (measured in Chromium), fixed rather than measured while the page
-// runs: the widest four-capital code, a metric of "▲ 99.99%" (4.86, past
-// "+100.00%" at 4.85: a change can't reach 100 % between auto-rejections),
-// and the figure "Rp999.99 M" (5.67, past B and T), "100.00 M lots" (6.35,
-// past "999.99 K lots" at 6.24: a busy code's day passes 100 M lots) or
-// "999.99 K trades" (7.53: no code's day reaches a million trades).
+// Manrope, fixed rather than measured while the page runs. Measured in
+// Chromium with a 0, Manrope's widest digit (0.64 em against 9's 0.62 at
+// 600), in every digit's place: the widest four-capital code, a metric of
+// "▲ 00.00%" (5.03, past "+100.00%" at 4.85: a change can't reach 100 %
+// between auto-rejections, nor a delta pass it), and the figure "Rp000.00 M"
+// (5.80, past B and T and "Rp999.90 M" at 5.69), "000.00 M lots" (6.57: a
+// busy code's day passes 100 M lots) or "000.00 K trades" (7.64: no code's
+// day reaches a million trades).
 const WORST_LABELS: Record<SizeMetric, Readonly<Record<LabelLine, number>>> = {
-  value: { code: WIDEST_CODE, metric: 4.86, figure: 5.67 },
-  volume: { code: WIDEST_CODE, metric: 4.86, figure: 6.35 },
-  freq: { code: WIDEST_CODE, metric: 4.86, figure: 7.53 },
+  value: { code: WIDEST_CODE, metric: 5.03, figure: 5.8 },
+  volume: { code: WIDEST_CODE, metric: 5.03, figure: 6.57 },
+  freq: { code: WIDEST_CODE, metric: 5.03, figure: 7.64 },
 }
 
 // The smallest radius at which a Size metric's worst-case labels write all
 // three lines, to a hundredth of a pixel above it: found by halving between
-// the code radius, where only the code fits, and the 60 px of MIN_CAP, where
-// all three do: 41.6 px for Value, 45.8 for Volume and 53.2 for Frequency.
-const threeLineRadius = (widths: Readonly<Record<LabelLine, number>>) => {
-  let low = CODE_RADIUS
-  let high = MIN_CAP
-  while (high - low > 0.005) {
-    const mid = (low + high) / 2
-    if (labelOf(mid, widths, false).lines.length === 3) high = mid
-    else low = mid
-  }
-  return high
-}
-export const THREE_LINE_RADIUS: Record<SizeMetric, number> = {
-  value: threeLineRadius(WORST_LABELS.value),
-  volume: threeLineRadius(WORST_LABELS.volume),
-  freq: threeLineRadius(WORST_LABELS.freq),
-}
+// the 60 px of MIN_CAP, where all three fit, and the code radius, where only
+// the code does: 42.4 px for Value, 47.2 for Volume and 54.0 for Frequency.
+const threeLineRadius = (widths: Readonly<Record<LabelLine, number>>) =>
+  edgeBetween(
+    MIN_CAP,
+    CODE_RADIUS,
+    (radius) => labelOf(radius, widths, false).lines.length === 3,
+    0.005
+  )
+export const THREE_LINE_RADIUS = Effect.runSync(
+  Effect.all(Records.map(WORST_LABELS, threeLineRadius))
+)
 
 const twoDigits = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,

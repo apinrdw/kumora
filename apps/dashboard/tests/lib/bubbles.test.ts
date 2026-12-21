@@ -934,9 +934,9 @@ describe("radii and labels", () => {
   it.effect("never caps below 60 px, room for a logo and all three lines", () =>
     Effect.gen(function* () {
       // A 2560 px desktop's map pane: a fifteenth of it is about 30 px.
-      const scale = yield* bubbleScale([400, 196, 50], 542, 369, "value")
+      const scale = yield* bubbleScale([400, 256, 50], 542, 369, "value")
       expect(radiusOf(scale, 400)).toBeCloseTo(60)
-      expect(radiusOf(scale, 400) / radiusOf(scale, 196)).toBeCloseTo(20 / 14)
+      expect(radiusOf(scale, 400) / radiusOf(scale, 256)).toBeCloseTo(20 / 16)
     })
   )
 
@@ -1034,8 +1034,10 @@ describe("radii and labels", () => {
   const TOP_100 = Array.from({ length: 100 }, (_, i) => 10_000 / (1 + i))
   // A desktop's map with room for that Top 100's three lines: a 5120 px
   // screen's map pane, widened.
-  const DESKTOP = [2880, 1440] as const
-  const PHONE = [963, 1690] as const
+  const DESKTOP = [3200, 1600] as const
+  // A phone's screen in device pixels: more room than a real Map pane, which
+  // sizing measures in CSS pixels, but too little for a Top 100's three lines.
+  const CROWDED = [963, 1690] as const
 
   it.effect(
     "writes all three lines of the worst-case labels in a desktop's smallest bubble",
@@ -1072,10 +1074,10 @@ describe("radii and labels", () => {
   )
 
   it.effect(
-    "lowers a phone's floor until its floored bubbles take at most half the fill",
+    "lowers a crowded canvas's floor until its floored bubbles take at most half the fill",
     () =>
       Effect.gen(function* () {
-        const [width, height] = PHONE
+        const [width, height] = CROWDED
         for (const metric of SIZE_METRICS) {
           const scale = yield* bubbleScale(TOP_100, width, height, metric)
           const radii = TOP_100.map((size) => radiusOf(scale, size))
@@ -1098,16 +1100,41 @@ describe("radii and labels", () => {
   )
 
   it.effect(
+    "holds a real Map pane's Top 100 at the code radius, past half the fill",
+    () =>
+      Effect.gen(function* () {
+        // A 2560 × 1440 desktop's Map pane and a phone's, in CSS pixels.
+        for (const [width, height] of [
+          [430, 990],
+          [340, 545],
+        ] as const) {
+          const scale = yield* bubbleScale(TOP_100, width, height, "value")
+          // The widest four-capital code's radius: about 23.2 px.
+          expect(scale.minRadius).toBeCloseTo(23.19, 2)
+          const radii = TOP_100.map((size) => radiusOf(scale, size))
+          expect(Math.min(...radii)).toBe(scale.minRadius)
+          // The owner's call: the code radius holds even when its floored
+          // bubbles then take more than half the fill.
+          const floored = radii.filter((radius) => radius === scale.minRadius)
+          expect(
+            (floored.length * Math.PI * scale.minRadius ** 2) /
+              (0.34 * width * height)
+          ).toBeGreaterThan(0.5)
+        }
+      })
+  )
+
+  it.effect(
     "never lowers the floor past where the widest four-capital code fits",
     () =>
       Effect.gen(function* () {
         const widest = { ...WIDTHS, code: WIDEST_CODE }
         // The floor of old, 18 px, wrote nothing for it.
         expect((yield* written(18, false, widest)).lines).toEqual([])
-        // 300 codes on a phone's map: no floor leaves half its fill.
+        // 300 codes on a crowded canvas: no floor leaves half its fill.
         const sizes = Array.from({ length: 300 }, (_, i) => 1 + i)
         for (const metric of SIZE_METRICS) {
-          const { minRadius } = yield* bubbleScale(sizes, ...PHONE, metric)
+          const { minRadius } = yield* bubbleScale(sizes, ...CROWDED, metric)
           expect(yield* written(minRadius, false, widest)).toMatchObject({
             lines: ["code"],
             sizes: [11],
@@ -1127,7 +1154,9 @@ describe("radii and labels", () => {
         expect((yield* bubbleScale(sizes, ...DESKTOP, metric)).minRadius).toBe(
           4
         )
-        expect((yield* bubbleScale(sizes, ...PHONE, metric)).minRadius).toBe(4)
+        expect((yield* bubbleScale(sizes, ...CROWDED, metric)).minRadius).toBe(
+          4
+        )
       }
     })
   )

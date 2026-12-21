@@ -475,8 +475,8 @@ export const makeBubblePhysics = Effect.sync(() => {
     room: Room,
     metric: SizeMetric
   ) {
-    hoverFloor = THREE_LINE_RADIUS[metric]
     if (!(yield* hasRoom(room))) return false
+    hoverFloor = THREE_LINE_RADIUS[metric]
     const { width, height } = room
     const scale = yield* bubbleScale(
       targets.map(({ figures }) => figures.size),
