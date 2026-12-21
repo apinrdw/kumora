@@ -1,0 +1,41 @@
+# Draft disclosure-category rules: first match wins, over the Indonesian title
+# lowercased, with correction/publish markers stripped.
+import re, json, sys, collections
+RULES = [
+ ("register-report", [r"laporan bulanan registrasi pemegang efek"]),
+ ("ownership-change", [r"perubahan kepemilikan saham", r"^laporan kepemilikan saham", r"laporan kepemilikan .*saham", r"keterbukaan informasi pemegang saham tertentu"]),
+ ("shareholder-structure", [r"pemegang saham di atas 1", r"kepemilikan saham terkonsentrasi", r"pemegang saham di atas 5", r"struktur pemegang saham", r"konfirmasi emiten grup", r"pengendali", r"free float"]),
+ ("notice-proof", [r"bukti iklan", r"bukti pengumuman", r"iklan "]),
+ ("financial-statement", [r"laporan keuangan"]),
+ ("annual-report", [r"laporan tahunan", r"keberlanjutan", r"\besg\b"]),
+ ("shareholder-meeting", [r"\brups\b", r"rapat umum", r"\brupo\b", r"rapat umum pemegang obligasi", r"\brups[a-z]*\b"]),
+ ("public-expose", [r"public expose", r"paparan publik"]),
+ ("structured-warrant", [r"structured warrant", r"waran terstruktur"]),
+ ("fund-report", [r"nilai aktiva bersih", r"unit penyertaan", r"\betf\b", r"liquidity provider", r"reksa dana", r"\bdire\b", r"\bdinfra\b", r"\beba\b"]),
+ ("bond-sukuk", [r"obligasi", r"sukuk", r"kupon", r"pemeringkatan", r"ijarah", r"surat berharga negara", r"pelunasan", r"\bmtn\b", r"bagi hasil", r"jatuh tempo"]),
+ ("corporate-action", [r"dividen", r"hmetd", r"penambahan modal", r"buy ?back", r"pembelian kembali", r"pemecahan", r"stock split", r"penggabungan nilai", r"reverse", r"\bwaran\b", r"right issue", r"saham bonus", r"esop", r"msop", r"konversi", r"pengalihan kembali saham"]),
+ ("offering-and-listing", [r"penawaran umum", r"prospektus", r"penggunaan dana", r"pencatatan saham", r"pencatatan efek", r"pencatatan perdana", r"pencatatan tambahan", r"\bipo\b"]),
+ ("exchange-notice", [r"evaluasi indeks", r"konstituen indeks", r"pindah papan", r"klasifikasi industri", r"pra-pembukaan", r"dematerialisasi", r"efek beredar", r"pengumuman bursa", r"pemantauan khusus", r"suspensi", r"penghentian sementara", r"delisting", r"penghapusan pencatatan", r"unusual market activity", r"\buma\b", r"saham hilang", r"pencabutan", r"papan pemantauan", r"notasi khusus", r"sanksi", r"peringatan"]),
+ ("exchange-inquiry", [r"penjelasan atas", r"permintaan penjelasan", r"pemberitaan media", r"volatilitas"]),
+ ("management-change", [r"biro administrasi efek", r"penggantian akuntan", r"kemampuan dan kepatutan", r"remunerasi", r"pengurus", r"direksi", r"komisaris", r"corporate secretary", r"sekretaris perusahaan", r"komite", r"internal audit", r"audit internal", r"akuntan publik", r"pengunduran diri", r"penunjukan", r"pengangkatan"]),
+ ("material-transaction", [r"pembelian atau penjualan", r"restrukturisasi", r"pendirian", r"entitas anak", r"anak usaha", r"segmen usaha", r"penawaran tender", r"kewajiban keuangan", r"gadai", r"jual beli saham", r"patungan", r"call option", r"modal ditempatkan", r"produk baru", r"consent solicitation", r"transaksi", r"fakta material", r"informasi material", r"kontrak", r"akuisisi", r"divestasi", r"penggabungan usaha", r"merger", r"pinjaman", r"jaminan", r"perjanjian", r"anak perusahaan", r"perusahaan anak", r"investasi", r"kegiatan usaha", r"pailit", r"pkpu", r"perkara", r"gugatan"]),
+ ("periodic-report", [r"valuta asing", r"valas", r"realisasi bulanan", r"operational update", r"laporan bulanan", r"laporan triwulan", r"laporan semester", r"aktivitas eksplorasi", r"laporan produksi"]),
+ ("company-info-and-press", [r"perubahan nama", r"press rel", r"news release", r"pemaparan kinerja", r"earnings call", r"slide presentasi", r"materi pada acara", r"informasi perusahaan", r"informasi kepada pemegang saham", r"duka cita", r"csr", r"beneficial owner", r"alamat", r"nama perusahaan", r"anggaran dasar", r"logo", r"siaran pers", r"keterbukaan informasi"]),
+]
+STRIP = re.compile(r"\((koreksi|publish|revisi|ralat)\)|\b(koreksi|ralat|revisi) ?(atas|:)?", re.I)
+COMPILED = [(c, [re.compile(p) for p in ps]) for c, ps in RULES]
+def categorize(title):
+    t = " ".join(STRIP.sub(" ", title or "").lower().split())
+    for c, ps in COMPILED:
+        if any(p.search(t) for p in ps): return c
+    return "uncategorized"
+if __name__ == "__main__":
+    rows = json.load(open(sys.argv[1]))
+    tot = sum(r["n"] for r in rows); by = collections.Counter(); tails = collections.Counter()
+    for r in rows:
+        c = categorize(r["title"]); by[c] += r["n"]
+        if c == "uncategorized": tails[r["title"]] += r["n"]
+    for c, n in by.most_common(): print(f"{c:24} {n:7} {100*n/tot:5.1f}%")
+    print("total", tot)
+    if len(sys.argv) > 2:
+        for t, n in tails.most_common(int(sys.argv[2])): print(n, t[:120])

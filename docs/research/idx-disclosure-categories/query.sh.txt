@@ -1,0 +1,15 @@
+#!/bin/sh
+# Read-only query of Production's ArchiveDb, printing the results as JSON.
+# Needs `wrangler login` with D1 access. The id is
+# kumora-dashboard-ArchiveDb-production's (`wrangler d1 list`).
+#
+#   sh query.sh.txt "SELECT title, form_id, count(*) AS n FROM disclosure_version
+#     WHERE language='id' AND fields='read' GROUP BY title, form_id
+#     ORDER BY title, form_id LIMIT 6000 OFFSET 0" > titles_0.json
+#
+# Page with OFFSET 0, 6000, 12000 and join the pages into titles.json, then
+#   python3 -I rules.py.txt titles.json 40
+# prints each category's count and share, and the 40 largest Uncategorized titles.
+timeout 300 npx -y wrangler@4 d1 execute f16cfbb1-5a4d-4963-a6d2-9a1a12c17854 \
+  --remote --json --command "$1" 2>/dev/null |
+  python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)[0]['results']))"
