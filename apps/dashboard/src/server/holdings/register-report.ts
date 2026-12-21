@@ -26,8 +26,8 @@ export class RegisterReportUnreadable extends Schema.TaggedError<RegisterReportU
 const unreadable = (message: string) =>
   new RegisterReportUnreadable({ message, period: null })
 
-// The first period whose reports hold the table. FIELDS_FROM_DAY
-// (../disclosures/disclosure-day.ts) is its first day.
+// The first period whose reports hold the table (apinrdw/kumora#835). The
+// register-report parse run reads none published before its first day.
 export const FIRST_PERIOD = Month.make("2026-04")
 
 // The most rows a table has, and the longest name, route and percentage.

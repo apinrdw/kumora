@@ -229,12 +229,16 @@ const many = (count: number): ReadonlyArray<Published> =>
 
 describe("the backfill of versions stored without fields", () => {
   it.effect(
-    "fills versions from 1 April 2026 on from the stored versions, never from IDX",
+    "fills versions of every day back to the first from the stored versions, never from IDX",
     () =>
       Effect.gen(function* () {
         const { idx, run, reports, mains, version, forgetFields } =
           reportsWorld()
-        // 31 March and 1 April 2026, as days a run of 8 April lists.
+        // IDX's first disclosure day, as a run of 5 July 2023 lists it.
+        const first = { ...REPORT, stamp: "20230703090000", number: "F/1" }
+        publish(idx, first)
+        yield* run(new Date("2023-07-05T03:00:00Z"))
+        // 31 March and 1 April 2026, as days a run of 5 April lists.
         const march = { ...REPORT, stamp: "20260331235959", number: "M/1" }
         const april = { ...REPORT, stamp: "20260401000000", number: "A/1" }
         for (const published of [march, april]) publish(idx, published)
@@ -250,7 +254,7 @@ describe("the backfill of versions stored without fields", () => {
         idx.versions.id.splice(
           0,
           idx.versions.id.length,
-          ...[april, REPORT, CORRECTION].map((published) =>
+          ...[first, march, april, REPORT, CORRECTION].map((published) =>
             replyOf({ ...published, title: "Lain" }, "id")
           )
         )
@@ -261,6 +265,7 @@ describe("the backfill of versions stored without fields", () => {
         // IDX is down, so the run itself fails: the backfill doesn't ask it.
         assert.strictEqual(result._tag, "Failure")
         assert.deepStrictEqual(yield* reports("2026-01-01"), [
+          listed(march),
           listed(april),
           listed(REPORT),
           listed(CORRECTION),
@@ -270,7 +275,12 @@ describe("the backfill of versions stored without fields", () => {
           [pathOf("lbre.pdf")]: 1,
           [pathOf("lbre_lamp1.pdf")]: 0,
         })
-        assert.deepInclude(version(march), { title: null, fields: null })
+        for (const published of [first, march])
+          assert.deepInclude(version(published), {
+            title: TITLE,
+            form_id: "10000",
+            fields: "read",
+          })
       })
   )
 
