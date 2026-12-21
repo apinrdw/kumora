@@ -1,5 +1,6 @@
 // Market Ocean's market map, its smallest bubbles (spec apinrdw/kumora#1093):
-// no bubble is too small to write its stock code.
+// where the map has room, the smallest bubble writes its stock code, its
+// delta % and its value.
 import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
@@ -26,10 +27,12 @@ const WIDE_CODE = "MMMM"
 
 const paneOf = (page: Page) => page.getByRole("region", { name: "Market map" })
 
-// How many of the canvas's pixels inside the middle of `bubble` are the
-// label's near-white. Its disc is dark there, its tone only near the edge,
-// so these are its written lines.
-const writtenPixels = (page: Page, bubble: Locator) =>
+// The rows of text written in the middle of `bubble`, top to bottom: runs of
+// canvas pixel rows with a label's light pixel in them (each channel at
+// least 140, past the code's, the metric's and the figure's colours'
+// darkest), apart by at least one row with none. Its disc is dark there, its
+// tone only near the edge, so these are its written lines.
+const writtenRows = (page: Page, bubble: Locator) =>
   bubble.boundingBox().then((box) =>
     mapOf(page)
       .locator("canvas")
@@ -39,24 +42,35 @@ const writtenPixels = (page: Page, bubble: Locator) =>
             requestAnimationFrame(() => {
               const canvas = surface.getBoundingClientRect()
               const ratio = surface.width / canvas.width
-              const half = (width / 2) * 0.7 * ratio
-              const cx = (x + width / 2 - canvas.left) * ratio
-              const cy = (y + width / 2 - canvas.top) * ratio
+              const half = Math.round((width / 2) * 0.7 * ratio)
+              const cx = Math.round((x + width / 2 - canvas.left) * ratio)
+              const cy = Math.round((y + width / 2 - canvas.top) * ratio)
+              const side = 2 * half
               const { data } = surface
                 .getContext("2d")!
-                .getImageData(cx - half, cy - half, 2 * half, 2 * half)
-              let bright = 0
-              for (let at = 0; at < data.length; at += 4)
-                if (Math.min(data[at]!, data[at + 1]!, data[at + 2]!) >= 215)
-                  bright += 1
-              resolve(bright)
+                .getImageData(cx - half, cy - half, side, side)
+              let rows = 0
+              let inRow = false
+              for (let row = 0; row < side; row += 1) {
+                let lit = false
+                for (
+                  let at = row * side * 4;
+                  at < (row + 1) * side * 4;
+                  at += 4
+                )
+                  if (Math.min(data[at]!, data[at + 1]!, data[at + 2]!) >= 140)
+                    lit = true
+                if (lit && !inRow) rows += 1
+                inRow = lit
+              }
+              resolve(rows)
             })
           ),
         box!
       )
   )
 
-test("the smallest bubble writes its stock code, on a desktop and on a phone", async ({
+test("the smallest bubble writes its code, its delta % and its value, on a desktop and on a phone", async ({
   page,
 }) => {
   for (const viewport of [
@@ -100,11 +114,11 @@ test("the smallest bubble writes its stock code, on a desktop and on a phone", a
     // Away from every bubble, so none is hovered.
     await page.mouse.move(0, 0)
 
-    // At the floor, about 23 px across its radius: where its code fits at
-    // 11 px.
+    // At the floor, about 42 px across its radius: where the widest code,
+    // delta % and value all fit, with room to spare on a map of two codes.
     const { width } = (await small.boundingBox())!
-    expect(width).toBeGreaterThanOrEqual(45)
-    expect(width).toBeLessThanOrEqual(48)
-    await expect.poll(() => writtenPixels(page, small)).toBeGreaterThan(20)
+    expect(width).toBeGreaterThanOrEqual(81)
+    expect(width).toBeLessThanOrEqual(85)
+    await expect.poll(() => writtenRows(page, small)).toBe(3)
   }
 })
