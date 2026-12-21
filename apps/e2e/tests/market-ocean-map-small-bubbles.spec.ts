@@ -1,6 +1,7 @@
 // Market Ocean's market map, its smallest bubbles (spec apinrdw/kumora#1093):
 // where the map has room, the smallest bubble writes its stock code, its
-// delta % and its value, and a tapped one writes all three where it has not.
+// Buy/Sell delta % and its value, and a tapped one writes all three where it
+// has not.
 import type { Locator, Page } from "@playwright/test"
 
 import { THREE_LINE_RADIUS } from "../../dashboard/src/lib/bubbles.ts"
@@ -91,7 +92,7 @@ const writtenRows = (page: Page, bubble: Locator, drawn?: number) =>
       )
   )
 
-test("the smallest bubble writes its code, its delta % and its value, on a desktop and on a phone", async ({
+test("the smallest bubble writes its code, its Buy/Sell delta % and its value, on a desktop and on a phone", async ({
   page,
 }) => {
   for (const viewport of [
@@ -136,8 +137,8 @@ test("the smallest bubble writes its code, its delta % and its value, on a deskt
     await page.mouse.move(0, 0)
 
     // At the floor, Value's three-line radius of about 42 px: where the
-    // widest code, delta % and value all fit, with room to spare on a map of
-    // two codes.
+    // widest code, Buy/Sell delta % and value all fit, with room to spare on a
+    // map of two codes.
     const { width } = (await small.boundingBox())!
     expect(Math.abs(width - 2 * THREE_LINE_RADIUS.value)).toBeLessThanOrEqual(2)
     await expect.poll(() => writtenRows(page, small)).toBe(3)
@@ -156,7 +157,7 @@ test.describe("on a phone", () => {
   // single buy writes the widest Buy/Sell delta %, +100.00%.
   const TAPPED = "MMMN"
 
-  test("where the room limit lowered the floor, a tapped small bubble writes its code, its delta % and its value", async ({
+  test("where the room limit lowered the floor, a tapped small bubble writes its code, its Buy/Sell delta % and its value", async ({
     page,
   }) => {
     const large = freshCode("BX")
