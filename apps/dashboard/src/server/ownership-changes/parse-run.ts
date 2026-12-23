@@ -2,10 +2,10 @@
 // opens the run's record, a `plan:<month>` step a month, which list the
 // disclosure archive's ownership changes this parser version hasn't read,
 // newest first, one `read:<n>` step per ownership change, then `summary`.
-// Each is read from our PDF reader's text, its main file first and its other
-// files while none holds figures: by the forms' rules (forms.ts), or by
-// Workers AI when they can't, and the answer checked by the plain rules
-// (answer.ts). A file with no text, a scan, isn't read. Workers AI down,
+// Each is read from our PDF reader's text, its main file first: by the
+// forms' rules (forms.ts) over every file, then, when none of them gives
+// figures, by Workers AI over those the rules can't read, and the answer
+// checked by the plain rules (answer.ts). A file with no text, a scan, isn't read. Workers AI down,
 // slow or refusing leaves it for the next run, the run partial.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
@@ -34,8 +34,8 @@ import { FIRST_DISCLOSURE_DAY } from "../disclosures/disclosure-day.ts"
 import { publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
-import { answerOf, checked, hasFigures } from "./answer.ts"
-import { type AttachmentText, attachmentText } from "./attachment-text.ts"
+import { answerOf, checked, hasFigures, type Report } from "./answer.ts"
+import { attachmentText } from "./attachment-text.ts"
 import { formReports } from "./forms.ts"
 import {
   type OwnershipChangeFailure,
@@ -188,29 +188,87 @@ const noFigures = Effect.fnUntraced(function* (
       : "No figures found in its files"
 })
 
-// The reports of a file's `attachment` text: the forms' rules', or Workers
-// AI's when they can't read it, unless the day's spend has reached the cap.
-const reportsOf = Effect.fnUntraced(function* (
-  step: ReadStep,
-  path: string,
-  attachment: AttachmentText
-) {
-  const form = yield* formReports(attachment)
-  if (Option.isSome(form))
-    return { outcome: "read" as const, reports: form, costTicks: 0 }
-  if ((yield* spentTodayBesides(step)) >= DAILY_SPEND_CAP_TICKS)
-    return { outcome: "over-cap" as const, costTicks: 0 }
-  const answer = yield* (yield* WorkersAi).read(attachment.text)
-  yield* recordSpend(step, path, answer.costTicks)
-  return {
-    outcome: "read" as const,
-    reports: Option.map(yield* answerOf(answer.text), ({ reports }) => reports),
-    costTicks: answer.costTicks,
+// A stored file of a change.
+interface ChangeFile {
+  readonly path: string
+  readonly objectKey: string
+}
+
+// A file that gave figures: its path, its bytes and the reports read.
+interface FileRead {
+  readonly path: string
+  readonly bytes: Uint8Array<ArrayBuffer>
+  readonly reports: ReadonlyArray<Report>
+}
+
+// The forms' rules over each of `files` with text: the first that gives
+// figures; otherwise those the rules can't read, for Workers AI, the scans
+// by name, and why our reader can't read the others.
+const byRules = Effect.fnUntraced(function* (files: ReadonlyArray<ChangeFile>) {
+  const forAi: Array<ChangeFile> = []
+  const scans: Array<string> = []
+  const unreadable: Array<string> = []
+  for (const { path, objectKey } of files) {
+    const file = yield* textOf(objectKey)
+    if (file === null) continue
+    if ("unreadable" in file)
+      unreadable.push(
+        `${yield* fileName(path)} can't be read: ${file.unreadable}`
+      )
+    else if (file.text === undefined) scans.push(yield* fileName(path))
+    else {
+      const form = yield* formReports(file.text)
+      if (Option.isNone(form)) forAi.push({ path, objectKey })
+      else if (yield* hasFigures(form.value))
+        return {
+          read: {
+            path,
+            bytes: file.bytes,
+            reports: form.value,
+          } satisfies FileRead,
+        }
+    }
   }
+  return { read: undefined, forAi, scans, unreadable }
 })
 
-// Reads `change` and stores what it holds. Only Workers AI being
-// unavailable or a store that can't be reached fails it.
+// Workers AI over each of `files` in turn while the day's spend is under the
+// cap, each opened again, so one file's text is held at a time, as
+// attachment-text.ts bounds one: the first that gives figures, the cap, an
+// answer that isn't the schema's, or none.
+const byWorkersAi = Effect.fnUntraced(function* (
+  step: ReadStep,
+  files: ReadonlyArray<ChangeFile>
+) {
+  let costTicks = 0
+  for (const { path, objectKey } of files) {
+    const file = yield* textOf(objectKey)
+    if (file === null || "unreadable" in file || file.text === undefined)
+      continue
+    if ((yield* spentTodayBesides(step)) >= DAILY_SPEND_CAP_TICKS)
+      return { outcome: "over-cap" as const, costTicks }
+    const answer = yield* (yield* WorkersAi).read(file.text.text)
+    yield* recordSpend(step, path, answer.costTicks)
+    costTicks += answer.costTicks
+    const reports = yield* answerOf(answer.text)
+    if (Option.isNone(reports))
+      return { outcome: "not-schema" as const, path, costTicks }
+    if (yield* hasFigures(reports.value.reports))
+      return {
+        outcome: "read" as const,
+        read: { path, bytes: file.bytes, reports: reports.value.reports },
+        costTicks,
+      }
+  }
+  return { outcome: "none" as const, costTicks }
+})
+
+// Reads `change` and stores what it holds. The forms' rules try each of its
+// files first, the first with figures read; only when none has them does
+// Workers AI read those the rules can't. So an unbound or unavailable
+// Workers AI, or the cap, leaves a change waiting only when no file of it is
+// a form the rules read. Only Workers AI being unavailable or a store that
+// can't be reached fails it.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -218,15 +276,13 @@ const readChange = Effect.fnUntraced(function* (
   run: RunId,
   change: OwnershipChange
 ) {
+  const step = { run, disclosure: change.disclosure } satisfies ReadStep
   const now = DateTime.formatIso(yield* DateTime.now)
   const files = (yield* storedAttachmentsOf([change.disclosure])).slice(
     0,
     MAX_FILES_READ
   )
   let costTicks = 0
-  // Files with no text to read, by name, and why others can't be read.
-  const scans: Array<string> = []
-  const unreadable: Array<string> = []
   const failed = (message: string) =>
     storeFailed(change, message, costTicks, now).pipe(
       Effect.as({
@@ -239,42 +295,21 @@ const readChange = Effect.fnUntraced(function* (
         costTicks,
       } satisfies StepRead)
     )
-  for (const { path, objectKey } of files) {
-    const file = yield* textOf(objectKey)
-    if (file === null) continue
-    if ("unreadable" in file) {
-      unreadable.push(
-        `${yield* fileName(path)} can't be read: ${file.unreadable}`
-      )
-      continue
-    }
-    if (file.text === undefined) {
-      scans.push(yield* fileName(path))
-      continue
-    }
-    const read = yield* reportsOf(
-      { run, disclosure: change.disclosure },
-      path,
-      file.text
-    )
-    costTicks += read.costTicks
-    if (read.outcome === "over-cap")
-      return { outcome: "over-cap", costTicks } satisfies StepRead
-    if (Option.isNone(read.reports))
-      return yield* failed(
-        `Workers AI's answer for ${yield* fileName(path)} isn't the schema's`
-      )
-    if (!(yield* hasFigures(read.reports.value))) continue
+  const parsed = Effect.fnUntraced(function* ({
+    path,
+    bytes,
+    reports,
+  }: FileRead) {
     const published = yield* publishedAt(change.disclosure)
     if (Option.isNone(published))
       return yield* failed("The disclosure key has no publish time")
-    const rows = yield* checked(read.reports.value, change.day)
+    const rows = yield* checked(reports, change.day)
     yield* storeChange(
       {
         change,
         publishedAt: published.value,
         path,
-        sha256: yield* sha256Hex(file.bytes),
+        sha256: yield* sha256Hex(bytes),
         reports: rows,
         costTicks,
       },
@@ -285,8 +320,19 @@ const readChange = Effect.fnUntraced(function* (
       addsUp: rows.every(({ addsUp }) => addsUp),
       costTicks,
     } satisfies StepRead
-  }
-  return yield* failed(yield* noFigures(files.length, scans, unreadable))
+  })
+  const rules = yield* byRules(files)
+  if (rules.read !== undefined) return yield* parsed(rules.read)
+  const ai = yield* byWorkersAi(step, rules.forAi)
+  costTicks = ai.costTicks
+  if (ai.outcome === "read") return yield* parsed(ai.read)
+  if (ai.outcome === "over-cap")
+    return { outcome: "over-cap", costTicks } satisfies StepRead
+  return yield* failed(
+    ai.outcome === "not-schema"
+      ? `Workers AI's answer for ${yield* fileName(ai.path)} isn't the schema's`
+      : yield* noFigures(files.length, rules.scans, rules.unreadable)
+  )
 })
 
 const waitingRead = (
