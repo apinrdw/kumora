@@ -164,7 +164,7 @@ export const indexVersions = Effect.fnUntraced(function* (
 
 // A version the backfill fills: an Indonesian one stored without its fields,
 // of any day. The index disclosure_version_fields_pending has the same terms
-// (archive-migrations/0015_disclosure_fields_all_days.sql).
+// (archive-migrations/0023_disclosure_fields_all_days.sql).
 //
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
 // (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
