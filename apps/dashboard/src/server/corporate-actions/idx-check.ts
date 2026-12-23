@@ -16,8 +16,8 @@ import { HttpClient, type HttpClientResponse } from "effect/http"
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { readCapped } from "../archive/capped-body.ts"
 import { decodeRows } from "../d1.ts"
-import { dayCloseFigures, verdict, type Figures, type Terms } from "./parse.ts"
-import { CorporateActionKind } from "./store.ts"
+import { dayCloseFigures, verdict, type Figures } from "./parse.ts"
+import { CorporateActionKind, settle, type Terms } from "./store.ts"
 
 // Decision: the owner accepted IDX terms-of-use exposure for its crons
 // (apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)
@@ -181,11 +181,6 @@ const HeldRow = Schema.Struct({
   exercisePrice: Schema.NullOr(Schema.Number),
 })
 
-const APPLY = `UPDATE corporate_action
-SET status = 'applied', factor = ?, factor_basis = 'terms'
-WHERE code = ? AND kind = ? AND ex_date = ? AND status = 'held'
-  AND resolved_by IS NULL`
-
 // Every unresolved held action checked again, the closes the Day close store
 // lacks read from IDX's summary of the cum date (its close) and of the
 // ex-date (its previous close). IDX refusing ends the run; what it settled
@@ -212,7 +207,10 @@ export const checkHeldAgainstIdx = Effect.fn("checkHeldAgainstIdx")(
       const closes = Option.getOrUndefined(summary)?.get(code)
       return closes === undefined || pick(closes) <= 0 ? null : pick(closes)
     })
-    const settle = Effect.fnUntraced(function* (action: Terms, store: Figures) {
+    const checkOne = Effect.fnUntraced(function* (
+      action: Terms,
+      store: Figures
+    ) {
       const figures: Figures = {
         cumClose:
           store.cumClose ??
@@ -229,20 +227,16 @@ export const checkHeldAgainstIdx = Effect.fn("checkHeldAgainstIdx")(
             ({ previous }) => previous
           )),
       }
-      const outcome = yield* verdict(action, figures)
-      if (outcome.status !== "applied") return
-      yield* archive.batch([
-        {
-          sql: APPLY,
-          params: [outcome.factor, action.code, action.kind, action.exDate],
-        },
-      ])
+      // Decision: a corporate action's row has one write rule
+      // (apps/dashboard/docs/adr/0193-a-corporate-action-s-row-has-one-write-rule.md)
+      const statements = yield* settle(action, yield* verdict(action, figures))
+      if (statements.length > 0) yield* archive.batch(statements)
     })
     yield* Effect.forEach(
       held,
       (action, index) => {
         const store = fromStore[index]!
-        return store === "waiting" ? Effect.void : settle(action, store)
+        return store === "waiting" ? Effect.void : checkOne(action, store)
       },
       { discard: true }
     ).pipe(

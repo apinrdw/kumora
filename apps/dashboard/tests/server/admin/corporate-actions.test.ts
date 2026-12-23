@@ -14,6 +14,7 @@ import {
   dismissCorporateAction,
   restoreCorporateAction,
 } from "@/server/admin/corporate-actions"
+import { ArchiveDb } from "@/server/archive/archive-db"
 import type { Mail } from "@/server/auth/mailer"
 import { writeBuiltDay, type DayBuild } from "@/server/broker-totals/db"
 import { brokerInventory } from "@/server/broker-totals/inventory"
@@ -446,6 +447,49 @@ describe("the Corporate actions page", () => {
         assert.deepStrictEqual(
           page.actions.map(({ status }) => status),
           ["held", "held"]
+        )
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "refuses a factor computed from terms a reply replaced before it was written",
+    () => {
+      const { layer, mails, archive } = corporateActions([RMKE_SPLIT])
+      // Stockbit's correction to 1:4 is parsed between the admin's read of
+      // the action and the write of its factor.
+      const corrected = Layer.effect(
+        ArchiveDb,
+        Effect.gen(function* () {
+          const inner = yield* ArchiveDb
+          return ArchiveDb.of({
+            batch: (statements) => {
+              if (statements.some(({ sql }) => sql.startsWith("UPDATE")))
+                archive.database.exec(
+                  "UPDATE corporate_action SET new_shares = 4"
+                )
+              return inner.batch(statements)
+            },
+          })
+        })
+      ).pipe(Layer.provide(archive.layer))
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const refused = yield* Effect.flip(
+          applyTermsFactor(headers(cookie), SPLIT_KEY).pipe(
+            Effect.provide(corrected)
+          )
+        )
+        assert.strictEqual(refused._tag, "Conflict")
+        const page = yield* corporateActionsPage(headers(cookie))
+        assert.deepStrictEqual(
+          page.actions.map(({ newShares, status, factor, resolvedBy }) => ({
+            newShares,
+            status,
+            factor,
+            resolvedBy,
+          })),
+          [{ newShares: 4, status: "held", factor: null, resolvedBy: null }]
         )
       }).pipe(Effect.provide(layer))
     }

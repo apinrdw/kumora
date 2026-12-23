@@ -21,7 +21,7 @@ const ExDateCloses = Schema.Struct({
   previousClose: Schema.NullOr(Schema.Number),
   exSealed: Schema.Number,
 })
-export type ExDateCloses = typeof ExDateCloses.Type
+type ExDateCloses = typeof ExDateCloses.Type
 
 // Per action, its closes, in one statement a chunk.
 const CLOSES = `SELECT a.value->>0 AS code, a.value->>1 AS exDate,

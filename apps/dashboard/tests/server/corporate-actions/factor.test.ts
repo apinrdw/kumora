@@ -2,45 +2,47 @@
 // (spec apinrdw/kumora#1113, "Factor rules"), from worked examples of IDX's
 // own previous closes.
 import { assert, describe, it } from "@effect/vitest"
-import { Option } from "effect"
+import { Effect, Option } from "effect"
 
 import { closeFactor, termsFactor } from "@/server/corporate-actions/factor"
 
 // The parse seam (parse.test.ts) checks the factor from the terms for a
 // split, a reverse split and a rights issue in and out of the money.
 describe("the factor from Stockbit's terms", () => {
-  it("is none for a rights issue with no cum close", () => {
-    assert.deepStrictEqual(
-      termsFactor(
-        {
-          oldShares: 9,
-          newShares: 1,
-          exercisePrice: 100,
-        },
+  it.effect("is none for a rights issue with no cum close", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* termsFactor(
+          { oldShares: 9, newShares: 1, exercisePrice: 100 },
+          Option.none()
+        ),
         Option.none()
-      ),
-      Option.none()
-    )
-  })
+      )
+    })
+  )
 })
 
 describe("the close-derived factor", () => {
   // RMKE 1:5, ex 2026-07-17: IDX's previous close was 496 for 2,480.
-  it("is the previous close on the ex-date over the cum close", () => {
-    assert.deepStrictEqual(
-      closeFactor(Option.some(496), Option.some(2_480)),
-      Option.some(0.2)
-    )
-  })
+  it.effect("is the previous close on the ex-date over the cum close", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* closeFactor(Option.some(496), Option.some(2_480)),
+        Option.some(0.2)
+      )
+    })
+  )
 
-  it("is none without either close", () => {
-    assert.deepStrictEqual(
-      closeFactor(Option.none(), Option.some(2_480)),
-      Option.none()
-    )
-    assert.deepStrictEqual(
-      closeFactor(Option.some(496), Option.none()),
-      Option.none()
-    )
-  })
+  it.effect("is none without either close", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* closeFactor(Option.none(), Option.some(2_480)),
+        Option.none()
+      )
+      assert.deepStrictEqual(
+        yield* closeFactor(Option.some(496), Option.none()),
+        Option.none()
+      )
+    })
+  )
 })

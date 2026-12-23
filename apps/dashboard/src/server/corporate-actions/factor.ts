@@ -3,7 +3,7 @@
 // applies, and the close-derived one, the exchange's previous close on the
 // ex-date over the cum close, which an admin may apply to a held action
 // instead.
-import { Option } from "effect"
+import { Effect, Option } from "effect"
 
 // A corporate action's ratio, and a rights issue's exercise price: none for
 // a split or reverse split.
@@ -19,19 +19,23 @@ export interface FactorTerms {
 export const termsFactor = (
   { oldShares, newShares, exercisePrice }: FactorTerms,
   cumClose: Option.Option<number>
-): Option.Option<number> =>
-  exercisePrice === null
-    ? Option.some(oldShares / newShares)
-    : Option.map(cumClose, (cum) =>
-        exercisePrice >= cum
-          ? 1
-          : (cum * oldShares + exercisePrice * newShares) /
-            (oldShares + newShares) /
-            cum
-      )
+): Effect.Effect<Option.Option<number>> =>
+  Effect.sync(() =>
+    exercisePrice === null
+      ? Option.some(oldShares / newShares)
+      : Option.map(cumClose, (cum) =>
+          exercisePrice >= cum
+            ? 1
+            : (cum * oldShares + exercisePrice * newShares) /
+              (oldShares + newShares) /
+              cum
+        )
+  )
 
 export const closeFactor = (
   previousClose: Option.Option<number>,
   cumClose: Option.Option<number>
-): Option.Option<number> =>
-  Option.zipWith(previousClose, cumClose, (previous, cum) => previous / cum)
+): Effect.Effect<Option.Option<number>> =>
+  Effect.sync(() =>
+    Option.zipWith(previousClose, cumClose, (previous, cum) => previous / cum)
+  )
