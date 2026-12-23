@@ -11,17 +11,23 @@ import {
   encodeIngestUp,
 } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
-import { DateTime, Effect, Layer, Scope } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Layer, Scope } from "effect"
 import { TestClock } from "effect/testing"
 
 import { writeBuiltDay, type DayBuild } from "@/server/broker-totals/db"
 import { brokerInventory } from "@/server/broker-totals/inventory"
-import { parseKeptReplies } from "@/server/corporate-actions/parse"
+import { ArchiveDb } from "@/server/archive/archive-db"
+import {
+  parseKeptReplies,
+  parseReply,
+  type ReplyToParse,
+} from "@/server/corporate-actions/parse"
 import {
   makeTradingDay,
   type PeerState,
 } from "@/server/market-live/trading-day"
 
+import { everySplit } from "../../interleaved"
 import { memoryArchiveDb } from "../archive/memory-archive-db"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db"
 import { memoryDayCloseDb } from "../day-close/memory-day-close-db"
@@ -928,4 +934,97 @@ describe("a parsed corporate action in the Broker inventory read", () => {
       ])
     })
   )
+})
+
+// Two kept replies for Stockbit's split `one` of RMKE, the newer correcting
+// its ex-date from 21 to 22 December.
+const listing = (id: number, receivedAt: string, exDate: string) =>
+  ({
+    id,
+    type: "stocksplit",
+    receivedAt,
+    body: splitsBody([
+      splitRow({ id: "one", code: "RMKE", exDate, old: 1, new: 5 }),
+    ]),
+  }) satisfies ReplyToParse
+const OLDER = listing(1, "2026-12-23T01:40:00.000Z", "2026-12-21")
+const NEWER = listing(2, "2026-12-23T01:41:00.000Z", "2026-12-22")
+
+const stores = () => {
+  const archive = memoryArchiveDb()
+  const layer = Layer.merge(archive.layer, memoryDayCloseDb().layer)
+  const exDates = () =>
+    archive.database
+      .prepare(
+        "SELECT ex_date AS exDate, confirmed_id AS reply FROM corporate_action ORDER BY ex_date"
+      )
+      .all()
+  return { archive, layer, exDates }
+}
+
+describe("two replies for one Stockbit action, parsed at once", () => {
+  // The review's interleaving: the older reply's parse has read all it
+  // reads of the table, the newer reply's runs whole, then the older writes.
+  it.effect(
+    "an older reply whose write lands after a newer one moved the action leaves the one row the newer wrote",
+    () =>
+      Effect.gen(function* () {
+        const { archive, layer, exDates } = stores()
+        const reached = yield* Deferred.make<void>()
+        const resume = yield* Deferred.make<void>()
+        // Stops at the first batch that writes, until `resume`.
+        const paused = Layer.effect(
+          ArchiveDb,
+          Effect.gen(function* () {
+            const inner = yield* ArchiveDb
+            return ArchiveDb.of({
+              batch: (statements) =>
+                statements.some(({ sql }) => !sql.startsWith("SELECT"))
+                  ? Deferred.succeed(reached, undefined).pipe(
+                      Effect.andThen(Deferred.await(resume)),
+                      Effect.andThen(inner.batch(statements))
+                    )
+                  : inner.batch(statements),
+            })
+          })
+        ).pipe(Layer.provide(archive.layer))
+        const older = yield* Effect.forkChild(
+          parseReply(OLDER).pipe(Effect.provide(paused), Effect.provide(layer))
+        )
+        yield* Deferred.await(reached)
+        yield* parseReply(NEWER).pipe(Effect.provide(layer))
+        yield* Deferred.succeed(resume, undefined)
+        yield* Fiber.join(older)
+        assert.deepStrictEqual(exDates(), [{ exDate: "2026-12-22", reply: 2 }])
+      })
+  )
+
+  // Every point either parse can be suspended at, the other running whole
+  // meanwhile.
+  for (const [name, first, second] of [
+    ["the older", OLDER, NEWER],
+    ["the newer", NEWER, OLDER],
+  ] as const)
+    it.effect(
+      `wherever ${name} reply's parse is suspended while the other's runs, one row stands, at the newer reply's ex-date`,
+      () =>
+        Effect.gen(function* () {
+          const operations = yield* everySplit({
+            setup: Effect.sync(stores),
+            first: ({ layer }) => parseReply(first).pipe(Effect.provide(layer)),
+            second: ({ layer }) =>
+              parseReply(second).pipe(Effect.provide(layer)),
+            check: ({ exDates }, at) =>
+              Effect.sync(() =>
+                assert.deepStrictEqual(
+                  exDates(),
+                  [{ exDate: "2026-12-22", reply: 2 }],
+                  `split at ${at}`
+                )
+              ),
+            holdFirst: true,
+          })
+          assert.isAbove(operations, 0)
+        })
+    )
 })
