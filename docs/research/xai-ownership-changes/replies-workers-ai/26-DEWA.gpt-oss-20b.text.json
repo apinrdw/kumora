@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-20b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"CGS INTERNATIONAL SEKURITAS INDONESIA\",\n      \"stock_code\": \"DEWA - PT. DARMA HENWA Tbk\",\n      \"is_director_or_commissioner\": false,\n      \"shares_before\": 2249540595,\n      \"shares_after\": 1949540377,\n      \"voting_pct_before\": 5.53,\n      \"voting_pct_after\": 4.79,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": \"direct\",\n          \"shares\": 300000000,\n          \"price_rp\": 264,\n          \"date\": \"2026-03-16\",\n          \"purpose\": \"Repurchase Agreement REPO\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1353,
+  "output_tokens": 1109,
+  "neurons": 54.84539794921875,
+  "cost_in_usd_ticks": 6032994
+ },
+ "_seconds": 4.8
+}

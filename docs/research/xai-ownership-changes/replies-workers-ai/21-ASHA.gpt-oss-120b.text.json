@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-120b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"PT MESTIKA ARTA DIRGA\",\n      \"stock_code\": null,\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": null,\n          \"shares\": null,\n          \"price_rp\": null,\n          \"date\": \"2026-01-04\"\n       \n        ,          \"purpose\": null\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1216,
+  "output_tokens": 432,
+  "neurons": 68.14521789550781,
+  "cost_in_usd_ticks": 7495974
+ },
+ "_seconds": 3.2
+}

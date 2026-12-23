@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"Nanang Saputra\",\n      \"is_director_or_commissioner\": null,\n      \"shares_after\": 0,\n      \"shares_before\": 250000000,\n      \"stock_code\": \"PIPA\",\n      \"transactions\": [\n        {\n          \"date\": \"2025-10-06\",\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 26,\n          \"purpose\": \"Divestasi\",\n          \"shares\": 250000000\n        }\n      ],\n      \"voting_pct_after\": 0,\n      \"voting_pct_before\": 7.3\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1030,
+  "output_tokens": 154,
+  "neurons": 37.181819915771484,
+  "cost_in_usd_ticks": 4090000
+ },
+ "_seconds": 39.4
+}

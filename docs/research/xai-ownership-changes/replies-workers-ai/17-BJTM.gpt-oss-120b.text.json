@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-120b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"R ARIEF WICAKSONO\",\n      \"stock_code\": null,\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 1397100,\n      \"shares_after\": 1858600,\n      \"voting_pct_before\": 0.0093,\n      \"voting_pct_after\": 0.0123,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"shares\": 4615,\n          \"price_rp\": 540,\n          \"date\": \"2025-12-16\",\n          \"purpose\": \"Investasi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1384,
+  "output_tokens": 845,
+  "neurons": 101.64973449707031,
+  "cost_in_usd_ticks": 11181471
+ },
+ "_seconds": 10.1
+}

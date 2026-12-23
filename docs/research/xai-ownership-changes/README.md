@@ -128,10 +128,48 @@ Settled on 2026-12-23, and written into ADR 0196:
 - **Filings that don't add up** keep their rows, marked as not adding up, rather than failing the disclosure.
 - **Other attachments are read** when the main file holds no figures.
 
+## Workers AI instead of xAI
+
+Run the same day, after the owner learned xAI's API is paid from credits, not from the SuperGrok plan ([cfprobe.py.txt](cfprobe.py.txt), [replies-workers-ai/](replies-workers-ai/)). Workers AI runs on Kumora's own Cloudflare account. It bills in neurons, $0.011 per 1,000, with 10,000 free a day. Its text models take text only, so these runs got our PDF reader's text. The prompt gained one sentence, "Answer every date as YYYY-MM-DD.", because these models ignored the schema's date hint.
+
+Measured, 32 filings:
+
+| Model                      | Correct | Errors | Rules flagged | Wrong, unflagged | $ per filing | Median s |
+| -------------------------- | ------: | -----: | ------------: | ---------------: | -----------: | -------: |
+| `@cf/openai/gpt-oss-120b`  |   29/32 |      0 |             4 |                2 |       0.0012 |      7.1 |
+| `deepseek-v4.1-flash-1214` |   27/32 |      2 |             2 |                2 |       0.0050 |     28.9 |
+| `mistral-small-3.1-24b`    |   25/32 |      6 |             3 |                1 |       0.0008 |      3.8 |
+| `gpt-oss-20b`              |   24/32 |      0 |             3 |                8 |       0.0006 |      4.1 |
+| `llama-4-scout-17b-16e`    |   23/32 |      2 |             2 |                6 |       0.0005 |     41.2 |
+
+- **`gpt-oss-120b` is the best of them.** It used ~107 neurons a filing on average and 412 at most, so the free allowance covers ~90 filings a day.
+- **Its three misses:**
+  - MCAS's price Rp3.602 read as 3.602;
+  - ASRI's repo marked a buy;
+  - CYBR's purchase marked a sale, which the rules flag.
+- **Ruled out:**
+  - `qwen3.8-27b`, `gemma-4-26b` and `glm-4.7-flash` timed out or took 40–150 seconds in the first, cut-short run.
+  - Gemma and GLM also wrote dates as they appear in the filing.
+- **Scans can't be read on Workers AI.**
+  - `toMarkdown` gives only a scanned PDF's metadata.
+  - `llama-4-scout`'s image input read HMSP's page only in part, as broken JSON.
+  - A scan's text can also sit in fax-compressed (CCITT) layers that a Worker can't decode.
+
+### The owner's decision, replacing the one above
+
+**Read the two machine-made forms by plain rules, and only other layouts with `@cf/openai/gpt-oss-120b`.**
+
+- **The forms:** AKSes, and IDX's e-reporting form. Between them they are nearly every filing.
+- **Why rules:** a rule reader ([forms.py.txt](forms.py.txt)) drafted 30 of the 32 answers.
+- **What reaches the model:** our reader's text, never the PDF.
+- **Scans** are listed as failed.
+- **xAI is not used.**
+
 ## Files
 
 - [sample.csv](sample.csv): the 32 disclosures, every attachment, which is main.
 - [answers.json](answers.json): the hand-checked answers.
+- [replies-workers-ai/](replies-workers-ai/): the Workers AI replies, in the same shape. [cfprobe.py.txt](cfprobe.py.txt) ran them: `python3 -I cfprobe.py <files-dir> <out-dir> <model>...`, with wrangler's login.
 - [replies/](replies/): each reply, trimmed to its text, usage and time. `<id>.<model>.<mode>.json` is a main file; `<id>-2.grok-4.3.file.json` is a second attachment. They are kept for the parse run's fake xAI.
 - [probe.py.txt](probe.py.txt): `python3 -I probe.py <key-file> <files-dir> <out-dir> <model>...`. It reads `<id>-1.pdf` and `<id>-1.reader.txt` and skips replies already kept.
 - [extract-text.mts.txt](extract-text.mts.txt): `node extract-text.mts <repo-root> <pdf>...`, our PDF reader's text of each file.

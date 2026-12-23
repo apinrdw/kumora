@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-120b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"MAYBANK SEKURITAS INDONESIA\",\n      \"stock_code\": null,\n      \"is_director_or_commissioner\": false,\n      \"shares_before\": 893056400,\n      \"shares_after\": 1236044300,\n      \"voting_pct_before\": 4.54,\n      \"voting_pct_after\": 6.27,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"shares\": 342987900,\n          \"price_rp\": null,\n          \"date\": \"2025-12-09\",\n          \"purpose\": null\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1361,
+  "output_tokens": 920,
+  "neurons": 106.03154754638672,
+  "cost_in_usd_ticks": 11663470
+ },
+ "_seconds": 10.1
+}

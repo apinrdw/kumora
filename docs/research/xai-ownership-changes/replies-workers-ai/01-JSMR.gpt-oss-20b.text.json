@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-20b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Mohamad Agus Setiawan\",\n      \"stock_code\": \"JSMR\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 161300,\n      \"shares_after\": 260300,\n      \"voting_pct_before\": 0.00222,\n      \"voting_pct_after\": 0.003586,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 80000,\n          \"price_rp\": 4173.325,\n          \"date\": \"2023-10-31\",\n          \"purpose\": \"Investasi\"\n        },\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 10000,\n          \"price_rp\": 4190,\n          \"date\": \"2023-11-01\",\n          \"purpose\": \"Investasi\"\n        },\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 9000,\n          \"price_rp\": 4180,\n          \"date\": \"2023-11-02\",\n          \"purpose\": \"Investasi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1332,
+  "output_tokens": 1263,
+  "neurons": 58.663578033447266,
+  "cost_in_usd_ticks": 6452994
+ },
+ "_seconds": 6.8
+}

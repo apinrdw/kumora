@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"Widodo Suryadi\",\n      \"is_director_or_commissioner\": true,\n      \"shares_after\": 1000000,\n      \"shares_before\": 0,\n      \"stock_code\": \"BBKP\",\n      \"transactions\": [\n        {\n          \"date\": \"2026-06-30\",\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 50,\n          \"purpose\": \"Investasi\",\n          \"shares\": 1000000\n        }\n      ]\n       ,\n      \"voting_pct_after\": 0.000538,\n      \"voting_pct_before\": 0.000000\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1414,
+  "output_tokens": 162,
+  "neurons": 47.22545623779297,
+  "cost_in_usd_ticks": 5194800
+ },
+ "_seconds": 30.7
+}

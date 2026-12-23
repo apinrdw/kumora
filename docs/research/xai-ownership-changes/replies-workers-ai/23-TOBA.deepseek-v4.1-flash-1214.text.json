@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"DICKY YORDAN\",\n      \"stock_code\": \"TOBA\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 125651321,\n      \"shares_after\": 125801321,\n      \"voting_pct_before\": 1.521,\n      \"voting_pct_after\": 1.523,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 150000,\n          \"price_rp\": 615.00,\n          \"date\": \"2026-02-02\"\n       \n      ,\n          \"purpose\": \"Diversifikasi Portfolio Investasi Pribadi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1402,
+  "output_tokens": 4984,
+  "neurons": 576.8138427734375,
+  "cost_in_usd_ticks": 63449523
+ },
+ "_seconds": 40.6
+}

@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"PANTAI INDAH KAPUK DUA TBK\",\n      \"is_director_or_commissioner\": false,\n      \"shares_after\": 4872208968,\n      \"shares_before\": 2602050000,\n      \"stock_code\": \"PANI\",\n      \"transactions\": [\n        {\n          \"date\": \"2025-12-15\",\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 6450,\n          \"purpose\": \"Kepemilikan pada Perseroan\",\n          \"shares\": 20377200\n        },\n        {\n          \"date\": \"2025-12-16\",\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 6450,\n          \"purpose\": \"Kepemilikan pada Perseroan\",\n          \"shares\": 782614191\n        },\n        {\n          \"date\": \"2025-12-17\",\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 6450,\n          \"purpose\": \"Kepemilikan pada Perseroan\",\n          \"shares\": 225534214\n        },\n        {\n          \"date\": \"2025-12-18\",\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 6450,\n          \"purpose\": \"Kepemilikan pada Perseroan\",\n          \"shares\": 466439565\n        },\n        {\n          \"date\": \"2025-12-19\",\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 6450,\n          \"purpose\": \"Kepemilikan pada Perseroan\",\n          \"shares\": 775193798\n        }\n      ],\n      \"voting_pct_after\": 85.95,\n      \"voting_pct_before\": 45.90\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1755,
+  "output_tokens": 425,
+  "neurons": 75.91818237304688,
+  "cost_in_usd_ticks": 8351000
+ },
+ "_seconds": 63.4
+}

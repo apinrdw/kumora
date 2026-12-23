@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-20b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"VIKRAM SINHA\",\n      \"stock_code\": \"ISAT - INDOSAT Tbk\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 14256900,\n      \"shares_after\": 17913300,\n      \"voting_pct_before\": 0.0442,\n      \"voting_pct_after\": 0.0555,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 3656400,\n          \"price_rp\": 1365.00,\n          \"date\": \"2026-10-30\",\n          \"purpose\": \"Investasi Biasa\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1803,
+  "output_tokens": 820,
+  "neurons": 55.14540100097656,
+  "cost_in_usd_ticks": 6065994
+ },
+ "_seconds": 4.4
+}

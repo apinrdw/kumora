@@ -1,0 +1,20 @@
+{
+ "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \"reports\": [\n    {\n        \"holder\": \"PANTAI INDAH KAPUK DUA TBK\",\n        \"stock_code\": \"PANI\",\n        \"is_director_or_commissioner\": false,\n        \"shares_before\": 2602050000,\n        \"shares_after\": 4872208968,\n        \"voting_pct_before\": 45.9,\n        \"voting_pct_after\": 85.95,\n        \"transactions\": [\n            {\n                \"kind\": \"buy\",\n                \"ownership\": \"indirect\",\n                \"shares\": 20377200,\n                \"price_rp\": 6450,\n                \"date\": \"2025-12-15\"\n            \n            ,\n            \"purpose\": \"Peningkatan Kepemilikan pada Perseroan\"\n            },\n            {\n                \"kind\": \"buy\",\n                \"ownership\": \"indirect\",\n                \"shares\": 782614191,\n                \"price_rp\": 6450,\n                \"date\": \"2025-12-16\"\n            ,\n            \"purpose\": \"Peningkatan Kepemilikan pada Perseroan\"\n            },\n            {\n                \"kind\": \"buy\",\n                \"ownership\": \"indirect\",\n                \"shares\": 225534214,\n                \"price_rp\": 6450,\n                \"date\": \"2025-12-17\"\n            ,\n            \"purpose\": \"Peningkatan Kepemilikan pada Perseroan\"\n            },\n            {\n                \"kind\": \"buy\",\n                \"ownership\": \"indirect\",\n                \"shares\": 466439565,\n                \"price_rp\": 6450,\n                \"date\": \"2025-12-18\"\n            ,\n            \"purpose\": \"Peningkatan Kepemilikan pada Perseroan\"\n            },\n            {\n                \"kind\": \"buy\",\n                \"ownership\": \"indirect\",\n                \"shares\": 775193798,\n                \"price_rp\": 6450,\n                \"date\": \"2025-12-19\"\n            ,\n            \"purpose\": \"Peningkatan Kepemilikan pada Perseroan\"\n            }\n        ]\n    }\n]}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 2144,
+  "output_tokens": 553,
+  "neurons": 96.26200866699219,
+  "cost_in_usd_ticks": 10588821
+ },
+ "_seconds": 9.3
+}

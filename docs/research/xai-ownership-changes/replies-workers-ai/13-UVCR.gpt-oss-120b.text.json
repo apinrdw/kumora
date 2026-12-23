@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-120b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"TRIMEGAH SUMBER MAS\",\n      \"stock_code\": null,\n      \"is_director_or_commissioner\": false,\n      \"shares_before\": 862057467,\n      \"shares_after\": 824557467,\n      \"voting_pct_before\": 43.10,\n      \"voting_pct_after\": 41.22,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 37500000,\n          \"price_rp\": 113.00,\n          \"date\": \"2025-12-02\",\n          \"purpose\": \"Investasi dan Internal Perusahaan\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1391,
+  "output_tokens": 910,
+  "neurons": 106.30427551269531,
+  "cost_in_usd_ticks": 11693470
+ },
+ "_seconds": 24.5
+}

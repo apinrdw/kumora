@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Nanang Saputra\",\n      \"stock_code\": \"PIPA\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 250000000,\n      \"shares_after\": 0,\n      \"voting_pct_before\": 7.3,\n      \"voting_pct_after\": 0,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 250000000,\n          \"price_rp\": 26,\n          \"date\": \"2025-10-06\"\n        ,\n          \"purpose\": \"Divestasi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1123,
+  "output_tokens": 768,
+  "neurons": 114.40908813476562,
+  "cost_in_usd_ticks": 12585000
+ },
+ "_seconds": 7.7
+}

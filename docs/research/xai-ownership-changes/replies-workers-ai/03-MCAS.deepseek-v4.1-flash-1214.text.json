@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Suryandy Jahja\",\n      \"stock_code\": \"MCAS\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 10554000,\n      \"shares_after\": 10630000,\n      \"voting_pct_before\": 1.22,\n      \"voting_pct_after\": 1.22,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 76000,\n          \"price_rp\": 3602,\n          \"date\": \"2023-12-08\",\n          \"purpose\": \"Investasi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1239,
+  "output_tokens": 4946,
+  "neurons": 573.3545532226562,
+  "cost_in_usd_ticks": 63069001
+ },
+ "_seconds": 43.9
+}

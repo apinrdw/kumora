@@ -1,0 +1,57 @@
+"""Workers AI probe of ownership changes, our PDF reader's text in, JSON out.
+
+usage: python3 -I cfprobe.py <files-dir> <out-dir> <model>...
+Uses wrangler's OAuth token and the account in ../../cf-account. Replies are
+kept in the xAI probe's shape (output_text, usage.cost_in_usd_ticks), so
+score.py scores them; cost = neurons x $0.011 / 1000.
+"""
+import json, pathlib, sys, time, tomllib, urllib.request, urllib.error
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = pathlib.Path(__file__).parent
+exec(compile((HERE / "probe.py").read_text().split("def call(")[0].split("API = ")[0] + "\n", "x", "exec")) if False else None
+src = (HERE / "probe.py").read_text()
+ns = {}
+exec(src[src.index("NUM = "):src.index("def call(")], ns)
+SCHEMA, PROMPT = ns["SCHEMA"], ns["PROMPT"] + " Answer every date as YYYY-MM-DD."
+TOKEN = tomllib.load(open(pathlib.Path.home() / ".config/.wrangler/config/default.toml", "rb"))["oauth_token"]
+ACCOUNT = (HERE / "../../cf-account").read_text().strip()
+FILES, OUT, MODELS = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3:]
+OUT.mkdir(parents=True, exist_ok=True)
+
+
+def run(job):
+    txt_path, model = job
+    stem = txt_path.name[: -len("-1.reader.txt")]
+    out = OUT / f"{stem}.{model.split('/')[-1]}.text.json"
+    if out.exists():
+        return
+    body = {"messages": [{"role": "user", "content": PROMPT + "\n\n---\n" + txt_path.read_text()}],
+            "response_format": {"type": "json_schema", "json_schema": SCHEMA}, "max_tokens": 8192}
+    req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}/ai/run/{model}",
+                                 data=json.dumps(body).encode(), method="POST",
+                                 headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"})
+    t = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=300) as r:
+            d = json.load(r)["result"]
+        text = d["choices"][0]["message"]["content"]
+        if isinstance(text, (dict, list)):
+            text = json.dumps(text)
+        json.loads(text)
+        u = d.get("usage", {})
+        rec = {"model": model, "output": [{"content": [{"type": "output_text", "text": text}]}],
+               "usage": {"input_tokens": u.get("prompt_tokens"), "output_tokens": u.get("completion_tokens"),
+                         "neurons": u.get("neurons"), "cost_in_usd_ticks": round((u.get("neurons") or 0) * 0.011 / 1000 * 1e10)},
+               "_seconds": round(time.time() - t, 1)}
+    except urllib.error.HTTPError as e:
+        rec = {"error": e.code, "body": e.read().decode()[:1500]}
+    except Exception as e:  # noqa: BLE001
+        rec = {"error": repr(e)[:500]}
+    out.write_text(json.dumps(rec, indent=1))
+    print(stem, model, "error" if rec.get("error") else "ok", rec.get("_seconds"), flush=True)
+
+
+jobs = [(p, m) for p in sorted(FILES.glob("*-1.reader.txt")) for m in MODELS]
+with ThreadPoolExecutor(6) as pool:
+    list(pool.map(run, jobs))

@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"Yunita C. Haerani\",\n      \"is_director_or_commissioner\": null,\n      \"shares_after\": null,\n      \"shares_before\": null,\n      \"stock_code\": \"BTPS\",\n      \"transactions\": [],\n      \"voting_pct_after\": null,\n      \"voting_pct_before\": null\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1142,
+  "output_tokens": 92,
+  "neurons": 35.13999938964844,
+  "cost_in_usd_ticks": 3865400
+ },
+ "_seconds": 23.3
+}

@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-120b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Nanang Saputra\",\n      \"stock_code\": \"Multi Makmur Lemindo TBK\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 250000000,\n      \"shares_after\": 0,\n      \"voting_pct_before\": 7.3,\n      \"voting_pct_after\": 0,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 250000000,\n          \"price_rp\": 26,\n          \"date\": \"2025-10-06\",\n          \"purpose\": \"Divestasi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1132,
+  "output_tokens": 835,
+  "neurons": 92.94977569580078,
+  "cost_in_usd_ticks": 10224475
+ },
+ "_seconds": 5.3
+}

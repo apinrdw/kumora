@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-20b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\"reports\":[{\"holder\":\"PANTAI INDAH KAPUK DUA TBK\",\"stock_code\":\"PANI - PANTAI INDAH KAPUK DUA Tbk, PT\",\"is_director_or_commissioner\":false,\"shares_before\":2602050000,\"shares_after\":4872208968,\"voting_pct_before\":45.9,\"voting_pct_after\":85.95,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"indirect\",\"shares\":20377200,\"price_rp\":6450,\"date\":\"2025-12-15\",\"purpose\":\"Ownership Increase\"},{\"kind\":\"buy\",\"ownership\":\"indirect\",\"shares\":782614191,\"price_rp\":6450,\"date\":\"2025-12-16\",\"purpose\":\"Ownership Increase\"},{\"kind\":\"buy\",\"ownership\":\"indirect\",\"shares\":225534214,\"price_rp\":6450,\"date\":\"2025-12-17\",\"purpose\":\"Ownership Increase\"},{\"kind\":\"buy\",\"ownership\":\"indirect\",\"shares\":466439565,\"price_rp\":6450,\"date\":\"2025-12-18\",\"purpose\":\"Ownership Increase\"},{\"kind\":\"buy\",\"ownership\":\"indirect\",\"shares\":775193798,\"price_rp\":6450,\"date\":\"2025-12-19\",\"purpose\":\"Ownership Increase\"}]}] }"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1903,
+  "output_tokens": 690,
+  "neurons": 53.418128967285156,
+  "cost_in_usd_ticks": 5875994
+ },
+ "_seconds": 2.8
+}

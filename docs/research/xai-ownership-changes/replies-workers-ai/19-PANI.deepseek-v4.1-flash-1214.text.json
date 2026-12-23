@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"PANTAI INDAH KAPUK DUA TBK\",\n      \"stock_code\": \"PANI\",\n      \"is_director_or_commissioner\": false,\n      \"shares_before\": 2602050000,\n      \"shares_after\": 4872208968,\n      \"voting_pct_before\": 45.9,\n      \"voting_pct_after\": 85.95,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 20377200,\n          \"price_rp\": 6450,\n          \"date\": \"2025-12-15\"\n        , \"purpose\": \"increase_ownership_in_company\"\n        },\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 782614191,\n          \"price_rp\": 6450,\n          \"date\": \"2025-12-16\",\n          \"purpose\": \"increase_ownership_in_company\"\n        },\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 225534214,\n          \"price_rp\": 6450,\n          \"date\": \"2025-12-17\",\n          \"purpose\": \"increase_ownership_in_company\"\n        },\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 466439565,\n          \"price_rp\": 6450,\n          \"date\": \"2025-12-18\",\n          \"purpose\": \"increase_ownership_in_company\"\n        },\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 775193798,\n          \"price_rp\": 6450,\n          \"date\": \"2025-12-19\",\n          \"purpose\": \"increase_ownership_in_company\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1912,
+  "output_tokens": 7833,
+  "neurons": 901.52294921875,
+  "cost_in_usd_ticks": 99167524
+ },
+ "_seconds": 59.1
+}

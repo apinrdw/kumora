@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Yentoro\",\n      \"stock_code\": \"JAST\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 32501000,\n      \"shares_after\": 32641000,\n      \"voting_pct_before\": 3,\n      \"voting_pct_after\": 3,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 140000,\n          \"price_rp\": 32,\n          \"date\": \"2024-06-25\"\n        ,\n          \"purpose\": \"investment\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1118,
+  "output_tokens": 3578,
+  "neurons": 420.81817626953125,
+  "cost_in_usd_ticks": 46289999
+ },
+ "_seconds": 28.7
+}

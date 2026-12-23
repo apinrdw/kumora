@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-120b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"INV Management Pte. Ltd.\",\n      \"stock_code\": \"CYBR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 2802120697,\n      \"shares_after\": 2798286797,\n      \"voting_pct_before\": 42.523,\n      \"voting_pct_after\": 42.465,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 528000,\n          \"price_rp\": 1090,\n          \"date\": \"2025-05-26\"\n        ,\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 840000,\n          \"price_rp\": 1095,\n          \"date\": \"2025-05-26\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 414600,\n          \"price_rp\": 1100,\n          \"date\": \"2025-05-26\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 199400,\n          \"price_rp\": 1105,\n          \"date\": \"2025-05-26\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 15000,\n          \"price_rp\": 1110,\n          \"date\": \"2025-05-26\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 35000,\n          \"price_rp\": 1115,\n          \"date\": \"2025-05-26\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 4300,\n          \"price_rp\": 1080,\n          \"date\": \"2025-05-27\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 503800,\n          \"price_rp\": 1095,\n          \"date\": \"2025-05-27\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 747500,\n          \"price_rp\": 1100,\n          \"date\": \"2025-05-27\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 103500,\n          \"price_rp\": 1105,\n          \"date\": \"2025-05-27\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 221400,\n          \"price_rp\": 1110,\n          \"date\": \"2025-05-27\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 191400,\n          \"price_rp\": 1115,\n          \"date\": \"2025-05-27\",\n          \"purpose\": \"Investasi lainnya\"\n        },\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 30000,\n          \"price_rp\": 1120,\n          \"date\": \"2025-05-27\",\n          \"purpose\": \"Investasi lainnya\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1746,
+  "output_tokens": 1562,
+  "neurons": 162.05419921875,
+  "cost_in_usd_ticks": 17825962
+ },
+ "_seconds": 9.9
+}

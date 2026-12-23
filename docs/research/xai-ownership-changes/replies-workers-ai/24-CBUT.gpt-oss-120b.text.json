@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-120b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"RONNY HERTANTYO RAHARJO\",\n      \"stock_code\": null,\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 0,\n      \"shares_after\": 10000,\n      \"voting_pct_before\": 0,\n      \"voting_pct_after\": 0,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"shares\": 10000,\n          \"price_rp\": 1050,\n          \"date\": \"2026-02-19\",\n          \"purpose\": \"Investasi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1377,
+  "output_tokens": 671,
+  "neurons": 89.56336975097656,
+  "cost_in_usd_ticks": 9851971
+ },
+ "_seconds": 4.5
+}
