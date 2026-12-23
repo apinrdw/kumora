@@ -314,6 +314,29 @@ describe("the backfill of versions stored without fields", () => {
   )
 
   it.effect(
+    "fills the newest day first, ticket #1101",
+    () =>
+      Effect.gen(function* () {
+        const { idx, run, version, forgetFields } = reportsWorld()
+        // 23 November, a day older than the run's FIELDS_PER_RUN of 24th.
+        const older = { ...REPORT, stamp: "20261123101500", number: "O/1" }
+        publish(idx, older, ["id"])
+        const newer = many(FIELDS_PER_RUN)
+        for (const published of newer) publish(idx, published, ["id"])
+        yield* run()
+        forgetFields()
+
+        yield* run()
+        assert.deepInclude(version(newer[0] ?? REPORT), { fields: "read" })
+        assert.isNull(version(older)["fields"])
+
+        yield* run()
+        assert.deepInclude(version(older), { fields: "read" })
+      }),
+    { timeout: 30_000 }
+  )
+
+  it.effect(
     "keeps the fields of days stored after it, as they are stored",
     () =>
       Effect.gen(function* () {
