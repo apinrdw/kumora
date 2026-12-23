@@ -216,7 +216,8 @@ const fieldOf = Effect.fnUntraced(function* (
 
 // The figure in the field `label`, shares or a percentage before or after,
 // which both forms always state: each of the 130 reports the rules read
-// from 150 real attachments states all four (measured). Unreadable when it's missing, blank or doesn't read.
+// from 150 real attachments states all four (measured). Unreadable when
+// it's missing, blank or doesn't read.
 const figureOf = Effect.fnUntraced(function* (
   fields: ReadonlyMap<string, string>,
   label: string
@@ -229,7 +230,23 @@ const textOf = Effect.fnUntraced(function* (run: TextRun) {
   return run.text.trim()
 })
 
-const DIRECTORS = new Set(["direksi", "komisaris", "dewan komisaris"])
+// The e-reporting form's Kategori, by whether its holder is a director or
+// commissioner. Of the 53 holders in 50 sampled forms and the probe's
+// files, 25 were Direksi, 8 Komisaris and 20 Termasuk >5% (measured);
+// Dewan Komisaris is the probe's rule reader's, and Pemegang Saham a
+// holder's category the review named.
+const KATEGORI = new Map([
+  ["direksi", true],
+  ["komisaris", true],
+  ["dewan komisaris", true],
+  ["termasuk >5%", false],
+  ["pemegang saham", false],
+])
+
+// A Kategori of either list; null when it's of neither.
+const kategoriOf = Effect.fnUntraced(function* (text: string) {
+  return KATEGORI.get(text.toLowerCase()) ?? null
+})
 
 type TableTransaction = Omit<Transaction, "ownership" | "purpose">
 
@@ -384,8 +401,9 @@ const ereportHolder = Effect.fnUntraced(function* (
   return {
     holder: yield* required(yield* fieldOf(fields, HOLDER), asText),
     stock_code: null,
-    is_director_or_commissioner: DIRECTORS.has(
-      (yield* fieldOf(fields, "Kategori")).toLowerCase()
+    is_director_or_commissioner: yield* stated(
+      yield* fieldOf(fields, "Kategori"),
+      kategoriOf
     ),
     shares_before: yield* figure("Jumlah Saham Sebelum Transaksi"),
     shares_after: yield* figure("Jumlah Saham Setelah Transaksi"),
