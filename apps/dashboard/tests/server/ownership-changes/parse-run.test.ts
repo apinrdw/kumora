@@ -719,6 +719,37 @@ describe("the ownership-change parse run's plan and cap", () => {
   )
 
   it.effect(
+    "counts a change's spend in an earlier run against the cap, on its next run",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("ASHA"))
+        // 272,728 neurons: $3.00, the cap, at $0.011 for 1,000.
+        w.ai.replies.set("asha", {
+          ...recorded("bbkp"),
+          usage: { neurons: 272_728 },
+        })
+        yield* w.archive()
+        // Every attempt of the read step: the first and its five retries.
+        w.storeDown(6)
+        assert.deepInclude(yield* w.parse, {
+          outcome: "partial",
+          changesWaiting: 1,
+        })
+        const asked = w.ai.requests.length
+
+        // 23:59 WIB, the same day: its spend is past the cap.
+        assert.deepInclude(yield* w.parseAt("2026-12-01T16:59:00Z"), {
+          outcome: "partial",
+          changesParsed: 0,
+          changesWaiting: 0,
+          changesOverCap: 1,
+        })
+        assert.strictEqual(w.ai.requests.length, asked)
+      })
+  )
+
+  it.effect(
     "reads every change again under a new parser version, a run's bound at a time, new ones first",
     () =>
       Effect.gen(function* () {
