@@ -44,7 +44,7 @@ import {
   lastOwnershipChangeRuns,
   recentOwnershipChangeRuns,
 } from "@/server/ownership-changes/runs"
-import { xaiSpendRead } from "@/server/ownership-changes/spend"
+import { workersAiSpendRead } from "@/server/ownership-changes/spend"
 import {
   lastRegisterReportRuns,
   recentRegisterReportRuns,
@@ -82,7 +82,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         recentRegisterReportRuns: recentRegisterReportRuns(now),
         lastOwnershipChangeRuns,
         recentOwnershipChangeRuns: recentOwnershipChangeRuns(now),
-        xaiSpend: yield* xaiSpendRead(now),
+        workersAiSpend: yield* workersAiSpendRead(now),
         lastAttachmentMigrationRuns,
         recentAttachmentMigrationRuns: recentAttachmentMigrationRuns(now),
       },
@@ -116,7 +116,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         ownershipChangeRuns: read.lastOwnershipChangeRuns,
         recentOwnershipChangeRuns: read.recentOwnershipChangeRuns,
         ownershipChangesParsing,
-        xaiAnsweredAt: read.xaiSpend.answeredAt,
+        workersAiAnsweredAt: read.workersAiSpend.answeredAt,
         now,
         runsSchedule: scheduled,
       }),
@@ -139,9 +139,9 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         lastRun: read.lastOwnershipChangeRuns.last,
         nextRun: yield* nextParse(ownershipChangesParsing),
         parsing: ownershipChangesParsing,
-        // The WIB day's xAI spend, against the daily cap.
-        spentToday: read.xaiSpend.spentToday,
-        capTicks: read.xaiSpend.capTicks,
+        // The WIB day's Workers AI spend, against the daily cap.
+        spentToday: read.workersAiSpend.spentToday,
+        capTicks: read.workersAiSpend.capTicks,
       },
       // Of the past 30 days.
       recentOwnershipChangeRuns: read.recentOwnershipChangeRuns,

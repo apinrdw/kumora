@@ -1,15 +1,21 @@
-// The ownership-change parser version: the model xAI is asked with and the
-// prompt's version. Free of server imports, so the e2e seed writes the same
-// one a read would.
+// The ownership-change parser version: both readers, the forms' rules and
+// Workers AI's model with its prompt, so a change to either reads every
+// ownership change again. Free of server imports, so the e2e seed writes the
+// same one a read would.
 //
-// Decision: ownership changes are read by Grok and checked by rules
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 
-// The model the owner approved: it read all 32 of the probe's filings right.
-export const XAI_MODEL = "grok-4.3"
+// Raised whenever the rules (./forms.ts) change what they answer.
+const RULES_VERSION = 1
 
-// Raised whenever PROMPT or SCHEMA (./xai.ts) changes what an answer holds.
+// The model the owner approved: the best of five on the probe's filings.
+const MODEL = "gpt-oss-120b"
+export const WORKERS_AI_MODEL = `@cf/openai/${MODEL}` as const
+
+// Raised whenever PROMPT or SCHEMA (./workers-ai.ts) changes what an answer
+// holds.
 const PROMPT_VERSION = 1
 
-// A new one reads every ownership change again.
-export const OWNERSHIP_PARSER_VERSION = `${XAI_MODEL}/${PROMPT_VERSION}`
+// A new one reads every ownership change again, as rules/1+gpt-oss-120b/1.
+export const OWNERSHIP_PARSER_VERSION = `rules/${RULES_VERSION}+${MODEL}/${PROMPT_VERSION}`

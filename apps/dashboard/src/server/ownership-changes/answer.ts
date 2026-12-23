@@ -1,11 +1,11 @@
-// What Grok answers for an ownership change, read and checked by the plain
-// rules: a holder's shares before, plus those bought, minus those sold, give
+// What the forms' rules or Workers AI answer for an ownership change, checked
+// by the plain rules: a holder's shares before, plus those bought, minus those sold, give
 // or take its other transactions, are its shares after; and every date is a
 // real date, no later than the disclosure's. An answer that breaks them keeps
 // its rows, marked as not adding up, since a filing itself can break them.
 // There is no rule between shares and percentages: a rights issue breaks it.
 //
-// Decision: ownership changes are read by Grok and checked by rules
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 import type { WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
@@ -58,7 +58,8 @@ export const hasFigures = (reports: ReadonlyArray<Report>) =>
       report.transactions.some(({ shares }) => shares !== null)
   )
 
-// Shares are whole, but Grok answers numbers: half a share is the slack.
+// Shares are whole, but Workers AI answers numbers: half a share is the
+// slack.
 const SLACK = 0.5
 
 const SIGN = { buy: 1, sell: -1, other: 0 } as const

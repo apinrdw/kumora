@@ -33,7 +33,7 @@ export const REGISTER_REPORT_RUN_NAME = "Register-report parse run"
  * off (server/admin/register-reports.ts). */
 export const REGISTER_REPORTS_OFF = "Parsing register reports is off."
 
-/** The job that reads the ownership changes with Grok, and what its runs
+/** The job that reads the ownership changes by rules and Workers AI, and what its runs
  * are called. */
 export const OWNERSHIP_CHANGE_JOB = "Ownership changes"
 export const OWNERSHIP_CHANGE_RUN_NAME = "Ownership-change parse run"
@@ -42,9 +42,9 @@ export const OWNERSHIP_CHANGE_RUN_NAME = "Ownership-change parse run"
  * is off (server/admin/ownership-changes.ts). */
 export const OWNERSHIP_CHANGES_OFF = "Parsing ownership changes is off."
 
-// "$0.0091" or "$2.99", from xAI's ticks of 1e-10 USD: one read costs under
+// "$0.0091" or "$2.99", from ticks of 1e-10 USD: one read costs under
 // a cent.
-export const xaiDollars = (ticks: number) =>
+export const spendDollars = (ticks: number) =>
   Effect.succeed(`$${(ticks / 1e10).toFixed(ticks >= 1e10 ? 2 : 4)}`)
 
 // Ownership changes a run left for the next WIB day at the spend cap.
@@ -53,7 +53,7 @@ export const overCapOf = Effect.fnUntraced(function* (changesOverCap: number) {
     changesOverCap,
     "ownership change waits",
     "ownership changes wait"
-  )} for tomorrow: xAI spend reached the daily cap.`
+  )} for tomorrow: Workers AI spend reached the daily cap.`
 })
 
 /** The job that moves attachments onto their files stored once, and what
@@ -222,7 +222,7 @@ const changePhrases = Effect.fnUntraced(function* ({
     ...(changesOverCap === 0
       ? []
       : [
-          `${yield* ownershipChanges(changesOverCap)} left for tomorrow at the xAI cap`,
+          `${yield* ownershipChanges(changesOverCap)} left for tomorrow at the Workers AI cap`,
         ]),
   ]
 })

@@ -13,8 +13,8 @@ export type OwnershipChangeTrigger = typeof OwnershipChangeTrigger.Type
 // alchemy.run.ts).
 export type OwnershipChangeParams = RunParams<OwnershipChangeTrigger>
 
-// An ownership change that couldn't be read, or that xAI couldn't be asked
-// about. Its message never quotes the filing.
+// An ownership change that couldn't be read, or that Workers AI couldn't be
+// asked about. Its message never quotes the filing.
 const OwnershipChangeFailure = Schema.Struct({
   disclosure: DisclosureKey,
   // Null when IDX names none, or it wasn't reached.
@@ -37,18 +37,18 @@ export const OwnershipChangeResult = Schema.Struct({
   // Ownership changes no answer could be read for; any makes the run
   // partial.
   changesFailed: Schema.Number,
-  // Ownership changes left for the next run, as xAI was down, slow or
-  // refusing, or a store couldn't be reached; any makes the run partial.
+  // Ownership changes left for the next run, as Workers AI was down, slow
+  // or refusing, or a store couldn't be reached; any makes the run partial.
   changesWaiting: Schema.Number,
-  // Ownership changes left for the next WIB day, as the day's xAI spend
+  // Ownership changes left for the next WIB day, as the day's Workers AI spend
   // reached DAILY_SPEND_CAP_TICKS (spend.ts); any makes the run partial.
   changesOverCap: Schema.Number,
   // Why the last change left waiting was, null when none was: what the
-  // disclosure status shows of xAI refusing.
+  // disclosure status shows of Workers AI refusing.
   waitingError: Schema.NullOr(Schema.String),
   // The first MAX_FAILURES_SHOWN failed and waiting.
   failures: Schema.Array(OwnershipChangeFailure),
-  // What the run's xAI answers cost, in ticks of 1e-10 USD.
+  // What the run's Workers AI answers cost, in ticks of 1e-10 USD.
   costTicks: Schema.Number,
   // Whether it left ownership changes for the next run, past
   // MAX_CHANGES_PER_RUN.

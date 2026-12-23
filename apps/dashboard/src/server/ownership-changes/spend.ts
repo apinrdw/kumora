@@ -1,7 +1,8 @@
-// What xAI's answers cost, in ArchiveDb (archive-migrations/0026_xai_spend.sql):
-// one row an answer, counted across runs by WIB day against the daily cap.
+// What Workers AI's answers cost, in ArchiveDb's ai_spend
+// (archive-migrations/0027_ai_spend.sql): one row an answer, counted across
+// runs by WIB day against the daily cap. The forms' rules cost nothing.
 //
-// Decision: ownership changes are read by Grok and checked by rules
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 import { wibDateAt } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
@@ -12,12 +13,12 @@ import { decodeRows } from "../d1.ts"
 import type { DisclosureKey } from "../disclosures/key.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
-// The owner's cap on a WIB day's xAI spend, $3 (docs/research/
-// xai-ownership-changes/README.md, "The owner's decisions"), in xAI's ticks
-// of 1e-10 USD. A day past it reads nothing more until the next.
+// The owner's cap on a WIB day's Workers AI spend, $3 (docs/research/
+// xai-ownership-changes/README.md, "The owner's decisions"), in ticks of
+// 1e-10 USD. A day past it asks Workers AI nothing more until the next.
 export const DAILY_SPEND_CAP_TICKS = 3 * 1e10
 
-// Records what an xAI answer for the attachment `path` of `disclosure` cost,
+// Records what a Workers AI answer for the attachment `path` of `disclosure` cost,
 // as it comes: a read that then fails spent it too.
 export const recordSpend = Effect.fnUntraced(function* (
   disclosure: DisclosureKey,
@@ -28,7 +29,7 @@ export const recordSpend = Effect.fnUntraced(function* (
   yield* (yield* ArchiveDb).batch([
     {
       sql:
-        "INSERT INTO xai_spend (day, spent_at, disclosure_key, path, " +
+        "INSERT INTO ai_spend (day, spent_at, disclosure_key, path, " +
         "parser_version, cost_ticks) VALUES (?, ?, ?, ?, ?, ?)",
       params: [
         yield* wibDateAt(now),
@@ -45,7 +46,7 @@ export const recordSpend = Effect.fnUntraced(function* (
 const Spent = Schema.Struct({ ticks: Schema.Number })
 
 const SPENT_ON =
-  "SELECT COALESCE(SUM(cost_ticks), 0) AS ticks FROM xai_spend WHERE day = ?"
+  "SELECT COALESCE(SUM(cost_ticks), 0) AS ticks FROM ai_spend WHERE day = ?"
 
 const spentOf = Effect.fnUntraced(function* (
   rows: ReadonlyArray<Record<string, unknown>>
@@ -53,7 +54,7 @@ const spentOf = Effect.fnUntraced(function* (
   return (yield* decodeRows(Spent)(rows))[0]?.ticks ?? 0
 })
 
-// What xAI's answers cost on the WIB day of now, in ticks.
+// What Workers AI's answers cost on the WIB day of now, in ticks.
 export const spentToday = Effect.gen(function* () {
   const [rows = []] = yield* (yield* ArchiveDb).batch([
     { sql: SPENT_ON, params: [yield* wibDateAt(yield* DateTime.now)] },
@@ -63,27 +64,29 @@ export const spentToday = Effect.gen(function* () {
 
 const Answered = Schema.Struct({ answeredAt: Schema.NullOr(Schema.String) })
 
-/** The day's spend against the cap, and when xAI last answered. */
-interface XaiSpend {
+/** The day's spend against the cap, and when Workers AI last answered. */
+interface WorkersAiSpend {
   // In ticks, on the WIB day of the page's now.
   readonly spentToday: number
   readonly capTicks: number
-  // An ISO instant, null when xAI never answered.
+  // An ISO instant, null when Workers AI never answered.
   readonly answeredAt: string | null
 }
 
 // The spend as a part of the disclosures page's read, on the WIB day of
 // `now`. The last answer is found through the day index: the newest day's
 // rows, then their newest.
-export const xaiSpendRead = Effect.fnUntraced(function* (now: DateTime.Utc) {
+export const workersAiSpendRead = Effect.fnUntraced(function* (
+  now: DateTime.Utc
+) {
   return {
     kinds: [],
     statements: [
       { sql: SPENT_ON, params: [yield* wibDateAt(now)] },
       {
         sql:
-          "SELECT MAX(spent_at) AS answeredAt FROM xai_spend " +
-          "WHERE day = (SELECT MAX(day) FROM xai_spend)",
+          "SELECT MAX(spent_at) AS answeredAt FROM ai_spend " +
+          "WHERE day = (SELECT MAX(day) FROM ai_spend)",
         params: [],
       },
     ],
@@ -96,5 +99,5 @@ export const xaiSpendRead = Effect.fnUntraced(function* (now: DateTime.Utc) {
             (yield* decodeRows(Answered)(answered))[0]?.answeredAt ?? null,
         }
       }),
-  } satisfies PageRead<XaiSpend>
+  } satisfies PageRead<WorkersAiSpend>
 })

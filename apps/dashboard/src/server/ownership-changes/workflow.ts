@@ -10,10 +10,10 @@ import { disclosureBucketR2 } from "../disclosures/bindings.ts"
 import { holdingsDbD1 } from "../holdings/db.ts"
 import { ownershipChangeRun } from "./parse-run.ts"
 import type { OwnershipChangeParams } from "./run-result.ts"
-import { xaiLive } from "./xai.ts"
+import { workersAiLive } from "./workers-ai.ts"
 
 export const OwnershipChangeParse = makeWorkflow(
-  Layer.mergeAll(disclosureBucketR2, archiveDbD1, holdingsDbD1, xaiLive),
+  Layer.mergeAll(disclosureBucketR2, archiveDbD1, holdingsDbD1, workersAiLive),
   ({ id, startedAt, params }: WorkflowRun<OwnershipChangeParams>, steps) =>
     ownershipChangeRun(steps, {
       id: RunId.make(id),

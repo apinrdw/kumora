@@ -341,15 +341,19 @@ function MissedParseItem({ at, next }: Of<"MissedParse">) {
 }
 
 const refusingTitle = Effect.fnUntraced(function* (since: string) {
-  return `xAI has refused the ownership-change parse runs since ${yield* dateTime(since)}`
+  return `Workers AI has refused the ownership-change parse runs since ${yield* dateTime(since)}`
 })
 
-function XaiRefusingItem({ since, runs, error }: Of<"XaiRefusing">) {
+function WorkersAiRefusingItem({
+  since,
+  runs,
+  error,
+}: Of<"WorkersAiRefusing">) {
   return (
     <AttentionItem
       failed
       title={Effect.runSync(refusingTitle(since))}
-      meta={`${Effect.runSync(count(runs, "run", "runs"))} left ownership changes waiting, with no answer from xAI. A bad key or spent credits look like this.`}
+      meta={`${Effect.runSync(count(runs, "run", "runs"))} left ownership changes waiting, with no answer from Workers AI. A stage without its binding, or Workers AI down, looks like this.`}
       action={
         <RowRunAction
           label="Parse now"
@@ -494,12 +498,12 @@ const ATTENTION: { readonly [T in Tag]: Kind<T> } = {
     clauses: () =>
       Effect.succeed(["the scheduled register-report parse run didn't start"]),
   },
-  XaiRefusing: {
+  WorkersAiRefusing: {
     nameOf: () => ONLY,
     runNow: false,
-    item: (attention) => <XaiRefusingItem {...attention} />,
+    item: (attention) => <WorkersAiRefusingItem {...attention} />,
     clauses: () =>
-      Effect.succeed(["xAI refuses the ownership-change parse runs"]),
+      Effect.succeed(["Workers AI refuses the ownership-change parse runs"]),
   },
 }
 

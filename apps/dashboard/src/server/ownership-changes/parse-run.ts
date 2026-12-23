@@ -2,11 +2,13 @@
 // opens the run's record, a `plan:<month>` step a month, which list the
 // disclosure archive's ownership changes this parser version hasn't read,
 // newest first, one `read:<n>` step per ownership change, then `summary`.
-// Each is sent to Grok, its main file first and its other files while none
-// holds figures, and its answer checked by the plain rules (answer.ts).
-// xAI down, slow or refusing leaves it for the next run, the run partial.
+// Each is read from our PDF reader's text, its main file first and its other
+// files while none holds figures: by the forms' rules (forms.ts), or by
+// Workers AI when they can't, and the answer checked by the plain rules
+// (answer.ts). A file with no text, a scan, isn't read. Workers AI down,
+// slow or refusing leaves it for the next run, the run partial.
 //
-// Decision: ownership changes are read by Grok and checked by rules
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 //
 // Decision: each parsed category has a parse run of its own
@@ -31,7 +33,10 @@ import { planByMonth } from "../disclosures/plan-months.ts"
 import { FIRST_DISCLOSURE_DAY } from "../disclosures/disclosure-day.ts"
 import { publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
+import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
 import { answerOf, checked, hasFigures } from "./answer.ts"
+import { filingText } from "./filing-text.ts"
+import { formReports } from "./forms.ts"
 import {
   type OwnershipChangeFailure,
   OwnershipChangeResult,
@@ -41,26 +46,23 @@ import {
 import { writeOwnershipChangeRun } from "./runs.ts"
 import { DAILY_SPEND_CAP_TICKS, recordSpend, spentToday } from "./spend.ts"
 import { readChanges, storeChange, storeFailed } from "./store.ts"
-import { Xai } from "./xai.ts"
+import { WorkersAi } from "./workers-ai.ts"
 
 type ParseRun = Run<OwnershipChangeTrigger>
 
-type StepServices = ArchiveBucket | ArchiveDb | HoldingsDb | Xai
+type StepServices = ArchiveBucket | ArchiveDb | HoldingsDb | WorkersAi
 
 // Ownership changes one run reads, newest first; the rest wait for the next.
-// A usual day brings ~12, and history ~10,500: at ~$0.0075 each, a run
-// spends at most ~$3, and history takes about four weeks of daily runs.
+// A usual day brings ~12, and history ~10,500, nearly all of them forms the
+// rules read: history takes about four weeks of daily runs.
 export const MAX_CHANGES_PER_RUN = 400
 
-// Files of one ownership change sent to Grok at most: its main file and two
-// more, as a company's cover letter, its form and a scan of it.
+// Files of one ownership change read at most: its main file and two more,
+// as a company's cover letter, its form and a scan of it.
 const MAX_FILES_READ = 3
 
-// The largest file sent: the probe's largest was ~2.8 MB, a scan.
-const MAX_FILE_BYTES = 10 * 1024 * 1024
-
-// A `read:` step's own limit: three files of an upload and an answer each,
-// at their timeouts (xai.ts), take at most nine minutes.
+// A `read:` step's own limit: three files of an answer each, at Workers
+// AI's timeout (workers-ai.ts), take at most six minutes.
 const READ_STEP_TIMEOUT = "15 minutes"
 
 // Failures and waits a run's record keeps, of those it counts.
@@ -125,38 +127,67 @@ type StepRead =
       readonly failure: OwnershipChangeFailure
       readonly costTicks: number
     }
-  // Not sent: the day's spend had reached the cap.
-  | { readonly outcome: "over-cap"; readonly costTicks: 0 }
-
-const OVER_CAP = { outcome: "over-cap", costTicks: 0 } as const
+  // Not sent to Workers AI: the day's spend had reached the cap.
+  | { readonly outcome: "over-cap"; readonly costTicks: number }
 
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1)
 
-// The bytes of a stored file, undefined when it is too big to send or gone.
-const bytesOf = Effect.fnUntraced(function* (objectKey: string) {
+// A stored file and its text: undefined when it has none to read, as a
+// scan, or is too big for our reader. Null when the file is gone.
+const textOf = Effect.fnUntraced(function* (objectKey: string) {
   const file = yield* heldFile(objectKey)
-  if (file === undefined || file.bytes > MAX_FILE_BYTES) return undefined
+  if (file === undefined) return null
+  if (file.bytes > MAX_PDF_BYTES)
+    return { bytes: new Uint8Array(), text: undefined }
   const bytes = yield* (yield* ArchiveBucket).getBytes(file.objectKey)
-  return bytes === undefined ? undefined : new Uint8Array(bytes)
+  if (bytes === undefined) return null
+  const held = new Uint8Array(bytes)
+  return { bytes: held, text: yield* filingText(held) }
 })
 
-// Reads `change` and stores what it holds, unless the day's spend has
-// reached the cap. Only xAI being unavailable or a store that can't be
-// reached fails it.
+// Why none of a change's `files` gave figures, naming those that are scans.
+const noFigures = (files: number, scans: ReadonlyArray<string>) =>
+  files === 0
+    ? "The disclosure archive has no file of it"
+    : scans.length > 0
+      ? `No figures found, and no text to read in ${scans.join(", ")}, as in a scan`
+      : "No figures found in its files"
+
+// The reports of a file's `text`: the forms' rules', or Workers AI's when
+// they can't read it, unless the day's spend has reached the cap.
+const reportsOf = Effect.fnUntraced(function* (
+  change: OwnershipChange,
+  path: string,
+  text: string
+) {
+  const form = yield* formReports(text)
+  if (Option.isSome(form))
+    return { outcome: "read" as const, reports: form, costTicks: 0 }
+  if ((yield* spentToday) >= DAILY_SPEND_CAP_TICKS)
+    return { outcome: "over-cap" as const, costTicks: 0 }
+  const answer = yield* (yield* WorkersAi).read(text)
+  yield* recordSpend(change.disclosure, path, answer.costTicks)
+  return {
+    outcome: "read" as const,
+    reports: Option.map(yield* answerOf(answer.text), ({ reports }) => reports),
+    costTicks: answer.costTicks,
+  }
+})
+
+// Reads `change` and stores what it holds. Only Workers AI being
+// unavailable or a store that can't be reached fails it.
 //
-// Decision: ownership changes are read by Grok and checked by rules
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
-  // Checked before each change, not each file: the day ends at most one
-  // change's three files past the cap, ~$0.02.
-  if ((yield* spentToday) >= DAILY_SPEND_CAP_TICKS) return OVER_CAP
-  const xai = yield* Xai
   const now = DateTime.formatIso(yield* DateTime.now)
   const files = (yield* storedAttachmentsOf([change.disclosure])).slice(
     0,
     MAX_FILES_READ
   )
   let costTicks = 0
+  // Files with no text to read, by name.
+  const scans: Array<string> = []
   const failed = (message: string) =>
     storeFailed(change, message, costTicks, now).pipe(
       Effect.as({
@@ -170,27 +201,31 @@ const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
       } satisfies StepRead)
     )
   for (const { path, objectKey } of files) {
-    const bytes = yield* bytesOf(objectKey)
-    if (bytes === undefined) continue
-    const answer = yield* xai.read({ name: fileName(path), bytes })
-    yield* recordSpend(change.disclosure, path, answer.costTicks)
-    costTicks += answer.costTicks
-    const reports = yield* answerOf(answer.text)
-    if (Option.isNone(reports))
+    const file = yield* textOf(objectKey)
+    if (file === null) continue
+    if (file.text === undefined) {
+      scans.push(fileName(path))
+      continue
+    }
+    const read = yield* reportsOf(change, path, file.text)
+    costTicks += read.costTicks
+    if (read.outcome === "over-cap")
+      return { outcome: "over-cap", costTicks } satisfies StepRead
+    if (Option.isNone(read.reports))
       return yield* failed(
-        `Grok's answer for ${fileName(path)} isn't the schema's`
+        `Workers AI's answer for ${fileName(path)} isn't the schema's`
       )
-    if (!hasFigures(reports.value.reports)) continue
+    if (!hasFigures(read.reports.value)) continue
     const published = yield* publishedAt(change.disclosure)
     if (Option.isNone(published))
       return yield* failed("The disclosure key has no publish time")
-    const rows = yield* checked(reports.value.reports, change.day)
+    const rows = yield* checked(read.reports.value, change.day)
     yield* storeChange(
       {
         change,
         publishedAt: published.value,
         path,
-        sha256: yield* sha256Hex(bytes),
+        sha256: yield* sha256Hex(file.bytes),
         reports: rows,
         costTicks,
       },
@@ -202,11 +237,7 @@ const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
       costTicks,
     } satisfies StepRead
   }
-  return yield* failed(
-    files.length === 0
-      ? "The disclosure archive has no file of it"
-      : "Grok found no figures in its files"
-  )
+  return yield* failed(noFigures(files.length, scans))
 })
 
 const waitingRead = (
@@ -291,17 +322,14 @@ export const ownershipChangeRun = Effect.fn("Ownership-change parse run")(
       (message) => recordFailure(run, message)
     )
     const reads: Array<StepRead> = []
+    // Past the cap, the forms' rules read on, and only a change for Workers
+    // AI waits for the next day.
     for (const [index, change] of changes.entries()) {
-      // Past the cap, the rest of the run's changes wait for the next day.
-      if (reads.at(-1)?.outcome === "over-cap") {
-        reads.push(OVER_CAP)
-        continue
-      }
       const step = yield* Effect.result(
         steps.do(
           `read:${index + 1}`,
           readChange(change).pipe(
-            Effect.catchTag("XaiUnavailable", ({ message }) =>
+            Effect.catchTag("WorkersAiUnavailable", ({ message }) =>
               waitingRead(change, message)
             )
           ),

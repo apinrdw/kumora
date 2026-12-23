@@ -30,7 +30,7 @@ import {
   seam,
   send,
 } from "../auth/seam.ts"
-import { recorded } from "../ownership-changes/fake-xai.ts"
+import { recorded } from "../ownership-changes/fake-workers-ai.ts"
 import { changeOf, changesWorld } from "../ownership-changes/world.ts"
 
 const headers = (cookie?: string) =>
@@ -93,18 +93,18 @@ describe("the ownership-change coverage", () => {
         w.publish(changeOf("JSMR"))
         w.publish(changeOf("BJTM"))
         w.publish(changeOf("HMSP"))
-        w.publish(changeOf("TRIS"))
-        w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
-        w.xai.replies.set("bjtm.pdf", recorded("bjtm"))
-        w.xai.replies.set("hmsp.pdf", recorded("hmsp"))
-        w.xai.replies.set("tris.pdf", { status: 429 })
+        w.publish(changeOf("ASHA"))
+        w.ai.replies.set("hmsp", recorded("hmsp"))
+        w.ai.replies.set("asha", {
+          error: "3040: Capacity temporarily exceeded",
+        })
         yield* w.archive()
         yield* w.parse
 
         const { coverage } = plain(yield* ownershipChangesPage(headers(cookie)))
 
         assert.deepStrictEqual(coverage, {
-          parserVersion: "grok-4.3/1",
+          parserVersion: "rules/1+gpt-oss-120b/1",
           parsed: 2,
           notAddingUp: [
             { disclosure: "20261124101500-LK/BJTM", stockCode: "BJTM" },
@@ -113,7 +113,7 @@ describe("the ownership-change coverage", () => {
             {
               disclosure: "20261124101500-LK/HMSP",
               stockCode: "HMSP",
-              message: "Grok found no figures in its files",
+              message: "No figures found in its files",
             },
           ],
           failedCount: 1,
@@ -188,8 +188,8 @@ describe("parsing ownership changes", () => {
   })
 })
 
-describe("xAI refusing", () => {
-  // Ownership changes parsing, JSMR's file refused by xAI with a 401, and
+describe("Workers AI refusing", () => {
+  // Ownership changes parsing, ASHA's letter refused by Workers AI, and
   // the ownership-change attention items of the page's disclosure status.
   const refusing = (w: ReturnType<typeof changes>) =>
     Effect.gen(function* () {
@@ -198,15 +198,15 @@ describe("xAI refusing", () => {
         category: "ownership-change",
         parsing: true,
       })
-      w.publish(changeOf("JSMR"))
-      w.xai.replies.set("jsmr.pdf", { status: 401 })
+      w.publish(changeOf("ASHA"))
+      w.ai.replies.set("asha", { error: "5007: No such model" })
       yield* w.archive()
       return {
         cookie,
         refusals: Effect.map(
           disclosureArchivePage(headers(cookie)),
           ({ status: { attention } }) =>
-            plain(attention.filter(({ _tag }) => _tag === "XaiRefusing"))
+            plain(attention.filter(({ _tag }) => _tag === "WorkersAiRefusing"))
         ),
       }
     })
@@ -225,15 +225,15 @@ describe("xAI refusing", () => {
         yield* w.parseAt("2026-12-01T15:00:00Z")
         assert.deepStrictEqual(yield* refusals, [
           {
-            _tag: "XaiRefusing",
+            _tag: "WorkersAiRefusing",
             since: "2026-12-01T14:00:00.000Z",
             runs: 3,
-            error: "xAI's answer answered 401: refused",
+            error: "Workers AI failed: 5007: No such model",
           },
         ])
 
         // Answered again: nothing asks.
-        w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+        w.ai.replies.set("asha", recorded("bbkp"))
         yield* w.parseAt("2026-12-01T16:00:00Z")
         assert.deepStrictEqual(yield* refusals, [])
       }).pipe(Effect.provide(w.layer))
@@ -244,12 +244,12 @@ describe("xAI refusing", () => {
     const w = changes()
     return Effect.gen(function* () {
       const { cookie, refusals } = yield* refusing(w)
-      // JSMR answered on 1 December, 21:00 WIB; TRIS, published later, then
+      // ASHA answered on 1 December, 21:00 WIB; HMSP, published later, then
       // refused for 59 minutes of runs the next day.
-      w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+      w.ai.replies.set("asha", recorded("bbkp"))
       yield* w.parseAt("2026-12-01T14:00:00Z")
-      w.publish(changeOf("TRIS", { stamp: "20261125101500" }))
-      w.xai.replies.set("tris.pdf", { status: 401 })
+      w.publish(changeOf("HMSP", { stamp: "20261125101500" }))
+      w.ai.replies.set("hmsp", { error: "5007: No such model" })
       yield* w.archive()
       yield* w.parseAt("2026-12-02T13:00:00Z")
       yield* w.parseAt("2026-12-02T13:59:00Z")

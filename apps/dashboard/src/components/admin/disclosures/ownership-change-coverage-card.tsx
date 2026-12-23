@@ -48,7 +48,7 @@ function List({ title, children }: { title: string; children: ReactNode }) {
 
 const NONE = <p className="text-secondary-text text-[13px]">None.</p>
 
-/** The ownership changes read by Grok: counts, and the ones to look at. */
+/** The ownership changes read by rules and Workers AI: counts, and the ones to look at. */
 export function OwnershipChangeCoverageCard({
   coverage: {
     parserVersion,
@@ -64,9 +64,9 @@ export function OwnershipChangeCoverageCard({
   return (
     <ArchiveCard title="Ownership changes" aside={null}>
       <p className="text-secondary-text max-w-[75ch] text-[13px] leading-5 text-pretty">
-        Read by xAI's Grok under parser {parserVersion}. One that doesn't add up
-        keeps its rows, since a filing can itself be wrong. Waiting ones are
-        read by the next runs, newest first.
+        Read by rules and Workers AI under parser {parserVersion}. One that
+        doesn't add up keeps its rows, since a filing can itself be wrong.
+        Waiting ones are read by the next runs, newest first.
       </p>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-5">
         <Count value={parsed} label="parsed" />

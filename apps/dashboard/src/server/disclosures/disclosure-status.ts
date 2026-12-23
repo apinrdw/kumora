@@ -30,11 +30,11 @@ import type { StuckAttachment, StuckDay } from "./stuck.ts"
 // How long Production goes without a run that read IDX's recent lists.
 const UNREAD_AFTER = Duration.hours(1)
 
-// How long ownership-change parse runs go on finding xAI refusing, with no
-// answer between, before an admin is asked: the hour UNREAD_AFTER gives IDX.
-// Runs are daily, so one run's outage, minutes long, never asks; a bad key
-// or spent credits ask at the next run that still finds it, the next day's
-// or an admin's an hour on.
+// How long ownership-change parse runs go on finding Workers AI refusing,
+// with no answer between, before an admin is asked: the hour UNREAD_AFTER
+// gives IDX. Runs are daily, so one run's outage, minutes long, never asks;
+// a missing binding or a lasting outage asks at the next run that still
+// finds it, the next day's or an admin's an hour on.
 const REFUSING_AFTER = UNREAD_AFTER
 
 /** One problem. Its wording is the page's (needs-attention.tsx). */
@@ -83,12 +83,12 @@ export type DisclosureAttention =
   // No recorded one is in progress.
   | ({ readonly _tag: "MissedParse" } & MissedRunTimes)
   // Ownership-change parse runs have left changes waiting for REFUSING_AFTER
-  // or longer, with no xAI answer since: xAI refusing (a bad key, spent
-  // credits) or down.
+  // or longer, with no Workers AI answer since: Workers AI refusing (no
+  // binding, as off Production) or down.
   | {
-      readonly _tag: "XaiRefusing"
-      // An ISO instant: the start of the first of those runs, or xAI's last
-      // answer when that came later.
+      readonly _tag: "WorkersAiRefusing"
+      // An ISO instant: the start of the first of those runs, or Workers AI's
+      // last answer when that came later.
       readonly since: string
       // How many runs finished so.
       readonly runs: number
@@ -151,8 +151,8 @@ export interface DisclosureFacts {
   // Newest first.
   readonly recentOwnershipChangeRuns: ReadonlyArray<OwnershipChangeSummary>
   readonly ownershipChangesParsing: boolean
-  // When xAI last answered, an ISO instant; null when it never did.
-  readonly xaiAnsweredAt: string | null
+  // When Workers AI last answered, an ISO instant; null when it never did.
+  readonly workersAiAnsweredAt: string | null
   readonly now: DateTime.Utc
   // Whether this stage runs the schedule (../stage.ts).
   readonly runsSchedule: boolean
@@ -276,13 +276,13 @@ const registerReportAttention = Effect.fnUntraced(function* ({
 // waiting, from the last finished one back, and only while parsing them is
 // on: a run off can't refuse.
 //
-// Decision: ownership changes are read by Grok and checked by rules
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
-const xaiRefusingAttention = Effect.fnUntraced(function* ({
+const workersAiRefusingAttention = Effect.fnUntraced(function* ({
   ownershipChangeRuns: { lastFinished },
   recentOwnershipChangeRuns,
   ownershipChangesParsing,
-  xaiAnsweredAt,
+  workersAiAnsweredAt,
 }: DisclosureFacts): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
   const finished = recentOwnershipChangeRuns.filter(
     ({ outcome }) => outcome !== "running"
@@ -293,9 +293,9 @@ const xaiRefusingAttention = Effect.fnUntraced(function* ({
   const first = refused.at(-1)
   if (!ownershipChangesParsing || last?.finishedAt == null || !first) return []
   const since =
-    xaiAnsweredAt !== null &&
-    Date.parse(xaiAnsweredAt) > Date.parse(first.startedAt)
-      ? xaiAnsweredAt
+    workersAiAnsweredAt !== null &&
+    Date.parse(workersAiAnsweredAt) > Date.parse(first.startedAt)
+      ? workersAiAnsweredAt
       : first.startedAt
   if (
     Date.parse(last.finishedAt) - Date.parse(since) <
@@ -304,7 +304,7 @@ const xaiRefusingAttention = Effect.fnUntraced(function* ({
     return []
   return [
     {
-      _tag: "XaiRefusing",
+      _tag: "WorkersAiRefusing",
       since,
       runs: refused.length,
       error:
@@ -335,7 +335,7 @@ const attentionOf = Effect.fnUntraced(function* (
     })),
     ...(yield* skippedAttention(runs.lastFinished?.result)),
     ...(yield* registerReportAttention(facts)),
-    ...(yield* xaiRefusingAttention(facts)),
+    ...(yield* workersAiRefusingAttention(facts)),
   ]
 })
 

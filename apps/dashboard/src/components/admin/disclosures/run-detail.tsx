@@ -14,7 +14,7 @@ import {
   OWNERSHIP_CHANGE_RUN_NAME,
   overCapOf,
   REGISTER_REPORT_RUN_NAME,
-  xaiDollars,
+  spendDollars,
 } from "@/lib/disclosure-run-log"
 import { plain } from "@/lib/format"
 import type { OpenedAttachmentMigrationRun } from "@/server/admin/attachment-migration"
@@ -252,8 +252,8 @@ function ChangeCounts({ result }: { result: OwnershipChangeResult }) {
           row: `${stockCode ?? disclosure}: ${message}`,
         }))}
       />
-      <Detail label="xAI spent">
-        <Data>{Effect.runSync(xaiDollars(result.costTicks))}</Data>
+      <Detail label="Workers AI spent">
+        <Data>{Effect.runSync(spendDollars(result.costTicks))}</Data>
       </Detail>
       {result.changesOverCap > 0 && (
         <Detail label="Over the cap">

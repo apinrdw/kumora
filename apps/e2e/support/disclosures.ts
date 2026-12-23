@@ -19,6 +19,7 @@ import {
 import { CATEGORY_RULES } from "../../dashboard/src/server/disclosures/disclosure-category.ts"
 import { REGISTER_REPORT_TITLE } from "../../dashboard/src/server/disclosures/register-report-title.ts"
 import type { DisclosureRunResult } from "../../dashboard/src/server/disclosures/run-result.ts"
+import { OWNERSHIP_PARSER_VERSION } from "../../dashboard/src/server/ownership-changes/version.ts"
 import { putObject } from "./archive-bucket"
 import { replaceTables, writeTo } from "./local-d1"
 import { seedRunRow } from "./runs"
@@ -162,22 +163,22 @@ export function seedCategorizedDisclosures(day: string, count: number) {
   })
 }
 
-/** Makes `costTicks` (1e-10 USD each) xAI's whole spend, all of it on the WIB
+/** Makes `costTicks` (1e-10 USD each) Workers AI's whole spend, all of it on the WIB
  * day of now, in one answer. */
-export function replaceXaiSpend(costTicks: number) {
+export function replaceWorkersAiSpend(costTicks: number) {
   const now = new Date()
   writeTo("ArchiveDb", (db) => {
-    db.prepare("DELETE FROM xai_spend").run()
+    db.prepare("DELETE FROM ai_spend").run()
     db.prepare(
-      "INSERT INTO xai_spend (day, spent_at, disclosure_key, path, " +
+      "INSERT INTO ai_spend (day, spent_at, disclosure_key, path, " +
         "parser_version, cost_ticks) VALUES (?, ?, ?, ?, ?, ?)"
     ).run(
       // The WIB date: UTC+7.
       new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10),
       now.toISOString(),
-      "20261124101500-E2E/XAI",
+      "20261124101500-E2E/AI",
       "/StaticData/e2e.pdf",
-      "grok-4.3/1",
+      OWNERSHIP_PARSER_VERSION,
       costTicks
     )
   })

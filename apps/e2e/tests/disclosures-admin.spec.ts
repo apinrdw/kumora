@@ -14,7 +14,7 @@ import {
   seedLatestDisclosureRun,
   type SeededDisclosureRun,
   seedUnavailableAttachment,
-  replaceXaiSpend,
+  replaceWorkersAiSpend,
 } from "../support/disclosures"
 import {
   seedOwnershipChangeReads,
@@ -1563,7 +1563,7 @@ test.describe.serial("an admin's ownership changes", () => {
       {
         stock: "TRIS",
         addsUp: true,
-        failure: "Grok found no figures in its files",
+        failure: "No figures found in its files",
       },
     ])
     await page.goto(DISCLOSURES)
@@ -1580,10 +1580,10 @@ test.describe.serial("an admin's ownership changes", () => {
     ).toContainText("BJTM")
     await expect(
       card.getByRole("region", { name: "Failed (1)" })
-    ).toContainText("TRIS: Grok found no figures in its files")
+    ).toContainText("TRIS: No figures found in its files")
   })
 
-  test("a run shows its xAI spend, the day's against the cap, and those over it", async ({
+  test("a run shows its Workers AI spend, the day's against the cap, and those over it", async ({
     page,
   }) => {
     const started = Math.floor(Date.now() / 1000) * 1000 - DAY
@@ -1605,20 +1605,22 @@ test.describe.serial("an admin's ownership changes", () => {
       error: null,
     } as const
     seedRunRow("disclosure", "parse-ownership-change", run, { latest: true })
-    replaceXaiSpend(12_500_000_000)
+    replaceWorkersAiSpend(12_500_000_000)
     await page.goto(DISCLOSURES)
     const row = ownershipChanges(page)
-    await expect(row).toContainText("at most $3.00 of xAI a day")
-    await expect(row).toContainText("xAI cost $3.00 this run, and $1.25 today.")
+    await expect(row).toContainText("at most $3.00 of Workers AI a day")
     await expect(row).toContainText(
-      "2 ownership changes wait for tomorrow: xAI spend reached the daily cap."
+      "Workers AI cost $3.00 this run, and $1.25 today."
+    )
+    await expect(row).toContainText(
+      "2 ownership changes wait for tomorrow: Workers AI spend reached the daily cap."
     )
     const log = page.getByRole("region", { name: "Run log", exact: true })
     const logged = log
       .getByRole("button")
       .filter({ has: page.locator(`time[datetime="${run.startedAt}"]`) })
     await expect(logged).toContainText(
-      "2 ownership changes left for tomorrow at the xAI cap"
+      "2 ownership changes left for tomorrow at the Workers AI cap"
     )
     // It opens once the page hydrates.
     await expect(logged).toBeEnabled()
@@ -1626,7 +1628,7 @@ test.describe.serial("an admin's ownership changes", () => {
     const detail = log.getByRole("region", {
       name: `Ownership-change parse run ${run.id} detail`,
     })
-    await expect(detail).toContainText(/xAI spent\s*\$3\.00/)
+    await expect(detail).toContainText(/Workers AI spent\s*\$3\.00/)
     await expect(detail).toContainText(
       /Over the cap\s*2 ownership changes wait for tomorrow/
     )

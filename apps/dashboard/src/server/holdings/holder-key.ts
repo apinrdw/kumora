@@ -77,8 +77,8 @@ export const nameWords = (name: string) =>
 // month (apinrdw/kumora#478).
 // Every parser stores it, so a change here bumps ABOVE_1_PARSER_VERSION,
 // ABOVE_5_PARSER_VERSION, REGISTER_REPORT_PARSER_VERSION
-// (../register-reports/store.ts) and the ownership-change parser's prompt
-// version (../ownership-changes/xai.ts).
+// (../register-reports/store.ts) and the ownership-change parser version
+// (../ownership-changes/version.ts).
 //
 // Decision: Investor Harbor matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-investor-harbor-matches-holders-across-stocks-and-reports-by-holder-key.md)

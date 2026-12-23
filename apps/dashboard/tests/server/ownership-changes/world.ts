@@ -1,21 +1,29 @@
 // The ownership-change parse run's test world: a fake IDX whose disclosures
 // list ownership changes, stored by a real disclosure run, read by real parse
-// runs through a fake xAI (fake-xai.ts) into a memory HoldingsDb. The files
-// themselves are stand-ins: the fake xAI answers by a file's name, with the
-// reply the probe recorded for the real filing.
+// runs, by rules or through a fake Workers AI (fake-workers-ai.ts), into a
+// memory HoldingsDb. A file `<name>.pdf` is a PDF of fixtures/<name>.txt,
+// real filings' text trimmed (filing-pdf.ts), and a scan where there is no
+// such fixture.
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
 import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
 import { ownershipChangeRun } from "@/server/ownership-changes/parse-run"
-import { xaiWith } from "@/server/ownership-changes/xai"
+import { workersAiWith } from "@/server/ownership-changes/workers-ai"
 
 import { localSteps } from "../archive/local-steps.ts"
-import { publish, type Published } from "../disclosures/fake-idx.ts"
+import { pathOf, publish, type Published } from "../disclosures/fake-idx.ts"
 import { world as disclosureWorld } from "../disclosures/world.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
-import { fakeXai } from "./fake-xai.ts"
+import { fakeWorkersAi } from "./fake-workers-ai.ts"
+import { fixtureText, scanPdf, textPdf } from "./filing-pdf.ts"
+
+const FIXTURES = new Set(
+  Object.keys(import.meta.glob("./fixtures/*.txt")).map((path) =>
+    path.slice("./fixtures/".length, -".txt".length)
+  )
+)
 
 const TITLE =
   "Laporan Kepemilikan atau Setiap Perubahan Kepemilikan Saham Perusahaan Terbuka"
@@ -36,18 +44,18 @@ export const changeOf = (
 // 1 December 2026, 21:00 WIB, when a parse cron fires.
 const PARSED_AT = new Date("2026-12-01T14:00:00Z")
 
-// `key: false` is a stage without XAI_API_KEY.
-export const changesWorld = ({ key = true } = {}) => {
+// `ai: false` is a stage without the AI binding.
+export const changesWorld = ({ ai: bound = true } = {}) => {
   const { idx, bucket, db, run: archive } = disclosureWorld()
   const holdings = memoryHoldingsDb()
-  const xai = fakeXai()
+  const ai = fakeWorkersAi()
   let runs = 0
   const steps = localSteps(
     Layer.mergeAll(
       bucket.layer,
       db.layer,
       holdings.layer,
-      key ? xai.layer : xaiWith(undefined)
+      bound ? ai.layer : workersAiWith(undefined)
     )
   )
   const rowsOf = (sql: string, ...params: ReadonlyArray<string>) =>
@@ -69,20 +77,37 @@ export const changesWorld = ({ key = true } = {}) => {
       )
     )
   }
+  // Serves the file `name` as a PDF of `text`.
+  const file = (name: string, text: string) =>
+    idx.files.set(pathOf(name), { body: textPdf(text) })
+  // Serves each of `published`'s files as its fixture's PDF, or a scan.
+  const serve = ({ files }: Published) => {
+    for (const name of files) {
+      const fixture = name.slice(0, -".pdf".length)
+      idx.files.set(pathOf(name), {
+        body: FIXTURES.has(fixture) ? textPdf(fixtureText(fixture)) : scanPdf(),
+      })
+    }
+  }
   return {
     idx,
     bucket,
     db,
     holdings,
-    xai,
+    ai,
+    file,
     archive,
     parse: parseAt(PARSED_AT.toISOString()),
     parseAt,
     // Lists `published` at IDX, in both languages.
-    publish: (published: Published) => publish(idx, published),
+    publish: (published: Published) => {
+      publish(idx, published)
+      serve(published)
+    },
     // As IDX lists an AKSes form: its one file an attachment, not the main.
     publishAkses: (published: Published) => {
       publish(idx, published)
+      serve(published)
       for (const language of ["id", "en"] as const) {
         const reply = idx.versions[language].at(-1)
         if (reply !== undefined)
@@ -127,7 +152,7 @@ export const changesWorld = ({ key = true } = {}) => {
     spend: () =>
       db.database
         .prepare(
-          "SELECT day, path, parser_version, cost_ticks FROM xai_spend " +
+          "SELECT day, path, parser_version, cost_ticks FROM ai_spend " +
             "ORDER BY rowid"
         )
         .all() as ReadonlyArray<Record<string, unknown>>,

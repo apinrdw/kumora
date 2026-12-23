@@ -189,10 +189,10 @@ test("shows the last ownership-change parse run, its spend against the daily cap
   expect(text).toContain("Ownership changes")
   expect(text).toContain("398 parsed, 12 not adding up, 1 failed, 1 waiting")
   expect(text).toContain("More ownership changes wait for the next run")
-  expect(text).toContain("at most $3.00 of xAI a day")
-  expect(text).toContain("xAI cost $2.98 this run, and $3.01 today")
+  expect(text).toContain("at most $3.00 of Workers AI a day")
+  expect(text).toContain("Workers AI cost $2.98 this run, and $3.01 today")
   expect(text).toContain(
-    "2 ownership changes wait for tomorrow: xAI spend reached the daily cap."
+    "2 ownership changes wait for tomorrow: Workers AI spend reached the daily cap."
   )
   expect(off).toContain(">Parsing ownership changes is off.</p>")
   expect(await render(true)).not.toContain("Parsing ownership changes is off.")

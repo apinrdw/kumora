@@ -3,7 +3,7 @@
 // don't add up or failed. Waiting is every ownership change the disclosure
 // index counts, less those read: one still on older rules waits too.
 //
-// Decision: ownership changes are read by Grok and checked by rules
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 import { StockCode } from "@workspace/relay"
 import { Effect, Schema } from "effect"

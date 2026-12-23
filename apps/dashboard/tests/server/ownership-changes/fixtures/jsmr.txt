@@ -1,0 +1,80 @@
+Go To English Page
+AB.KU.09.03.461
+Nomor Surat
+PT Jasa Marga Tbk
+Nama Perusahaan
+JSMR
+Kode Emiten
+Utama
+Papan Pencatatan
+2
+Lampiran
+Keterbukaan Informasi Pemegang Saham Tertentu
+Perihal
+Perseroan melaporkan Keterbukaan Informasi Pemegang Saham Tertentu sebagai berikut :
+Kategori  Direksi
+Status Pengedali  Bukan Pengendali
+Nama Saham Perusahaan Terbuka
+Kewarganegaraan  Indonesia
+Nama Pemegang Saham  Mohamad Agus Setiawan
+Jumlah Saham Sebelum Transaksi  161.300
+Persentase Saham Sebelum Transaksi  0,00222%%
+Persentase Saham yang ditransaksikan  0,00136%
+Jenis Transaksi  Harga Transaksi  Tanggal Transaksi  Jumlah Saham yang
+ditransaksikan
+Pembelian  4.173,325  31 Oktober 2023  80.000
+Pembelian  4.190  01 November 2023  10.000
+Pembelian  4.180  02 November 2023  9.000
+
+--- page ---
+
+Tujuan Transaksi  Investasi
+Jumlah Saham Setelah Transaksi  260.300
+Persentase Saham Sesudah Transaksi  0,003586%
+Status Kepemilikan Saham  Langsung
+Demikian untuk diketahui.
+Hormat Kami,
+PT Jasa Marga Tbk
+Nixon Sitorus
+Corporate Secretary
+PT Jasa Marga Tbk
+Nama Pengirim  Nixon Sitorus
+Jabatan  Corporate Secretary
+Tanggal dan Waktu  06-11-2023 16:36
+Lampiran
+1. Laporan Transaksi Saham Direksi Dir PU.pdf
+2. Surat Kuasa Direksi M Agus Setiawan.pdf
+
+--- page ---
+
+Dokumen ini merupakan dokumen resmi PT Jasa Marga Tbk yang tidak memerlukan tanda tangan karena
+dihasilkan secara elektronik oleh sistem pelaporan elektronik. PT Jasa Marga Tbk bertanggung jawab penuh atas
+informasi yang tertera didalam dokumen ini.
+
+--- page ---
+
+Go To Indonesian Page
+AB.KU.09.03.461
+Letter / Announcement No.
+PT Jasa Marga Tbk
+Issuer Name
+JSMR
+Issuer Code
+Main
+Listing Board
+2
+Attachments
+Information Disclosure of Certain Shareholders
+Subject
+The Issuer has announced Information Disclosure of Certain Shareholders as follows:
+Classification of Shareholder  Directors
+Controling Shareholder  No
+Name of Share of Public Company  PT Jasa Marga (Persero) Tbk (JSMR)
+Citizenship  Indonesia
+Name of Shareholder  Mohamad Agus Setiawan
+Number of shares owned before the transaction  161.300
+Percentage of ownership before the transaction  0,00222%%
+Percentage of Shares traded  0,00136%
+Type of Transaction  Transaction Price  Transaction Date  Number of Shares
+Transacted
+Buy  4.173,325  31 October 2023  80.000

@@ -459,7 +459,7 @@ export interface OwnershipChange {
 // order, after the disclosure `after`. Every attachment counts, not only a
 // main one: an AKSes form's is stored as is_main = 0.
 //
-// Decision: ownership changes are read by Grok and checked by rules
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 export const ownershipChanges = Effect.fnUntraced(function* (
   from: WibDate,

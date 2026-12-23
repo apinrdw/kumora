@@ -46,7 +46,7 @@ vi.mock("@/server/admin/ownership-changes.functions", () => ({
   ownershipChangesFn: () =>
     Promise.resolve({
       coverage: {
-        parserVersion: "grok-4.3/1",
+        parserVersion: "rules/1+gpt-oss-120b/1",
         parsed: 0,
         notAddingUp: [],
         failed: [],

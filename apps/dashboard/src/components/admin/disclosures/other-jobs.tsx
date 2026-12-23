@@ -19,7 +19,7 @@ import {
   overCapOf,
   REGISTER_REPORT_JOB,
   REGISTER_REPORTS_OFF,
-  xaiDollars,
+  spendDollars,
 } from "@/lib/disclosure-run-log"
 import { migrateAttachmentsNowFn } from "@/server/admin/attachment-migration.functions"
 import { parseOwnershipChangesNowFn } from "@/server/admin/ownership-changes.functions"
@@ -91,7 +91,7 @@ export function DisclosureOtherJobs({
 }: {
   registerReportRun: ParseJob<RegisterReportResult>
   ownershipChangeRun: ParseJob<OwnershipChangeResult> & {
-    // xAI's spend on the WIB day, and the daily cap, in ticks of 1e-10 USD.
+    // Workers AI's spend on the WIB day, and the daily cap, in ticks of 1e-10 USD.
     readonly spentToday: number
     readonly capTicks: number
   }
@@ -129,7 +129,7 @@ export function DisclosureOtherJobs({
       />
       <JobRow
         name={OWNERSHIP_CHANGE_JOB}
-        description={`Reads each holder's trades with xAI's Grok, at most ${Effect.runSync(xaiDollars(ownershipChangeRun.capTicks))} of xAI a day`}
+        description={`Reads each holder's trades by rules, other layouts with Workers AI, at most ${Effect.runSync(spendDollars(ownershipChangeRun.capTicks))} of Workers AI a day`}
         lastRun={ownershipChangeRun.lastRun}
         nextRun={ownershipChangeRun.nextRun}
         now={now}
@@ -137,8 +137,9 @@ export function DisclosureOtherJobs({
           <>
             <span className="num">{Effect.runSync(readOf(result))}</span>
             <p className="text-secondary-text">
-              xAI cost {Effect.runSync(xaiDollars(result.costTicks))} this run,
-              and {Effect.runSync(xaiDollars(ownershipChangeRun.spentToday))}{" "}
+              Workers AI cost {Effect.runSync(spendDollars(result.costTicks))}{" "}
+              this run, and{" "}
+              {Effect.runSync(spendDollars(ownershipChangeRun.spentToday))}{" "}
               today.
             </p>
             {result.changesOverCap > 0 && (

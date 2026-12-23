@@ -1,8 +1,8 @@
-// The ownership changes read by Grok, in HoldingsDb
+// The ownership changes read by rules or Workers AI, in HoldingsDb
 // (holdings-migrations/0021_ownership_change.sql): a disclosure with its
 // holders and their transactions, and what the last read of each found.
 //
-// Decision: ownership changes are read by Grok and checked by rules
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 import { Effect } from "effect"
 

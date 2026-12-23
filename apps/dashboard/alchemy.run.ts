@@ -135,20 +135,16 @@ const turnstileKeys = (stage: Stage) =>
     return { siteKey: widget.sitekey, secretKey: widget.secret }
   })
 
-// xAI's key, from Infisical /dashboard of `prod`, on Production only: the
-// ownership-change parse run of every other stage reads nothing with xAI
-// (src/server/ownership-changes/xai.ts). A missing key fails Production's
-// deploy rather than leaving the run unable to read.
-// Decision: ownership changes are read by Grok and checked by rules
+// Workers AI, on Production only: the ownership-change parse run of every
+// other stage reads the forms by rules and asks Workers AI nothing
+// (src/server/ownership-changes/workers-ai.ts).
+// Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
-const xaiKey = (stage: Stage) =>
+const workersAi = (stage: Stage) =>
   Effect.gen(function* () {
-    const key: Partial<
-      Record<"XAI_API_KEY", Config.Config<Redacted.Redacted<string>>>
-    > = (yield* paysForOutsideCalls(stage))
-      ? { XAI_API_KEY: Config.Redacted("XAI_API_KEY") }
-      : {}
-    return key
+    const ai: Partial<Record<"AI", Cloudflare.AIBinding>> =
+      (yield* paysForOutsideCalls(stage)) ? { AI: Cloudflare.Workers.AI() } : {}
+    return ai
   })
 
 // The Stage this stack runs on. Read inside a stack's Effect, where an unknown
@@ -175,7 +171,7 @@ export const Website = Cloudflare.Website.Vite(
           GOOGLE_CLIENT_SECRET: Config.Redacted("GOOGLE_CLIENT_SECRET"),
         }
       : {}
-    const xai = yield* xaiKey(stage)
+    const ai = yield* workersAi(stage)
     // Decision: the Test stage alone takes a Market Live Waves clock offset
     // (apps/dashboard/docs/adr/0004-the-test-stage-alone-takes-a-market-live-clock-offset.md)
     const clockOffset: Partial<
@@ -335,8 +331,9 @@ export const Website = Cloudflare.Website.Vite(
           { className: "RegisterReportParse" }
         ),
         // The ownership-change parse run, which reads the disclosure
-        // archive's ownership changes into HoldingsDb with xAI's Grok, on
-        // every stage like the other parse runs; only Production's calls xAI.
+        // archive's ownership changes into HoldingsDb, by rules and Workers
+        // AI, on every stage like the other parse runs; only Production's
+        // asks Workers AI.
         OWNERSHIP_CHANGE_PARSE: Cloudflare.Workflow<RunParams>(
           "OwnershipChangeParse",
           { className: "OwnershipChangeParse" }
@@ -360,7 +357,7 @@ export const Website = Cloudflare.Website.Vite(
           forceDestroy: (yield* stageKind(stage)) !== "production",
         }),
         ...google,
-        ...xai,
+        ...ai,
         ...clockOffset,
         ...testMoves,
       },

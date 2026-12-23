@@ -104,7 +104,7 @@ const CURRENT: DisclosureFacts = {
   ownershipChangeRuns: { last: undefined, lastFinished: undefined },
   recentOwnershipChangeRuns: [],
   ownershipChangesParsing: true,
-  xaiAnsweredAt: null,
+  workersAiAnsweredAt: null,
   now: DateTime.makeUnsafe(NOW),
   runsSchedule: true,
 }
@@ -494,7 +494,7 @@ const changeRun = (
   changesFailed: 0,
   changesWaiting: waiting,
   changesOverCap: 0,
-  waitingError: waiting > 0 ? "xAI's answer answered 401: refused" : null,
+  waitingError: waiting > 0 ? "Workers AI failed: 5007: No such model" : null,
   failures: [],
   costTicks: 0,
   more: false,
@@ -532,10 +532,10 @@ const changeRuns = (
   }
 }
 
-describe("xAI refusing the ownership-change parse runs", () => {
+describe("Workers AI refusing the ownership-change parse runs", () => {
   const refusing = (facts: Partial<DisclosureFacts>) =>
     Effect.map(status(facts), (judged) =>
-      judged.attention.filter(({ _tag }) => _tag === "XaiRefusing")
+      judged.attention.filter(({ _tag }) => _tag === "WorkersAiRefusing")
     )
 
   it.effect(
@@ -554,10 +554,10 @@ describe("xAI refusing the ownership-change parse runs", () => {
           ),
           [
             {
-              _tag: "XaiRefusing",
+              _tag: "WorkersAiRefusing",
               since: ago(2 * HOUR),
               runs: 2,
-              error: "xAI's answer answered 401: refused",
+              error: "Workers AI failed: 5007: No such model",
             },
           ]
         )
@@ -575,21 +575,29 @@ describe("xAI refusing the ownership-change parse runs", () => {
       })
   )
 
-  it.effect("counts from xAI's last answer when it came during them", () =>
-    Effect.gen(function* () {
-      const refused = changeRuns(
-        changeRun(30 * MINUTE, 3),
-        changeRun(2 * HOUR, 1)
-      )
-      assert.deepInclude(
-        (yield* refusing({ ...refused, xaiAnsweredAt: ago(90 * MINUTE) }))[0],
-        { since: ago(90 * MINUTE), runs: 2 }
-      )
-      assert.deepStrictEqual(
-        yield* refusing({ ...refused, xaiAnsweredAt: ago(80 * MINUTE) }),
-        []
-      )
-    })
+  it.effect(
+    "counts from Workers AI's last answer when it came during them",
+    () =>
+      Effect.gen(function* () {
+        const refused = changeRuns(
+          changeRun(30 * MINUTE, 3),
+          changeRun(2 * HOUR, 1)
+        )
+        assert.deepInclude(
+          (yield* refusing({
+            ...refused,
+            workersAiAnsweredAt: ago(90 * MINUTE),
+          }))[0],
+          { since: ago(90 * MINUTE), runs: 2 }
+        )
+        assert.deepStrictEqual(
+          yield* refusing({
+            ...refused,
+            workersAiAnsweredAt: ago(80 * MINUTE),
+          }),
+          []
+        )
+      })
   )
 })
 

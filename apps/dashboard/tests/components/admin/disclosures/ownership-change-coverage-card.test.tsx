@@ -23,7 +23,7 @@ const card = async (coverage: OwnershipChangeCoverage) =>
   )
 
 const COVERAGE: OwnershipChangeCoverage = {
-  parserVersion: "grok-4.3/1",
+  parserVersion: "rules/1+gpt-oss-120b/1",
   parsed: 1203,
   notAddingUp: [
     {
@@ -39,7 +39,7 @@ const COVERAGE: OwnershipChangeCoverage = {
     {
       disclosure: DisclosureKey.make("20261124101500-LK/HMSP"),
       stockCode: StockCode.make("HMSP"),
-      message: "Grok found no figures in its files",
+      message: "No figures found in its files",
     },
   ],
   failedCount: 1,
@@ -54,10 +54,10 @@ describe("the ownership-change coverage card", () => {
     expect(html).toContain("2 not adding up")
     expect(html).toContain("1 failed")
     expect(html).toContain("9,260 waiting")
-    expect(html).toContain("grok-4.3/1")
+    expect(html).toContain("rules/1+gpt-oss-120b/1")
     expect(html).toContain("BJTM")
     expect(html).toContain("20261123101500-LK/X")
-    expect(html).toContain("HMSP: Grok found no figures in its files")
+    expect(html).toContain("HMSP: No figures found in its files")
   })
 
   test("says none when nothing is troubled", async () => {

@@ -1,6 +1,0 @@
-{
- "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Hartian Surya Widhanto\",\n      \"stock_code\": \"HMSP\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": \"direct\",\n          \"shares\": 250,\n          \"price_rp\": null,\n          \"date\": \"2024-10-09\",\n          \"purpose\": \"waris\"\n        }\n      ]\n    }\n  ]\n}",
- "usage": {
-  "cost_in_usd_ticks": 41973500
- }
-}
