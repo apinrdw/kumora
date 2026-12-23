@@ -1,8 +1,8 @@
 // What the forms' rules or Workers AI answer for an ownership change, checked
 // by the plain rules: a holder's shares before, plus those bought, minus
 // those sold, plus or minus each of its other transactions, either way, are
-// its shares after; and every date is a real date, no later than the
-// disclosure's. An answer that breaks them keeps its rows, marked as not
+// its shares after, unless a transaction's shares go unstated; and every
+// date is a real date, no later than the disclosure's. An answer that breaks them keeps its rows, marked as not
 // adding up, since a disclosure itself can break them. There is no rule
 // between shares and percentages: a rights issue breaks it.
 //
@@ -82,12 +82,17 @@ const sharesAddUp = Effect.fnUntraced(function* ({
 }: Report) {
   if (shares_before === null || shares_after === null) return true
   if (transactions.length === 0) return true
-  const others = transactions.flatMap(({ kind, shares }) =>
-    kind === "other" ? [shares ?? 0] : []
+  // A transaction of unstated shares could make up any difference.
+  const stated = transactions.flatMap(({ kind, shares }) =>
+    shares === null ? [] : [{ kind, shares }]
+  )
+  if (stated.length < transactions.length) return true
+  const others = stated.flatMap(({ kind, shares }) =>
+    kind === "other" ? [shares] : []
   )
   if (others.length > MAX_OTHERS_SIGNED) return true
-  const left = transactions.reduce(
-    (sum, { kind, shares }) => sum - SIGN[kind] * (shares ?? 0),
+  const left = stated.reduce(
+    (sum, { kind, shares }) => sum - SIGN[kind] * shares,
     shares_after - shares_before
   )
   // Every sum of the others, each taken in or out.
