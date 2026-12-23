@@ -14,7 +14,7 @@ import {
   workersAiWith,
 } from "@/server/ownership-changes/workers-ai"
 
-import { fixtureText } from "./attachment-pdf.ts"
+import { fixtureText, readerText } from "./attachment-pdf.ts"
 
 const RECORDED = import.meta.glob<{
   readonly output_text: string
@@ -65,7 +65,7 @@ export const fakeWorkersAi = (): FakeWorkersAi => {
     const content = inputs.messages[0]?.content ?? ""
     const reply =
       [...ai.replies].find(([name]) =>
-        content.endsWith(fixtureText(name))
+        content.endsWith(readerText(fixtureText(name)))
       )?.[1] ?? EMPTY_REPLY
     if ("error" in reply) return Effect.fail(new Error(reply.error))
     return Effect.succeed({

@@ -23,21 +23,21 @@ Hak Suara Setelah Transaksi  : 6,27%
 
 --- page ---
 
-Jumlah EBE
-Batas Akhir
-Jenis  Repurchase  Status  Nama Pemilik  yang belum  Jumlah Saham  Klasifikasi  Harga  Tanggal  Tujuan
-Periode
-Transaksi  Agreement  Kepemilikan  Langsung  dilaksanakan  (Unit)  Saham  (Rp)  Transaksi  Transaksi
-Pelaksanaan
-(Unit)
-PT.
-09-  Penambahan
-Tidak  Manunggal  Saham
-Lainnya  Ya  -  -  342.987.900,00  -  Des-  Fasilitas
-Langsung  Prime  Biasa
-2025  Repo
-Development
-Keterangan Pengendali  : Tidak
+@737.8 240.1:Jumlah EBE
+@731.8 293.6:Batas Akhir
+@725.8 40.7:Jenis  83.5:Repurchase  130.4:Status  180.6:Nama Pemilik  240.1:yang belum  343.6:Jumlah Saham  408.8:Klasifikasi  451.3:Harga  478.5:Tanggal  518.8:Tujuan
+@719.8 293.6:Periode
+@713.8 40.7:Transaksi  83.5:Agreement  130.4:Kepemilikan  180.6:Langsung  240.1:dilaksanakan  343.6:(Unit)  408.8:Saham  451.3:(Rp)  478.5:Transaksi  518.8:Transaksi
+@707.8 293.6:Pelaksanaan
+@701.8 240.1:(Unit)
+@674.2 187.4:PT.
+@669 485.3:09-  525.6:Penambahan
+@663.7 137.1:Tidak  187.4:Manunggal  415.5:Saham
+@658.5 47.4:Lainnya  90.3:Ya  246.8:-  300.3:-  350.4:342.987.900,00  458:-  485.3:Des-  525.6:Fasilitas
+@653.2 137.1:Langsung  187.4:Prime  415.5:Biasa
+@648 485.3:2025  525.6:Repo
+@642.7 187.4:Development
+@565.8 62.4:Keterangan Pengendali  339.9:: Tidak
 Jika ya, apakah akan mempertahankan pengendalian?  : Tidak
 Nama pemegang saham yang memberikan kuasa untuk melaporkan, jika  : -
 laporan kepemilikan saham dikuasakan

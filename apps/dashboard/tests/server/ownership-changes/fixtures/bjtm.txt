@@ -27,17 +27,17 @@ Hak Suara Setelah Transaksi  : 0,0123%
 
 --- page ---
 
-Jumlah EBE
-Nama  Batas Akhir  Jumlah
-Jenis  Repurchase  Status  yang belum  Klasifikasi  Harga  Tanggal  Tujuan
-Pemilik  Periode  Saham
-Transaksi  Agreement  Kepemilikan  dilaksanakan  Saham  (Rp)  Transaksi  Transaksi
-Langsung  Pelaksanaan  (Unit)
-(Unit)
-Saham  16-Des-
-Pembelian  Tidak  Langsung  -  -  -  4.615,00  540,00  Investasi
-Biasa  2025
-Keterangan Pengendali  : Tidak
+@737.8 237.4:Jumlah EBE
+@731.8 193.3:Nama  299.4:Batas Akhir  355.1:Jumlah
+@725.8 40.7:Jenis  91.3:Repurchase  141.2:Status  237.4:yang belum  402.7:Klasifikasi  447.2:Harga  486.4:Tanggal  529:Tujuan
+@719.8 193.3:Pemilik  299.4:Periode  355.1:Saham
+@713.8 40.7:Transaksi  91.3:Agreement  141.2:Kepemilikan  237.4:dilaksanakan  402.7:Saham  447.2:(Rp)  486.4:Transaksi  529:Transaksi
+@707.8 193.3:Langsung  299.4:Pelaksanaan  355.1:(Unit)
+@701.8 237.4:(Unit)
+@674.2 409.4:Saham  493.2:16-Des-
+@669 47.4:Pembelian  98:Tidak  147.9:Langsung  200:-  244.1:-  306.2:-  361.9:4.615,00  453.9:540,00  535.8:Investasi
+@663.7 409.4:Biasa  493.2:2025
+@586.8 62.4:Keterangan Pengendali  339.9:: Tidak
 Jika ya, apakah akan mempertahankan pengendalian?  : Tidak
 Nama pemegang saham yang memberikan kuasa untuk melaporkan, jika  : R ARIEF WICAKSONO
 laporan kepemilikan saham dikuasakan
