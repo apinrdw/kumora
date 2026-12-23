@@ -721,10 +721,13 @@ describe("the Disclosures admin page", () => {
 
         const { categories } = yield* disclosureArchivePage(headers(cookie))
 
-        assert.deepStrictEqual(categories.categories, [
-          { category: "fund-report", disclosures: 3 },
-          { category: "old-kind", disclosures: 2 },
-        ])
+        assert.deepStrictEqual(
+          categories.categories.map((each) => Object.values(each)),
+          [
+            ["fund-report", 3],
+            ["old-kind", 2],
+          ]
+        )
         // @ts-expect-error a stored category is parsed, never a bare string
         const bare: DisclosureCategories["categories"][number]["category"] =
           "old-kind"

@@ -7,7 +7,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch"
 import { useHydrated } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { loadServerFn } from "@workspace/server/loader"
-import { Effect } from "effect"
+import { Effect, Option, Schema } from "effect"
 
 import {
   OutcomeLine,
@@ -17,7 +17,10 @@ import { ArchiveCard } from "@/components/admin/archive/archive-card"
 import { callOutcome } from "@/components/admin/archive/call-outcome"
 import { plain } from "@/lib/format"
 import { setCategoryParsingFn } from "@/server/admin/disclosures.functions"
-import type { DisclosureCategory } from "@/server/disclosures/disclosure-category"
+import {
+  DisclosureCategory,
+  type StoredCategory,
+} from "@/server/disclosures/disclosure-category"
 import type { DisclosureCategories } from "@/server/disclosures/disclosure-index"
 import type { Parsing } from "@/server/disclosures/parsed-categories"
 
@@ -44,12 +47,15 @@ const NAMES: Record<DisclosureCategory, string> = {
   uncategorized: "Uncategorized",
 }
 
-// A category's name; one the rules no longer have, while runs decide its
-// disclosures again, by its own.
-const nameOf = Effect.fnUntraced(function* (category: string) {
-  return Object.hasOwn(NAMES, category)
-    ? NAMES[category as DisclosureCategory]
-    : category
+const currentOf = Schema.decodeUnknownOption(DisclosureCategory)
+
+// A category's name; a retired one, while runs decide its disclosures again,
+// by its stored name.
+const nameOf = Effect.fnUntraced(function* (category: StoredCategory) {
+  return Option.match(currentOf(category), {
+    onNone: () => category,
+    onSome: (current) => NAMES[current],
+  })
 })
 
 // 2.6%

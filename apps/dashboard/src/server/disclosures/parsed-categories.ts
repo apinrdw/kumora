@@ -33,13 +33,17 @@ export interface Parsing {
 }
 
 const SetRow = Schema.Struct({
-  category: Schema.String,
+  category: ParsedCategory,
   parsing: Schema.Number,
 })
 
+// The rows an admin set, of the categories with a parser: a row of one that
+// no longer has a parser isn't read.
 const SELECT_SET = {
-  sql: "SELECT category, parsing FROM parsed_category",
-  params: [],
+  sql:
+    "SELECT category, parsing FROM parsed_category " +
+    "WHERE category IN (SELECT value FROM json_each(?))",
+  params: [JSON.stringify(ParsedCategory.literals)],
 } as const
 
 // Each parsed category, in PARSED_CATEGORIES' order, from the rows an admin

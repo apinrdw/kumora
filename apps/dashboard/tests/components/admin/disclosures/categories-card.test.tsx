@@ -52,7 +52,7 @@ test("shows nothing before any disclosure is stored", async () => {
 })
 
 test("switches parsing per parsed category, on or off as it stands", async () => {
-  const categories = {
+  const categories: DisclosureCategories = {
     categories: [{ category: "register-report", disclosures: 3 }],
     olderRules: 0,
   }

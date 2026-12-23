@@ -16,6 +16,7 @@ import {
   categoryOf,
   type DisclosureCategory,
   POSSIBLE_TITLES,
+  StoredCategory,
 } from "./disclosure-category.ts"
 import { decodeRows, jsonChunks, type SqlValue, type Statement } from "../d1.ts"
 import {
@@ -285,7 +286,7 @@ export const recordCategories = Effect.fnUntraced(function* (
 
 // How many disclosures a category holds.
 const CategoryCount = Schema.Struct({
-  category: Schema.String,
+  category: StoredCategory,
   disclosures: Schema.Number,
 })
 
@@ -346,7 +347,7 @@ const RegisterReportRow = Schema.Struct({
   stockCode: Schema.NullOr(Schema.String),
   title: Schema.String,
   // Its Disclosure category, null until one is decided.
-  category: Schema.NullOr(Schema.String),
+  category: Schema.NullOr(StoredCategory),
   path: Schema.String,
   objectKey: Schema.String,
 })

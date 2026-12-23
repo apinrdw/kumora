@@ -6,7 +6,7 @@
 //
 // Decision: a disclosure category is decided from its listing alone
 // (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 
 // The rules' version. Raise it with any change to RULES or STRIP: disclosure
 // runs then decide every stored disclosure again, a batch a run.
@@ -243,7 +243,20 @@ const RULES = [
   ],
 ] as const satisfies ReadonlyArray<readonly [string, ReadonlyArray<RegExp>]>
 
-export type DisclosureCategory = (typeof RULES)[number][0] | "uncategorized"
+export const DisclosureCategory = Schema.Literals([
+  ...RULES.map(([category]) => category),
+  "uncategorized",
+])
+export type DisclosureCategory = typeof DisclosureCategory.Type
+
+// A category the disclosure index stores: one of the current rules', or,
+// stored under older rules that no longer have it, a retired one, read by
+// its stored name until runs decide its disclosures again.
+export const StoredCategory = Schema.Union([
+  DisclosureCategory,
+  Schema.String.pipe(Schema.brand("RetiredCategory")),
+])
+export type StoredCategory = typeof StoredCategory.Type
 
 // The titles in other categories that a parsed category's parse run reads
 // too, keeping one only when its file proves it is the category's, as SQL
