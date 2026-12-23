@@ -26,6 +26,7 @@ import { ArchiveWorkflow } from "@/server/archive/workflow"
 import { MAX_COVERAGE_BYTES } from "@/server/disclosures/coverage"
 import { MAX_DAY_BYTES, MAX_DAY_PATHS } from "@/server/disclosures/day-detail"
 import {
+  type DisclosureCategories,
   MAX_UNAVAILABLE_BYTES,
   MAX_UNAVAILABLE_SHOWN,
 } from "@/server/disclosures/disclosure-index"
@@ -703,6 +704,31 @@ describe("the Disclosures admin page", () => {
         })
         assert.strictEqual(status.state, "waiting")
         assert.strictEqual(status.waiting.olderRules, 2)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "reads each stored category as a category, and one the rules no longer have as retired",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        db.database.exec(
+          "INSERT INTO disclosure_category_count (category, disclosures) " +
+            "VALUES ('fund-report', 3), ('old-kind', 2)"
+        )
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+        const { categories } = yield* disclosureArchivePage(headers(cookie))
+
+        assert.deepStrictEqual(categories.categories, [
+          { category: "fund-report", disclosures: 3 },
+          { category: "old-kind", disclosures: 2 },
+        ])
+        // @ts-expect-error a stored category is parsed, never a bare string
+        const bare: DisclosureCategories["categories"][number]["category"] =
+          "old-kind"
+        assert.isDefined(bare)
       }).pipe(Effect.provide(layer))
     }
   )
