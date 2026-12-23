@@ -35,6 +35,7 @@ const COVERAGE: OwnershipChangeCoverage = {
       stockCode: null,
     },
   ],
+  notAddingUpCount: 2,
   failed: [
     {
       disclosure: DisclosureKey.make("20261124101500-LK/HMSP"),
@@ -79,6 +80,7 @@ describe("the ownership-change coverage card", () => {
     const html = await card({
       ...COVERAGE,
       notAddingUp: [],
+      notAddingUpCount: 0,
       failed: [],
       failedCount: 0,
     })

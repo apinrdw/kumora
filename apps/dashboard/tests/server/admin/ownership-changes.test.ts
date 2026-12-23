@@ -109,6 +109,7 @@ describe("the ownership-change coverage", () => {
           notAddingUp: [
             { disclosure: "20261124101500-LK/BJTM", stockCode: "BJTM" },
           ],
+          notAddingUpCount: 1,
           failed: [
             {
               disclosure: "20261124101500-LK/HMSP",

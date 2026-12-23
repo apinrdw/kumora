@@ -49,6 +49,7 @@ vi.mock("@/server/admin/ownership-changes.functions", () => ({
         parserVersion: "rules/1+gpt-oss-120b/1",
         parsed: 0,
         notAddingUp: [],
+        notAddingUpCount: 0,
         failed: [],
         failedCount: 0,
         waiting: 0,

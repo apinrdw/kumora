@@ -54,6 +54,7 @@ export function OwnershipChangeCoverageCard({
     parserVersion,
     parsed,
     notAddingUp,
+    notAddingUpCount,
     failed,
     failedCount,
     waiting,
@@ -71,7 +72,7 @@ export function OwnershipChangeCoverageCard({
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-5">
         <Count value={parsed} label="parsed" />
         <Count
-          value={notAddingUp.length}
+          value={notAddingUpCount}
           label="not adding up"
           tone="text-warning"
         />
@@ -81,7 +82,7 @@ export function OwnershipChangeCoverageCard({
       <div className="@container">
         <div className="grid items-start gap-x-8 gap-y-5 @4xl:grid-cols-2">
           <List
-            title={`Not adding up (${Effect.runSync(plain(notAddingUp.length))})`}
+            title={`Not adding up (${Effect.runSync(plain(notAddingUpCount))})`}
           >
             {notAddingUp.length === 0 ? (
               NONE

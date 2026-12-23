@@ -29,9 +29,11 @@ const Failed = Schema.Struct({
 
 const OwnershipChangeCoverage = Schema.Struct({
   parserVersion: Schema.String,
-  // Parsed, those that don't add up among them.
+  // Parsed, those that don't add up among them: the newest listed, and all
+  // counted.
   parsed: Schema.Number,
   notAddingUp: Schema.Array(Listed),
+  notAddingUpCount: Schema.Number,
   failed: Schema.Array(Failed),
   failedCount: Schema.Number,
   waiting: Schema.Number,
@@ -41,7 +43,7 @@ export type OwnershipChangeCoverage = typeof OwnershipChangeCoverage.Type
 const Count = Schema.Struct({ outcome: Schema.String, reads: Schema.Number })
 
 export const ownershipChangeCoverage = Effect.gen(function* () {
-  const [counts = [], notAddingUp = [], failed = []] =
+  const [counts = [], notAddingUp = [], failed = [], notAddingUpCount = []] =
     yield* (yield* HoldingsDb).batch([
       {
         sql:
@@ -62,6 +64,12 @@ export const ownershipChangeCoverage = Effect.gen(function* () {
           "message FROM ownership_change_read " +
           "WHERE outcome = 'failed' AND parser_version = ? " +
           `ORDER BY disclosure_key DESC LIMIT ${MAX_LISTED}`,
+        params: [OWNERSHIP_PARSER_VERSION],
+      },
+      {
+        sql:
+          "SELECT 'not-adding-up' AS outcome, COUNT(*) AS reads " +
+          "FROM ownership_change WHERE adds_up = 0 AND parser_version = ?",
         params: [OWNERSHIP_PARSER_VERSION],
       },
     ])
@@ -86,6 +94,8 @@ export const ownershipChangeCoverage = Effect.gen(function* () {
     parserVersion: OWNERSHIP_PARSER_VERSION,
     parsed,
     notAddingUp: yield* decodeRows(Listed)(notAddingUp),
+    notAddingUpCount:
+      (yield* decodeRows(Count)(notAddingUpCount))[0]?.reads ?? 0,
     failed: yield* decodeRows(Failed)(failed),
     failedCount,
     waiting: Math.max(0, all - parsed - failedCount),
