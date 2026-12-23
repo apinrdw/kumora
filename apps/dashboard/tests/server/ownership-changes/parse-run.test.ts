@@ -508,6 +508,11 @@ const UNREADABLE_VALUES: ReadonlyArray<{
         "Jumlah Saham yang ditransaksikan: 1.000.000",
         "Jumlah Saham yang ditransaksikan: -",
       ],
+      [
+        "a Kategori of no known list",
+        "Kategori: Direksi",
+        "Kategori: Pengurus",
+      ],
     ] as const
   ).map(([value, from, to]) => ({
     reader: `label: value, ${value}`,
@@ -624,6 +629,36 @@ describe("the ownership-change parse run, by every stated value", () => {
         assert.strictEqual(yield* flag("Ya  Jabatan  : Direksi"), 1)
         assert.strictEqual(yield* flag("Ya\nJabatan  : Direksi"), 1)
         assert.strictEqual(yield* flag("-\nJabatan  :"), null)
+      })
+  )
+
+  it.effect(
+    "reads the e-reporting Kategori as a director or commissioner, another category, or none",
+    () =>
+      Effect.gen(function* () {
+        const flag = (stated: string) =>
+          Effect.gen(function* () {
+            const w = changesWorld()
+            w.publish(changeOf("BBKP"))
+            w.file(
+              "bbkp.pdf",
+              formWith("bbkp", "Kategori: Direksi", `Kategori:${stated}`)
+            )
+            yield* w.archive()
+            yield* w.parse
+            assert.deepStrictEqual(w.ai.requests, [])
+            return w.holders("BBKP")[0]?.director_or_commissioner
+          })
+
+        assert.strictEqual(yield* flag(" Direksi"), 1)
+        assert.strictEqual(yield* flag(" Komisaris"), 1)
+        assert.strictEqual(yield* flag(" Dewan Komisaris"), 1)
+        assert.strictEqual(yield* flag(" Termasuk >5%"), 0)
+        assert.strictEqual(yield* flag(" Pemegang Saham"), 0)
+        // Codex's probe: stated as none, so unknown, never not one.
+        assert.strictEqual(yield* flag(""), null)
+        assert.strictEqual(yield* flag(" -"), null)
+        assert.strictEqual(yield* flag(" Tidak Ada"), null)
       })
   )
 
