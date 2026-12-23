@@ -453,6 +453,31 @@ describe("the Corporate actions page", () => {
   )
 
   it.effect(
+    "lists the newest 500 corporate actions and still counts every held one",
+    () => {
+      // One more than the page lists (MAX_LISTED in
+      // src/server/admin/corporate-actions.ts).
+      const { layer, mails } = corporateActions(
+        Array.from({ length: 501 }, (_, index) => ({
+          ...RMKE_SPLIT,
+          exDate: new Date(Date.UTC(2020, 0, 1 + index))
+            .toISOString()
+            .slice(0, 10),
+        }))
+      )
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const page = yield* corporateActionsPage(headers(cookie))
+        assert.lengthOf(page.actions, 500)
+        assert.strictEqual(page.actions[0]!.exDate, "2021-05-15")
+        assert.strictEqual(page.actions.at(-1)!.exDate, "2020-01-02")
+        assert.strictEqual(page.held, 501)
+        assert.strictEqual(page.state, "needs-attention")
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
     "refuses a factor computed from terms a reply replaced before it was written",
     () => {
       const { layer, mails, archive } = corporateActions([RMKE_SPLIT])

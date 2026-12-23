@@ -7,6 +7,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 
+import { ArchiveDb } from "@/server/archive/archive-db"
 import { checkHeldAgainstIdx } from "@/server/corporate-actions/idx-check"
 import { parseKeptReplies } from "@/server/corporate-actions/parse"
 
@@ -75,7 +76,23 @@ const setup = (
       })
     )
   )
-  const layer = Layer.mergeAll(archive.layer, closes.layer, http)
+  // The most rows one ArchiveDb statement gave the code under test.
+  let mostRows = 0
+  const counted = Layer.effect(
+    ArchiveDb,
+    Effect.gen(function* () {
+      const inner = yield* ArchiveDb
+      return ArchiveDb.of({
+        batch: (statements) =>
+          Effect.tap(inner.batch(statements), (all) =>
+            Effect.sync(() => {
+              mostRows = Math.max(mostRows, ...all.map((each) => each.length))
+            })
+          ),
+      })
+    })
+  ).pipe(Layer.provide(archive.layer))
+  const layer = Layer.mergeAll(counted, closes.layer, http)
   // A sealed day's Day close of `code`.
   const sealed = (on: string, code: string, last: number, previous: number) => {
     closes.database
@@ -121,13 +138,57 @@ const setup = (
     archive.database
       .prepare("SELECT day, body FROM idx_day_summary ORDER BY day")
       .all() as unknown as ReadonlyArray<{ day: string; body: string }>
-  return { idx, sealed, parsed, check, actions, kept, archive }
+  return {
+    idx,
+    sealed,
+    parsed,
+    check,
+    actions,
+    kept,
+    archive,
+    mostRows: () => mostRows,
+  }
 }
 
 // The Day close store began after both ex-dates.
 const storeBegan = (closes: ReturnType<typeof setup>) => {
   closes.sealed("2026-12-22", "AADI", 9900, 9850)
 }
+
+const PAGE = 200
+
+// The `index`th of the codes a test makes up: QAAA, QAAB, and on.
+const synthetic = (index: number) =>
+  `Q${[676, 26, 1]
+    .map((place) => String.fromCodePoint(65 + (Math.floor(index / place) % 26)))
+    .join("")}`
+
+// BMAS's rights issue as Stockbit lists it, for another code and ex-date.
+const bmasLike = (code: string, exDate: string, id: string) => ({
+  ...rows.find(({ company_symbol }) => company_symbol === "BMAS")!,
+  company_symbol: code,
+  rightissue_exdate: exDate,
+  rightissue_id: id,
+})
+
+// IDX's summary of any date with BMAS's closes for each of `codes`: a close
+// of 428 and a previous close of 418.
+const summaryOf = (codes: ReadonlyArray<string>) => ({
+  draw: 0,
+  recordsTotal: codes.length,
+  recordsFiltered: codes.length,
+  data: codes.map((code) => ({
+    ...summary20261124.data[0],
+    StockCode: code,
+    Previous: 418,
+    Close: 428,
+  })),
+})
+
+const dayAfter = (day: string, days: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10)
 
 describe("checking held corporate actions against IDX's day summaries", () => {
   it.effect(
@@ -338,6 +399,76 @@ describe("checking held corporate actions against IDX's day summaries", () => {
         assert.deepStrictEqual(
           run.actions().map(({ status, factor }) => ({ status, factor })),
           [{ status: "held", factor: null }]
+        )
+      })
+  )
+
+  it.effect(
+    "a run holds one page of held actions at a time, however many are held",
+    () =>
+      Effect.gen(function* () {
+        // One more than a page (CHECK_PAGE in corporate-actions/store.ts).
+        const codes = Array.from({ length: PAGE + 1 }, (_, index) =>
+          synthetic(index)
+        )
+        const run = setup({
+          answer: () => Response.json(summaryOf(codes)),
+        })
+        storeBegan(run)
+        yield* run.parsed(
+          codes.map((code, index) =>
+            bmasLike(code, "2026-11-24", String(20_000 + index))
+          )
+        )
+        yield* run.check
+        assert.deepStrictEqual(
+          run.actions().filter(({ status }) => status !== "applied"),
+          []
+        )
+        assert.lengthOf(run.actions(), PAGE + 1)
+        assert.isAtMost(run.mostRows(), PAGE)
+        // The page's two dates are read from IDX once, the next page's from
+        // what was kept.
+        assert.lengthOf(run.idx.requests, 2)
+      })
+  )
+
+  it.effect(
+    "a run reads at most 100 dates from IDX, and the next run goes on with the rest",
+    () =>
+      Effect.gen(function* () {
+        const run = setup({
+          answer: () => Response.json(summaryOf(["QAAA", "QAAB"])),
+        })
+        storeBegan(run)
+        // 30 Wednesdays of one code and 30 Fridays of another: each ex-date
+        // and its cum date, some 120 dates.
+        const weeks = Array.from({ length: 30 }, (_, week) => week)
+        yield* run.parsed([
+          ...weeks.map((week) =>
+            bmasLike("QAAA", dayAfter("2026-01-07", week * 7), `3${week}`)
+          ),
+          ...weeks.map((week) =>
+            bmasLike("QAAB", dayAfter("2026-01-09", week * 7), `4${week}`)
+          ),
+        ])
+        yield* run.check
+        assert.lengthOf(run.idx.requests, 100)
+        const settled = run
+          .actions()
+          .filter(({ status }) => status === "applied").length
+        assert.isAbove(settled, 0)
+        assert.isBelow(settled, 60)
+
+        yield* run.check
+        assert.isAbove(run.idx.requests.length, 100)
+        assert.strictEqual(
+          new Set(run.idx.requests).size,
+          run.idx.requests.length
+        )
+        assert.deepStrictEqual(
+          run.actions().filter(({ status }) => status !== "applied"),
+          []
         )
       })
   )
