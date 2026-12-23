@@ -374,7 +374,7 @@ A stock code's IDX-IC sector, from IDX's company profiles; Unclassified when IDX
 _Avoid_: Industry (for the top level), category
 
 **Broker inventory**:
-One broker code's running sum of net lots or value (bought minus sold) for one investor type in one stock code, day by day from the start of a range of days, counting regular-board trades and auction matches. A day counts once it is buildable: at most 0.1% of its trades lack stored broker codes or their stock code, price, lots and board, from the running trades or the broker site's own listing. Any other day is a gap day the sum carries across, and the trades a counted day missed are shown beside the sums.
+One broker code's running sum of net lots or value (bought minus sold) for one investor type in one stock code, day by day from the start of a range of days, counting regular-board trades and auction matches. A day counts once it is buildable: at most 0.1% of its trades lack stored broker codes or their stock code, price, lots and board, from the running trades or the broker site's own listing. Any other day is a gap day the sum carries across, and the trades a counted day missed are shown beside the sums. Its lots, and every price, volume and average the chart, the Status line and the Broker summary show beside it, are adjusted; its value is not.
 _Avoid_: Position, holdings (those are what KSEI reports), net flow
 
 **Broker summary**:

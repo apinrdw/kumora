@@ -17,6 +17,7 @@ import {
   seam,
   send,
 } from "../auth/seam.ts"
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
@@ -31,6 +32,7 @@ const stocks = () => {
       auth.layer,
       memoryHoldingsDb().layer,
       memoryBrokerTotalsDb().layer,
+      memoryArchiveDb().layer,
       // Market Live Waves' clock, unshifted.
       Layer.succeed(WorkerEnv)({} as unknown as WorkerEnv["Service"])
     ),

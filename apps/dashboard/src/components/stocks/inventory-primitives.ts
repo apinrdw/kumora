@@ -1,6 +1,6 @@
 // What the Broker inventory chart draws over Lightweight Charts' series
 // (spec apinrdw/kumora#938, "Panes and scales"): the amber gap-day bands and
-// the teal selection band, the lines' dotted crossing of a gap, the marked
+// the teal selection band, each ex-date's tagged rule, the lines' dotted crossing of a gap, the marked
 // day's crosshair with its date tag, the lines' tags on the net axis, and
 // the Avg lines' labels against the price axis.
 // Loaded only in the browser, by the canvas.
@@ -17,7 +17,7 @@ import type {
 
 import { Effect } from "effect"
 
-import type { DaySpan } from "@/lib/broker-inventory"
+import type { DaySpan, ExDateMark } from "@/lib/broker-inventory"
 import { daysInView } from "@/lib/days-in-view"
 import {
   LABEL_FONT_SIZE,
@@ -242,6 +242,64 @@ class DayMarker extends Drawn {
     })
 }
 
+interface ExDateColors {
+  readonly rule: string
+  readonly tag: string
+  readonly tagText: string
+}
+
+// Each ex-date's dashed rule at the left edge of its day's column, where
+// the new basis starts, tagged at the top with its corporate action,
+// `SS 1:5`, under the series. A tag that would cover another drops a row.
+class ExDateRules extends Drawn {
+  private marks: ReadonlyArray<ExDateMark> = []
+
+  constructor(private readonly colors: ExDateColors) {
+    super("bottom")
+  }
+
+  set(marks: ReadonlyArray<ExDateMark>) {
+    this.marks = marks
+    this.redraw()
+  }
+
+  protected draw: IPrimitivePaneRenderer["draw"] = (target) =>
+    target.useBitmapCoordinateSpace((scope) => {
+      const { context, horizontalPixelRatio: h, verticalPixelRatio: v } = scope
+      const height = scope.bitmapSize.height
+      context.save()
+      context.font = `${Math.round(10 * v)}px sans-serif`
+      context.textBaseline = "middle"
+      // Each row's placed tags, as [left, right] in bitmap px.
+      const rows: Array<Array<readonly [number, number]>> = []
+      for (const { day, tag } of this.marks) {
+        const at = this.edges([day, day])
+        if (at === undefined) continue
+        const x = Math.round(at.left * h)
+        context.fillStyle = this.colors.rule
+        for (let y = 0; y < height; y += 6 * v)
+          context.fillRect(x, y, Math.max(1, Math.floor(h)), 3 * v)
+        const width = context.measureText(tag).width + 8 * h
+        // Right of the rule, or left of it where the pane would cut it off.
+        const left =
+          x + 2 * h + width <= scope.bitmapSize.width
+            ? x + 2 * h
+            : x - 2 * h - width
+        const free = (row: ReadonlyArray<readonly [number, number]>) =>
+          row.every(([from, to]) => left + width < from || left > to)
+        let row = rows.findIndex(free)
+        if (row === -1) row = rows.push([]) - 1
+        rows[row]?.push([left, left + width])
+        const top = (18 + row * 16) * v
+        context.fillStyle = this.colors.tag
+        context.fillRect(left, top, width, 14 * v)
+        context.fillStyle = this.colors.tagText
+        context.fillText(tag, left + 4 * h, top + 7 * v)
+      }
+      context.restore()
+    })
+}
+
 interface TaggedLine {
   readonly key: string
   readonly tag: (net: number) => string
@@ -411,6 +469,14 @@ export const makeDayBands = (colors: BandColors) =>
         selection: DaySpan | undefined
       ) => void
     } => new DayBands(colors)
+  )
+
+// The ex-dates' tagged rules.
+export const makeExDateRules = (colors: ExDateColors) =>
+  Effect.sync(
+    (): Primitive & {
+      readonly set: (marks: ReadonlyArray<ExDateMark>) => void
+    } => new ExDateRules(colors)
   )
 
 export const makeGapCrossings = (

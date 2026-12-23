@@ -9,6 +9,10 @@ import {
   tradingDaysBeforeToday,
 } from "../support/broker-totals"
 import {
+  type SeededCorporateAction,
+  seedCorporateActions,
+} from "../support/corporate-actions"
+import {
   seedClassificationMonths,
   seedAbove1Months,
   seedAbove5Days,
@@ -1844,6 +1848,44 @@ const SPLIT_DAYS: ReadonlyArray<SeededDay> = BROKER_DAYS.map(
   })
 )
 
+// RMKE over the last 20 of those days: 2,140 until a 1:5 split's ex-date
+// on day 8, 428 until a 655:104 rights issue at 350 goes ex on day 14
+// (TERP 417.31, factor 0.975…), then 418. YP buys 400 lots a day.
+const ACTION_DAYS = tradingDaysBeforeToday(20)
+const SPLIT_EX = ACTION_DAYS[8] ?? ""
+const RIGHTS_EX = ACTION_DAYS[14] ?? ""
+const CORPORATE_ACTION_DAYS: ReadonlyArray<SeededDay> = ACTION_DAYS.map(
+  (day, index) => ({
+    day,
+    price: index < 8 ? 2_140 : index < 14 ? 428 : 418,
+    flows: [
+      { broker: "YP", investorType: "D", buyLots: 400, sellLots: 0 },
+      { broker: "AK", investorType: "F", buyLots: 0, sellLots: 400 },
+    ],
+  })
+)
+const RMKE_ACTIONS: ReadonlyArray<SeededCorporateAction> = [
+  {
+    code: "RMKE",
+    kind: "split",
+    exDate: SPLIT_EX,
+    oldShares: 1,
+    newShares: 5,
+    status: "applied",
+    factor: 0.2,
+  },
+  {
+    code: "RMKE",
+    kind: "rights_issue",
+    exDate: RIGHTS_EX,
+    oldShares: 655,
+    newShares: 104,
+    exercisePrice: 350,
+    status: "applied",
+    factor: 0.9750286284215581,
+  },
+]
+
 const brokerInventory = (page: Page) =>
   page.getByRole("region", { name: "Broker inventory" })
 
@@ -2140,12 +2182,48 @@ test.describe.serial("the Broker inventory tab", () => {
     seedBrokerTotals({
       BBCA: BROKER_DAYS,
       WBSA: SPLIT_DAYS,
+      RMKE: CORPORATE_ACTION_DAYS,
     })
+    seedCorporateActions(RMKE_ACTIONS)
     // The header's issuer name, the same months "the stock page" seeds.
     seedClassificationMonths(MONTHS)
   })
 
   test.use({ storageState: MEMBER.storageState })
+
+  test("adjusts every day before a split and a rights issue to today's basis, each ex-date marked", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}/stocks/RMKE`)
+    const exDates = textCopy(page).getByRole("list", { name: "Ex-dates" })
+    await expect(exDates.getByRole("listitem")).toHaveText([
+      /SS 1:5$/,
+      /HMETD 655:104$/,
+    ])
+    await expect
+      .poll(() =>
+        exDates
+          .locator("time")
+          .evaluateAll((times) =>
+            times.map((time) => time.getAttribute("datetime"))
+          )
+      )
+      .toStrictEqual([SPLIT_EX, RIGHTS_EX])
+    const candle = (day: string) =>
+      textCopy(page)
+        .getByRole("list", { name: "Candles" })
+        .getByRole("listitem")
+        .filter({ has: page.locator(`a[href$="day=${day}"]`) })
+    // 2,140 × 0.2 × 0.975… before the split, 428 × 0.975… before the
+    // rights issue, and 418 as traded since.
+    await expect(candle(ACTION_DAYS[0] ?? "")).toHaveText(
+      /O 417\.31 H 417\.31 L 417\.31 C 417\.31$/
+    )
+    await expect(candle(SPLIT_EX)).toHaveText(/C 417\.31$/)
+    await expect(candle(RIGHTS_EX)).toHaveText(/C 418$/)
+    // YP's 400 lots a day before the split count as 2,000 of today's.
+    await expect.poll(() => plottedLines(page)).toContainEqual("YP [D] +20,800")
+  })
 
   test("opens first, its tab before Holdings, on Top 5 net buy and sell over 3M", async ({
     page,
