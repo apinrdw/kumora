@@ -62,6 +62,7 @@ import {
   ajaibWalkStore,
   clearRelayStopped,
   codeListStore,
+  corporateActionsBackfillStore,
   corporateActionsStore,
   errorLogStore,
   historyCatchUpFilledStore,
@@ -284,7 +285,10 @@ const makeTargets = Effect.fnUntraced(function* (options: {
   })
   yield* show
   yield* apply
-  return { apply, show }
+  // Whether the target's ingest socket is open.
+  const connected = (name: TargetName) =>
+    Effect.sync(() => states[name] === "connected")
+  return { apply, show, connected }
 })
 
 // Now on the real clock and on the relay's schedule clock, and the offset
@@ -412,9 +416,15 @@ const main = Effect.gen(function* () {
     publish,
   })
   // Stockbit's corporate actions, once a day with the tab's own token, never
-  // renewing it. Three calls go with the backfill, as the code list does.
+  // renewing it. Three calls go with the backfill, as the code list does, and
+  // so do the backfill's, one per list a year, while Production's socket is
+  // open.
+  // Set once the targets are made, below.
+  let productionConnected: Effect.Effect<boolean> = Effect.succeed(false)
   const corporateActions = yield* makeCorporateActions({
     store: corporateActionsStore,
+    backfillStore: corporateActionsBackfillStore,
+    connected: Effect.suspend(() => productionConnected),
     envelopes,
   })
   const stockbitBackfillTab = {
@@ -580,6 +590,7 @@ const main = Effect.gen(function* () {
         : onDemandCodes.receive(name, message),
     holds,
   })
+  productionConnected = targets.connected("production")
 
   // The tick, from the worker's own timer and the alarm. Its tab calls are
   // forked, since their answers queue behind it as worker events; `settled`

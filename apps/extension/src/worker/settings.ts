@@ -27,6 +27,8 @@ import {
 import { StaticHeaders } from "./broker.ts"
 import { CodeListCache, RelayOutcome, type CodeListStore } from "./code-list.ts"
 import {
+  CorporateActionsBackfill,
+  type CorporateActionsBackfillStore,
   CorporateActionsRecord,
   type CorporateActionsStore,
 } from "./corporate-actions.ts"
@@ -198,6 +200,37 @@ export const isCorporateActionsChange = Effect.fnUntraced(function* (
   area: string
 ) {
   return area === "local" && CORPORATE_ACTIONS_KEY in changes
+})
+
+// The corporate-action backfill's progress: each year's list kept
+// (corporate-actions.ts), apart from the day's record so a backfill never
+// grows the day's catch-up. The options page shows it.
+const CORPORATE_ACTIONS_BACKFILL_KEY = "corporateActionsBackfill"
+
+export const corporateActionsBackfillStore: CorporateActionsBackfillStore = {
+  load: Effect.gen(function* () {
+    const stored = yield* Effect.promise(() =>
+      chrome.storage.local.get(CORPORATE_ACTIONS_BACKFILL_KEY)
+    )
+    return Schema.decodeUnknownOption(CorporateActionsBackfill)(
+      stored[CORPORATE_ACTIONS_BACKFILL_KEY]
+    )
+  }),
+  save: Effect.fnUntraced(function* (record: CorporateActionsBackfill) {
+    const encoded = yield* Effect.orDie(
+      Schema.encodeEffect(CorporateActionsBackfill)(record)
+    )
+    yield* Effect.promise(() =>
+      chrome.storage.local.set({ [CORPORATE_ACTIONS_BACKFILL_KEY]: encoded })
+    )
+  }),
+}
+
+export const isCorporateActionsBackfillChange = Effect.fnUntraced(function* (
+  changes: Readonly<Record<string, unknown>>,
+  area: string
+) {
+  return area === "local" && CORPORATE_ACTIONS_BACKFILL_KEY in changes
 })
 
 // Decision: a page asks the worker through a session storage key it answers

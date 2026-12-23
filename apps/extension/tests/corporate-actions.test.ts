@@ -2,13 +2,19 @@
 // corporate actions, from the Stockbit tab with the tab's own token, each
 // reply sent up raw.
 import { assert, describe, it } from "@effect/vitest"
-import { type EncodedIngestUp, WibDate, decodeIngestUp } from "@workspace/relay"
+import {
+  CorporateActionType,
+  type EncodedIngestUp,
+  WibDate,
+  decodeIngestUp,
+} from "@workspace/relay"
 import { DateTime, Effect, Fiber, Option, PubSub } from "effect"
 import { TestClock } from "effect/testing"
 
 import type { Answer, TabRequest } from "../src/worker/broker.ts"
 import {
   makeCorporateActions,
+  type CorporateActionsBackfill,
   type CorporateActionsRecord,
 } from "../src/worker/corporate-actions.ts"
 import type { PacedTab } from "../src/worker/pacer.ts"
@@ -35,7 +41,7 @@ const URLS = [
   "https://exodus.stockbit.com/corpaction/rightissue",
 ]
 const bodyOf = (url: string) =>
-  `{"data":{"${url.split("/").at(-1)}":[]},"message":"ok"}`
+  `{"data":{"${new URL(url).pathname.split("/").at(-1)}":[]},"message":"ok"}`
 
 const answer = (status: number, body = ""): Option.Option<Answer> =>
   Option.some({ _tag: "answer", id: 0, status, body })
@@ -47,11 +53,16 @@ const harness = Effect.fnUntraced(function* (options: {
   readonly cookie?: string
   readonly attached?: boolean
   readonly held?: CorporateActionsRecord
+  readonly backfill?: CorporateActionsBackfill
+  // Whether Production's ingest socket is open; the backfill waits for it.
+  readonly connected?: boolean
   readonly answers?: (url: string) => Option.Option<Answer>
 }) {
   let cookie = options.cookie ?? LIVE
   let answers = options.answers ?? ((url: string) => answer(200, bodyOf(url)))
   let stored = Option.fromNullishOr(options.held)
+  let backfill = Option.fromNullishOr(options.backfill)
+  let connected = options.connected ?? false
   const fetches: Array<Extract<TabRequest, { _tag: "fetch" }>> = []
   const envelopes = yield* PubSub.sliding<EncodedIngestUp>(16)
   const published = yield* PubSub.subscribe(envelopes)
@@ -63,6 +74,14 @@ const harness = Effect.fnUntraced(function* (options: {
           stored = Option.some(record)
         }),
     },
+    backfillStore: {
+      load: Effect.sync(() => backfill),
+      save: (record) =>
+        Effect.sync(() => {
+          backfill = Option.some(record)
+        }),
+    },
+    connected: Effect.sync(() => connected),
     envelopes,
   })
   const tab = {
@@ -93,6 +112,10 @@ const harness = Effect.fnUntraced(function* (options: {
     fetches,
     sent,
     stored: () => Option.getOrUndefined(stored),
+    backfill: () => Option.getOrUndefined(backfill),
+    connect: (next: boolean) => {
+      connected = next
+    },
     signIn: (next: string) => {
       cookie = next
     },
@@ -277,6 +300,175 @@ describe("Stockbit's corporate actions", () => {
       yield* relay.tick("2026-12-23T08:40:00")
       assert.lengthOf(relay.fetches, 0)
       assert.strictEqual(relay.stored()?.failure?.reason, "no-tab")
+    })
+  )
+})
+
+// Issue apinrdw/kumora#1118: every year of Stockbit's lists from the year of
+// the History walk's first day (2025-10-01), the oldest day broker totals
+// can be built for, through the current year.
+const yearUrls = (year: number) => URLS.map((url) => `${url}?year=${year}`)
+
+describe("the corporate-action backfill", () => {
+  it.effect(
+    "fetches each list of each year from 2025 through this year, oldest first, after the day's lists, and each reply goes up raw with its year",
+    () =>
+      Effect.gen(function* () {
+        const relay = yield* harness({ connected: true })
+        yield* relay.tick("2026-12-23T08:40:00")
+        assert.deepStrictEqual(
+          relay.fetches.map(({ url }) => url),
+          [...URLS, ...yearUrls(2025), ...yearUrls(2026)]
+        )
+        for (const fetch of relay.fetches)
+          assert.strictEqual(fetch.headers.authorization, `Bearer ${LIVE}`)
+        const sent = yield* relay.sent
+        assert.deepStrictEqual(
+          sent
+            .slice(3)
+            .map((message) =>
+              message._tag === "CorporateActionReply"
+                ? [message.type, message.year, message.body]
+                : message._tag
+            ),
+          relay.fetches
+            .slice(3)
+            .map(({ url }) => [
+              new URL(url).pathname.split("/").at(-1),
+              Number(new URL(url).searchParams.get("year")),
+              bodyOf(url),
+            ])
+        )
+        assert.deepStrictEqual(relay.backfill(), {
+          kept: [2025, 2026].flatMap((year) =>
+            CorporateActionType.literals.map((type) => ({ type, year }))
+          ),
+          completedAt: DateTime.toEpochMillis(wib("2026-12-23T08:40:00")),
+        })
+
+        yield* TestClock.adjust("1 hour")
+        yield* relay.tick("2026-12-23T09:40:00")
+        assert.lengthOf(relay.fetches, 9)
+      })
+  )
+
+  it.effect("is never sent again to a fresh socket", () =>
+    Effect.gen(function* () {
+      const relay = yield* harness({ connected: true })
+      yield* relay.tick("2026-12-23T08:40:00")
+      const again = yield* relay.corporateActions.catchUp(
+        WibDate.make("2026-12-23")
+      )
+      assert.deepStrictEqual(
+        yield* Effect.forEach(again, (text) =>
+          Effect.map(decodeIngestUp(text), (message) =>
+            message._tag === "CorporateActionReply" ? message.year : "other"
+          )
+        ),
+        [undefined, undefined, undefined]
+      )
+    })
+  )
+
+  it.effect(
+    "waits while Production's socket is closed, which the day's fetch does not",
+    () =>
+      Effect.gen(function* () {
+        const relay = yield* harness({ connected: false })
+        yield* relay.tick("2026-12-23T08:40:00")
+        assert.deepStrictEqual(
+          relay.fetches.map(({ url }) => url),
+          URLS
+        )
+        assert.isUndefined(relay.backfill())
+
+        relay.connect(true)
+        yield* TestClock.adjust("10 seconds")
+        yield* relay.tick("2026-12-23T08:40:10")
+        assert.deepStrictEqual(
+          relay.fetches.slice(3).map(({ url }) => url),
+          [...yearUrls(2025), ...yearUrls(2026)]
+        )
+      })
+  )
+
+  it.effect(
+    "an interrupted backfill resumes after five minutes with only the lists it hasn't kept",
+    () =>
+      Effect.gen(function* () {
+        const relay = yield* harness({
+          connected: true,
+          answers: (url) =>
+            url === yearUrls(2025)[2]
+              ? answer(502, "bad gateway")
+              : answer(200, bodyOf(url)),
+        })
+        yield* relay.tick("2026-12-23T08:40:00")
+        assert.deepStrictEqual(
+          relay.fetches.slice(3).map(({ url }) => url),
+          yearUrls(2025)
+        )
+        assert.deepStrictEqual(relay.stored()?.failure, {
+          at: DateTime.toEpochMillis(wib("2026-12-23T08:40:00")),
+          reason: "status",
+          status: 502,
+        })
+        assert.lengthOf(relay.backfill()?.kept ?? [], 2)
+        assert.isUndefined(relay.backfill()?.completedAt)
+
+        // A worker that restarts keeps what the backfill kept.
+        const restarted = yield* harness({
+          connected: true,
+          held: relay.stored()!,
+          backfill: relay.backfill()!,
+        })
+        yield* TestClock.adjust("5 minutes")
+        yield* restarted.tick("2026-12-23T08:45:00")
+        assert.deepStrictEqual(
+          restarted.fetches.map(({ url }) => url),
+          [yearUrls(2025)[2], ...yearUrls(2026)]
+        )
+        assert.lengthOf(restarted.backfill()?.kept ?? [], 6)
+        assert.isDefined(restarted.backfill()?.completedAt)
+        assert.isUndefined(restarted.stored()?.failure)
+      })
+  )
+
+  it.effect("waits while Stockbit is signed out, and never renews", () =>
+    Effect.gen(function* () {
+      const relay = yield* harness({
+        connected: true,
+        answers: (url) =>
+          url.includes("year=") ? answer(401, "{}") : answer(200, bodyOf(url)),
+      })
+      yield* relay.tick("2026-12-23T08:40:00")
+      assert.lengthOf(relay.fetches, 4)
+      assert.strictEqual(relay.stored()?.failure?.reason, "signed-out")
+
+      relay.answer((url) => answer(200, bodyOf(url)))
+      yield* TestClock.adjust("1 hour")
+      yield* relay.tick("2026-12-23T09:40:00")
+      assert.lengthOf(relay.fetches, 4)
+
+      relay.signIn(token("2026-12-24T23:00:00", 4243))
+      yield* TestClock.adjust("10 seconds")
+      yield* relay.tick("2026-12-23T09:40:10")
+      assert.lengthOf(relay.fetches, 10)
+      assert.isFalse(relay.fetches.some(({ url }) => url === REFRESH_URL))
+    })
+  )
+
+  it.effect("a new year fetches that year's lists alone", () =>
+    Effect.gen(function* () {
+      const relay = yield* harness({ connected: true })
+      yield* relay.tick("2026-12-23T08:40:00")
+      yield* TestClock.adjust("12 days")
+      relay.signIn(token("2027-01-05T23:00:00"))
+      yield* relay.tick("2027-01-04T08:40:00")
+      assert.deepStrictEqual(
+        relay.fetches.slice(9).map(({ url }) => url),
+        [...URLS, ...yearUrls(2027)]
+      )
     })
   )
 })
