@@ -8,6 +8,7 @@ import {
   seedAttachmentObject,
   seedDisclosureDay,
   seedDisclosureHistory,
+  seedCategorizedDisclosures,
   seedDisclosureRun,
   seedFailedDownloads,
   seedLatestDisclosureRun,
@@ -818,6 +819,21 @@ test.describe("an admin's disclosure days", () => {
       expect(bar?.width).toBeGreaterThanOrEqual(1)
     })
 
+  test("the categories show each one's count and the Uncategorized share", async ({
+    page,
+  }) => {
+    seedCategorizedDisclosures(wibDate(400), 3)
+    await page.goto(DISCLOSURES)
+    const card = page.getByRole("region", { name: "Categories", exact: true })
+    await expect(card).toContainText(/\d+\.\d% uncategorized/)
+    await expect(
+      card.getByRole("listitem").filter({ hasText: "Ownership change" })
+    ).toContainText(/Ownership change\s*[\d,]+\s*\d+\.\d%/)
+    await expect(
+      card.getByRole("listitem").filter({ hasText: "Uncategorized" })
+    ).toBeVisible()
+  })
+
   test("the backfill shows while older days are left", async ({ page }) => {
     await page.goto(DISCLOSURES)
     const card = page.getByRole("region", { name: "Backfill", exact: true })
@@ -1184,6 +1200,7 @@ test.describe("an admin's disclosure run history", () => {
       page.getByRole("region", { name, exact: true })
     const backfill = region("Backfill")
     const recent = region("Last 7 days")
+    const categories = region("Categories")
     const jobs = region("Other jobs")
     const reports = region("Register reports by month")
     const months = region("All days")
@@ -1308,6 +1325,7 @@ test.describe("an admin's disclosure run history", () => {
         months,
         log,
         unavailable,
+        categories,
         jobs,
         reports,
       ])
