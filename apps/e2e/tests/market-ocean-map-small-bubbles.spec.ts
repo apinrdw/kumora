@@ -150,8 +150,8 @@ test.describe("on a phone", () => {
 
   // Another sector no other test seeds, crowded by many small codes.
   const CROWDED = "Consumer Non-Cyclicals"
-  // About as wide as MMMM, and kept in the Top 50 by a larger trade than the
-  // crowd's: Rp900.00 M, as wide as a real Value figure gets (a 0 is
+  // About as wide as MMMM, with a larger trade than the crowd's: Rp900.00 M,
+  // as wide as a real Value figure gets (a 0 is
   // Manrope's widest digit, 9 the widest that can lead), which 1.7 times the
   // lowered floor has no room for, but Value's three-line radius has. A
   // single buy writes the widest Buy/Sell delta %, +100.00%.
@@ -167,8 +167,11 @@ test.describe("on a phone", () => {
         [large, TAPPED, ...crowd].map((code) => [code, CROWDED])
       )
     )
+    // Top All: the Top N ranks the whole market before the sector is picked,
+    // and on the shared day other specs' codes outrank the crowd's Rp5,000
+    // trades, so a phone's Top 50 cut part of it (#1128).
     await page.goto(
-      `${DASHBOARD}/market-ocean?code=BBCA&sector=${encodeURIComponent(CROWDED)}`
+      `${DASHBOARD}/market-ocean?code=BBCA&top=all&sector=${encodeURIComponent(CROWDED)}`
     )
     await expect(paneOf(page)).toHaveAttribute("data-flow", "live")
     const relay = await openIngest()
@@ -202,9 +205,8 @@ test.describe("on a phone", () => {
     relay.close()
     await paneOf(page).scrollIntoViewIfNeeded()
     // The whole crowd on the Map before anything is measured: MMMN can settle
-    // in place while part of it is still arriving, before the floor lowers
-    // (#1128). Each seeded code by name, not the Map's count, since the specs
-    // share one day.
+    // before the rest arrives, and without it the floor isn't lowered. Each
+    // seeded code by name, not the Map's count, since the specs share one day.
     for (const code of [large, TAPPED, ...crowd])
       await expect(bubbleOf(page, code)).toBeAttached()
     const small = bubbleOf(page, TAPPED)
