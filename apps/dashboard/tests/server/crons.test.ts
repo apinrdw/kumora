@@ -17,6 +17,7 @@ import {
 import { PROFILE_SNAPSHOT_CRON } from "@/server/profile-snapshots/schedule"
 import { SECTOR_CRON } from "@/server/sectors/schedule"
 import { SPECIAL_BOARD_CRON } from "@/server/special-board/schedule"
+import { CORPORATE_ACTION_CHECK_CRON } from "@/server/corporate-actions/schedule"
 import { LOGO_CRON } from "@/server/logos/schedule"
 import {
   ARCHIVE_CRON,
@@ -46,6 +47,12 @@ const runSpecialBoardCron = vi.fn<(scheduledTime: number) => Promise<void>>(
   () => Effect.runPromise(Effect.void)
 )
 vi.mock("@/server/special-board/cron", () => ({ runSpecialBoardCron }))
+const runCorporateActionCheckCron = vi.fn<() => Promise<void>>(() =>
+  Effect.runPromise(Effect.void)
+)
+vi.mock("@/server/corporate-actions/cron", () => ({
+  runCorporateActionCheckCron,
+}))
 const runLogoCron = vi.fn<() => Promise<void>>(() =>
   Effect.runPromise(Effect.void)
 )
@@ -152,7 +159,7 @@ describe("a cron firing", () => {
   )
 
   it.effect(
-    "sets the reconcile cron on every stage, the archive, parse, sector, logo, board, disclosure and profile snapshot crons on Production only",
+    "sets the reconcile cron on every stage, the archive, parse, sector, logo, board, disclosure, profile snapshot and corporate-action check crons on Production only",
     () =>
       Effect.gen(function* () {
         assert.isTrue(yield* runsSourceCrons("production"))
@@ -170,7 +177,26 @@ describe("a cron firing", () => {
           SPECIAL_BOARD_CRON,
           DISCLOSURE_CRON,
           PROFILE_SNAPSHOT_CRON,
+          CORPORATE_ACTION_CHECK_CRON,
         ])
+      })
+  )
+
+  it.effect(
+    "starts the corporate-action check, and no other run, on its cron at 00:00 WIB, an hour after the board cron's IDX read",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          runCron(CORPORATE_ACTION_CHECK_CRON, scheduledTime)
+        )
+
+        assert.strictEqual(runCorporateActionCheckCron.mock.calls.length, 1)
+        assert.strictEqual(runSpecialBoardCron.mock.calls.length, 0)
+        assert.strictEqual(runArchiveCron.mock.calls.length, 0)
+        assert.strictEqual(
+          yield* timesWib(CORPORATE_ACTION_CHECK_CRON),
+          "00:00 WIB"
+        )
       })
   )
 

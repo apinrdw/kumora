@@ -15,7 +15,8 @@ import type { WibDate } from "./schedule.ts"
 // version and the one before it, so an extension one release behind keeps
 // relaying while the owner reloads it.
 // 2: the Order queue's request and page (spec apinrdw/kumora#988).
-export const IngestProtocolVersion = 2
+// 3: Stockbit's corporate-action replies (spec apinrdw/kumora#1113).
+export const IngestProtocolVersion = 3
 const acceptedIngestVersions: ReadonlyArray<unknown> = [
   IngestProtocolVersion,
   IngestProtocolVersion - 1,
@@ -238,6 +239,29 @@ const OrderQueuePage = Schema.TaggedStruct("OrderQueuePage", {
 })
 export type OrderQueuePage = typeof OrderQueuePage.Type
 
+// Stockbit's corporate-action lists, each a route of
+// `exodus.stockbit.com/corpaction/` (apinrdw/kumora#1119). Cash dividends and
+// the other routes are no corporate actions here.
+export const CorporateActionType = Schema.Literals([
+  "stocksplit",
+  "reversesplit",
+  "rightissue",
+])
+
+// One answer of Stockbit's corporate-action list for `type`, as the raw body
+// of a 200: the dashboard keeps every one whole and parses what it keeps.
+// `year` is the calendar year asked for; without it Stockbit answers about
+// the past year and the dates to come.
+// Decision: corporate actions come from Stockbit through the relay
+// (packages/relay/docs/adr/0037-corporate-actions-come-from-stockbit-through-the-relay.md)
+const CorporateActionReply = Schema.TaggedStruct("CorporateActionReply", {
+  ...versioned,
+  receivedAt: Schema.DateTimeUtcFromMillis,
+  type: CorporateActionType,
+  year: Schema.optionalKey(Schema.Int),
+  body: Schema.String,
+})
+
 // Extension → trading-day Durable Object.
 const IngestUp = Schema.Union([
   IngestToken,
@@ -247,6 +271,7 @@ const IngestUp = Schema.Union([
   FeedStatus,
   BackfillPage,
   OrderQueuePage,
+  CorporateActionReply,
 ])
 export type IngestUp = typeof IngestUp.Type
 

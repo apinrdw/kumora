@@ -374,7 +374,7 @@ A stock code's IDX-IC sector, from IDX's company profiles; Unclassified when IDX
 _Avoid_: Industry (for the top level), category
 
 **Broker inventory**:
-One broker code's running sum of net lots or value (bought minus sold) for one investor type in one stock code, day by day from the start of a range of days, counting regular-board trades and auction matches. A day counts once it is buildable: at most 0.1% of its trades lack stored broker codes or their stock code, price, lots and board, from the running trades or the broker site's own listing. Any other day is a gap day the sum carries across, and the trades a counted day missed are shown beside the sums.
+One broker code's running sum of net lots or value (bought minus sold) for one investor type in one stock code, day by day from the start of a range of days, counting regular-board trades and auction matches. A day counts once it is buildable: at most 0.1% of its trades lack stored broker codes or their stock code, price, lots and board, from the running trades or the broker site's own listing. Any other day is a gap day the sum carries across, and the trades a counted day missed are shown beside the sums. Its lots, and every price, volume and average the chart, the Status line and the Broker summary show beside it, are adjusted; its value is not.
 _Avoid_: Position, holdings (those are what KSEI reports), net flow
 
 **Broker summary**:
@@ -449,9 +449,24 @@ _Avoid_: Ratio (that is the action's own terms)
 Said of a price, lots figure or average once every applied corporate action up to today has multiplied it by its adjustment factor, so a day reads on today's basis in every range. Rupiah value and Freq are never adjusted. The Broker inventory chart shows adjusted figures only, and marks each ex-date with its action and ratio, `SS 1:5`, adding `· not adjusted` for a rights issue whose factor is 1 and `· held` for a held corporate action.
 _Avoid_: Normalised, back-filled
 
+**Corporate-action reply**:
+One answer of Stockbit's corporate-action list for a split, reverse split or rights issue, as the relay received it: the list, the year asked for if any, when it arrived, and the raw body. Kept whole in ArchiveDb and never changed or removed, so every parse reads the same replies.
+_Avoid_: Corporate-action response, payload
+
+**IDX day summary**:
+IDX's own trading summary of one date: every code's close and previous close. The corporate-action check reads it for a cum date or ex-date with no Day close; each date's is read once, kept whole and reused.
+_Avoid_: Stock summary (alone), IDX close
+
 **Held corporate action**:
-A corporate action whose adjustment factor disagrees with its day close beyond the rounding to a tick: the exchange's previous close on the ex-date over the cum close, which the exchange sets from the action's terms. It applies nothing until an admin applies the factor from Stockbit's terms or the day close's, or dismisses it.
+A corporate action whose adjustment factor disagrees with its day close beyond the rounding to a tick: the exchange's previous close on the ex-date over the cum close, which the exchange sets from the action's terms. One held only for want of a Day close is checked again against the IDX day summary of that date. It applies nothing until an admin applies the factor from Stockbit's terms or the day close's, or dismisses it.
 _Avoid_: Pending, unverified
+
+**Waiting corporate action**:
+A corporate action that can't be checked against its day close yet: its ex-date comes after the newest sealed day, or its code hasn't traded since. It applies nothing, and each sealed day checks it again, so it becomes applied or held without an admin.
+_Avoid_: Pending, unchecked
+
+**Corporate actions status**:
+What the corporate actions as a whole ask of an admin, on their admin page. **Current**: every one is applied or dismissed. **Waiting**: one is a waiting corporate action. **Needs attention**: one is held. Needs attention outranks waiting. With none stored, **Nothing archived** stands in its place. An admin applies a held one's factor from Stockbit's terms or its close-derived factor, or dismisses it; dismisses an applied one; and restores a dismissed one, to applied with the factor it had, or else to held. Each records the factor's basis and the admin who resolved it.
 
 ### Freshness
 

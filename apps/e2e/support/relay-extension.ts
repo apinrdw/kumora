@@ -67,6 +67,14 @@ const HOSTS = [
   PRODUCTION_HOST,
 ]
 
+// Stockbit's corporate-action routes and the key each reply's empty list
+// sits under (apinrdw/kumora#1119).
+const CORPORATE_ACTION_LISTS: Readonly<Record<string, string>> = {
+  "/corpaction/stocksplit": "stocksplit",
+  "/corpaction/reversesplit": "stock_reverse",
+  "/corpaction/rightissue": "rightissue",
+}
+
 // A status GET answers the same status whatever its `?after=` names.
 const BROKER_CODES_PATH = /^\/api\/broker-codes\/(\d{4}-\d{2}-\d{2})(?:\?.*)?$/
 
@@ -267,6 +275,17 @@ export async function startFakeBrokers() {
   const ajaibPage = { calls: true }
   const sockets: Array<BrokerSocket> = []
   const requests: Array<{ path: string; headers: Record<string, unknown> }> = []
+  // What exodus.stockbit.com answers a signed-in call: its running trades,
+  // an empty corporate-action list, or the key the Stockbit tab asks for.
+  const stockbitAnswer = (url: URL) => {
+    if (url.pathname === "/order-trade/running-trade")
+      return tapes.stockbit(url.searchParams)
+    const list = CORPORATE_ACTION_LISTS[url.pathname]
+    return {
+      message: "ok",
+      data: list === undefined ? { key: STOCKBIT_KEY } : { [list]: [] },
+    }
+  }
   const server: Server = createServer(
     selfSignedCertificate(),
     (request, response) => {
@@ -296,12 +315,9 @@ export async function startFakeBrokers() {
         response.writeHead(authorized ? 200 : 401, {
           "content-type": "application/json",
         })
-        const url = new URL(path, "https://exodus.stockbit.com")
         return response.end(
           JSON.stringify(
-            url.pathname === "/order-trade/running-trade"
-              ? tapes.stockbit(url.searchParams)
-              : { message: "ok", data: { key: STOCKBIT_KEY } }
+            stockbitAnswer(new URL(path, "https://exodus.stockbit.com"))
           )
         )
       }

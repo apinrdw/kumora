@@ -1,0 +1,30 @@
+{
+  "data": {
+    "stock_reverse": [
+      {
+        "company_id": "468",
+        "company_symbol": "BBRM",
+        "corp_action_active": false,
+        "stocksplit_created": "",
+        "stocksplit_cumdate": "2022-02-17",
+        "stocksplit_exdate": "2022-02-18",
+        "stocksplit_factor": "0.6667",
+        "stocksplit_id": "3913",
+        "stocksplit_iqp_id": "",
+        "stocksplit_lastupdate": "",
+        "stocksplit_lock": 0,
+        "stocksplit_new": "2",
+        "stocksplit_new_price": 0,
+        "stocksplit_new_share": 0,
+        "stocksplit_old": "3",
+        "stocksplit_ratio": "3 : 2",
+        "stocksplit_recdate": "2022-02-21",
+        "event_note": "",
+        "new_multiplier": null,
+        "halt_time_start": "",
+        "halt_time_end": ""
+      }
+    ]
+  },
+  "message": "Successfully retrieved reverse split data"
+}

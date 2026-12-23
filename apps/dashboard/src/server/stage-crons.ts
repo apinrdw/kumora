@@ -5,6 +5,7 @@ import type { StageKind } from "@workspace/deploy"
 import { Effect } from "effect"
 
 import { RECONCILE_CRON } from "./broker-totals/schedule.ts"
+import { CORPORATE_ACTION_CHECK_CRON } from "./corporate-actions/schedule.ts"
 import { DISCLOSURE_CRON } from "./disclosures/schedule.ts"
 import { KSEI_CRON, KSEI_PARSE_CRON } from "./ksei/schedule.ts"
 import { LOGO_CRON } from "./logos/schedule.ts"
@@ -53,6 +54,9 @@ export const stageCrons = (runsSources: boolean) => [
         // Decision: crons that call outside sources run on Production only
         // (apps/dashboard/docs/adr/0007-crons-that-read-outside-sources-run-on-production-only.md)
         PROFILE_SNAPSHOT_CRON,
+        // Decision: crons that call outside sources run on Production only
+        // (apps/dashboard/docs/adr/0007-crons-that-read-outside-sources-run-on-production-only.md)
+        CORPORATE_ACTION_CHECK_CRON,
       ]
     : []),
 ]

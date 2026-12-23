@@ -10,7 +10,7 @@ import {
 import { causeLabels } from "./broker-codes-view.ts"
 import type { Tone } from "./states.ts"
 
-const wibDayAndClock = (epochMs: number) =>
+export const wibDayAndClock = (epochMs: number) =>
   Effect.sync(() => {
     const parts = new Intl.DateTimeFormat("en-GB", {
       timeZone: "Asia/Jakarta",

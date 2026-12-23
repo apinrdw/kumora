@@ -54,7 +54,7 @@ const Claims = Schema.fromJsonString(
 )
 const decodeClaims = Schema.decodeUnknownOption(Claims)
 
-const claimsOf = Effect.fnUntraced(function* (token: string) {
+export const claimsOf = Effect.fnUntraced(function* (token: string) {
   return Option.flatMap(yield* jwtPayloadText(token), decodeClaims)
 })
 

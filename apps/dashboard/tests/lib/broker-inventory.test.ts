@@ -16,6 +16,7 @@ import {
   summaryColumns,
   brokersToDate,
   avgLines,
+  exDateMarks,
   type Lens,
   pinSummary,
   removeLine,
@@ -80,6 +81,8 @@ const read = (
       buyFreq: rows.map(([, , , , , , buyFreq = 0]) => buyFreq),
       sellFreq: rows.map(([, , , , , , , sellFreq = 0]) => sellFreq),
     },
+    averageFactor: days.map(() => 1),
+    exDates: [],
   }
 }
 
@@ -1289,6 +1292,92 @@ describe("a plotted line's values under the Scale", () => {
     Effect.gen(function* () {
       expect(yield* plottedValues([7, 7, 7], "own")).toEqual([0.5, 0.5, 0.5])
       expect(yield* plottedValues([], "own")).toEqual([])
+    })
+  )
+})
+
+describe("the averages across a rights issue's ex-date", () => {
+  // YP buys 100 lots Monday at 1,000 and 100 Tuesday at 975, the ex-date of
+  // a rights issue whose factor is 0.975: Monday's value counts at 0.975
+  // in the averages alone.
+  const rights = {
+    ...read(
+      ["2026-11-02", "2026-11-03"],
+      [],
+      [
+        [0, "YP", "D", 100, 0, 1000],
+        [1, "YP", "D", 100, 0, 975],
+      ]
+    ),
+    averageFactor: [0.975, 1],
+  } satisfies BrokerInventoryRead
+
+  it.effect("puts Avg buy on today's basis and keeps value raw", () =>
+    Effect.gen(function* () {
+      const [lots] = yield* brokerSummary(rights, LOTS)
+      expect(lots).toMatchObject({ buyLots: 200, avgBuy: 975, net: 200 })
+      const [value] = yield* brokerSummary(rights, VALUE)
+      expect(value).toMatchObject({ buyValue: 19_750_000, net: 19_750_000 })
+      const [monday] = yield* brokerSummary(rights, LOTS, [0, 0])
+      expect(monday?.avgBuy).toBe(975)
+    })
+  )
+
+  it.effect("draws the Avg lines at the adjusted averages", () =>
+    Effect.gen(function* () {
+      const toDate = yield* brokersToDate(rights, VALUE, lines("YP.D"))
+      expect(
+        (yield* avgLines(rights, toDate, undefined)).map(({ price }) => price)
+      ).toStrictEqual([975])
+      expect(toDate.get(BrokerPair.make("YP.D"))?.net).toStrictEqual([
+        10_000_000, 19_750_000,
+      ])
+    })
+  )
+})
+
+describe("the ex-date markers", () => {
+  it.effect("tags each ex-date on its axis day with its kind and ratio", () =>
+    Effect.gen(function* () {
+      const marked = {
+        ...read(WEEK, [], []),
+        exDates: [
+          {
+            day: WibDate.make("2026-11-02"),
+            kind: "split",
+            oldShares: 1,
+            newShares: 5,
+            state: "adjusted",
+          },
+          {
+            day: WibDate.make("2026-11-03"),
+            kind: "reverse_split",
+            oldShares: 3,
+            newShares: 2,
+            state: "held",
+          },
+          {
+            day: WibDate.make("2026-11-05"),
+            kind: "rights_issue",
+            oldShares: 9,
+            newShares: 1,
+            state: "unadjusted",
+          },
+          {
+            day: WibDate.make("2026-11-06"),
+            kind: "rights_issue",
+            oldShares: 655,
+            newShares: 104,
+            state: "adjusted",
+          },
+        ],
+      } satisfies BrokerInventoryRead
+      expect(yield* exDateMarks(marked.days, marked.exDates)).toStrictEqual([
+        { day: 0, tag: "SS 1:5" },
+        { day: 1, tag: "RS 3:2 · held" },
+        { day: 3, tag: "HMETD 9:1 · not adjusted" },
+        { day: 4, tag: "HMETD 655:104" },
+      ])
     })
   )
 })

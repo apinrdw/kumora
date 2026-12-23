@@ -96,6 +96,41 @@ describe("ingest envelope, up", () => {
     })
   )
 
+  it.effect(
+    "a Stockbit corporate-action reply travels raw, with its year when asked for one",
+    () =>
+      Effect.gen(function* () {
+        const messages: ReadonlyArray<IngestUp> = [
+          {
+            _tag: "CorporateActionReply",
+            protocolVersion: IngestProtocolVersion,
+            receivedAt,
+            type: "rightissue",
+            body: '{"data":{"rightissue":[]},"message":"ok"}',
+          },
+          {
+            _tag: "CorporateActionReply",
+            protocolVersion: IngestProtocolVersion,
+            receivedAt,
+            type: "reversesplit",
+            year: 2022,
+            body: '{"data":{"stock_reverse":[]},"message":"ok"}',
+          },
+        ]
+        for (const message of messages)
+          assert.deepStrictEqual(yield* roundTrip(message), message)
+        const unknownType = JSON.stringify({
+          _tag: "CorporateActionReply",
+          protocolVersion: IngestProtocolVersion,
+          receivedAt: 0,
+          type: "dividend",
+          body: "{}",
+        })
+        const error = yield* Effect.flip(decodeIngestUp(unknownType))
+        assert.strictEqual(error._tag, "SchemaError")
+      })
+  )
+
   it.effect("an Ajaib envelope with byte frames is rejected", () =>
     Effect.gen(function* () {
       const wire = JSON.stringify({
