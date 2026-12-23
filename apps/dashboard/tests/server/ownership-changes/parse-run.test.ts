@@ -513,6 +513,20 @@ const UNREADABLE_VALUES: ReadonlyArray<{
         "Kategori: Direksi",
         "Kategori: Pengurus",
       ],
+      // Codex's probes: a transaction field missing, the others there, so
+      // never read as one stated as none.
+      [
+        "no Tanggal Transaksi, Codex's probe",
+        "Tanggal Transaksi: 30 Juni 2026\n",
+        "",
+      ],
+      ["no Harga Transaksi, Codex's probe", "Harga Transaksi: 50\n", ""],
+      ["no Jenis Transaksi", "Jenis Transaksi: Pembelian\n", ""],
+      [
+        "no Jumlah Saham yang ditransaksikan",
+        "Jumlah Saham yang ditransaksikan: 1.000.000\n",
+        "",
+      ],
     ] as const
   ).map(([value, from, to]) => ({
     reader: `label: value, ${value}`,
@@ -659,6 +673,34 @@ describe("the ownership-change parse run, by every stated value", () => {
         assert.strictEqual(yield* flag(""), null)
         assert.strictEqual(yield* flag(" -"), null)
         assert.strictEqual(yield* flag(" Tidak Ada"), null)
+      })
+  )
+
+  it.effect(
+    "reads a label: value form with none of the four transaction fields as no transaction, as a real form (erep/21) is",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("BBKP"))
+        w.file(
+          "bbkp.pdf",
+          formWith(
+            "bbkp",
+            "Jenis Transaksi: Pembelian\nHarga Transaksi: 50\n" +
+              "Tanggal Transaksi: 30 Juni 2026\n" +
+              "Jumlah Saham yang ditransaksikan: 1.000.000\n",
+            ""
+          )
+        )
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, { changesParsed: 1, costTicks: 0 })
+        assert.deepInclude(w.holders("BBKP")[0], {
+          holder: "Widodo Suryadi",
+          shares_after: 1_000_000,
+        })
+        assert.deepStrictEqual(w.transactions("BBKP"), [])
+        assert.deepStrictEqual(w.ai.requests, [])
       })
   )
 
