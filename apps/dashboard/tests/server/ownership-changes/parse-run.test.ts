@@ -724,6 +724,54 @@ describe("the ownership-change parse run's plan and cap", () => {
     { timeout: 30_000 }
   )
 
+  it.effect(
+    "waits for every attachment to be stored or unavailable before reading one",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        // The cover letter is stored; the form itself is still downloading.
+        w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "jsmr.pdf"] }))
+        w.ai.replies.set("hmsp", recorded("hmsp"))
+        w.idx.files.set(pathOf("jsmr.pdf"), { body: "", status: 503 })
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          changesParsed: 0,
+          changesFailed: 0,
+        })
+        assert.deepStrictEqual(w.reads(), [])
+        assert.deepStrictEqual(w.ai.requests, [])
+
+        w.file("jsmr.pdf", fixtureText("jsmr"))
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          changesParsed: 1,
+          changesFailed: 0,
+        })
+        assert.deepInclude(w.changes()[0], { path: pathOf("jsmr.pdf") })
+
+        // A form IDX never serves is read without, once it is unavailable.
+        const gone = changesWorld()
+        gone.publish(changeOf("HMSP", { files: ["hmsp.pdf", "jsmr.pdf"] }))
+        gone.ai.replies.set("hmsp", recorded("hmsp"))
+        gone.idx.files.set(pathOf("jsmr.pdf"), { body: "", status: 404 })
+        yield* gone.archive()
+        gone.db.database
+          .prepare(
+            "UPDATE disclosure_attachment SET unavailable_at = ? " +
+              "WHERE stored_at IS NULL"
+          )
+          .run("2026-12-01T00:00:00.000Z")
+
+        assert.deepInclude(yield* gone.parse, { changesFailed: 1 })
+        assert.deepInclude(gone.reads()[0], {
+          outcome: "failed",
+          message: "No figures found in its files",
+        })
+      })
+  )
+
   it.effect("reads no disclosure of another category", () =>
     Effect.gen(function* () {
       const w = changesWorld()
