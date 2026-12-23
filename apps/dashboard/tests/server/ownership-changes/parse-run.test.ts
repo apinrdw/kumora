@@ -680,7 +680,7 @@ describe("the ownership-change parse run's plan and cap", () => {
               "INSERT INTO ownership_change_read (disclosure_key, day, " +
                 "stock_code, outcome, message, parser_version, cost_ticks, " +
                 "read_at) VALUES (?, '2026-11-20', 'BBCA', 'parsed', NULL, " +
-                "'grok-4.3/1', 0, '')"
+                "'rules/0+gpt-oss-120b/0', 0, '')"
             )
             .run(key)
         }
@@ -707,8 +707,8 @@ describe("the ownership-change parse run's plan and cap", () => {
         assert.strictEqual(first.get("20261124101500-LK/JSMR"), VERSION)
         // The oldest two wait for the next run, on the older version.
         assert.deepStrictEqual(older.map((key) => first.get(key)).slice(0, 3), [
-          "grok-4.3/1",
-          "grok-4.3/1",
+          "rules/0+gpt-oss-120b/0",
+          "rules/0+gpt-oss-120b/0",
           VERSION,
         ])
 

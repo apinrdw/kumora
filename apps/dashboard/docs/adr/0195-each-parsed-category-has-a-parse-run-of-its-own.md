@@ -9,6 +9,8 @@ Sites:
 - `apps/dashboard/src/components/admin/disclosures/categories-card.tsx`
 - `apps/dashboard/src/server/admin/ownership-changes.ts`
 - `apps/dashboard/src/server/admin/register-reports.ts`
+- `apps/dashboard/src/server/admin/start-now.ts`
+- `apps/dashboard/src/server/disclosures/category-parse-runs.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-status.ts`
 - `apps/dashboard/src/server/disclosures/parsed-categories.ts`
