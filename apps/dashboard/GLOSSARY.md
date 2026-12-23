@@ -766,7 +766,7 @@ For each period, the companies whose register report is **parsed**, **failed** o
 _Avoid_: Parse coverage, which is of a kind's archived months
 
 **Ownership-change parse run**:
-The same pass as a register-report parse run, for ownership changes, on its own schedule and in its own progress, while ownership change is a parsed category. An AI reads each one, and an answer whose shares, percentages or dates don't add up is a failure of that one disclosure; an AI that can't be reached leaves it for the next run. It ends **complete**, **partial** or **failed** as a register-report parse run does.
+The same pass as a register-report parse run, for ownership changes, on its own schedule and in its own progress, while ownership change is a parsed category. An AI reads each one, its other files too when the main one holds no figures. An answer whose shares or dates don't add up keeps its rows, marked as not adding up, since a filing can itself be wrong; an answer that can't be read is a failure of that one disclosure, and an AI that can't be reached leaves it for the next run. It ends **complete**, **partial** or **failed** as a register-report parse run does.
 _Avoid_: Disclosure run, which stores disclosures
 
 **KSEI parse run**:
