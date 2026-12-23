@@ -142,11 +142,21 @@ describe("the ownership-change parse run, by rules", () => {
             adds_up: 1,
           },
         ])
-        // Its purpose wraps over lines that hold no piece of the date, past
-        // telling apart from the cells beside it.
+        // Its purpose wraps over lines that hold no piece of the date.
         assert.deepStrictEqual(
           w.transactions("UVCR").map((row) => Object.values(row)),
-          [[1, 1, "sell", "direct", 37_500_000, 113, "2025-12-02", null]]
+          [
+            [
+              1,
+              1,
+              "sell",
+              "direct",
+              37_500_000,
+              113,
+              "2025-12-02",
+              "Keperluan Investasi dan Internal Perusahaan",
+            ],
+          ]
         )
         assert.deepStrictEqual(w.ai.requests, [])
       })
@@ -322,6 +332,184 @@ describe("the ownership-change parse run, by rules", () => {
         [0, 0]
       )
     })
+  )
+
+  it.effect(
+    "sends an e-reporting form with a transaction line its rules can't read to Workers AI",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        w.file(
+          "jsmr.pdf",
+          formWith(
+            "jsmr",
+            "Pembelian  4.190  01 November 2023  10.000",
+            "Pembelian  01 November 2023  10.000"
+          )
+        )
+        yield* w.archive()
+
+        yield* w.parse
+        assert.strictEqual(w.ai.requests.length, 1)
+        assert.deepStrictEqual(w.transactions("JSMR"), [])
+      })
+  )
+})
+
+// `name`'s fixture with `from` replaced by `to`.
+const formWith = (name: string, from: string, to: string) => {
+  const text = fixtureText(name)
+  assert.include(text, from)
+  return text.replace(from, to)
+}
+
+// BJTM's AKSes table rows, placed as the real PDF's (fixtures/bjtm.txt).
+const BJTM_ROWS = [
+  "@674.2 409.4:Saham  493.2:16-Des-",
+  "@669 47.4:Pembelian  98:Tidak  147.9:Langsung  200:-  244.1:-  306.2:-  " +
+    "361.9:4.615,00  453.9:540,00  535.8:Investasi",
+  "@663.7 409.4:Biasa  493.2:2025",
+].join("\n")
+
+const BJTM_ROW = [[1, 1, "buy", "direct", 4615, 540, "2025-12-16", "Investasi"]]
+
+describe("the ownership-change parse run, by the AKSes table's columns", () => {
+  // BJTM's AKSes form, its table's rows as `rows`.
+  const bjtmRead = (rows: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publishAkses(changeOf("BJTM"))
+      w.file("bjtm.pdf", formWith("bjtm", BJTM_ROWS, rows.join("\n")))
+      yield* w.archive()
+      yield* w.parse
+      return w
+    })
+
+  it.effect(
+    "reads the price past a classification cell on the row's line, Codex's first probe",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* bjtmRead([
+          "@674.2 493.2:16-Des-",
+          "@669 47.4:Pembelian  98:Tidak  147.9:Langsung  200:-  244.1:-  " +
+            "306.2:-  361.9:4.615,00  409.4:Saham  453.9:540,00  535.8:Investasi",
+          "@663.7 409.4:Biasa  493.2:2025",
+        ])
+
+        assert.deepStrictEqual(
+          w.transactions("BJTM").map((row) => Object.values(row)),
+          BJTM_ROW
+        )
+        assert.deepStrictEqual(w.ai.requests, [])
+      })
+  )
+
+  it.effect(
+    "reads a date written whole in its cell, apart from the purpose, Codex's second probe",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* bjtmRead([
+          "@674.2 409.4:Saham",
+          "@669 47.4:Pembelian  98:Tidak  147.9:Langsung  200:-  244.1:-  " +
+            "306.2:-  361.9:4.615,00  453.9:540,00  493.2:16-Des-2025  " +
+            "535.8:Investasi",
+          "@663.7 409.4:Biasa",
+        ])
+
+        assert.deepStrictEqual(
+          w.transactions("BJTM").map((row) => Object.values(row)),
+          BJTM_ROW
+        )
+        assert.deepStrictEqual(w.ai.requests, [])
+      })
+  )
+
+  it.effect(
+    "reads each row of a table whose classification wraps onto lines of its own",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publishAkses(changeOf("BJTM"))
+        // A real form's table: its second row's classification, "Saham
+        // dengan hak suara multiple", wraps over five lines, "hak" on the
+        // row's line.
+        const table = fixtureText("bjtm").replace(
+          /@737\.8[\s\S]*?Keterangan Pengendali {2}339\.9:: Tidak/,
+          [
+            "@737.8 231.3:Jumlah EBE",
+            "@731.8 189.7:Nama  287.9:Batas Akhir",
+            "@725.8 40.7:Jenis  90.8:Repurchase  138.8:Status  231.3:yang belum  " +
+              "340.1:Jumlah Saham  398.4:Klasifikasi  444.7:Harga  489:Tanggal  " +
+              "530.1:Tujuan",
+            "@719.8 189.7:Pemilik  287.9:Periode",
+            "@713.8 40.7:Transaksi  90.8:Agreement  138.8:Kepemilikan  " +
+              "231.3:dilaksanakan  340.1:(Unit)  398.4:Saham  444.7:(Rp)  " +
+              "489:Transaksi  530.1:Transaksi",
+            "@707.8 189.7:Langsung  287.9:Pelaksanaan",
+            "@701.8 231.3:(Unit)",
+            "@674.2 495.8:28-",
+            "@669 405.2:Saham",
+            "@663.7 47.4:Pembelian  97.5:Tidak  145.5:Langsung  196.4:-  238:-  " +
+              "294.6:-  346.8:43.900,00  451.5:1.400,00  495.8:Nov-  536.9:Investasi",
+            "@658.5 405.2:Biasa",
+            "@653.2 495.8:2025",
+            "@624.7 405.2:Saham",
+            "@614.2 405.2:dengan  495.8:01-",
+            "@603.7 47.4:Pembelian  97.5:Tidak  145.5:Langsung  196.4:-  238:-  " +
+              "294.6:-  346.8:1.385.100,00  405.2:hak  451.5:1.400,00  " +
+              "495.8:Des-  536.9:investasi",
+            "@593.2 405.2:suara  495.8:2025",
+            "@582.7 405.2:multiple",
+            "@505.8 62.4:Keterangan Pengendali  339.9:: Tidak",
+          ].join("\n")
+        )
+        assert.notStrictEqual(table, fixtureText("bjtm"))
+        w.file("bjtm.pdf", table)
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, { changesParsed: 1 })
+        assert.deepStrictEqual(
+          w.transactions("BJTM").map((row) => Object.values(row)),
+          [
+            [1, 1, "buy", "direct", 43_900, 1400, "2025-11-28", "Investasi"],
+            [1, 2, "buy", "direct", 1_385_100, 1400, "2025-12-01", "investasi"],
+          ]
+        )
+        assert.deepStrictEqual(w.ai.requests, [])
+      })
+  )
+
+  it.effect(
+    "sends a form with a run under none of the table's columns to Workers AI",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* bjtmRead([
+          "@674.2 409.4:Saham  493.2:16-Des-",
+          "@669 20:1.  47.4:Pembelian  98:Tidak  147.9:Langsung  200:-  " +
+            "244.1:-  306.2:-  361.9:4.615,00  453.9:540,00  535.8:Investasi",
+          "@663.7 409.4:Biasa  493.2:2025",
+        ])
+
+        assert.strictEqual(w.ai.requests.length, 1)
+        assert.deepStrictEqual(w.transactions("BJTM"), [])
+      })
+  )
+
+  it.effect(
+    "sends a form with a row whose date doesn't read to Workers AI, never storing it half-read",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* bjtmRead([
+          "@674.2 409.4:Saham",
+          "@669 47.4:Pembelian  98:Tidak  147.9:Langsung  200:-  244.1:-  " +
+            "306.2:-  361.9:4.615,00  453.9:540,00  535.8:Investasi",
+          "@663.7 409.4:Biasa",
+        ])
+
+        assert.strictEqual(w.ai.requests.length, 1)
+        assert.deepStrictEqual(w.transactions("BJTM"), [])
+      })
   )
 })
 
