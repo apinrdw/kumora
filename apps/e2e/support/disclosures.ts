@@ -162,6 +162,27 @@ export function seedCategorizedDisclosures(day: string, count: number) {
   })
 }
 
+/** Makes `costTicks` (1e-10 USD each) xAI's whole spend, all of it on the WIB
+ * day of now, in one answer. */
+export function replaceXaiSpend(costTicks: number) {
+  const now = new Date()
+  writeTo("ArchiveDb", (db) => {
+    db.prepare("DELETE FROM xai_spend").run()
+    db.prepare(
+      "INSERT INTO xai_spend (day, spent_at, disclosure_key, path, " +
+        "parser_version, cost_ticks) VALUES (?, ?, ?, ?, ?, ?)"
+    ).run(
+      // The WIB date: UTC+7.
+      new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10),
+      now.toISOString(),
+      "20261124101500-E2E/XAI",
+      "/StaticData/e2e.pdf",
+      "grok-4.3/1",
+      costTicks
+    )
+  })
+}
+
 /** Records that the waiting attachments of `day` failed to download since
  * `firstFailedAt`, IDX last answering `status`. */
 export function seedFailedDownloads(

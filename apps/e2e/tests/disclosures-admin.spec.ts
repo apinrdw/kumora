@@ -14,6 +14,7 @@ import {
   seedLatestDisclosureRun,
   type SeededDisclosureRun,
   seedUnavailableAttachment,
+  replaceXaiSpend,
 } from "../support/disclosures"
 import {
   seedOwnershipChangeReads,
@@ -1580,6 +1581,55 @@ test.describe.serial("an admin's ownership changes", () => {
     await expect(
       card.getByRole("region", { name: "Failed (1)" })
     ).toContainText("TRIS: Grok found no figures in its files")
+  })
+
+  test("a run shows its xAI spend, the day's against the cap, and those over it", async ({
+    page,
+  }) => {
+    const started = Math.floor(Date.now() / 1000) * 1000 - DAY
+    const run = {
+      id: `admin-${started}`,
+      trigger: "admin",
+      startedAt: new Date(started).toISOString(),
+      finishedAt: new Date(started + 600_000).toISOString(),
+      outcome: "partial",
+      changesParsed: 398,
+      changesNotAddingUp: 0,
+      changesFailed: 0,
+      changesWaiting: 0,
+      changesOverCap: 2,
+      waitingError: null,
+      failures: [],
+      costTicks: 30_010_000_000,
+      more: false,
+      error: null,
+    } as const
+    seedRunRow("disclosure", "parse-ownership-change", run, { latest: true })
+    replaceXaiSpend(12_500_000_000)
+    await page.goto(DISCLOSURES)
+    const row = ownershipChanges(page)
+    await expect(row).toContainText("at most $3.00 of xAI a day")
+    await expect(row).toContainText("xAI cost $3.00 this run, and $1.25 today.")
+    await expect(row).toContainText(
+      "2 ownership changes wait for tomorrow: xAI spend reached the daily cap."
+    )
+    const log = page.getByRole("region", { name: "Run log", exact: true })
+    const logged = log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${run.startedAt}"]`) })
+    await expect(logged).toContainText(
+      "2 ownership changes left for tomorrow at the xAI cap"
+    )
+    // It opens once the page hydrates.
+    await expect(logged).toBeEnabled()
+    await logged.press("Enter")
+    const detail = log.getByRole("region", {
+      name: `Ownership-change parse run ${run.id} detail`,
+    })
+    await expect(detail).toContainText(/xAI spent\s*\$3\.00/)
+    await expect(detail).toContainText(
+      /Over the cap\s*2 ownership changes wait for tomorrow/
+    )
   })
 
   test("parsing ownership changes starts off, and on enables Parse now", async ({
