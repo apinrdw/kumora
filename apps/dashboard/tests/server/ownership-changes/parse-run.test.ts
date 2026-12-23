@@ -376,6 +376,152 @@ const BJTM_ROWS = [
 
 const BJTM_ROW = [[1, 1, "buy", "direct", 4615, 540, "2025-12-16", "Investasi"]]
 
+// A value stated in a form that its field's rule can't read: one per field
+// the answer carries, in each reader.
+const UNREADABLE_VALUES: ReadonlyArray<{
+  readonly reader: string
+  readonly stock: string
+  readonly akses: boolean
+  readonly from: string
+  readonly to: string
+}> = [
+  ...(
+    [
+      [
+        "date, Codex's probe",
+        "Tanggal Transaksi: 30 Juni 2026",
+        "Tanggal Transaksi: 31/10/2023",
+      ],
+      ["price", "Harga Transaksi: 50", "Harga Transaksi: Rp50"],
+      [
+        "shares",
+        "Jumlah Saham yang ditransaksikan: 1.000.000",
+        "Jumlah Saham yang ditransaksikan: satu juta",
+      ],
+      ["kind", "Jenis Transaksi: Pembelian", "Jenis Transaksi: Beli/Jual"],
+      [
+        "ownership",
+        "Status Kepemilikan Saham: Langsung",
+        "Status Kepemilikan Saham: Langsung dan Tidak Langsung",
+      ],
+      [
+        "%",
+        "Persentase Saham Sesudah Transaksi: 0,000538%",
+        "Persentase Saham Sesudah Transaksi: < 0,001%",
+      ],
+      [
+        "shares before",
+        "Jumlah Saham Sebelum Transaksi: 0",
+        "Jumlah Saham Sebelum Transaksi: nihil",
+      ],
+      [
+        "no shares beside its kind",
+        "Jumlah Saham yang ditransaksikan: 1.000.000",
+        "Jumlah Saham yang ditransaksikan: -",
+      ],
+    ] as const
+  ).map(([value, from, to]) => ({
+    reader: `label: value, ${value}`,
+    stock: "BBKP",
+    akses: false,
+    from,
+    to,
+  })),
+  ...(
+    [
+      [
+        "shares after",
+        "Jumlah Saham Setelah Transaksi  260.300",
+        "Jumlah Saham Setelah Transaksi  260.300 lembar",
+      ],
+      [
+        "%",
+        "Persentase Saham Sebelum Transaksi  0,00222%%",
+        "Persentase Saham Sebelum Transaksi  0.00222 persen",
+      ],
+      [
+        "ownership",
+        "Status Kepemilikan Saham  Langsung",
+        "Status Kepemilikan Saham  Lgs.",
+      ],
+      [
+        "the table's price",
+        "Pembelian  4.190  01 November 2023  10.000",
+        "Pembelian  Rp4.190  01 November 2023  10.000",
+      ],
+      [
+        "the table's shares",
+        "Pembelian  4.190  01 November 2023  10.000",
+        "Pembelian  4.190  01 November 2023  10 ribu",
+      ],
+    ] as const
+  ).map(([value, from, to]) => ({
+    reader: `e-reporting, ${value}`,
+    stock: "JSMR",
+    akses: false,
+    from,
+    to,
+  })),
+  ...(
+    [
+      [
+        "shares before",
+        "Jumlah Saham Sebelum Transaksi  : 862.057.467,00 Unit",
+        "Jumlah Saham Sebelum Transaksi  : 862.057.467,00 Lembar",
+      ],
+      [
+        "%",
+        "Hak Suara Sebelum Transaksi  : 43,10%",
+        "Hak Suara Sebelum Transaksi  : 43,10 persen",
+      ],
+    ] as const
+  ).map(([value, from, to]) => ({
+    reader: `AKSes, ${value}`,
+    stock: "UVCR",
+    akses: true,
+    from,
+    to,
+  })),
+]
+
+describe("the ownership-change parse run, by every stated value", () => {
+  for (const { reader, stock, akses, from, to } of UNREADABLE_VALUES)
+    it.effect(
+      `sends a form whose value its rules can't read to Workers AI: ${reader}`,
+      () =>
+        Effect.gen(function* () {
+          const w = changesWorld()
+          const name = stock.toLowerCase()
+          if (akses) w.publishAkses(changeOf(stock))
+          else w.publish(changeOf(stock))
+          w.file(`${name}.pdf`, formWith(name, from, to))
+          yield* w.archive()
+
+          yield* w.parse
+          assert.strictEqual(w.ai.requests.length, 1)
+          assert.deepStrictEqual(w.transactions(stock), [])
+        })
+    )
+
+  it.effect("reads a value stated as Tidak Ada as none", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("BBKP"))
+      w.file(
+        "bbkp.pdf",
+        formWith("bbkp", "Harga Transaksi: 50", "Harga Transaksi: Tidak Ada")
+      )
+      yield* w.archive()
+
+      assert.deepInclude(yield* w.parse, { changesParsed: 1, costTicks: 0 })
+      assert.deepStrictEqual(
+        w.transactions("BBKP").map((row) => Object.values(row)),
+        [[1, 1, "buy", "direct", 1_000_000, null, "2026-06-30", "Investasi"]]
+      )
+    })
+  )
+})
+
 describe("the ownership-change parse run, by the AKSes table's columns", () => {
   // BJTM's AKSes form, its table's rows as `rows`.
   const bjtmRead = (rows: ReadonlyArray<string>) =>
