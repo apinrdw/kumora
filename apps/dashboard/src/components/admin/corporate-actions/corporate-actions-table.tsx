@@ -20,6 +20,7 @@ import {
   type KColumn,
 } from "@/components/k"
 import { NONE } from "@/lib/format"
+import type { CorporateActionFilter } from "@/server/corporate-actions/action"
 import type {
   CorporateActionKey,
   CorporateActionRow,
@@ -31,22 +32,16 @@ import {
   restoreCorporateActionFn,
 } from "@/server/admin/corporate-actions.functions"
 
-export const STATUS_FILTERS = [
-  "all",
-  "held",
-  "waiting",
-  "applied",
-  "dismissed",
-] as const
-export type StatusFilter = (typeof STATUS_FILTERS)[number]
-
 const FILTER_OPTIONS = [
   { value: "all", label: "All" },
   { value: "held", label: "Held" },
   { value: "waiting", label: "Waiting" },
   { value: "applied", label: "Applied" },
   { value: "dismissed", label: "Dismissed" },
-] as const satisfies ReadonlyArray<{ value: StatusFilter; label: string }>
+] as const satisfies ReadonlyArray<{
+  value: CorporateActionFilter
+  label: string
+}>
 
 const KIND = {
   split: "Split",
@@ -245,21 +240,26 @@ const COLUMNS: ReadonlyArray<KColumn<Row>> = [
   },
 ]
 
+const countText = new Intl.NumberFormat("en")
+
 export function CorporateActionsTable({
   actions,
+  total,
   filter,
   onFilter,
 }: {
+  // The filter's actions, the newest ex-dates of them when it has more than
+  // the page lists.
   actions: ReadonlyArray<CorporateActionRow>
-  filter: StatusFilter
-  onFilter: (filter: StatusFilter) => void
+  // How many the filter has.
+  total: number
+  filter: CorporateActionFilter
+  onFilter: (filter: CorporateActionFilter) => void
 }) {
-  const rows = actions
-    .filter(({ status }) => filter === "all" || status === filter)
-    .map((action) => ({
-      ...action,
-      id: `${action.code} ${action.kind} ${action.exDate}`,
-    }))
+  const rows = actions.map((action) => ({
+    ...action,
+    id: `${action.code} ${action.kind} ${action.exDate}`,
+  }))
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {/* A div of its own, so the column doesn't stretch the filter. */}
@@ -271,6 +271,12 @@ export function CorporateActionsTable({
           onFilter={onFilter}
         />
       </div>
+      {total > rows.length && (
+        <p className="text-secondary-text text-[13px] leading-[18px]">
+          Showing the {countText.format(rows.length)} newest ex-dates of{" "}
+          {countText.format(total)}.
+        </p>
+      )}
       <KDataTable
         label="Corporate actions"
         columns={COLUMNS}

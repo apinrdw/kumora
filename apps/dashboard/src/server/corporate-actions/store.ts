@@ -21,29 +21,12 @@ import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
-import type { Statement } from "../d1.ts"
-
-export const CorporateActionKind = Schema.Literals([
-  "split",
-  "reverse_split",
-  "rights_issue",
-])
-
-// Applied: it adjusts. Held: it disagrees with the exchange's previous
-// close, or a close is missing. Waiting: its ex-date isn't sealed yet.
-// Dismissed: an admin's alone.
-const CorporateActionStatus = Schema.Literals([
-  "applied",
-  "held",
-  "waiting",
-  "dismissed",
-])
-type CorporateActionStatus = typeof CorporateActionStatus.Type
-
-// Where an applied action's factor comes from: Stockbit's terms, or the
-// exchange's previous close on the ex-date over the cum close.
-const FactorBasis = Schema.Literals(["terms", "close"])
-export type FactorBasis = typeof FactorBasis.Type
+import { decodeRows, type Statement } from "../d1.ts"
+import {
+  CorporateActionKind,
+  CorporateActionStatus,
+  FactorBasis,
+} from "./action.ts"
 
 // One corporate action's terms as Stockbit lists them.
 export interface Terms {
@@ -243,6 +226,45 @@ export const settle = (
     ]
   })
 
+const UnresolvedRow = Schema.Struct({
+  code: StockCode,
+  kind: CorporateActionKind,
+  exDate: WibDate,
+  oldShares: Schema.Number,
+  newShares: Schema.Number,
+  exercisePrice: Schema.NullOr(Schema.Number),
+})
+
+// The most actions a check holds at once.
+export const CHECK_PAGE = 200
+
+// Runs `each` over every action of `status` no admin resolved, a page at a
+// time in the table's key order, so a check holds CHECK_PAGE of them however
+// many are stored. `each` may change the status of its page's rows.
+export const eachUnresolved = <E, R>(
+  status: "waiting" | "held",
+  each: (page: ReadonlyArray<Terms>) => Effect.Effect<void, E, R>
+) =>
+  Effect.gen(function* () {
+    const archive = yield* ArchiveDb
+    // The key of the last action read, before every key at first.
+    let after: ReadonlyArray<string> = ["", "", ""]
+    for (;;) {
+      const [rows = []] = yield* archive.batch([
+        {
+          sql: "SELECT code, kind, ex_date AS exDate, old_shares AS oldShares, new_shares AS newShares, exercise_price AS exercisePrice FROM corporate_action WHERE status = ? AND resolved_by IS NULL AND (code, kind, ex_date) > (?, ?, ?) ORDER BY code, kind, ex_date LIMIT ?",
+          params: [status, ...after, CHECK_PAGE],
+        },
+      ])
+      const page = yield* decodeRows(UnresolvedRow)(rows)
+      const last = page.at(-1)
+      if (last === undefined) return
+      yield* each(page)
+      if (page.length < CHECK_PAGE) return
+      after = [last.code, last.kind, last.exDate]
+    }
+  })
+
 // What an admin does to an action: apply a factor to a held one, dismiss a
 // held or applied one, or restore a dismissed one to what it was, applied
 // when it carries a factor and its basis.
@@ -250,7 +272,7 @@ export type Resolution =
   | {
       readonly to: "applied"
       readonly factor: number
-      readonly basis: FactorBasis
+      readonly basis: typeof FactorBasis.Type
     }
   | { readonly to: "dismissed" | "restored" }
 
@@ -266,13 +288,13 @@ const RESOLVE = {
   },
 } as const satisfies Record<
   Resolution["to"],
-  { from: ReadonlyArray<CorporateActionStatus>; set: string }
+  { from: ReadonlyArray<typeof CorporateActionStatus.Type>; set: string }
 >
 
 // The statuses an action takes `to` from.
 export const resolvableFrom = (
   to: Resolution["to"]
-): Effect.Effect<ReadonlyArray<CorporateActionStatus>> =>
+): Effect.Effect<ReadonlyArray<typeof CorporateActionStatus.Type>> =>
   Effect.succeed(RESOLVE[to].from)
 
 // An admin's write: `resolution` over the row while it holds the terms the

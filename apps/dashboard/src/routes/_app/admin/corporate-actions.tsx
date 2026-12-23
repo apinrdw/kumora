@@ -3,18 +3,14 @@ import { Effect, Option, Schema } from "effect"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 
 import { StatusLine } from "@/components/admin/archive/status-line"
-import {
-  CorporateActionsTable,
-  STATUS_FILTERS,
-} from "@/components/admin/corporate-actions/corporate-actions-table"
+import { CorporateActionsTable } from "@/components/admin/corporate-actions/corporate-actions-table"
 import type { ArchiveState } from "@/server/archive/archive-status"
 import { corporateActionsFn } from "@/server/admin/corporate-actions.functions"
-
-const loadPage = loadServerFn(() => corporateActionsFn())
+import { CorporateActionFilter } from "@/server/corporate-actions/action"
 
 // `status` narrows the list; none shows every status.
 const Search = Schema.Struct({
-  status: Schema.optional(Schema.Literals(STATUS_FILTERS)),
+  status: Schema.optional(CorporateActionFilter),
 })
 const decodeSearch = Schema.decodeUnknownOption(Search)
 
@@ -24,10 +20,13 @@ export const Route = createFileRoute("/_app/admin/corporate-actions")({
     crumbs: () =>
       Effect.succeed([{ label: "Admin" }, { label: "Corporate actions" }]),
   },
-  // No loaderDeps: the filter narrows the actions already read.
   validateSearch: (raw: Record<string, unknown>): typeof Search.Type =>
     Option.getOrElse(decodeSearch(raw), () => ({})),
-  loader: () => runLoader(loadPage),
+  // The server reads the filter's own actions: the page lists a bounded
+  // number of them, so it can't narrow a list it holds whole.
+  loaderDeps: ({ search }) => ({ status: search.status ?? "all" }),
+  loader: ({ deps }) =>
+    runLoader(loadServerFn(() => corporateActionsFn({ data: deps.status }))),
   head: () => ({ meta: [{ title: "Corporate actions · KUMORA Terminal" }] }),
   component: CorporateActionsPage,
 })
@@ -43,7 +42,7 @@ const WHY = {
 } as const satisfies Record<ArchiveState, (held: number) => string>
 
 function CorporateActionsPage() {
-  const { state, held, actions } = Route.useLoaderData()
+  const { state, held, total, actions } = Route.useLoaderData()
   const { status = "all" } = Route.useSearch()
   const navigate = Route.useNavigate()
   return (
@@ -56,6 +55,7 @@ function CorporateActionsPage() {
       </header>
       <CorporateActionsTable
         actions={actions}
+        total={total}
         filter={status}
         onFilter={(filter) =>
           void navigate({

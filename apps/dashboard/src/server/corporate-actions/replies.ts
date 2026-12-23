@@ -5,7 +5,7 @@
 // parser fix can read every one again.
 // Decision: corporate actions come from Stockbit through the relay
 // (packages/relay/docs/adr/0037-corporate-actions-come-from-stockbit-through-the-relay.md)
-import { CorporateActionType, type IngestUp } from "@workspace/relay"
+import type { IngestUp } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
@@ -41,25 +41,4 @@ export const keepReply = Effect.fnUntraced(function* (
   ])
   const [kept] = yield* decodeRows(Schema.Struct({ id: Schema.Int }))(rows)
   return { id: kept!.id, type: reply.type, receivedAt, body: reply.body }
-})
-
-const KeptReply = Schema.Struct({
-  id: Schema.Int,
-  type: CorporateActionType,
-  // Null for the list without a year.
-  year: Schema.NullOr(Schema.Int),
-  receivedAt: Schema.DateTimeUtcFromString,
-  body: Schema.String,
-})
-
-// Every kept reply, oldest first: what a parse reads.
-export const keptReplies = Effect.gen(function* () {
-  const [rows = []] = yield* (yield* ArchiveDb).batch([
-    {
-      sql: `SELECT id, type, year, received_at AS receivedAt, body
-FROM corporate_action_reply ORDER BY received_at, id`,
-      params: [],
-    },
-  ])
-  return yield* decodeRows(KeptReply)(rows)
 })

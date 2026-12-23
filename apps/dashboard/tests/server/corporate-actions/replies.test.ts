@@ -12,7 +12,6 @@ import { WorkerEnv } from "@workspace/server"
 import { DateTime, Effect, Layer, Scope } from "effect"
 import { TestClock } from "effect/testing"
 
-import { keptReplies } from "@/server/corporate-actions/replies"
 import {
   makeTradingDay,
   type PeerState,
@@ -90,7 +89,25 @@ const tradingDay = Effect.fnUntraced(function* () {
       })
     )
   })
-  const kept = keptReplies.pipe(Effect.provide(archive.layer))
+  // Every kept reply, oldest first.
+  const kept = Effect.sync(() =>
+    (
+      archive.database
+        .prepare(
+          "SELECT id, type, year, received_at AS receivedAt, body FROM corporate_action_reply ORDER BY received_at, id"
+        )
+        .all() as unknown as ReadonlyArray<{
+        id: number
+        type: ReplyType
+        year: number | null
+        receivedAt: string
+        body: string
+      }>
+    ).map((reply) => ({
+      ...reply,
+      receivedAt: DateTime.makeUnsafe(reply.receivedAt),
+    }))
+  )
   // 17:00 WIB, and the alarm that seals the day.
   const seal = Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-12-23T10:00:00Z"))

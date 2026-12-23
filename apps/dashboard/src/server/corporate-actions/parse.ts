@@ -16,9 +16,10 @@ import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
 import { readCloses } from "./closes.ts"
 import { termsFactor } from "./factor.ts"
+import { CorporateActionKind } from "./action.ts"
 import {
-  CorporateActionKind,
   confirmTerms,
+  eachUnresolved,
   removeMoved,
   replaceTerms,
   settle,
@@ -321,31 +322,16 @@ export const parseKeptReplies = Effect.gen(function* () {
   }
 })
 
-const WaitingRow = Schema.Struct({
-  code: StockCode,
-  kind: CorporateActionKind,
-  exDate: WibDate,
-  oldShares: Schema.Number,
-  newShares: Schema.Number,
-  exercisePrice: Schema.NullOr(Schema.Number),
-})
-
 // Decision: a corporate action applies only when the exchange's previous
 // close agrees (apps/dashboard/docs/adr/0192-a-corporate-action-applies-only-when-the-exchange-s-previous-close-agrees.md)
 //
 // Every waiting action checked again, as each seal adds a Day close.
-export const checkWaitingActions = Effect.gen(function* () {
-  const archive = yield* ArchiveDb
-  const [rows = []] = yield* archive.batch([
-    {
-      sql: "SELECT code, kind, ex_date AS exDate, old_shares AS oldShares, new_shares AS newShares, exercise_price AS exercisePrice FROM corporate_action WHERE status = 'waiting' AND resolved_by IS NULL",
-      params: [],
-    },
-  ])
-  const waiting = yield* decodeRows(WaitingRow)(rows)
-  const outcomes = yield* check(waiting)
-  const statements = (yield* Effect.forEach(waiting, (action, index) =>
-    settle(action, outcomes[index]!)
-  )).flat()
-  if (statements.length > 0) yield* archive.batch(statements)
-})
+export const checkWaitingActions = eachUnresolved("waiting", (waiting) =>
+  Effect.gen(function* () {
+    const outcomes = yield* check(waiting)
+    const statements = (yield* Effect.forEach(waiting, (action, index) =>
+      settle(action, outcomes[index]!)
+    )).flat()
+    if (statements.length > 0) yield* (yield* ArchiveDb).batch(statements)
+  })
+)

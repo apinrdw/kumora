@@ -8,6 +8,7 @@ import { Unauthorized } from "@workspace/server"
 import { DateTime, Effect, Layer } from "effect"
 
 import {
+  MAX_LISTED,
   applyCloseFactor,
   applyTermsFactor,
   corporateActionsPage,
@@ -455,10 +456,9 @@ describe("the Corporate actions page", () => {
   it.effect(
     "lists the newest 500 corporate actions and still counts every held one",
     () => {
-      // One more than the page lists (MAX_LISTED in
-      // src/server/admin/corporate-actions.ts).
+      // One more than the page lists.
       const { layer, mails } = corporateActions(
-        Array.from({ length: 501 }, (_, index) => ({
+        Array.from({ length: MAX_LISTED + 1 }, (_, index) => ({
           ...RMKE_SPLIT,
           exDate: new Date(Date.UTC(2020, 0, 1 + index))
             .toISOString()
@@ -468,11 +468,19 @@ describe("the Corporate actions page", () => {
       return Effect.gen(function* () {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const page = yield* corporateActionsPage(headers(cookie))
-        assert.lengthOf(page.actions, 500)
+        assert.lengthOf(page.actions, MAX_LISTED)
         assert.strictEqual(page.actions[0]!.exDate, "2021-05-15")
         assert.strictEqual(page.actions.at(-1)!.exDate, "2020-01-02")
         assert.strictEqual(page.held, 501)
+        assert.strictEqual(page.total, 501)
         assert.strictEqual(page.state, "needs-attention")
+        // A filter is read on the server, so a status's actions are never
+        // cut by another's.
+        const applied = yield* corporateActionsPage(headers(cookie), "applied")
+        assert.deepStrictEqual(
+          [applied.actions.length, applied.total, applied.held],
+          [0, 0, 501]
+        )
       }).pipe(Effect.provide(layer))
     }
   )

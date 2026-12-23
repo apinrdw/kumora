@@ -10,6 +10,7 @@ import { HttpClient, HttpClientResponse } from "effect/http"
 import { ArchiveDb } from "@/server/archive/archive-db"
 import { checkHeldAgainstIdx } from "@/server/corporate-actions/idx-check"
 import { parseKeptReplies } from "@/server/corporate-actions/parse"
+import { CHECK_PAGE } from "@/server/corporate-actions/store"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db"
 import { memoryDayCloseDb } from "../day-close/memory-day-close-db"
@@ -154,8 +155,6 @@ const setup = (
 const storeBegan = (closes: ReturnType<typeof setup>) => {
   closes.sealed("2026-12-22", "AADI", 9900, 9850)
 }
-
-const PAGE = 200
 
 // The `index`th of the codes a test makes up: QAAA, QAAB, and on.
 const synthetic = (index: number) =>
@@ -407,8 +406,8 @@ describe("checking held corporate actions against IDX's day summaries", () => {
     "a run holds one page of held actions at a time, however many are held",
     () =>
       Effect.gen(function* () {
-        // One more than a page (CHECK_PAGE in corporate-actions/store.ts).
-        const codes = Array.from({ length: PAGE + 1 }, (_, index) =>
+        // One more than a page.
+        const codes = Array.from({ length: CHECK_PAGE + 1 }, (_, index) =>
           synthetic(index)
         )
         const run = setup({
@@ -425,8 +424,8 @@ describe("checking held corporate actions against IDX's day summaries", () => {
           run.actions().filter(({ status }) => status !== "applied"),
           []
         )
-        assert.lengthOf(run.actions(), PAGE + 1)
-        assert.isAtMost(run.mostRows(), PAGE)
+        assert.lengthOf(run.actions(), CHECK_PAGE + 1)
+        assert.isAtMost(run.mostRows(), CHECK_PAGE)
         // The page's two dates are read from IDX once, the next page's from
         // what was kept.
         assert.lengthOf(run.idx.requests, 2)

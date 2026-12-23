@@ -16,15 +16,19 @@ import { Auth } from "@/server/auth/auth"
 import { decide, type Action } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
+import {
+  CorporateActionKind,
+  CorporateActionStatus,
+  type CorporateActionFilter,
+  type FactorBasis,
+} from "@/server/corporate-actions/action"
 import { readCloses } from "@/server/corporate-actions/closes"
 import { closeFactor, termsFactor } from "@/server/corporate-actions/factor"
 import {
-  CorporateActionKind,
   CorporateActionRow,
   ROW_COLUMNS,
   resolvableFrom,
   resolve,
-  type FactorBasis,
   type Resolution,
 } from "@/server/corporate-actions/store"
 
@@ -60,33 +64,50 @@ const authorize = Effect.fnUntraced(function* (
   return session.user.email
 })
 
-// What the corporate actions ask of an admin: a held one needs attention,
-// one the parse still waits on waits.
-const stateOf = (rows: ReadonlyArray<CorporateActionRow>): ArchiveState =>
-  rows.length === 0
-    ? "nothing-archived"
-    : rows.some(({ status }) => status === "held")
-      ? "needs-attention"
-      : rows.every(
-            ({ status }) => status === "applied" || status === "dismissed"
-          )
-        ? "current"
-        : "waiting"
+// The most corporate actions the page lists: the newest ex-dates of its
+// filter. The table grows by some hundred a year, and a Worker holds no
+// more of it than this.
+export const MAX_LISTED = 500
 
+const StatusCount = Schema.Struct({
+  status: CorporateActionStatus,
+  count: Schema.Int,
+})
+const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(StatusCount))
+
+// The page's state, how many actions are held, how many `filter` has, and
+// the newest MAX_LISTED of them. What the corporate actions ask of an admin:
+// a held one needs attention, one the parse still waits on waits.
 export const corporateActionsPage = Effect.fn("corporateActionsPage")(
-  function* (headers: Headers) {
+  function* (headers: Headers, filter: CorporateActionFilter = "all") {
     yield* authorize(headers, "admin.view-corporate-actions")
-    const [rows] = yield* (yield* ArchiveDb).batch([
+    const [counted, rows] = yield* (yield* ArchiveDb).batch([
       {
-        sql: `SELECT ${ROW_COLUMNS} FROM corporate_action ORDER BY ex_date DESC, code, kind`,
+        sql: "SELECT status, count(*) AS count FROM corporate_action GROUP BY status",
         params: [],
       },
+      {
+        sql: `SELECT ${ROW_COLUMNS} FROM corporate_action WHERE ?1 = 'all' OR status = ?1 ORDER BY ex_date DESC, code, kind LIMIT ?2`,
+        params: [filter, MAX_LISTED],
+      },
     ])
-    const actions = yield* decodeRows(rows ?? []).pipe(Effect.orDie)
+    const counts = yield* decodeCounts(counted ?? []).pipe(Effect.orDie)
+    const of = (status: CorporateActionStatus) =>
+      counts.find((each) => each.status === status)?.count ?? 0
+    const every = counts.reduce((sum, { count }) => sum + count, 0)
+    const state: ArchiveState =
+      every === 0
+        ? "nothing-archived"
+        : of("held") > 0
+          ? "needs-attention"
+          : of("waiting") > 0
+            ? "waiting"
+            : "current"
     return {
-      state: stateOf(actions),
-      held: actions.filter(({ status }) => status === "held").length,
-      actions,
+      state,
+      held: of("held"),
+      total: filter === "all" ? every : of(filter),
+      actions: yield* decodeRows(rows ?? []).pipe(Effect.orDie),
     }
   }
 )

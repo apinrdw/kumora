@@ -1,15 +1,15 @@
 // Held corporate actions checked against IDX's own day summary (issue
-// apinrdw/kumora#1118): the Day close store began long after the earliest
-// built day of broker totals, so a backfilled action's cum date or ex-date
-// mostly predates it, and the parse holds it for want of a close. This pass
-// reads IDX's GetStockSummary for each date the store lacks, the exchange's
-// close and previous close of every code, keeps each reply raw in ArchiveDb's
-// idx_day_summary (archive-migrations/0019), and runs the parse's own check
-// with it. A date is read from IDX once and reused from then on. An admin's
-// resolution is never checked again.
+// apinrdw/kumora#1118): the first Day close came long after the earliest
+// built day of broker totals, so the cum date or ex-date of an action from
+// a past year's list mostly predates it, and the parse holds it for want of
+// a close. This pass reads IDX's GetStockSummary for each date DayCloseDb
+// lacks, the exchange's close and previous close of every code, keeps each
+// reply raw in ArchiveDb's idx_day_summary (archive-migrations/0019), and
+// runs the parse's own check with it. A date is read from IDX once and
+// reused from then on. An admin's resolution is never checked again.
 // Decision: a corporate action applies only when the exchange's previous
 // close agrees (apps/dashboard/docs/adr/0192-a-corporate-action-applies-only-when-the-exchange-s-previous-close-agrees.md)
-import { StockCode, WibDate, isTradingDay } from "@workspace/relay"
+import { type StockCode, WibDate, isTradingDay } from "@workspace/relay"
 import { DateTime, Duration, Effect, Option, Schema } from "effect"
 import { HttpClient, type HttpClientResponse } from "effect/http"
 
@@ -17,7 +17,7 @@ import { ArchiveDb } from "../archive/archive-db.ts"
 import { readCapped } from "../archive/capped-body.ts"
 import { decodeRows } from "../d1.ts"
 import { dayCloseFigures, verdict, type Figures } from "./parse.ts"
-import { CorporateActionKind, settle, type Terms } from "./store.ts"
+import { eachUnresolved, settle, type Terms } from "./store.ts"
 
 // Decision: the owner accepted IDX terms-of-use exposure for its crons
 // (apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)
@@ -60,21 +60,22 @@ const decodeSummary = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ data: Schema.Array(Schema.Unknown) }))
 )
 
-// Every code's closes a summary lists; none for a body that lists no code.
-const summaryOf = (body: string) =>
-  Option.flatMap(decodeSummary(body), ({ data }) => {
+// What a summary's body says: how many codes it lists, and the closes of
+// the `wanted` ones alone, so no more of it is held than a page asks for.
+const readSummary = (body: string, wanted: ReadonlySet<string>) =>
+  Effect.sync(() => {
     const closes = new Map<string, DayCloses>()
-    for (const row of data)
-      Option.map(decodeRow(row), (read) =>
-        closes.set(read.StockCode.trim(), {
-          previous: read.Previous,
-          close: read.Close,
-        })
-      )
-    return closes.size === 0 ? Option.none() : Option.some(closes)
+    let listed = 0
+    for (const row of Option.getOrUndefined(decodeSummary(body))?.data ?? []) {
+      const read = Option.getOrUndefined(decodeRow(row))
+      if (read === undefined) continue
+      listed++
+      const code = read.StockCode.trim()
+      if (wanted.has(code))
+        closes.set(code, { previous: read.Previous, close: read.Close })
+    }
+    return { listed, closes }
   })
-
-const compact = (day: WibDate) => day.replaceAll("-", "")
 
 // IDX's answer for `day`: its body, none when it isn't one to keep.
 const readAnswer = Effect.fnUntraced(function* (
@@ -103,7 +104,7 @@ const readAnswer = Effect.fnUntraced(function* (
 
 const fetchSummary = Effect.fnUntraced(function* (day: WibDate) {
   const client = yield* HttpClient.HttpClient
-  return yield* client.get(`${SUMMARY_URL}${compact(day)}`).pipe(
+  return yield* client.get(`${SUMMARY_URL}${day.replaceAll("-", "")}`).pipe(
     Effect.flatMap((response) => readAnswer(day, response)),
     Effect.timeoutOrElse({
       duration: SUMMARY_TIMEOUT,
@@ -120,42 +121,53 @@ const fetchSummary = Effect.fnUntraced(function* (day: WibDate) {
 const KEEP =
   "INSERT OR IGNORE INTO idx_day_summary (day, received_at, body) VALUES (?, ?, ?)"
 
-// Each date's summary for one run: from ArchiveDb when kept, else from IDX
-// at most MAX_READS times, `spacing` apart, and kept when it lists a code.
-const makeSummaries = (spacing: Duration.Input) => {
-  const read = new Map<WibDate, Option.Option<Map<string, DayCloses>>>()
-  let reads = 0
-  return Effect.fnUntraced(function* (day: WibDate) {
-    const known = read.get(day)
-    if (known !== undefined) return known
-    const archive = yield* ArchiveDb
-    const [rows = []] = yield* archive.batch([
-      { sql: "SELECT body FROM idx_day_summary WHERE day = ?", params: [day] },
-    ])
-    const [kept] = yield* decodeRows(Schema.Struct({ body: Schema.String }))(
-      rows
-    )
-    if (kept !== undefined) {
-      const summary = summaryOf(kept.body)
-      read.set(day, summary)
-      return summary
-    }
-    if (reads >= MAX_READS) return Option.none()
-    if (reads > 0) yield* Effect.sleep(spacing)
-    reads++
-    const body = yield* fetchSummary(day)
-    const summary = Option.flatMap(body, summaryOf)
-    if (Option.isSome(body) && Option.isSome(summary))
+const NO_CLOSES: ReadonlyMap<string, DayCloses> = new Map()
+
+// One run's reads of a date's summary, each giving the `wanted` codes'
+// closes: from ArchiveDb when kept, else from IDX at most MAX_READS times a
+// run, `spacing` apart, and kept when it lists a code. A date IDX gave
+// nothing to keep for is not asked for again that run. One summary's body
+// is held at a time.
+const makeSummaries = (spacing: Duration.Input) =>
+  Effect.sync(() => {
+    let reads = 0
+    const missed = new Set<WibDate>()
+    return Effect.fnUntraced(function* (
+      day: WibDate,
+      wanted: ReadonlySet<string>
+    ) {
+      const archive = yield* ArchiveDb
+      const [rows = []] = yield* archive.batch([
+        {
+          sql: "SELECT body FROM idx_day_summary WHERE day = ?",
+          params: [day],
+        },
+      ])
+      const [kept] = yield* decodeRows(Schema.Struct({ body: Schema.String }))(
+        rows
+      )
+      if (kept !== undefined)
+        return (yield* readSummary(kept.body, wanted)).closes
+      if (missed.has(day) || reads >= MAX_READS) return NO_CLOSES
+      if (reads > 0) yield* Effect.sleep(spacing)
+      reads++
+      const body = yield* fetchSummary(day)
+      const summary = Option.isSome(body)
+        ? yield* readSummary(body.value, wanted)
+        : { listed: 0, closes: NO_CLOSES }
+      if (Option.isNone(body) || summary.listed === 0) {
+        missed.add(day)
+        return NO_CLOSES
+      }
       yield* archive.batch([
         {
           sql: KEEP,
           params: [day, DateTime.formatIso(yield* DateTime.now), body.value],
         },
       ])
-    read.set(day, summary)
-    return summary
+      return summary.closes
+    })
   })
-}
 
 // The trading day before `day`, none outside the schedule's years.
 const cumDateOf = (day: WibDate) =>
@@ -172,74 +184,68 @@ const cumDateOf = (day: WibDate) =>
     )
   )
 
-const HeldRow = Schema.Struct({
-  code: StockCode,
-  kind: CorporateActionKind,
-  exDate: WibDate,
-  oldShares: Schema.Number,
-  newShares: Schema.Number,
-  exercisePrice: Schema.NullOr(Schema.Number),
-})
+// An action the Day close can't settle alone, and the cum date IDX is asked
+// for when the Day close has no cum close.
+interface Asked {
+  readonly action: Terms
+  readonly store: Figures
+  readonly cumDate: Option.Option<WibDate>
+}
 
-// Every unresolved held action checked again, the closes the Day close store
-// lacks read from IDX's summary of the cum date (its close) and of the
-// ex-date (its previous close). IDX refusing ends the run; what it settled
-// by then stands.
+// Every held action no admin resolved checked again, a page at a time, the
+// closes DayCloseDb lacks read from IDX's summary of the cum date (its
+// close) and of the ex-date (its previous close). IDX refusing ends the run;
+// what the pages before it settled stands.
 export const checkHeldAgainstIdx = Effect.fn("checkHeldAgainstIdx")(
   function* (options: { readonly spacing: Duration.Input }) {
     const archive = yield* ArchiveDb
-    const [rows = []] = yield* archive.batch([
-      {
-        sql: "SELECT code, kind, ex_date AS exDate, old_shares AS oldShares, new_shares AS newShares, exercise_price AS exercisePrice FROM corporate_action WHERE status = 'held' AND resolved_by IS NULL ORDER BY ex_date",
-        params: [],
-      },
-    ])
-    const held: ReadonlyArray<Terms> = yield* decodeRows(HeldRow)(rows)
-    const fromStore = yield* dayCloseFigures(held)
-    const summaries = makeSummaries(options.spacing)
-    const closeOn = Effect.fnUntraced(function* (
-      day: Option.Option<WibDate>,
-      code: StockCode,
-      pick: (closes: DayCloses) => number
-    ) {
-      if (Option.isNone(day)) return null
-      const summary = yield* summaries(day.value)
-      const closes = Option.getOrUndefined(summary)?.get(code)
-      return closes === undefined || pick(closes) <= 0 ? null : pick(closes)
-    })
-    const checkOne = Effect.fnUntraced(function* (
-      action: Terms,
-      store: Figures
-    ) {
-      const figures: Figures = {
-        cumClose:
-          store.cumClose ??
-          (yield* closeOn(
-            yield* cumDateOf(action.exDate),
-            action.code,
-            ({ close }) => close
-          )),
-        previousClose:
-          store.previousClose ??
-          (yield* closeOn(
-            Option.some(action.exDate),
-            action.code,
-            ({ previous }) => previous
-          )),
+    const summaries = yield* makeSummaries(options.spacing)
+    const checkPage = Effect.fnUntraced(function* (page: ReadonlyArray<Terms>) {
+      const fromStore = yield* dayCloseFigures(page)
+      const asked: Array<Asked> = []
+      // Each date the page needs from IDX, with the codes that need it.
+      const wanted = new Map<WibDate, Set<StockCode>>()
+      const want = (day: WibDate, code: StockCode) =>
+        wanted.set(day, (wanted.get(day) ?? new Set()).add(code))
+      for (const [index, action] of page.entries()) {
+        const store = fromStore[index]!
+        if (store === "waiting") continue
+        const cumDate =
+          store.cumClose === null
+            ? yield* cumDateOf(action.exDate)
+            : Option.none<WibDate>()
+        if (Option.isSome(cumDate)) want(cumDate.value, action.code)
+        if (store.previousClose === null) want(action.exDate, action.code)
+        asked.push({ action, store, cumDate })
       }
+      const read = new Map<WibDate, ReadonlyMap<string, DayCloses>>()
+      for (const day of [...wanted.keys()].sort())
+        read.set(day, yield* summaries(day, wanted.get(day)!))
+      // A close IDX lists as 0 is none.
+      const positive = (close: number | undefined) =>
+        close === undefined || close <= 0 ? null : close
       // Decision: a corporate action's row has one write rule
       // (apps/dashboard/docs/adr/0193-a-corporate-action-s-row-has-one-write-rule.md)
-      const statements = yield* settle(action, yield* verdict(action, figures))
+      const statements = (yield* Effect.forEach(
+        asked,
+        Effect.fnUntraced(function* ({ action, store, cumDate }) {
+          const figures: Figures = {
+            cumClose:
+              store.cumClose ??
+              positive(
+                read.get(Option.getOrUndefined(cumDate)!)?.get(action.code)
+                  ?.close
+              ),
+            previousClose:
+              store.previousClose ??
+              positive(read.get(action.exDate)?.get(action.code)?.previous),
+          }
+          return yield* settle(action, yield* verdict(action, figures))
+        })
+      )).flat()
       if (statements.length > 0) yield* archive.batch(statements)
     })
-    yield* Effect.forEach(
-      held,
-      (action, index) => {
-        const store = fromStore[index]!
-        return store === "waiting" ? Effect.void : checkOne(action, store)
-      },
-      { discard: true }
-    ).pipe(
+    yield* eachUnresolved("held", checkPage).pipe(
       Effect.catchTag("IdxRefused", ({ reason }) =>
         Effect.logWarning("IDX refused the corporate-action check", { reason })
       )

@@ -18,8 +18,8 @@ import {
   shiftDay,
 } from "@/lib/broker-inventory"
 
+import { CorporateActionKind } from "../corporate-actions/action.ts"
 import {
-  CorporateActionKind,
   type MarkedAction,
   readMarkedActions,
 } from "../corporate-actions/store.ts"
