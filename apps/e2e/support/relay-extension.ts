@@ -275,6 +275,17 @@ export async function startFakeBrokers() {
   const ajaibPage = { calls: true }
   const sockets: Array<BrokerSocket> = []
   const requests: Array<{ path: string; headers: Record<string, unknown> }> = []
+  // What exodus.stockbit.com answers a signed-in call: its running trades,
+  // an empty corporate-action list, or the key the Stockbit tab asks for.
+  const stockbitAnswer = (url: URL) => {
+    if (url.pathname === "/order-trade/running-trade")
+      return tapes.stockbit(url.searchParams)
+    const list = CORPORATE_ACTION_LISTS[url.pathname]
+    return {
+      message: "ok",
+      data: list === undefined ? { key: STOCKBIT_KEY } : { [list]: [] },
+    }
+  }
   const server: Server = createServer(
     selfSignedCertificate(),
     (request, response) => {
@@ -304,15 +315,9 @@ export async function startFakeBrokers() {
         response.writeHead(authorized ? 200 : 401, {
           "content-type": "application/json",
         })
-        const url = new URL(path, "https://exodus.stockbit.com")
-        const corporateActions = CORPORATE_ACTION_LISTS[url.pathname]
         return response.end(
           JSON.stringify(
-            url.pathname === "/order-trade/running-trade"
-              ? tapes.stockbit(url.searchParams)
-              : corporateActions !== undefined
-                ? { message: "ok", data: { [corporateActions]: [] } }
-                : { message: "ok", data: { key: STOCKBIT_KEY } }
+            stockbitAnswer(new URL(path, "https://exodus.stockbit.com"))
           )
         )
       }

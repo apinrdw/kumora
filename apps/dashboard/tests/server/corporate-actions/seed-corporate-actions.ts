@@ -18,18 +18,10 @@ export const seedCorporateActions = (
   db: MemoryD1,
   actions: ReadonlyArray<SeededCorporateAction>
 ) => {
+  // Named by the fields above; one a row leaves out is NULL.
   const insert = db.database.prepare(
-    "INSERT INTO corporate_action (code, kind, ex_date, old_shares, new_shares, exercise_price, status, factor, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'seed')"
+    "INSERT INTO corporate_action (code, kind, ex_date, old_shares, new_shares, exercise_price, status, factor, source) VALUES (:code, :kind, :exDate, :oldShares, :newShares, :exercisePrice, :status, :factor, 'seed')"
   )
   for (const action of actions)
-    insert.run(
-      action.code,
-      action.kind,
-      action.exDate,
-      action.oldShares,
-      action.newShares,
-      action.exercisePrice ?? null,
-      action.status,
-      action.factor ?? null
-    )
+    insert.run({ exercisePrice: null, factor: null, ...action })
 }
