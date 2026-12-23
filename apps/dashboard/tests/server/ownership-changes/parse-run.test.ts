@@ -474,6 +474,11 @@ const UNREADABLE_VALUES: ReadonlyArray<{
         "Hak Suara Sebelum Transaksi  : 43,10%",
         "Hak Suara Sebelum Transaksi  : 43,10 persen",
       ],
+      [
+        "director or commissioner",
+        "Anggota Direksi/Dewan Komisaris  : Tidak",
+        "Anggota Direksi/Dewan Komisaris  : Bukan",
+      ],
     ] as const
   ).map(([value, from, to]) => ({
     reader: `AKSes, ${value}`,
@@ -502,6 +507,36 @@ describe("the ownership-change parse run, by every stated value", () => {
           assert.deepStrictEqual(w.transactions(stock), [])
         })
     )
+
+  it.effect(
+    "reads AKSes's director or commissioner as Ya, Tidak or none, Jabatan wrapped onto its line",
+    () =>
+      Effect.gen(function* () {
+        const flag = (stated: string) =>
+          Effect.gen(function* () {
+            const w = changesWorld()
+            w.publishAkses(changeOf("UVCR"))
+            w.file(
+              "uvcr.pdf",
+              formWith(
+                "uvcr",
+                "Anggota Direksi/Dewan Komisaris  : Tidak\nJabatan  :",
+                `Anggota Direksi/Dewan Komisaris  : ${stated}`
+              )
+            )
+            yield* w.archive()
+            yield* w.parse
+            assert.deepStrictEqual(w.ai.requests, [])
+            return w.holders("UVCR")[0]?.director_or_commissioner
+          })
+
+        // As a real AKSes form wraps it.
+        assert.strictEqual(yield* flag("Tidak  Jabatan  :"), 0)
+        assert.strictEqual(yield* flag("Ya  Jabatan  : Direksi"), 1)
+        assert.strictEqual(yield* flag("Ya\nJabatan  : Direksi"), 1)
+        assert.strictEqual(yield* flag("-\nJabatan  :"), null)
+      })
+  )
 
   it.effect("reads a value stated as Tidak Ada as none", () =>
     Effect.gen(function* () {
