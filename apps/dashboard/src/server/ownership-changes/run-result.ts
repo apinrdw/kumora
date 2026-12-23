@@ -40,12 +40,16 @@ export const OwnershipChangeResult = Schema.Struct({
   // Ownership changes left for the next run, as Workers AI was down, slow
   // or refusing, or a store couldn't be reached; any makes the run partial.
   changesWaiting: Schema.Number,
+  // Of those waiting, the ones Workers AI itself left: down, slow or
+  // refusing. Not a stage that binds no AI, nor a store that couldn't be
+  // reached. What the disclosure status's alarm counts.
+  changesRefused: Schema.Number,
   // Ownership changes left for the next WIB day, as the day's Workers AI spend
   // reached DAILY_SPEND_CAP_TICKS (spend.ts); any makes the run partial.
   changesOverCap: Schema.Number,
-  // Why the last change left waiting was, null when none was: what the
-  // disclosure status shows of Workers AI refusing.
-  waitingError: Schema.NullOr(Schema.String),
+  // Why Workers AI last refused, null when it didn't: what the disclosure
+  // status shows of Workers AI refusing.
+  refusalError: Schema.NullOr(Schema.String),
   // The first MAX_FAILURES_SHOWN failed and waiting.
   failures: Schema.Array(OwnershipChangeFailure),
   // What the run's Workers AI answers cost, in ticks of 1e-10 USD.
@@ -69,6 +73,7 @@ export const OwnershipChangeSummary = OwnershipChangeResult.mapFields(
     "changesParsed",
     "changesFailed",
     "changesWaiting",
+    "changesRefused",
     "changesOverCap",
   ])
 )
@@ -87,8 +92,9 @@ export const runningOwnershipChangeResult = Effect.fnUntraced(function* (
     changesNotAddingUp: 0,
     changesFailed: 0,
     changesWaiting: 0,
+    changesRefused: 0,
     changesOverCap: 0,
-    waitingError: null,
+    refusalError: null,
     failures: [],
     costTicks: 0,
     more: false,

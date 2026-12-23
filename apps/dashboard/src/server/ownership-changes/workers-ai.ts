@@ -124,6 +124,13 @@ class WorkersAiUnavailable extends Schema.TaggedError<WorkersAiUnavailable>()(
   { message: Schema.String }
 ) {}
 
+// The stage binds no AI, so nothing was asked: the disclosure waits too, and
+// it isn't Workers AI refusing.
+class WorkersAiUnbound extends Schema.TaggedError<WorkersAiUnbound>()(
+  "WorkersAiUnbound",
+  { message: Schema.String }
+) {}
+
 // What Workers AI answered for one file: its text, null when the reply held
 // none, and what it cost.
 interface WorkersAiAnswer {
@@ -137,7 +144,7 @@ export class WorkersAi extends Context.Service<
   {
     readonly read: (
       text: string
-    ) => Effect.Effect<WorkersAiAnswer, WorkersAiUnavailable>
+    ) => Effect.Effect<WorkersAiAnswer, WorkersAiUnavailable | WorkersAiUnbound>
   }
 >()("dashboard/ownership-changes/WorkersAi") {}
 
@@ -235,9 +242,7 @@ const over = (run: WorkersAiRun) =>
 const ONLY_PRODUCTION = WorkersAi.of({
   read: () =>
     Effect.fail(
-      new WorkersAiUnavailable({
-        message: "Only Production reads with Workers AI",
-      })
+      new WorkersAiUnbound({ message: "Only Production reads with Workers AI" })
     ),
 })
 

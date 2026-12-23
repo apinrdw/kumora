@@ -353,7 +353,7 @@ function WorkersAiRefusingItem({
     <AttentionItem
       failed
       title={Effect.runSync(refusingTitle(since))}
-      meta={`${Effect.runSync(count(runs, "run", "runs"))} left ownership changes waiting, with no answer from Workers AI. A stage without its binding, or Workers AI down, looks like this.`}
+      meta={`${Effect.runSync(count(runs, "run", "runs"))} left ownership changes waiting, refused by Workers AI and with no answer from it since.`}
       action={
         <RowRunAction
           label="Parse now"

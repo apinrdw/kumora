@@ -127,7 +127,16 @@ type StepRead =
       readonly costTicks: number
     }
   | {
-      readonly outcome: "failed" | "waiting"
+      readonly outcome: "failed"
+      readonly failure: OwnershipChangeFailure
+      readonly costTicks: number
+    }
+  // Left for the next run: `refused` when Workers AI itself was down, slow
+  // or refusing, not when the stage binds no AI or a store couldn't be
+  // reached.
+  | {
+      readonly outcome: "waiting"
+      readonly refused: boolean
       readonly failure: OwnershipChangeFailure
       readonly costTicks: number
     }
@@ -246,10 +255,12 @@ const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
 
 const waitingRead = (
   change: OwnershipChange,
-  message: string
+  message: string,
+  refused: boolean
 ): Effect.Effect<StepRead> =>
   Effect.map(runError(message), (cut) => ({
     outcome: "waiting",
+    refused,
     failure: {
       disclosure: change.disclosure,
       stockCode: change.stockCode,
@@ -278,6 +289,9 @@ const summary = Effect.fnUntraced(function* (
       : []
   )
   const overCap = count("over-cap")
+  const refusals = reads.flatMap((read) =>
+    read.outcome === "waiting" && read.refused ? [read.failure.message] : []
+  )
   const result = OwnershipChangeResult.make({
     ...(yield* finishedResult(run)),
     outcome: failures.length === 0 && overCap === 0 ? "complete" : "partial",
@@ -287,13 +301,9 @@ const summary = Effect.fnUntraced(function* (
     ).length,
     changesFailed: count("failed"),
     changesWaiting: count("waiting"),
+    changesRefused: refusals.length,
     changesOverCap: overCap,
-    waitingError:
-      reads
-        .flatMap((read) =>
-          read.outcome === "waiting" ? [read.failure.message] : []
-        )
-        .at(-1) ?? null,
+    refusalError: refusals.at(-1) ?? null,
     failures: failures.slice(0, MAX_FAILURES_SHOWN),
     costTicks: reads.reduce((sum, { costTicks }) => sum + costTicks, 0),
     more,
@@ -333,9 +343,12 @@ export const ownershipChangeRun = Effect.fn("Ownership-change parse run")(
         steps.do(
           `read:${index + 1}`,
           readChange(change).pipe(
-            Effect.catchTag("WorkersAiUnavailable", ({ message }) =>
-              waitingRead(change, message)
-            )
+            Effect.catchTags({
+              WorkersAiUnavailable: ({ message }) =>
+                waitingRead(change, message, true),
+              WorkersAiUnbound: ({ message }) =>
+                waitingRead(change, message, false),
+            })
           ),
           { timeout: READ_STEP_TIMEOUT }
         )
@@ -343,7 +356,13 @@ export const ownershipChangeRun = Effect.fn("Ownership-change parse run")(
       reads.push(
         Result.isSuccess(step)
           ? step.success
-          : yield* waitingRead(change, step.failure.message)
+          : yield* waitingRead(
+              change,
+              // Only a store fails the step, and HoldingsDb's and
+              // ArchiveDb's errors carry no message of their own.
+              step.failure.message || "A store couldn't be reached",
+              false
+            )
       )
     }
     return yield* steps.do("summary", summary(run, reads, more))

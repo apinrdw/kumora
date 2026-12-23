@@ -452,6 +452,8 @@ describe("the ownership-change parse run, by Workers AI", () => {
         changesParsed: 0,
         changesFailed: 0,
         changesWaiting: 1,
+        changesRefused: 1,
+        refusalError: "Workers AI failed: 3040: Capacity temporarily exceeded",
       })
       assert.deepStrictEqual(
         result.failures.map(({ message }) => message),
@@ -482,12 +484,42 @@ describe("the ownership-change parse run, by Workers AI", () => {
           outcome: "partial",
           changesParsed: 1,
           changesWaiting: 1,
+          // Not Workers AI refusing: the stage asks it nothing.
+          changesRefused: 0,
+          refusalError: null,
         })
         assert.deepStrictEqual(
           result.failures.map(({ stockCode, message }) => [stockCode, message]),
           [["ASHA", "Only Production reads with Workers AI"]]
         )
         assert.deepStrictEqual(w.ai.requests, [])
+      })
+  )
+
+  it.effect(
+    "leaves one waiting while HoldingsDb can't be reached, not as Workers AI refusing",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("ASHA"))
+        w.ai.replies.set("asha", recorded("bbkp"))
+        yield* w.archive()
+        // Every attempt of the read step: the first and its five retries.
+        w.storeDown(6)
+
+        const result = yield* w.parse
+
+        assert.deepInclude(result, {
+          outcome: "partial",
+          changesParsed: 0,
+          changesWaiting: 1,
+          changesRefused: 0,
+          refusalError: null,
+        })
+        assert.deepStrictEqual(
+          result.failures.map(({ stockCode, message }) => [stockCode, message]),
+          [["ASHA", "A store couldn't be reached"]]
+        )
       })
   )
 })

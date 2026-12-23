@@ -478,11 +478,13 @@ const CASES: ReadonlyArray<Case> = [
 ]
 
 // An ownership-change parse run of `startedAgo` before NOW, a minute long,
-// that left `waiting` changes for the next run.
+// that left `waiting` changes for the next run, `refused` of them as Workers
+// AI refused.
 const changeRun = (
   startedAgo: number,
   waiting: number,
-  outcome: RunOutcome = waiting > 0 ? "partial" : "complete"
+  outcome: RunOutcome = waiting > 0 ? "partial" : "complete",
+  refused = waiting
 ): OwnershipChangeResult => ({
   id: RunId.make(`admin-${startedAgo}`),
   trigger: "admin",
@@ -493,8 +495,9 @@ const changeRun = (
   changesNotAddingUp: 0,
   changesFailed: 0,
   changesWaiting: waiting,
+  changesRefused: refused,
   changesOverCap: 0,
-  waitingError: waiting > 0 ? "Workers AI failed: 5007: No such model" : null,
+  refusalError: refused > 0 ? "Workers AI failed: 5007: No such model" : null,
   failures: [],
   costTicks: 0,
   more: false,
@@ -526,6 +529,7 @@ const changeRuns = (
         changesParsed: result.changesParsed,
         changesFailed: result.changesFailed,
         changesWaiting: result.changesWaiting,
+        changesRefused: result.changesRefused,
         changesOverCap: result.changesOverCap,
       })
     ),
@@ -567,6 +571,34 @@ describe("Workers AI refusing the ownership-change parse runs", () => {
             changeRuns(
               changeRun(30 * MINUTE, 3),
               changeRun(2 * HOUR, 0, "failed"),
+              changeRun(3 * HOUR, 1)
+            )
+          ),
+          []
+        )
+      })
+  )
+
+  it.effect(
+    "never counts changes left waiting by a stage without Workers AI, or a store down",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* refusing(
+            changeRuns(
+              changeRun(30 * MINUTE, 3, "partial", 0),
+              changeRun(2 * HOUR, 1, "partial", 0),
+              changeRun(DAY, 2, "partial", 0)
+            )
+          ),
+          []
+        )
+        // Nor do they lengthen Workers AI's own streak.
+        assert.deepStrictEqual(
+          yield* refusing(
+            changeRuns(
+              changeRun(30 * MINUTE, 3),
+              changeRun(2 * HOUR, 1, "partial", 0),
               changeRun(3 * HOUR, 1)
             )
           ),

@@ -559,7 +559,7 @@ describe("Workers AI refusing's item", () => {
       "Workers AI has refused the ownership-change parse runs since Nov 30, 21:00 WIB"
     )
     expect(textOf(item)).toContain(
-      "2 runs left ownership changes waiting, with no answer from Workers AI. A stage without its binding, or Workers AI down, looks like this."
+      "2 runs left ownership changes waiting, refused by Workers AI and with no answer from it since."
     )
     expect(textOf(item)).toContain("Workers AI failed: 5007: No such model")
     await act(async () => buttons()[0]?.click())

@@ -83,8 +83,9 @@ export type DisclosureAttention =
   // No recorded one is in progress.
   | ({ readonly _tag: "MissedParse" } & MissedRunTimes)
   // Ownership-change parse runs have left changes waiting for REFUSING_AFTER
-  // or longer, with no Workers AI answer since: Workers AI refusing (no
-  // binding, as off Production) or down.
+  // or longer as Workers AI refused, with no Workers AI answer since: Workers
+  // AI down or refusing. A stage without the binding, or a store down, never
+  // counts.
   | {
       readonly _tag: "WorkersAiRefusing"
       // An ISO instant: the start of the first of those runs, or Workers AI's
@@ -92,7 +93,7 @@ export type DisclosureAttention =
       readonly since: string
       // How many runs finished so.
       readonly runs: number
-      // Why the last of them left its last change waiting.
+      // Why Workers AI last refused the last of them.
       readonly error: string | null
     }
 
@@ -273,7 +274,7 @@ const registerReportAttention = Effect.fnUntraced(function* ({
 })
 
 // Judged over the finished ownership-change runs that each left changes
-// waiting, from the last finished one back, and only while parsing them is
+// waiting as Workers AI refused, from the last finished one back, and only while parsing them is
 // on: a run off can't refuse.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
@@ -287,7 +288,7 @@ const workersAiRefusingAttention = Effect.fnUntraced(function* ({
   const finished = recentOwnershipChangeRuns.filter(
     ({ outcome }) => outcome !== "running"
   )
-  const end = finished.findIndex(({ changesWaiting }) => changesWaiting === 0)
+  const end = finished.findIndex(({ changesRefused }) => changesRefused === 0)
   const refused = finished.slice(0, end === -1 ? undefined : end)
   const [last] = refused
   const first = refused.at(-1)
@@ -309,7 +310,7 @@ const workersAiRefusingAttention = Effect.fnUntraced(function* ({
       runs: refused.length,
       error:
         lastFinished?.result.id === last.id
-          ? lastFinished.result.waitingError
+          ? lastFinished.result.refusalError
           : null,
     },
   ]
