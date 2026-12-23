@@ -6,10 +6,17 @@
 // lacks, the exchange's close and previous close of every code, keeps each
 // reply raw in ArchiveDb's idx_day_summary (archive-migrations/0019), and
 // runs the parse's own check with it. A date is read from IDX once and
-// reused from then on. An admin's resolution is never checked again.
+// reused from then on; one IDX has nothing for is asked for again after a
+// wait that doubles with each miss (archive-migrations/0022). An admin's
+// resolution is never checked again.
 // Decision: a corporate action applies only when the exchange's previous
 // close agrees (apps/dashboard/docs/adr/0192-a-corporate-action-applies-only-when-the-exchange-s-previous-close-agrees.md)
-import { type StockCode, WibDate, isTradingDay } from "@workspace/relay"
+import {
+  type StockCode,
+  WibDate,
+  isTradingDay,
+  wibDateAt,
+} from "@workspace/relay"
 import { DateTime, Duration, Effect, Option, Schema } from "effect"
 import { HttpClient, type HttpClientResponse } from "effect/http"
 
@@ -121,53 +128,68 @@ const fetchSummary = Effect.fnUntraced(function* (day: WibDate) {
 const KEEP =
   "INSERT OR IGNORE INTO idx_day_summary (day, received_at, body) VALUES (?, ?, ?)"
 
+// A date IDX gave nothing to keep for (archive-migrations/0022) waits 2
+// days, so the next night's run goes on to dates never asked for, and twice
+// as long after each miss in a row, up to 512 days. The dates IDX never has
+// so take ever fewer of a run's reads, and can't keep it from the rest.
+// ?1 the date, ?2 the run's.
+const MISS = `INSERT INTO idx_day_summary_miss (day, misses, next_read)
+VALUES (?1, 1, date(?2, '+2 days'))
+ON CONFLICT (day) DO UPDATE SET
+  misses = misses + 1,
+  next_read = date(?2, '+' || (2 << min(misses, 8)) || ' days')`
+
 const NO_CLOSES: ReadonlyMap<string, DayCloses> = new Map()
 
 // One run's reads of a date's summary, each giving the `wanted` codes'
 // closes: from ArchiveDb when kept, else from IDX at most MAX_READS times a
 // run, `spacing` apart, and kept when it lists a code. A date IDX gave
-// nothing to keep for is not asked for again that run. One summary's body
-// is held at a time.
-const makeSummaries = (spacing: Duration.Input) =>
-  Effect.sync(() => {
-    let reads = 0
-    const missed = new Set<WibDate>()
-    return Effect.fnUntraced(function* (
-      day: WibDate,
-      wanted: ReadonlySet<string>
-    ) {
-      const archive = yield* ArchiveDb
-      const [rows = []] = yield* archive.batch([
-        {
-          sql: "SELECT body FROM idx_day_summary WHERE day = ?",
-          params: [day],
-        },
-      ])
-      const [kept] = yield* decodeRows(Schema.Struct({ body: Schema.String }))(
-        rows
-      )
-      if (kept !== undefined)
-        return (yield* readSummary(kept.body, wanted)).closes
-      if (missed.has(day) || reads >= MAX_READS) return NO_CLOSES
-      if (reads > 0) yield* Effect.sleep(spacing)
-      reads++
-      const body = yield* fetchSummary(day)
-      const summary = Option.isSome(body)
-        ? yield* readSummary(body.value, wanted)
-        : { listed: 0, closes: NO_CLOSES }
-      if (Option.isNone(body) || summary.listed === 0) {
-        missed.add(day)
-        return NO_CLOSES
-      }
-      yield* archive.batch([
-        {
-          sql: KEEP,
-          params: [day, DateTime.formatIso(yield* DateTime.now), body.value],
-        },
-      ])
-      return summary.closes
-    })
+// nothing to keep for is a miss, not asked for again until its wait is
+// over, in this run or a later one. One summary's body is held at a time.
+const makeSummaries = Effect.fnUntraced(function* (spacing: Duration.Input) {
+  const today = yield* wibDateAt(yield* DateTime.now)
+  let reads = 0
+  return Effect.fnUntraced(function* (
+    day: WibDate,
+    wanted: ReadonlySet<string>
+  ) {
+    const archive = yield* ArchiveDb
+    const [rows = [], waiting = []] = yield* archive.batch([
+      {
+        sql: "SELECT body FROM idx_day_summary WHERE day = ?",
+        params: [day],
+      },
+      {
+        sql: "SELECT 1 FROM idx_day_summary_miss WHERE day = ? AND next_read > ?",
+        params: [day, today],
+      },
+    ])
+    const [kept] = yield* decodeRows(Schema.Struct({ body: Schema.String }))(
+      rows
+    )
+    if (kept !== undefined)
+      return (yield* readSummary(kept.body, wanted)).closes
+    if (waiting.length > 0 || reads >= MAX_READS) return NO_CLOSES
+    if (reads > 0) yield* Effect.sleep(spacing)
+    reads++
+    const body = yield* fetchSummary(day)
+    const summary = Option.isSome(body)
+      ? yield* readSummary(body.value, wanted)
+      : { listed: 0, closes: NO_CLOSES }
+    if (Option.isNone(body) || summary.listed === 0) {
+      yield* archive.batch([{ sql: MISS, params: [day, today] }])
+      return NO_CLOSES
+    }
+    yield* archive.batch([
+      {
+        sql: KEEP,
+        params: [day, DateTime.formatIso(yield* DateTime.now), body.value],
+      },
+      { sql: "DELETE FROM idx_day_summary_miss WHERE day = ?", params: [day] },
+    ])
+    return summary.closes
   })
+})
 
 // The trading day before `day`, none outside the schedule's years.
 const cumDateOf = (day: WibDate) =>

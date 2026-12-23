@@ -140,6 +140,13 @@ const setup = (
     archive.database
       .prepare("SELECT day, body FROM idx_day_summary ORDER BY day")
       .all() as unknown as ReadonlyArray<{ day: string; body: string }>
+  // The dates IDX gave nothing to keep for, and when each is asked again.
+  const misses = () =>
+    archive.database
+      .prepare(
+        "SELECT day, misses, next_read AS nextRead FROM idx_day_summary_miss ORDER BY day"
+      )
+      .all()
   return {
     idx,
     sealed,
@@ -147,6 +154,7 @@ const setup = (
     check,
     actions,
     kept,
+    misses,
     archive,
     mostRows: () => mostRows,
   }
@@ -324,7 +332,7 @@ describe("checking held corporate actions against IDX's day summaries", () => {
   )
 
   it.effect(
-    "a summary that lists no code is not kept, so a later run reads the date again",
+    "a summary that lists no code is not kept, so a run reads the date again once its wait is over",
     () =>
       Effect.gen(function* () {
         let empty = true
@@ -345,10 +353,51 @@ describe("checking held corporate actions against IDX's day summaries", () => {
         assert.lengthOf(run.kept(), 0)
         assert.strictEqual(run.actions()[0]!.status, "held")
 
+        // IDX has both dates now. The next night's run doesn't ask yet.
         empty = false
+        yield* TestClock.adjust("1 day")
         yield* run.check
+        assert.lengthOf(run.idx.requests, 2)
+        assert.lengthOf(run.kept(), 0)
+
+        yield* TestClock.adjust("1 day")
+        yield* run.check
+        assert.lengthOf(run.idx.requests, 4)
         assert.lengthOf(run.kept(), 2)
         assert.strictEqual(run.actions()[0]!.status, "applied")
+        assert.deepStrictEqual(run.misses(), [])
+      })
+  )
+
+  it.effect(
+    "a date IDX never has is asked for after 2 days, then 4, then 8, and a failed read waits as an empty one does",
+    () =>
+      Effect.gen(function* () {
+        let failing = false
+        const run = setup({
+          answer: () =>
+            failing
+              ? new Response("Bad gateway", { status: 502 })
+              : Response.json(summaryOf([])),
+        })
+        dayClosesBegin(run)
+        yield* run.parsed(rows.filter((row) => row.company_symbol === "BAJA"))
+        // The nights a run asked IDX, of 16 in a row.
+        const asked: Array<number> = []
+        for (let night = 0; night < 16; night++) {
+          // From the third run on, IDX fails instead of answering empty.
+          failing = night > 2
+          const before = run.idx.requests.length
+          yield* run.check
+          if (run.idx.requests.length > before) asked.push(night)
+          yield* TestClock.adjust("1 day")
+        }
+        assert.deepStrictEqual(asked, [0, 2, 6, 14])
+        assert.deepStrictEqual(run.misses(), [
+          { day: "2026-09-25", misses: 4, nextRead: "1970-01-31" },
+          { day: "2026-09-28", misses: 4, nextRead: "1970-01-31" },
+        ])
+        assert.strictEqual(run.actions()[0]!.status, "held")
       })
   )
 
