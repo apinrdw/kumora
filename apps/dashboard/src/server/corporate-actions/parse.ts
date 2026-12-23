@@ -20,7 +20,7 @@ import { CorporateActionKind } from "./store.ts"
 type Kind = typeof CorporateActionKind.Type
 
 // One corporate action's terms as Stockbit lists them.
-interface Terms {
+export interface Terms {
   readonly code: StockCode
   readonly kind: Kind
   readonly exDate: WibDate
@@ -121,13 +121,20 @@ const parseBody = (type: typeof CorporateActionType.Type, body: string) => {
 }
 
 // What the check leaves an action: applied with the factor from its terms,
-// held, or waiting for its ex-date's Day close.
+// held, or waiting for its ex-date's Day close. Unread: the Day close store
+// lacks a close the check needs, which leaves it held until IDX's day
+// summary gives it (idx-check.ts).
 type Check =
   | { readonly status: "applied"; readonly factor: number }
-  | { readonly status: "held" | "waiting"; readonly factor: null }
+  | { readonly status: "held" | "waiting" | "unread"; readonly factor: null }
 
 const HELD: Check = { status: "held", factor: null }
 const WAITING: Check = { status: "waiting", factor: null }
+const UNREAD: Check = { status: "unread", factor: null }
+
+// A check's outcome as stored: unread is held.
+const asStored = (check: Check): Check =>
+  check.status === "unread" ? HELD : check
 
 const Closes = Schema.Struct({
   code: StockCode,
@@ -165,25 +172,25 @@ const factorOf = (terms: Terms, cumClose: number) => {
   return terp / cumClose
 }
 
+// The two closes the check compares, either missing where the Day close
+// store lacks it.
+export interface Figures {
+  readonly cumClose: number | null
+  readonly previousClose: number | null
+}
+
 // Decision: a corporate action applies only when the exchange's previous
 // close agrees (apps/dashboard/docs/adr/0192-a-corporate-action-applies-only-when-the-exchange-s-previous-close-agrees.md)
 //
 // IDX sets the ex-date's previous close from the terms, rounded to a tick in
 // either direction, so agreement is less than one tick of that previous
-// close. A code that didn't trade on its ex-date carries that previous close
-// to its next trade. An ex-date before the newest sealed day that was never
-// sealed, as every day before the Day close store began, can't be checked
-// and is held.
-const checkOne = Effect.fnUntraced(function* (
+// close. A missing close leaves the action unread.
+export const verdict = Effect.fnUntraced(function* (
   terms: Terms,
-  closes: typeof Closes.Type | undefined,
-  newestSealed: WibDate | null
+  figures: Figures
 ) {
-  if (closes === undefined || closes.exSealed === 0)
-    return newestSealed === null || terms.exDate > newestSealed ? WAITING : HELD
-  if (closes.tradedOn === null) return WAITING
-  const { previousClose, cumClose } = closes
-  if (previousClose === null || cumClose === null) return HELD
+  const { previousClose, cumClose } = figures
+  if (previousClose === null || cumClose === null) return UNREAD
   const factor = factorOf(terms, cumClose)
   const tick = yield* tickAt(previousClose)
   return Math.abs(previousClose - cumClose * factor) < tick
@@ -191,10 +198,33 @@ const checkOne = Effect.fnUntraced(function* (
     : HELD
 })
 
+// Decision: a corporate action applies only when the exchange's previous
+// close agrees (apps/dashboard/docs/adr/0192-a-corporate-action-applies-only-when-the-exchange-s-previous-close-agrees.md)
+//
+// What the Day close store gives an action's check. A code that didn't trade
+// on its ex-date carries that previous close to its next trade. An ex-date
+// before the newest sealed day that was never sealed, as every day before
+// the Day close store began, gives no previous close. An ex-date after the
+// newest sealed day, or a code that hasn't traded since, waits.
+const figuresOf = (
+  terms: Terms,
+  closes: typeof Closes.Type | undefined,
+  newestSealed: WibDate | null
+): Figures | "waiting" => {
+  if (closes === undefined || closes.exSealed === 0)
+    return newestSealed === null || terms.exDate > newestSealed
+      ? "waiting"
+      : { cumClose: closes?.cumClose ?? null, previousClose: null }
+  if (closes.tradedOn === null) return "waiting"
+  return { cumClose: closes.cumClose, previousClose: closes.previousClose }
+}
+
 const NewestSealed = Schema.Struct({ day: Schema.NullOr(WibDate) })
 
-// Each action's check, in the order given.
-const check = Effect.fnUntraced(function* (actions: ReadonlyArray<Terms>) {
+// Each action's figures from the Day close store, in the order given.
+export const dayCloseFigures = Effect.fnUntraced(function* (
+  actions: ReadonlyArray<Terms>
+) {
   if (actions.length === 0) return []
   const chunks = yield* jsonChunks(
     actions.map((action) => [action.code, action.exDate])
@@ -208,13 +238,24 @@ const check = Effect.fnUntraced(function* (actions: ReadonlyArray<Terms>) {
   for (const chunk of rows.slice(1))
     for (const row of yield* decodeRows(Closes)(chunk))
       closes.set(`${row.code} ${row.exDate}`, row)
-  return yield* Effect.forEach(actions, (action) =>
-    checkOne(
+  return actions.map((action) =>
+    figuresOf(
       action,
       closes.get(`${action.code} ${action.exDate}`),
       newest?.day ?? null
     )
   )
+})
+
+// Each action's check against the Day close store, in the order given.
+const check = Effect.fnUntraced(function* (actions: ReadonlyArray<Terms>) {
+  const figures = yield* dayCloseFigures(actions)
+  return yield* Effect.forEach(actions, (action, index) => {
+    const each = figures[index]!
+    return each === "waiting"
+      ? Effect.succeed(WAITING)
+      : Effect.map(verdict(action, each), asStored)
+  })
 })
 
 const StoredAction = Schema.Struct({

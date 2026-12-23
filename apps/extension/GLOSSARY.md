@@ -36,6 +36,10 @@ _Avoid_: universe
 Stockbit's split, reverse split and rights issue lists, fetched once a WIB day from the Stockbit tab with the token in its cookies and sent up raw, one envelope per list, and again to each target's fresh socket when it is that socket's day's. It never renews the sign-in: with no token, an expired one or one Stockbit refused, it waits for the tab's next token. The options page shows when the day's lists were last all kept and why the last try failed.
 _Avoid_: corporate-action sync
 
+**Corporate-action backfill**:
+Every list of the corporate-action fetch for each calendar year from 2025, the year of the History walk's first day, through the current year, one fetch per list a year with `year=YYYY`, made under the fetch's own rules while Production's socket is open. Each reply goes up once, never to a later socket. What it has kept is stored apart from the day's lists, so a backfill cut short goes on with only the lists it lacks; the options page shows how many are kept and when the last was.
+_Avoid_: corporate-action history sync
+
 **Streaming window**:
 Where the relay's schedule clock is: closed (outside 08:40–16:35 WIB on trading days, every socket closed), auction (pre-opening and pre-closing, a dropped connection reconnects but none opens fresh) or open.
 _Avoid_: market hours

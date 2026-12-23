@@ -453,8 +453,12 @@ _Avoid_: Normalised, back-filled
 One answer of Stockbit's corporate-action list for a split, reverse split or rights issue, as the relay received it: the list, the year asked for if any, when it arrived, and the raw body. Kept whole in ArchiveDb and never changed or removed, so every parse reads the same replies.
 _Avoid_: Corporate-action response, payload
 
+**IDX day summary**:
+IDX's own trading summary of one date, every code's close and previous close (GetStockSummary on `www.idx.id`). The corporate-action check reads it for a cum date or ex-date the Day close store lacks, from a nightly Production cron; each date's is read once, kept whole in ArchiveDb and reused.
+_Avoid_: Stock summary (alone), IDX close
+
 **Held corporate action**:
-A corporate action whose adjustment factor disagrees with its day close beyond the rounding to a tick: the exchange's previous close on the ex-date over the cum close, which the exchange sets from the action's terms. It applies nothing until an admin applies the factor from Stockbit's terms or the day close's, or dismisses it.
+A corporate action whose adjustment factor disagrees with its day close beyond the rounding to a tick: the exchange's previous close on the ex-date over the cum close, which the exchange sets from the action's terms. One held only for want of a close the Day close store lacks is checked again against the IDX day summary of that date. It applies nothing until an admin applies the factor from Stockbit's terms or the day close's, or dismisses it.
 _Avoid_: Pending, unverified
 
 ### Freshness

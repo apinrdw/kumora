@@ -1,0 +1,311 @@
+// Issue apinrdw/kumora#1118: a corporate action whose cum date or ex-date
+// predates the Day close store is checked against IDX's own day summary for
+// those dates, each summary read once, kept raw and reused. The summaries
+// here are IDX's recorded replies for those dates, cut to four codes (AADI,
+// ABBA, BAJA, BMAS).
+import { assert, describe, it } from "@effect/vitest"
+import { Effect, Layer } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
+
+import { checkHeldAgainstIdx } from "@/server/corporate-actions/idx-check"
+import { parseKeptReplies } from "@/server/corporate-actions/parse"
+
+import { memoryArchiveDb } from "../archive/memory-archive-db"
+import { memoryDayCloseDb } from "../day-close/memory-day-close-db"
+import summary20260925 from "./fixtures/idx-stock-summary-20260925.json"
+import summary20260928 from "./fixtures/idx-stock-summary-20260928.json"
+import summary20261123 from "./fixtures/idx-stock-summary-20261123.json"
+import summary20261124 from "./fixtures/idx-stock-summary-20261124.json"
+import rightissue from "./fixtures/stockbit-rightissue.json"
+
+const SUMMARY_URL =
+  "https://www.idx.id/primary/TradingSummary/GetStockSummary?length=9999&start=0&date="
+
+const RECORDED: Record<string, unknown> = {
+  "20260925": summary20260925,
+  "20260928": summary20260928,
+  "20261123": summary20261123,
+  "20261124": summary20261124,
+}
+
+// Stockbit's rights issues as #1119 recorded them: BMAS 655:104 at 350, ex
+// 2026-11-24 (cum 2026-11-23, close 428; IDX's previous close 418 for a TERP
+// of 417.31), and BAJA 2:1 at 500, ex 2026-09-28 (cum 2026-09-25, close
+// 334, out of the money; IDX's previous close 334).
+const rows = rightissue.data.rightissue.filter(({ company_symbol }) =>
+  ["BMAS", "BAJA"].includes(company_symbol)
+)
+const BMAS_TERP = (428 * 655 + 350 * 104) / 759
+
+interface Stored {
+  readonly code: string
+  readonly exDate: string
+  readonly status: string
+  readonly factor: number | null
+}
+
+const setup = (
+  options: { readonly answer?: (day: string) => Response } = {}
+) => {
+  const archive = memoryArchiveDb()
+  const closes = memoryDayCloseDb()
+  const idx = {
+    requests: new Array<string>(),
+    answer:
+      options.answer ??
+      ((day: string) =>
+        RECORDED[day] === undefined
+          ? Response.json({
+              draw: 0,
+              recordsTotal: 0,
+              recordsFiltered: 0,
+              data: [],
+            })
+          : Response.json(RECORDED[day])),
+  }
+  const http = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request, url) =>
+      Effect.sync(() => {
+        idx.requests.push(url.href)
+        return HttpClientResponse.fromWeb(
+          request,
+          idx.answer(url.searchParams.get("date") ?? "")
+        )
+      })
+    )
+  )
+  const layer = Layer.mergeAll(archive.layer, closes.layer, http)
+  // A sealed day's Day close of `code`.
+  const sealed = (on: string, code: string, last: number, previous: number) => {
+    closes.database
+      .prepare(
+        "INSERT INTO day_close (day, code, last, previous_close, open, high, low, value, volume, frequency, regular_value) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 1, 1)"
+      )
+      .run(on, code, last, previous, last, last, last)
+    closes.database
+      .prepare("INSERT OR IGNORE INTO sealed_days (day) VALUES (?)")
+      .run(on)
+  }
+  // Stockbit's reply kept and parsed, as an ingest does.
+  const parsed = (reply: ReadonlyArray<unknown>) =>
+    Effect.gen(function* () {
+      archive.database
+        .prepare(
+          "INSERT INTO corporate_action_reply (type, year, received_at, body) VALUES ('rightissue', 2026, '2026-12-23T01:40:00.000Z', ?)"
+        )
+        .run(JSON.stringify({ data: { rightissue: reply }, message: "ok" }))
+      yield* parseKeptReplies.pipe(Effect.provide(layer))
+    })
+  const check = checkHeldAgainstIdx({ spacing: "0 millis" }).pipe(
+    Effect.provide(layer)
+  )
+  const actions = () =>
+    (
+      archive.database
+        .prepare(
+          "SELECT code, ex_date AS exDate, status, factor FROM corporate_action ORDER BY ex_date"
+        )
+        .all() as unknown as ReadonlyArray<Stored>
+    ).map((row) => ({
+      ...row,
+      factor: row.factor === null ? null : Math.round(row.factor * 1e6) / 1e6,
+    }))
+  const kept = () =>
+    archive.database
+      .prepare("SELECT day, body FROM idx_day_summary ORDER BY day")
+      .all() as unknown as ReadonlyArray<{ day: string; body: string }>
+  return { idx, sealed, parsed, check, actions, kept, archive }
+}
+
+// The Day close store began after both ex-dates.
+const storeBegan = (closes: ReturnType<typeof setup>) => {
+  closes.sealed("2026-12-22", "AADI", 9900, 9850)
+}
+
+describe("checking held corporate actions against IDX's day summaries", () => {
+  it.effect(
+    "an action whose dates predate the Day close store is checked against IDX's summaries of its cum date and ex-date, each kept raw",
+    () =>
+      Effect.gen(function* () {
+        const run = setup()
+        storeBegan(run)
+        yield* run.parsed(rows)
+        assert.deepStrictEqual(
+          run.actions().map(({ status }) => status),
+          ["held", "held"]
+        )
+
+        yield* run.check
+        assert.deepStrictEqual(run.actions(), [
+          { code: "BAJA", exDate: "2026-09-28", status: "applied", factor: 1 },
+          {
+            code: "BMAS",
+            exDate: "2026-11-24",
+            status: "applied",
+            factor: Math.round((BMAS_TERP / 428) * 1e6) / 1e6,
+          },
+        ])
+        assert.deepStrictEqual([...run.idx.requests].sort(), [
+          `${SUMMARY_URL}20260925`,
+          `${SUMMARY_URL}20260928`,
+          `${SUMMARY_URL}20261123`,
+          `${SUMMARY_URL}20261124`,
+        ])
+        assert.deepStrictEqual(
+          run.kept().map(({ day, body }) => [day, JSON.parse(body)]),
+          [
+            ["2026-09-25", summary20260925],
+            ["2026-09-28", summary20260928],
+            ["2026-11-23", summary20261123],
+            ["2026-11-24", summary20261124],
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "terms IDX's previous close disagrees with stay held, and a date read once is reused, never read again",
+    () =>
+      Effect.gen(function* () {
+        const run = setup()
+        storeBegan(run)
+        // BMAS's terms with an exercise price of 250: a TERP of 403.74,
+        // more than a tick from IDX's 418.
+        yield* run.parsed(
+          rows.map((row) =>
+            row.company_symbol === "BMAS"
+              ? { ...row, rightissue_price: 250 }
+              : row
+          )
+        )
+        yield* run.check
+        assert.deepStrictEqual(
+          run.actions().map(({ code, status }) => [code, status]),
+          [
+            ["BAJA", "applied"],
+            ["BMAS", "held"],
+          ]
+        )
+        assert.lengthOf(run.idx.requests, 4)
+
+        yield* run.check
+        assert.lengthOf(run.idx.requests, 4)
+        assert.lengthOf(run.kept(), 4)
+        assert.strictEqual(run.actions()[1]!.status, "held")
+      })
+  )
+
+  it.effect(
+    "only the date the Day close store lacks is read: an ex-date it sealed takes its own previous close",
+    () =>
+      Effect.gen(function* () {
+        const run = setup()
+        // The store began on BMAS's ex-date.
+        run.sealed("2026-11-24", "BMAS", 402, 418)
+        yield* run.parsed(rows.filter((row) => row.company_symbol === "BMAS"))
+        yield* run.check
+        assert.deepStrictEqual(run.idx.requests, [`${SUMMARY_URL}20261123`])
+        assert.strictEqual(run.actions()[0]!.status, "applied")
+      })
+  )
+
+  it.effect(
+    "an action held over Day closes the store has is not sent to IDX",
+    () =>
+      Effect.gen(function* () {
+        const run = setup()
+        run.sealed("2026-11-23", "BMAS", 428, 438)
+        // The store's previous close on the ex-date disagrees with the terms.
+        run.sealed("2026-11-24", "BMAS", 402, 380)
+        yield* run.parsed(rows.filter((row) => row.company_symbol === "BMAS"))
+        yield* run.check
+        assert.deepStrictEqual(run.idx.requests, [])
+        assert.strictEqual(run.actions()[0]!.status, "held")
+      })
+  )
+
+  it.effect(
+    "IDX refusing ends the run with nothing kept, and the next run reads again",
+    () =>
+      Effect.gen(function* () {
+        let refusing = true
+        const run = setup({
+          answer: (day) =>
+            refusing
+              ? new Response("<html>Just a moment...</html>", {
+                  status: 403,
+                  headers: { "content-type": "text/html" },
+                })
+              : Response.json(RECORDED[day]),
+        })
+        storeBegan(run)
+        yield* run.parsed(rows)
+        yield* run.check
+        assert.lengthOf(run.idx.requests, 1)
+        assert.lengthOf(run.kept(), 0)
+        assert.deepStrictEqual(
+          run.actions().map(({ status }) => status),
+          ["held", "held"]
+        )
+
+        refusing = false
+        yield* run.check
+        assert.deepStrictEqual(
+          run.actions().map(({ status }) => status),
+          ["applied", "applied"]
+        )
+      })
+  )
+
+  it.effect(
+    "a summary that lists no code is not kept, so a later run reads the date again",
+    () =>
+      Effect.gen(function* () {
+        let empty = true
+        const run = setup({
+          answer: (day) =>
+            empty
+              ? Response.json({
+                  draw: 0,
+                  recordsTotal: 0,
+                  recordsFiltered: 0,
+                  data: [],
+                })
+              : Response.json(RECORDED[day]),
+        })
+        storeBegan(run)
+        yield* run.parsed(rows.filter((row) => row.company_symbol === "BAJA"))
+        yield* run.check
+        assert.lengthOf(run.kept(), 0)
+        assert.strictEqual(run.actions()[0]!.status, "held")
+
+        empty = false
+        yield* run.check
+        assert.lengthOf(run.kept(), 2)
+        assert.strictEqual(run.actions()[0]!.status, "applied")
+      })
+  )
+
+  it.effect("an admin's resolution is never checked again", () =>
+    Effect.gen(function* () {
+      const run = setup()
+      storeBegan(run)
+      yield* run.parsed(rows)
+      run.archive.database
+        .prepare(
+          "UPDATE corporate_action SET status = 'dismissed', resolved_by = 'admin@example.com' WHERE code = 'BMAS'"
+        )
+        .run()
+      yield* run.check
+      assert.deepStrictEqual(
+        run.actions().map(({ code, status }) => [code, status]),
+        [
+          ["BAJA", "applied"],
+          ["BMAS", "dismissed"],
+        ]
+      )
+      assert.lengthOf(run.idx.requests, 2)
+    })
+  )
+})
