@@ -455,9 +455,11 @@ export interface OwnershipChange {
 }
 
 // A page of the ownership changes, decided under the current rules,
-// published from `from` to `through` with any attachment stored, in publish
-// order, after the disclosure `after`. Every attachment counts, not only a
-// main one: an AKSes form's is stored as is_main = 0.
+// published from `from` to `through` with any attachment stored and none
+// still waiting to be (each stored or unavailable), in publish order, after
+// the disclosure `after`. Read while its form still downloads, one would
+// fail on its cover letter and never be read again. Every attachment counts,
+// not only a main one: an AKSes form's is stored as is_main = 0.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -474,6 +476,9 @@ export const ownershipChanges = Effect.fnUntraced(function* (
       "AND day BETWEEN ? AND ? AND disclosure_key > ? " +
       "AND EXISTS (SELECT 1 FROM disclosure_attachment AS a " +
       "WHERE a.disclosure_key = v.disclosure_key AND a.stored_at IS NOT NULL) " +
+      "AND NOT EXISTS (SELECT 1 FROM disclosure_attachment AS a " +
+      "WHERE a.disclosure_key = v.disclosure_key " +
+      "AND a.stored_at IS NULL AND a.unavailable_at IS NULL) " +
       `ORDER BY disclosure_key LIMIT ${REPORTS_A_PAGE}`,
     params: [CATEGORY_RULES, from, through, after ?? ""],
   })
