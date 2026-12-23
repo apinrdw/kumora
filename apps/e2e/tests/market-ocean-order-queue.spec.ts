@@ -126,10 +126,14 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
     0,
     1000,
     stockbitPage(code, 1000, [
-      [1, 40, 57, "ORDER_STATUS_OPEN"],
+      [1, 40, 57, "ORDER_STATUS_PARTIAL_MATCH"],
       [2, 1200, 1200, "ORDER_STATUS_OPEN"],
     ]),
     table
+  )
+  // It opens on every order still in line: open, or partly matched.
+  await expect(dialog.getByRole("combobox", { name: "Status" })).toHaveText(
+    "Open + Partial match"
   )
   await expect(dialog.getByRole("columnheader")).toHaveText([
     "Queue",
@@ -148,7 +152,7 @@ test("a ladder level opens its Order queue in a dialog, fetched through the rela
     "09:01:00",
     "Buy",
     "1,000",
-    "Open",
+    "Partial match",
     "40",
     "57",
     "0",

@@ -6,7 +6,10 @@ import { Effect, Schema } from "effect"
 
 import { lastPrice, type MarketFlow } from "@/lib/bubbles"
 
-/** A code's figures in a Breadth list; volume in lots, as the flow holds it. */
+/**
+ * A code's figures in a Breadth list; volume in lots, as the flow holds it,
+ * and its Relative volume, absent without a Volume baseline by now.
+ */
 const BreadthRow = Schema.Struct({
   code: StockCode,
   last: Schema.Number,
@@ -14,6 +17,7 @@ const BreadthRow = Schema.Struct({
   changePercent: Schema.Number,
   value: Schema.Number,
   volume: Schema.Number,
+  rvol: Schema.optionalKey(Schema.Number),
   frequency: Schema.Number,
 })
 export type BreadthRow = typeof BreadthRow.Type
@@ -89,6 +93,7 @@ export const marketStrip = Effect.fnUntraced(function* (flow: MarketFlow) {
     )
       continue
     const change = last - previousClose
+    const baseline = flow.baselines[code]
     breadth[group].push({
       code,
       last,
@@ -96,6 +101,7 @@ export const marketStrip = Effect.fnUntraced(function* (flow: MarketFlow) {
       changePercent: previousClose === 0 ? 0 : (change / previousClose) * 100,
       value: day.value,
       volume: day.volume,
+      ...(baseline === undefined ? {} : { rvol: day.volume / baseline }),
       frequency: day.frequency,
     })
   }

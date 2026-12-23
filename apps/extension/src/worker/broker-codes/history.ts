@@ -20,7 +20,7 @@ import {
 // ones already gone, each an empty day.
 // Decision: the History walk goes oldest first, as Stockbit drops its oldest days
 // (apps/extension/docs/adr/0030-the-history-walk-goes-oldest-first.md)
-const FIRST_HISTORY_DAY = WibDate.make("2025-10-01")
+export const FIRST_HISTORY_DAY = WibDate.make("2025-10-01")
 
 // Production's History walk position, kept across restarts (settings.ts).
 export const HistoryPosition = Schema.Struct({

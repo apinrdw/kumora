@@ -408,13 +408,13 @@ describe("the page's candles and footprints", () => {
 })
 
 describe("the viewer protocol", () => {
-  it.effect("version 13 is served; a version 12 page is closed with 4426", () =>
+  it.effect("version 14 is served; a version 13 page is closed with 4426", () =>
     Effect.gen(function* () {
-      assert.strictEqual(ViewerProtocolVersion, 13)
+      assert.strictEqual(ViewerProtocolVersion, 14)
       const day = yield* tradingDay()
       const current = yield* day.viewer("UNTR")
       assert.lengthOf(current.sent, 1)
-      const old = yield* day.viewer("UNTR", 12)
+      const old = yield* day.viewer("UNTR", 13)
       assert.strictEqual(old.closedWith, ViewerCloseCode.NewVersion)
       assert.lengthOf(old.sent, 0)
     })

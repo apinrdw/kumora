@@ -5,7 +5,10 @@ import { describe, expect, test, vi } from "vitest"
 import { renderAt } from "../../support/render-at"
 import { BrokerInventoryChart } from "@/components/stocks/broker-inventory-chart"
 import { BrokerPair, type DaySpan, type Scale } from "@/lib/broker-inventory"
-import type { CandleColumns } from "@/server/broker-totals/inventory"
+import type {
+  BrokerInventoryRead,
+  CandleColumns,
+} from "@/server/broker-totals/inventory"
 
 // The server render must never load Lightweight Charts (ADR 0025).
 vi.mock("lightweight-charts", () => {
@@ -33,6 +36,7 @@ interface Handlers {
   readonly onPin?: (day: number) => void
   readonly onSelect?: (span: DaySpan) => void
   readonly scale?: Scale
+  readonly exDates?: BrokerInventoryRead["exDates"]
 }
 
 const chart = (
@@ -45,6 +49,7 @@ const chart = (
 ) => (
   <BrokerInventoryChart
     avgLines={[]}
+    exDates={handlers.exDates ?? []}
     onFocus={() => undefined}
     marked={marked}
     pinned={false}
@@ -182,6 +187,34 @@ describe("BrokerInventoryChart's text copy", () => {
     ).toStrictEqual(["2026-11-11", "2026-11-13"])
   })
 
+  test("lists each ex-date's marker by its day and tag, or none", async () => {
+    expect(texts(textCopy(await parse()), "p")).toContain("Ex-dates: none")
+    const host = document.createElement("div")
+    host.innerHTML = await renderAt("/stocks/BBCA", () =>
+      chart(undefined, undefined, DAYS, BUILT, CANDLES, {
+        exDates: [
+          {
+            day: WibDate.make("2026-11-11"),
+            kind: "split",
+            oldShares: 1,
+            newShares: 5,
+            state: "adjusted",
+          },
+          {
+            day: WibDate.make("2026-11-13"),
+            kind: "rights_issue",
+            oldShares: 9,
+            newShares: 1,
+            state: "unadjusted",
+          },
+        ],
+      })
+    )
+    expect(texts(textCopy(host), 'ul[aria-label="Ex-dates"] li')).toStrictEqual(
+      ["Nov 11 SS 1:5", "Nov 13 HMETD 9:1 · not adjusted"]
+    )
+  })
+
   test("reads the days in view, the whole Range until the chart zooms", async () => {
     expect(texts(textCopy(await parse()), "p")).toContain(
       "In view: Nov 10 – Nov 13, 4 days"
@@ -199,6 +232,7 @@ describe("BrokerInventoryChart's text copy", () => {
     host.innerHTML = await renderAt("/stocks/BBCA", () => (
       <BrokerInventoryChart
         avgLines={[]}
+        exDates={[]}
         onFocus={() => undefined}
         code={StockCode.make("BBCA")}
         days={DAYS}

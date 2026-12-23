@@ -96,6 +96,41 @@ describe("ingest envelope, up", () => {
     })
   )
 
+  it.effect(
+    "a Stockbit corporate-action reply travels raw, with its year when asked for one",
+    () =>
+      Effect.gen(function* () {
+        const messages: ReadonlyArray<IngestUp> = [
+          {
+            _tag: "CorporateActionReply",
+            protocolVersion: IngestProtocolVersion,
+            receivedAt,
+            type: "rightissue",
+            body: '{"data":{"rightissue":[]},"message":"ok"}',
+          },
+          {
+            _tag: "CorporateActionReply",
+            protocolVersion: IngestProtocolVersion,
+            receivedAt,
+            type: "reversesplit",
+            year: 2022,
+            body: '{"data":{"stock_reverse":[]},"message":"ok"}',
+          },
+        ]
+        for (const message of messages)
+          assert.deepStrictEqual(yield* roundTrip(message), message)
+        const unknownType = JSON.stringify({
+          _tag: "CorporateActionReply",
+          protocolVersion: IngestProtocolVersion,
+          receivedAt: 0,
+          type: "dividend",
+          body: "{}",
+        })
+        const error = yield* Effect.flip(decodeIngestUp(unknownType))
+        assert.strictEqual(error._tag, "SchemaError")
+      })
+  )
+
   it.effect("an Ajaib envelope with byte frames is rejected", () =>
     Effect.gen(function* () {
       const wire = JSON.stringify({
@@ -374,9 +409,49 @@ describe("viewer protocol, down", () => {
       })
   )
 
+  it.effect(
+    "every code's baseline volumes round trip in a snapshot and a delta",
+    () =>
+      Effect.gen(function* () {
+        assert.strictEqual(ViewerProtocolVersion, 14)
+        const snapshot: ViewerDown = {
+          _tag: "Snapshot",
+          at: DateTime.makeUnsafe("2026-11-18T03:00:00.250Z"),
+          selected: StockCode.make("BBCA"),
+          tape: [],
+          candles: [],
+          footprints: [],
+          conditions: {
+            phase: "session-1",
+            relayOnline: true,
+            feeds: { Stockbit: "live", Ajaib: "live" },
+            gaps: [],
+          },
+          baselineVolumes: {
+            [StockCode.make("BBCA")]: 41_250.5,
+            [StockCode.make("GOTO")]: 1_204_000.25,
+          },
+        }
+        assert.deepStrictEqual(
+          yield* decodeViewerDown(yield* encodeViewerDown(snapshot)),
+          snapshot
+        )
+        const delta: ViewerDown = {
+          _tag: "Delta",
+          at: DateTime.makeUnsafe("2026-11-18T03:01:00.250Z"),
+          tape: [],
+          candles: [],
+          baselineVolumes: { [StockCode.make("BBCA")]: 41_900 },
+        }
+        assert.deepStrictEqual(
+          yield* decodeViewerDown(yield* encodeViewerDown(delta)),
+          delta
+        )
+      })
+  )
+
   it.effect("book figures round trip in a snapshot and a delta", () =>
     Effect.gen(function* () {
-      assert.strictEqual(ViewerProtocolVersion, 13)
       const figures = {
         code: StockCode.make("BBCA"),
         value: 161_250_000_000,

@@ -26,6 +26,12 @@ import {
 } from "./broker-codes/stall-records.ts"
 import { StaticHeaders } from "./broker.ts"
 import { CodeListCache, RelayOutcome, type CodeListStore } from "./code-list.ts"
+import {
+  CorporateActionsBackfill,
+  type CorporateActionsBackfillStore,
+  CorporateActionsRecord,
+  type CorporateActionsStore,
+} from "./corporate-actions.ts"
 import { ErrorLogEntry, redact, type ErrorLogStore } from "./error-log.ts"
 
 // Where a dashboard serves: an origin, `https://host` or `http://host:port`.
@@ -163,6 +169,68 @@ export const isHeldCodeListChange = Effect.fnUntraced(function* (
   area: string
 ) {
   return area === "local" && CODE_LIST_KEY in changes
+})
+
+// Stockbit's corporate actions as the relay holds them: the day's replies,
+// when every list was last kept and why the last try failed
+// (corporate-actions.ts), which the options page shows.
+const CORPORATE_ACTIONS_KEY = "corporateActions"
+
+export const corporateActionsStore: CorporateActionsStore = {
+  load: Effect.gen(function* () {
+    const stored = yield* Effect.promise(() =>
+      chrome.storage.local.get(CORPORATE_ACTIONS_KEY)
+    )
+    return Schema.decodeUnknownOption(CorporateActionsRecord)(
+      stored[CORPORATE_ACTIONS_KEY]
+    )
+  }),
+  save: Effect.fnUntraced(function* (record: CorporateActionsRecord) {
+    const encoded = yield* Effect.orDie(
+      Schema.encodeEffect(CorporateActionsRecord)(record)
+    )
+    yield* Effect.promise(() =>
+      chrome.storage.local.set({ [CORPORATE_ACTIONS_KEY]: encoded })
+    )
+  }),
+}
+
+export const isCorporateActionsChange = Effect.fnUntraced(function* (
+  changes: Readonly<Record<string, unknown>>,
+  area: string
+) {
+  return area === "local" && CORPORATE_ACTIONS_KEY in changes
+})
+
+// The corporate-action backfill's progress: each year's list kept
+// (corporate-actions.ts), apart from the day's record so a backfill never
+// grows the day's catch-up. The options page shows it.
+const CORPORATE_ACTIONS_BACKFILL_KEY = "corporateActionsBackfill"
+
+export const corporateActionsBackfillStore: CorporateActionsBackfillStore = {
+  load: Effect.gen(function* () {
+    const stored = yield* Effect.promise(() =>
+      chrome.storage.local.get(CORPORATE_ACTIONS_BACKFILL_KEY)
+    )
+    return Schema.decodeUnknownOption(CorporateActionsBackfill)(
+      stored[CORPORATE_ACTIONS_BACKFILL_KEY]
+    )
+  }),
+  save: Effect.fnUntraced(function* (record: CorporateActionsBackfill) {
+    const encoded = yield* Effect.orDie(
+      Schema.encodeEffect(CorporateActionsBackfill)(record)
+    )
+    yield* Effect.promise(() =>
+      chrome.storage.local.set({ [CORPORATE_ACTIONS_BACKFILL_KEY]: encoded })
+    )
+  }),
+}
+
+export const isCorporateActionsBackfillChange = Effect.fnUntraced(function* (
+  changes: Readonly<Record<string, unknown>>,
+  area: string
+) {
+  return area === "local" && CORPORATE_ACTIONS_BACKFILL_KEY in changes
 })
 
 // Decision: a page asks the worker through a session storage key it answers

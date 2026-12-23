@@ -48,8 +48,8 @@ export const runTarget = Effect.fnUntraced(function* (options: {
   // (apps/extension/docs/adr/0023-the-ingest-socket-reopens-on-a-new-wib-date.md)
   readonly day: SubscriptionRef.SubscriptionRef<WibDate>
   // What every fresh socket is sent after the token: the socket's day's code
-  // list, which a target that was down for the daily fetch would otherwise
-  // miss.
+  // list and Stockbit corporate-action replies, which a target that was down
+  // for the daily fetch would otherwise miss.
   readonly catchUp: (
     day: WibDate
   ) => Effect.Effect<ReadonlyArray<EncodedIngestUp>>

@@ -69,6 +69,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   act(() => root?.unmount())
   root = undefined
   document.body.innerHTML = ""
@@ -278,4 +279,110 @@ it.live("a walk with a known total shows its progress", () =>
       "460,000 of 1,000,000 trades"
     )
   })
+)
+
+it.live(
+  "the corporate actions card shows when they were last fetched, and why the last try failed",
+  () =>
+    Effect.gen(function* () {
+      const at = (wib: string) => Date.parse(`${wib}+07:00`)
+      yield* renderPage({
+        local: {
+          corporateActions: {
+            date: "2026-12-23",
+            replies: [],
+            fetchedAt: at("2026-12-22T08:40:05"),
+            failure: { at: at("2026-12-23T08:45:00"), reason: "signed-out" },
+          },
+        },
+      })
+      expect(
+        find('output[aria-label="Corporate actions last fetched"]').textContent
+      ).toBe("22 Dec 08:40 WIB")
+      expect(
+        find('output[aria-label="Corporate actions failure"]').textContent
+      ).toBe(
+        "23 Dec 08:45 WIB: Stockbit signed out. It waits for a sign-in in the Stockbit tab."
+      )
+      act(() => {
+        void chrome.storage.local.set({
+          corporateActions: {
+            date: "2026-12-23",
+            replies: [],
+            fetchedAt: at("2026-12-23T08:50:00"),
+          },
+        })
+      })
+      yield* settle
+      expect(
+        find('output[aria-label="Corporate actions last fetched"]').textContent
+      ).toBe("23 Dec 08:50 WIB")
+      expect(
+        find('output[aria-label="Corporate actions failure"]').textContent
+      ).toBe("None")
+    })
+)
+
+it.live("before any fetch the corporate actions card says never", () =>
+  Effect.gen(function* () {
+    yield* renderPage()
+    expect(
+      find('output[aria-label="Corporate actions last fetched"]').textContent
+    ).toBe("Never")
+    expect(
+      find('output[aria-label="Corporate actions backfill"]').textContent
+    ).toBe("Not started")
+  })
+)
+
+it.live(
+  "the corporate actions card shows the backfill's progress, then when it was done",
+  () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({
+        toFake: ["Date"],
+        now: Date.parse("2026-12-23T09:00:00+07:00"),
+      })
+      const lists = (years: ReadonlyArray<number>) =>
+        years.flatMap((year) =>
+          ["stocksplit", "reversesplit", "rightissue"].map((list) => ({
+            type: list,
+            year,
+          }))
+        )
+      yield* renderPage({
+        local: {
+          corporateActionsBackfill: { kept: lists([2025]).slice(0, 2) },
+        },
+      })
+      expect(
+        find('output[aria-label="Corporate actions backfill"]').textContent
+      ).toBe("2 of 6 lists kept (2025–2026)")
+      yield* Effect.promise(() =>
+        chrome.storage.local.set({
+          corporateActionsBackfill: {
+            kept: lists([2025, 2026]),
+            completedAt: Date.parse("2026-12-23T08:41:00+07:00"),
+          },
+        })
+      )
+      yield* settle
+      expect(
+        find('output[aria-label="Corporate actions backfill"]').textContent
+      ).toBe("Done 23 Dec 08:41 WIB: 6 of 6 lists kept (2025–2026)")
+      // A week on it runs again: what it has kept since, and when it last
+      // kept them all.
+      yield* Effect.promise(() =>
+        chrome.storage.local.set({
+          corporateActionsBackfill: {
+            kept: lists([2025]),
+            completedAt: Date.parse("2026-12-16T08:41:00+07:00"),
+          },
+        })
+      )
+      yield* settle
+      expect(
+        find('output[aria-label="Corporate actions backfill"]').textContent
+      ).toBe("3 of 6 lists kept (2025–2026), last done 16 Dec 08:41 WIB")
+    })
 )

@@ -7,6 +7,7 @@ import { Effect, Layer, Schema } from "effect"
 import { InvestorHarborQuery, Month, MovesSelection } from "@/domain/holdings"
 import { RANGE_PRESETS } from "@/lib/broker-inventory"
 import { safeRedirect } from "@/lib/redirect"
+import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"
 import { brokerTotalsDbD1 } from "@/server/broker-totals/db"
 import { holdingsDbD1 } from "@/server/holdings/db"
@@ -20,7 +21,12 @@ import {
   stockPageView,
 } from "./stocks.ts"
 
-const services = Layer.mergeAll(Auth.layer, holdingsDbD1, brokerTotalsDbD1)
+const services = Layer.mergeAll(
+  Auth.layer,
+  holdingsDbD1,
+  brokerTotalsDbD1,
+  archiveDbD1
+)
 
 const decodeStockPage = Schema.decodeUnknownSync(
   Schema.Struct({

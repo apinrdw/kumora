@@ -60,6 +60,8 @@ type Resources = {
   readonly "admin.run-profile-snapshot": { readonly feature: "admin" }
   readonly "admin.read-order-numbers": { readonly feature: "admin" }
   readonly "admin.backfill-day-volumes": { readonly feature: "admin" }
+  readonly "admin.view-corporate-actions": { readonly feature: "admin" }
+  readonly "admin.resolve-corporate-action": { readonly feature: "admin" }
   readonly "admin.ban": Target
   readonly "admin.unban": Target
   readonly "admin.set-role": Target
@@ -196,6 +198,10 @@ const rules: Rules = {
   "admin.read-order-numbers": (account, { feature }) =>
     featureAccess(account, feature),
   "admin.backfill-day-volumes": (account, { feature }) =>
+    featureAccess(account, feature),
+  "admin.view-corporate-actions": (account, { feature }) =>
+    featureAccess(account, feature),
+  "admin.resolve-corporate-action": (account, { feature }) =>
     featureAccess(account, feature),
   "admin.ban": (account, target) =>
     adminOn(account, target.configAdmin || target.isSelf),

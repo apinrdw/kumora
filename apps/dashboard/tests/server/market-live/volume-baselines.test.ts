@@ -267,6 +267,50 @@ describe("today's volume baselines", () => {
       })
   )
 
+  it.effect(
+    "ride every viewer's messages for every code with one, whatever it watches, again each minute",
+    () =>
+      Effect.gen(function* () {
+        yield* at("2026-11-09T09:00:30+07:00")
+        const day = yield* tradingDay(
+          memorySql(),
+          [],
+          undefined,
+          undefined,
+          earlier(SIX_DAYS, [])
+        )
+        const page = yield* day.viewer("TLKM")
+        // Each message's baseline volumes the page was sent, in order.
+        const sent = Effect.gen(function* () {
+          const every: Array<unknown> = []
+          for (const text of page.sent) {
+            const message = yield* decodeViewerDown(text)
+            if (message.baselineVolumes !== undefined)
+              every.push({ [message._tag]: message.baselineVolumes })
+          }
+          return every
+        })
+        yield* TestClock.adjust("1 second")
+        // The read landed after the snapshot: a delta carries them. BBCA
+        // traded 1 lot at 09:00 on its six days, UNTR (10 + … + 60) / 6.
+        assert.deepStrictEqual(yield* sent, [{ Delta: { BBCA: 1, UNTR: 35 } }])
+        // A new viewer's snapshot carries them too.
+        const later = yield* day.viewer("TLKM")
+        const [snapshot] = later.sent
+        assert.deepStrictEqual<unknown>(
+          (yield* decodeViewerDown(snapshot ?? "")).baselineVolumes,
+          { BBCA: 1, UNTR: 35 }
+        )
+        // Nothing more within the minute; at 09:01, UNTR's 20 lots more.
+        yield* TestClock.adjust("28 seconds")
+        assert.lengthOf(yield* sent, 1)
+        yield* TestClock.adjust("2 seconds")
+        assert.deepStrictEqual((yield* sent).at(-1), {
+          Delta: { BBCA: 1, UNTR: 55 },
+        })
+      })
+  )
+
   it.effect("warn of each listed day that answers no lots", () =>
     withLines("A recorded day has no lots; not kept", (lines) =>
       Effect.gen(function* () {

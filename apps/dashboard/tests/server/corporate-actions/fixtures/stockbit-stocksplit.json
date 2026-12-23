@@ -1,0 +1,30 @@
+{
+  "data": {
+    "stocksplit": [
+      {
+        "company_id": "331",
+        "company_symbol": "PKPK",
+        "corp_action_active": true,
+        "stocksplit_created": "",
+        "stocksplit_cumdate": "2026-12-28",
+        "stocksplit_exdate": "2026-12-29",
+        "stocksplit_factor": "10",
+        "stocksplit_id": "6102",
+        "stocksplit_iqp_id": "",
+        "stocksplit_lastupdate": "",
+        "stocksplit_lock": 0,
+        "stocksplit_new": "10",
+        "stocksplit_new_price": 0,
+        "stocksplit_new_share": 0,
+        "stocksplit_old": "1",
+        "stocksplit_ratio": "1 : 10",
+        "stocksplit_recdate": "2026-12-30",
+        "event_note": "",
+        "new_multiplier": null,
+        "halt_time_start": "",
+        "halt_time_end": ""
+      }
+    ]
+  },
+  "message": "Successfully retrieved stock split data"
+}

@@ -32,6 +32,14 @@ _Avoid_: watchlist codes
 Ajaib's stock code list, fetched once a WIB day from the Ajaib tab with the page's own headers and sent up raw, and again to each target's fresh socket after its token when it is that socket's day's. Stockbit's channel message lists every code on it, an earlier day's until the day's fetch answers.
 _Avoid_: universe
 
+**Corporate-action fetch**:
+Stockbit's split, reverse split and rights issue lists, fetched once a WIB day from the Stockbit tab with the tab's own sign-in and sent up raw, and again to each target's fresh socket when it is that socket's day's. It never renews the sign-in: with no token, an expired one or one Stockbit refused, it waits for the tab's next token. The options page shows when the day's lists were last all kept and why the last try failed.
+_Avoid_: corporate-action sync
+
+**Corporate-action backfill**:
+Every list of the corporate-action fetch for each calendar year from 2025, the year of the History walk's first day, through the current year, fetched under the fetch's own rules while Production's socket is open. A reply goes up as it is fetched and never to a later socket, and nothing tells the relay it arrived, so the whole backfill runs again a week after it last finished. One cut short goes on with only the lists it lacks; the options page shows how many are kept and when it last finished.
+_Avoid_: corporate-action history sync
+
 **Streaming window**:
 Where the relay's schedule clock is: closed (outside 08:40–16:35 WIB on trading days, every socket closed), auction (pre-opening and pre-closing, a dropped connection reconnects but none opens fresh) or open.
 _Avoid_: market hours

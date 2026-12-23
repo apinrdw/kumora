@@ -4,7 +4,6 @@ import { describe, expect, it } from "@effect/vitest"
 
 import {
   drawMode,
-  footerLabelled,
   footprintColumns,
   footprintSummary,
   idxTick,
@@ -121,13 +120,6 @@ describe("how a footprint minute draws", () => {
         expect(yield* drawMode(80, 6.9)).toBe("bars")
         expect(yield* drawMode(80, 1.9)).toBe("candles")
       })
-  )
-
-  it.effect("labels the footer's cells from 76 px a minute", () =>
-    Effect.gen(function* () {
-      expect(yield* footerLabelled(76)).toBe(true)
-      expect(yield* footerLabelled(75.9)).toBe(false)
-    })
   )
 })
 

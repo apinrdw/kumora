@@ -1,6 +1,6 @@
 // The Broker inventory chart's text copy (spec apinrdw/kumora#938): what the
 // chart draws, visually hidden beside the drawing for a screen reader. The
-// plotted lines with their last values, the Scale, the gap days, the days in view, the
+// plotted lines with their last values, the Scale, the gap days, the ex-dates, the days in view, the
 // selection, the last close, the hovered or pinned day and the crosshair's price. It
 // reads the chart's props, never its drawing, so the SVG chart and the
 // canvas chart that replaces it carry the same copy, and e2e reads it.
@@ -19,6 +19,7 @@ import {
   candleAt,
   candleFigures,
   type DaySpan,
+  exDateMarks,
   gapRuns,
   lastClose,
   type Line,
@@ -27,7 +28,10 @@ import {
   type Scale,
 } from "@/lib/broker-inventory"
 import { count, price, shortDay } from "@/lib/format"
-import type { CandleColumns } from "@/server/broker-totals/inventory"
+import type {
+  BrokerInventoryRead,
+  CandleColumns,
+} from "@/server/broker-totals/inventory"
 
 // A plotted line's running net per axis day, as the chart takes them.
 type PlottedLine = Line & { readonly values: ReadonlyArray<number> }
@@ -130,6 +134,52 @@ function GapDays({
   )
 }
 
+// The drag selection's days and how many, or none.
+function Selection({
+  days,
+  selection,
+}: {
+  days: ReadonlyArray<WibDate>
+  selection: DaySpan | undefined
+}) {
+  return (
+    <p>
+      Selection:{" "}
+      {selection === undefined ? (
+        "none"
+      ) : (
+        <>
+          <Days days={days} span={selection} />,{" "}
+          {Effect.runSync(
+            count(selection[1] - selection[0] + 1, "day", "days")
+          )}
+        </>
+      )}
+    </p>
+  )
+}
+
+// Each ex-date's marker: its day and tag.
+function ExDates({
+  days,
+  exDates,
+}: {
+  days: ReadonlyArray<WibDate>
+  exDates: BrokerInventoryRead["exDates"]
+}) {
+  const marks = Effect.runSync(exDateMarks(days, exDates))
+  if (marks.length === 0) return <p>Ex-dates: none</p>
+  return (
+    <ul aria-label="Ex-dates">
+      {marks.map(({ day, tag }) => (
+        <li key={day}>
+          <Day date={days[day]} /> {tag}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 // The Avg lines on the price axis, by their tags.
 function AvgLines({
   avgLines,
@@ -159,6 +209,7 @@ export function BrokerInventoryChartText({
   inView,
   pointerPrice,
   avgLines,
+  exDates,
 }: {
   code: StockCode
   days: ReadonlyArray<WibDate>
@@ -175,6 +226,8 @@ export function BrokerInventoryChartText({
   pointerPrice: string | undefined
   // The Avg lines shown on the price axis, by their tags.
   avgLines: ReadonlyArray<{ readonly label: string }>
+  // The read's ex-dates, each marked with its corporate action.
+  exDates: BrokerInventoryRead["exDates"]
 }) {
   const last = Effect.runSync(lastClose(candles))
   return (
@@ -197,25 +250,14 @@ export function BrokerInventoryChartText({
         </ul>
         <p>Scale: {SCALE_COPY[netAxis.scale]}</p>
         <GapDays days={days} built={built} />
+        <ExDates days={days} exDates={exDates} />
         {inView !== undefined && (
           <p>
             In view: <Days days={days} span={inView} />,{" "}
             {Effect.runSync(count(inView[1] - inView[0] + 1, "day", "days"))}
           </p>
         )}
-        <p>
-          Selection:{" "}
-          {selection === undefined ? (
-            "none"
-          ) : (
-            <>
-              <Days days={days} span={selection} />,{" "}
-              {Effect.runSync(
-                count(selection[1] - selection[0] + 1, "day", "days")
-              )}
-            </>
-          )}
-        </p>
+        <Selection days={days} selection={selection} />
         {last !== undefined && (
           <p>
             Last close: {Effect.runSync(price(last.close))},{" "}
