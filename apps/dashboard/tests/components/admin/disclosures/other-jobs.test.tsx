@@ -143,6 +143,7 @@ test("shows the last ownership-change parse run, and its Parse now off until par
       changesNotAddingUp: 12,
       changesFailed: 1,
       changesWaiting: 1,
+      changesOverCap: 0,
       failures: [],
       costTicks: 29_850_000_000,
       more: true,

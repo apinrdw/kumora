@@ -39,7 +39,8 @@ import {
   runningOwnershipChangeResult,
 } from "./run-result.ts"
 import { writeOwnershipChangeRun } from "./runs.ts"
-import { readChanges, recordSpend, storeChange, storeFailed } from "./store.ts"
+import { DAILY_SPEND_CAP_TICKS, recordSpend, spentToday } from "./spend.ts"
+import { readChanges, storeChange, storeFailed } from "./store.ts"
 import { Xai } from "./xai.ts"
 
 type ParseRun = Run<OwnershipChangeTrigger>
@@ -124,6 +125,10 @@ type StepRead =
       readonly failure: OwnershipChangeFailure
       readonly costTicks: number
     }
+  // Not sent: the day's spend had reached the cap.
+  | { readonly outcome: "over-cap"; readonly costTicks: 0 }
+
+const OVER_CAP = { outcome: "over-cap", costTicks: 0 } as const
 
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1)
 
@@ -135,9 +140,16 @@ const bytesOf = Effect.fnUntraced(function* (objectKey: string) {
   return bytes === undefined ? undefined : new Uint8Array(bytes)
 })
 
-// Reads `change` and stores what it holds. Only xAI being unavailable or a
-// store that can't be reached fails it.
+// Reads `change` and stores what it holds, unless the day's spend has
+// reached the cap. Only xAI being unavailable or a store that can't be
+// reached fails it.
+//
+// Decision: ownership changes are read by Grok and checked by rules
+// (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
+  // Checked before each change, not each file: the day ends at most one
+  // change's three files past the cap, ~$0.02.
+  if ((yield* spentToday) >= DAILY_SPEND_CAP_TICKS) return OVER_CAP
   const xai = yield* Xai
   const now = DateTime.formatIso(yield* DateTime.now)
   const files = (yield* storedAttachmentsOf([change.disclosure])).slice(
@@ -226,17 +238,21 @@ const summary = Effect.fnUntraced(function* (
   const count = (outcome: StepRead["outcome"]) =>
     reads.filter((read) => read.outcome === outcome).length
   const failures = reads.flatMap((read) =>
-    read.outcome === "parsed" ? [] : [read.failure]
+    read.outcome === "failed" || read.outcome === "waiting"
+      ? [read.failure]
+      : []
   )
+  const overCap = count("over-cap")
   const result = OwnershipChangeResult.make({
     ...(yield* finishedResult(run)),
-    outcome: failures.length === 0 ? "complete" : "partial",
+    outcome: failures.length === 0 && overCap === 0 ? "complete" : "partial",
     changesParsed: count("parsed"),
     changesNotAddingUp: reads.filter(
       (read) => read.outcome === "parsed" && !read.addsUp
     ).length,
     changesFailed: count("failed"),
     changesWaiting: count("waiting"),
+    changesOverCap: overCap,
     failures: failures.slice(0, MAX_FAILURES_SHOWN),
     costTicks: reads.reduce((sum, { costTicks }) => sum + costTicks, 0),
     more,
@@ -270,6 +286,11 @@ export const ownershipChangeRun = Effect.fn("Ownership-change parse run")(
     )
     const reads: Array<StepRead> = []
     for (const [index, change] of changes.entries()) {
+      // Past the cap, the rest of the run's changes wait for the next day.
+      if (reads.at(-1)?.outcome === "over-cap") {
+        reads.push(OVER_CAP)
+        continue
+      }
       const step = yield* Effect.result(
         steps.do(
           `read:${index + 1}`,

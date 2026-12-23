@@ -50,17 +50,21 @@ export const changesWorld = ({ key = true } = {}) => {
       key ? xai.layer : xaiWith(undefined)
     )
   )
-  const parse = TestClock.setTime(PARSED_AT.getTime()).pipe(
-    Effect.andThen(
-      Effect.suspend(() =>
-        ownershipChangeRun(steps, {
-          id: RunId.make(`admin-${PARSED_AT.getTime() + runs++}`),
-          trigger: "admin",
-          startedAt: PARSED_AT,
-        })
+  // A run started at the ISO instant `at`, which it runs through.
+  const parseAt = (at: string) => {
+    const startedAt = new Date(at)
+    return TestClock.setTime(startedAt.getTime()).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          ownershipChangeRun(steps, {
+            id: RunId.make(`admin-${startedAt.getTime() + runs++}`),
+            trigger: "admin",
+            startedAt,
+          })
+        )
       )
     )
-  )
+  }
   const rowsOf = (sql: string, ...params: ReadonlyArray<string>) =>
     holdings.database.prepare(sql).all(...params) as ReadonlyArray<
       Record<string, unknown>
@@ -72,7 +76,8 @@ export const changesWorld = ({ key = true } = {}) => {
     holdings,
     xai,
     archive,
-    parse,
+    parse: parseAt(PARSED_AT.toISOString()),
+    parseAt,
     // Lists `published` at IDX, in both languages.
     publish: (published: Published) => publish(idx, published),
     // As IDX lists an AKSes form: its one file an attachment, not the main.

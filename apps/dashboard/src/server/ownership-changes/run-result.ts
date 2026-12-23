@@ -40,6 +40,9 @@ export const OwnershipChangeResult = Schema.Struct({
   // Ownership changes left for the next run, as xAI was down, slow or
   // refusing, or a store couldn't be reached; any makes the run partial.
   changesWaiting: Schema.Number,
+  // Ownership changes left for the next WIB day, as the day's xAI spend
+  // reached DAILY_SPEND_CAP_TICKS (spend.ts); any makes the run partial.
+  changesOverCap: Schema.Number,
   // The first MAX_FAILURES_SHOWN failed and waiting.
   failures: Schema.Array(OwnershipChangeFailure),
   // What the run's xAI answers cost, in ticks of 1e-10 USD.
@@ -80,6 +83,7 @@ export const runningOwnershipChangeResult = Effect.fnUntraced(function* (
     changesNotAddingUp: 0,
     changesFailed: 0,
     changesWaiting: 0,
+    changesOverCap: 0,
     failures: [],
     costTicks: 0,
     more: false,

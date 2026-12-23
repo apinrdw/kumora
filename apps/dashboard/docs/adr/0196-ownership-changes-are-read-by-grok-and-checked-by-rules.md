@@ -13,6 +13,7 @@ Sites:
 - `apps/dashboard/src/server/ownership-changes/answer.ts`
 - `apps/dashboard/src/server/ownership-changes/coverage.ts`
 - `apps/dashboard/src/server/ownership-changes/parse-run.ts`
+- `apps/dashboard/src/server/ownership-changes/spend.ts`
 - `apps/dashboard/src/server/ownership-changes/store.ts`
 - `apps/dashboard/src/server/ownership-changes/version.ts`
 - `apps/dashboard/src/server/ownership-changes/xai.ts`

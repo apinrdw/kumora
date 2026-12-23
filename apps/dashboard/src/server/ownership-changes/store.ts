@@ -1,16 +1,12 @@
 // The ownership changes read by Grok, in HoldingsDb
 // (holdings-migrations/0021_ownership_change.sql): a disclosure with its
-// holders and their transactions, and what the last read of each found; and
-// what each xAI answer cost, in ArchiveDb (archive-migrations/0026_xai_spend.sql).
+// holders and their transactions, and what the last read of each found.
 //
 // Decision: ownership changes are read by Grok and checked by rules
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
-import { wibDateAt } from "@workspace/relay"
-import { DateTime, Effect } from "effect"
+import { Effect } from "effect"
 
-import { ArchiveDb } from "../archive/archive-db.ts"
 import { jsonChunks, type SqlValue, type Statement } from "../d1.ts"
-import type { DisclosureKey } from "../disclosures/key.ts"
 import type { OwnershipChange } from "../disclosures/disclosure-index.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { readAtVersion } from "../holdings/read-at-version.ts"
@@ -23,31 +19,6 @@ export const readChanges = readAtVersion(
   "ownership_change_read",
   OWNERSHIP_PARSER_VERSION
 )
-
-// Records what an xAI answer for the attachment `path` of `disclosure` cost,
-// as it comes: a read that then fails spent it too.
-export const recordSpend = Effect.fnUntraced(function* (
-  disclosure: DisclosureKey,
-  path: string,
-  costTicks: number
-) {
-  const now = yield* DateTime.now
-  yield* (yield* ArchiveDb).batch([
-    {
-      sql:
-        "INSERT INTO xai_spend (day, spent_at, disclosure_key, path, " +
-        "parser_version, cost_ticks) VALUES (?, ?, ?, ?, ?, ?)",
-      params: [
-        yield* wibDateAt(now),
-        DateTime.formatIso(now),
-        disclosure,
-        path,
-        OWNERSHIP_PARSER_VERSION,
-        Math.round(costTicks),
-      ],
-    },
-  ])
-})
 
 const readStatement = (
   { disclosure, day, stockCode }: OwnershipChange,

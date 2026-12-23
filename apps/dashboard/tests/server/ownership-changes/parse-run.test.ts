@@ -369,6 +369,49 @@ describe("the ownership-change parse run", () => {
     })
   )
 
+  it.effect(
+    "stops reading at the day's spend cap, and reads on the next day",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        w.publish(changeOf("TRIS", { stamp: "20261125101500" }))
+        // $3, the cap, in ticks of 1e-10 USD.
+        w.xai.replies.set("tris.pdf", { ...recorded("tris"), costTicks: 3e10 })
+        w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+        yield* w.archive()
+        const read = () =>
+          w.xai.requests.flatMap(({ fileName }) => fileName ?? [])
+
+        // 1 December, 21:00 WIB.
+        assert.deepInclude(yield* w.parse, {
+          outcome: "partial",
+          changesParsed: 1,
+          changesWaiting: 0,
+          changesOverCap: 1,
+          failures: [],
+          costTicks: 3e10,
+        })
+        assert.deepStrictEqual(read(), ["tris.pdf"])
+
+        // 23:59 WIB, the same day.
+        assert.deepInclude(yield* w.parseAt("2026-12-01T16:59:00Z"), {
+          outcome: "partial",
+          changesParsed: 0,
+          changesOverCap: 1,
+        })
+        assert.deepStrictEqual(read(), ["tris.pdf"])
+
+        // 2 December, 00:01 WIB.
+        assert.deepInclude(yield* w.parseAt("2026-12-01T17:01:00Z"), {
+          outcome: "complete",
+          changesParsed: 1,
+          changesOverCap: 0,
+        })
+        assert.deepStrictEqual(read(), ["tris.pdf", "jsmr.pdf"])
+      })
+  )
+
   it.effect("reads no disclosure of another category", () =>
     Effect.gen(function* () {
       const w = changesWorld()
