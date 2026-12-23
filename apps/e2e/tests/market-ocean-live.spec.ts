@@ -98,10 +98,10 @@ test.describe("signed in", () => {
       `Footprint minutes: 1. ${minute(sentAt)}: Vol 5, Δ +1, CVD +1`
     )
     // The opening window is 10 minutes wide: each reads as `sell × buy`
-    // text, with a labelled footer.
+    // text, over a footer of numbers.
     const canvas = footprint.locator('[data-chart="footprint"]')
     await expect(canvas).toHaveAttribute("data-draw-mode", "text")
-    await expect(canvas).toHaveAttribute("data-footer", "labelled")
+    await expect(canvas).toHaveAttribute("data-footer", "numbers")
 
     // A delta: the next minute's sell runs CVD below zero.
     const next = sentAt + 60_000
