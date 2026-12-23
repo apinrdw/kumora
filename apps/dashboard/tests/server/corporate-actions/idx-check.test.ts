@@ -1,5 +1,5 @@
 // Issue apinrdw/kumora#1118: a corporate action whose cum date or ex-date
-// predates the Day close store is checked against IDX's own day summary for
+// predates the first Day close is checked against IDX's own day summary for
 // those dates, each summary read once, kept raw and reused. The summaries
 // here are IDX's recorded replies for those dates, cut to four codes (AADI,
 // ABBA, BAJA, BMAS).
@@ -151,8 +151,8 @@ const setup = (
   }
 }
 
-// The Day close store began after both ex-dates.
-const storeBegan = (closes: ReturnType<typeof setup>) => {
+// The first Day close came after both ex-dates.
+const dayClosesBegin = (closes: ReturnType<typeof setup>) => {
   closes.sealed("2026-12-22", "AADI", 9900, 9850)
 }
 
@@ -191,11 +191,11 @@ const dayAfter = (day: string, days: number) =>
 
 describe("checking held corporate actions against IDX's day summaries", () => {
   it.effect(
-    "an action whose dates predate the Day close store is checked against IDX's summaries of its cum date and ex-date, each kept raw",
+    "an action whose dates predate the first Day close is checked against IDX's summaries of its cum date and ex-date, each kept raw",
     () =>
       Effect.gen(function* () {
         const run = setup()
-        storeBegan(run)
+        dayClosesBegin(run)
         yield* run.parsed(rows)
         assert.deepStrictEqual(
           run.actions().map(({ status }) => status),
@@ -235,7 +235,7 @@ describe("checking held corporate actions against IDX's day summaries", () => {
     () =>
       Effect.gen(function* () {
         const run = setup()
-        storeBegan(run)
+        dayClosesBegin(run)
         // BMAS's terms with an exercise price of 250: a TERP of 403.74,
         // more than a tick from IDX's 418.
         yield* run.parsed(
@@ -263,11 +263,11 @@ describe("checking held corporate actions against IDX's day summaries", () => {
   )
 
   it.effect(
-    "only the date the Day close store lacks is read: an ex-date it sealed takes its own previous close",
+    "only the date with no Day close is read: a sealed ex-date takes its own previous close",
     () =>
       Effect.gen(function* () {
         const run = setup()
-        // The store began on BMAS's ex-date.
+        // The first Day close is BMAS's ex-date's.
         run.sealed("2026-11-24", "BMAS", 402, 418)
         yield* run.parsed(rows.filter((row) => row.company_symbol === "BMAS"))
         yield* run.check
@@ -276,19 +276,17 @@ describe("checking held corporate actions against IDX's day summaries", () => {
       })
   )
 
-  it.effect(
-    "an action held over Day closes the store has is not sent to IDX",
-    () =>
-      Effect.gen(function* () {
-        const run = setup()
-        run.sealed("2026-11-23", "BMAS", 428, 438)
-        // The store's previous close on the ex-date disagrees with the terms.
-        run.sealed("2026-11-24", "BMAS", 402, 380)
-        yield* run.parsed(rows.filter((row) => row.company_symbol === "BMAS"))
-        yield* run.check
-        assert.deepStrictEqual(run.idx.requests, [])
-        assert.strictEqual(run.actions()[0]!.status, "held")
-      })
+  it.effect("an action held over Day closes it has is not sent to IDX", () =>
+    Effect.gen(function* () {
+      const run = setup()
+      run.sealed("2026-11-23", "BMAS", 428, 438)
+      // The Day close's previous close on the ex-date disagrees with the terms.
+      run.sealed("2026-11-24", "BMAS", 402, 380)
+      yield* run.parsed(rows.filter((row) => row.company_symbol === "BMAS"))
+      yield* run.check
+      assert.deepStrictEqual(run.idx.requests, [])
+      assert.strictEqual(run.actions()[0]!.status, "held")
+    })
   )
 
   it.effect(
@@ -305,7 +303,7 @@ describe("checking held corporate actions against IDX's day summaries", () => {
                 })
               : Response.json(RECORDED[day]),
         })
-        storeBegan(run)
+        dayClosesBegin(run)
         yield* run.parsed(rows)
         yield* run.check
         assert.lengthOf(run.idx.requests, 1)
@@ -340,7 +338,7 @@ describe("checking held corporate actions against IDX's day summaries", () => {
                 })
               : Response.json(RECORDED[day]),
         })
-        storeBegan(run)
+        dayClosesBegin(run)
         yield* run.parsed(rows.filter((row) => row.company_symbol === "BAJA"))
         yield* run.check
         assert.lengthOf(run.kept(), 0)
@@ -358,7 +356,7 @@ describe("checking held corporate actions against IDX's day summaries", () => {
     () =>
       Effect.gen(function* () {
         const run = setup()
-        storeBegan(run)
+        dayClosesBegin(run)
         yield* run.parsed(rows)
         yield* run.check
         const applied = run.actions()
@@ -390,7 +388,7 @@ describe("checking held corporate actions against IDX's day summaries", () => {
             return Response.json(RECORDED[day])
           },
         })
-        storeBegan(run)
+        dayClosesBegin(run)
         yield* run.parsed(bmas)
         yield* run.check
         // The factor the check computed is the old terms': the corrected
@@ -413,7 +411,7 @@ describe("checking held corporate actions against IDX's day summaries", () => {
         const run = setup({
           answer: () => Response.json(summaryOf(codes)),
         })
-        storeBegan(run)
+        dayClosesBegin(run)
         yield* run.parsed(
           codes.map((code, index) =>
             bmasLike(code, "2026-11-24", String(20_000 + index))
@@ -439,7 +437,7 @@ describe("checking held corporate actions against IDX's day summaries", () => {
         const run = setup({
           answer: () => Response.json(summaryOf(["QAAA", "QAAB"])),
         })
-        storeBegan(run)
+        dayClosesBegin(run)
         // 30 Wednesdays of one code and 30 Fridays of another: each ex-date
         // and its cum date, some 120 dates.
         const weeks = Array.from({ length: 30 }, (_, week) => week)
@@ -475,7 +473,7 @@ describe("checking held corporate actions against IDX's day summaries", () => {
   it.effect("an admin's resolution is never checked again", () =>
     Effect.gen(function* () {
       const run = setup()
-      storeBegan(run)
+      dayClosesBegin(run)
       yield* run.parsed(rows)
       run.archive.database
         .prepare(

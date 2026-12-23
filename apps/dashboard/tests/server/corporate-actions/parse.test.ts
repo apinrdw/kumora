@@ -1,6 +1,6 @@
 // Seam 2 of spec apinrdw/kumora#1113, its parse (issue apinrdw/kumora#1116):
 // a kept Stockbit reply becomes corporate actions, each checked against the
-// Day close store's previous close on its ex-date over its cum close, then
+// Day close's previous close on its ex-date over its cum close, then
 // read back adjusted through the Broker inventory read.
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -171,7 +171,7 @@ const tradingDay = Effect.fnUntraced(function* (date = "2026-12-23") {
     })
   )
   // Sends a reply received at `receivedAt` and returns the id it is kept by.
-  // A backfill's reply names its year.
+  // The reply of a past year's list names its year.
   const send = Effect.fnUntraced(function* (
     type: ReplyType,
     body: string,
@@ -432,7 +432,7 @@ describe("parsing kept corporate-action replies", () => {
   )
 
   it.effect(
-    "a backfill's reply of one year parses as the day's does, an action before the Day close store held for want of its closes",
+    "the reply of a past year's list parses as the day's does, an action before the first Day close held for want of its closes",
     () =>
       Effect.gen(function* () {
         const day = yield* tradingDay()
