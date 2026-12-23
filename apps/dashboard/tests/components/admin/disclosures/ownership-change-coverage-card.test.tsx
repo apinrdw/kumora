@@ -60,6 +60,21 @@ describe("the ownership-change coverage card", () => {
     expect(html).toContain("HMSP: No figures found in its files")
   })
 
+  test("counts every one that doesn't add up, past those listed", async () => {
+    const html = await card({
+      ...COVERAGE,
+      notAddingUp: Array.from({ length: 50 }, (_, at) => ({
+        disclosure: DisclosureKey.make(
+          `20261124${String(at).padStart(6, "0")}-LK/BJTM`
+        ),
+        stockCode: StockCode.make("BJTM"),
+      })),
+      notAddingUpCount: 51,
+    })
+    expect(html).toContain("51 not adding up")
+    expect(html).toContain("Not adding up (51)")
+  })
+
   test("says none when nothing is troubled", async () => {
     const html = await card({
       ...COVERAGE,

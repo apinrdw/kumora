@@ -123,6 +123,30 @@ describe("the ownership-change coverage", () => {
     }
   )
 
+  it.effect(
+    "counts every one that doesn't add up, past the 50 it lists",
+    () => {
+      const w = changes()
+      return Effect.gen(function* () {
+        const cookie = yield* verified(w.mails)(ADMIN_EMAIL, "Adi")
+        const insert = w.holdings.database.prepare(
+          "INSERT INTO ownership_change (disclosure_key, stock_code, day, " +
+            "published_at, path, sha256, adds_up, parser_version, parsed_at) " +
+            "VALUES (?, 'BJTM', '2026-11-24', '2026-11-24T03:15:00.000Z', " +
+            "'/a.pdf', 'ab', 0, 'rules/1+gpt-oss-120b/1', " +
+            "'2026-11-24T04:00:00.000Z')"
+        )
+        for (let at = 0; at < 51; at++)
+          insert.run(`20261124${String(at).padStart(6, "0")}-LK/BJTM`)
+
+        const { coverage } = plain(yield* ownershipChangesPage(headers(cookie)))
+
+        assert.lengthOf(coverage.notAddingUp, 50)
+        assert.deepInclude(coverage, { notAddingUpCount: 51 })
+      }).pipe(Effect.provide(w.layer))
+    }
+  )
+
   it.effect("is an admin's alone to read", () => {
     const w = changes()
     return Effect.gen(function* () {
