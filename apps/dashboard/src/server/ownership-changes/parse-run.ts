@@ -5,8 +5,9 @@
 // Each is read from our PDF reader's text, its main file first: by the
 // forms' rules (forms.ts) over every file, then, when none of them gives
 // figures, by Workers AI over those the rules can't read, and the answer
-// checked by the plain rules (answer.ts). A file with no text, a scan, isn't read. Workers AI down,
-// slow or refusing leaves it for the next run, the run partial.
+// checked by the plain rules (answer.ts). A file with no text, a scan,
+// isn't read. Workers AI down, slow or refusing leaves it for the next run,
+// the run partial.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
