@@ -936,30 +936,39 @@ describe("a parsed corporate action in the Broker inventory read", () => {
   )
 })
 
-// Two kept replies for Stockbit's split `one` of RMKE, the newer correcting
-// its ex-date from 21 to 22 December.
-const listing = (id: number, receivedAt: string, exDate: string) =>
+// A kept reply listing Stockbit's split `stockbitId` of RMKE, 1 to `shares`.
+const listing = (
+  id: number,
+  receivedAt: string,
+  exDate: string,
+  shares = 5,
+  stockbitId = "one"
+) =>
   ({
     id,
     type: "stocksplit",
     receivedAt,
     body: splitsBody([
-      splitRow({ id: "one", code: "RMKE", exDate, old: 1, new: 5 }),
+      splitRow({ id: stockbitId, code: "RMKE", exDate, old: 1, new: shares }),
     ]),
   }) satisfies ReplyToParse
+// Two replies for the split `one`, the newer correcting its ex-date from
+// 21 to 22 December.
 const OLDER = listing(1, "2026-12-23T01:40:00.000Z", "2026-12-21")
 const NEWER = listing(2, "2026-12-23T01:41:00.000Z", "2026-12-22")
+const AT_NEWER = "2026-12-23T01:41:00.000Z"
 
 const stores = () => {
   const archive = memoryArchiveDb()
   const layer = Layer.merge(archive.layer, memoryDayCloseDb().layer)
-  const exDates = () =>
+  // Every column but `source`: the first reply parsed that gave the row's
+  // terms, which is the order the replies arrived in, not their own.
+  const rows = () =>
     archive.database
-      .prepare(
-        "SELECT ex_date AS exDate, confirmed_id AS reply FROM corporate_action ORDER BY ex_date"
-      )
+      .prepare("SELECT * FROM corporate_action ORDER BY ex_date")
       .all()
-  return { archive, layer, exDates }
+      .map(({ source: _, ...row }) => row)
+  return { archive, layer, rows }
 }
 
 describe("two replies for one Stockbit action, parsed at once", () => {
@@ -969,7 +978,7 @@ describe("two replies for one Stockbit action, parsed at once", () => {
     "an older reply whose write lands after a newer one moved the action leaves the one row the newer wrote",
     () =>
       Effect.gen(function* () {
-        const { archive, layer, exDates } = stores()
+        const { archive, layer, rows } = stores()
         const reached = yield* Deferred.make<void>()
         const resume = yield* Deferred.make<void>()
         // Stops at the first batch that writes, until `resume`.
@@ -995,36 +1004,93 @@ describe("two replies for one Stockbit action, parsed at once", () => {
         yield* parseReply(NEWER).pipe(Effect.provide(layer))
         yield* Deferred.succeed(resume, undefined)
         yield* Fiber.join(older)
-        assert.deepStrictEqual(exDates(), [{ exDate: "2026-12-22", reply: 2 }])
+        assert.deepStrictEqual(
+          rows().map((row) => [row["ex_date"], row["confirmed_id"]]),
+          [["2026-12-22", 2]]
+        )
       })
   )
 
+  // What the newer reply does to the action the older one listed, over a
+  // row an earlier reply may have left.
+  const RACES: ReadonlyArray<{
+    readonly name: string
+    readonly before?: ReplyToParse
+    readonly newer: ReplyToParse
+  }> = [
+    { name: "corrects its ex-date", newer: NEWER },
+    {
+      name: "corrects its ex-date back to where an earlier reply had it",
+      before: listing(0, "2026-12-23T01:39:00.000Z", "2026-12-22"),
+      newer: NEWER,
+    },
+    {
+      name: "corrects its terms",
+      newer: listing(2, AT_NEWER, "2026-12-21", 4),
+    },
+    { name: "lists it again", newer: listing(2, AT_NEWER, "2026-12-21") },
+    {
+      name: "lists another action on its ex-date",
+      newer: listing(2, AT_NEWER, "2026-12-21", 4, "two"),
+    },
+    {
+      name: "moves another action onto its ex-date",
+      before: listing(0, "2026-12-23T01:39:00.000Z", "2026-12-18", 4, "two"),
+      newer: listing(2, AT_NEWER, "2026-12-21", 4, "two"),
+    },
+  ]
+
+  // Calibration: the rows the first race must end with, so a check that
+  // compared two wrong tables alike would not pass.
+  it.effect("parsed oldest first, a corrected ex-date leaves one row", () =>
+    Effect.gen(function* () {
+      const { layer, rows } = stores()
+      yield* parseReply(OLDER).pipe(Effect.provide(layer))
+      yield* parseReply(NEWER).pipe(Effect.provide(layer))
+      assert.deepStrictEqual(
+        rows().map((row) => [row["ex_date"], row["confirmed_id"]]),
+        [["2026-12-22", 2]]
+      )
+    })
+  )
+
   // Every point either parse can be suspended at, the other running whole
-  // meanwhile.
-  for (const [name, first, second] of [
-    ["the older", OLDER, NEWER],
-    ["the newer", NEWER, OLDER],
-  ] as const)
-    it.effect(
-      `wherever ${name} reply's parse is suspended while the other's runs, one row stands, at the newer reply's ex-date`,
-      () =>
-        Effect.gen(function* () {
-          const operations = yield* everySplit({
-            setup: Effect.sync(stores),
-            first: ({ layer }) => parseReply(first).pipe(Effect.provide(layer)),
-            second: ({ layer }) =>
-              parseReply(second).pipe(Effect.provide(layer)),
-            check: ({ exDates }, at) =>
-              Effect.sync(() =>
-                assert.deepStrictEqual(
-                  exDates(),
-                  [{ exDate: "2026-12-22", reply: 2 }],
-                  `split at ${at}`
-                )
-              ),
-            holdFirst: true,
+  // meanwhile, ends as parsing the replies oldest first does.
+  for (const { name, before, newer } of RACES)
+    for (const [suspended, first, second] of [
+      ["older", OLDER, newer],
+      ["newer", newer, OLDER],
+    ] as const)
+      it.effect(
+        `a newer reply that ${name}: wherever the ${suspended} reply's parse is suspended while the other's runs, the rows are those of parsing oldest first`,
+        () =>
+          Effect.gen(function* () {
+            const setup = Effect.gen(function* () {
+              const made = stores()
+              if (before !== undefined)
+                yield* parseReply(before).pipe(Effect.provide(made.layer))
+              return made
+            })
+            const inOrder = yield* setup
+            yield* parseReply(OLDER).pipe(Effect.provide(inOrder.layer))
+            yield* parseReply(newer).pipe(Effect.provide(inOrder.layer))
+            const operations = yield* everySplit({
+              setup,
+              first: ({ layer }) =>
+                parseReply(first).pipe(Effect.provide(layer)),
+              second: ({ layer }) =>
+                parseReply(second).pipe(Effect.provide(layer)),
+              check: ({ rows }, at) =>
+                Effect.sync(() =>
+                  assert.deepStrictEqual(
+                    rows(),
+                    inOrder.rows(),
+                    `split at ${at}`
+                  )
+                ),
+              holdFirst: true,
+            })
+            assert.isAbove(operations, 0)
           })
-          assert.isAbove(operations, 0)
-        })
-    )
+      )
 })

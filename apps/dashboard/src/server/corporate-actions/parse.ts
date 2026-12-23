@@ -16,12 +16,10 @@ import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
 import { readCloses } from "./closes.ts"
 import { termsFactor } from "./factor.ts"
-import { CorporateActionKind } from "./action.ts"
+import type { CorporateActionKind } from "./action.ts"
 import {
-  confirmTerms,
   eachUnresolved,
-  removeMoved,
-  replaceTerms,
+  list,
   settle,
   type Checked,
   type ReplyOrder,
@@ -190,28 +188,6 @@ const check = Effect.fnUntraced(function* (actions: ReadonlyArray<Terms>) {
   })
 })
 
-// A stored action as a reply's are matched against it.
-const StoredAction = Schema.Struct({
-  code: StockCode,
-  kind: CorporateActionKind,
-  exDate: WibDate,
-  oldShares: Schema.Number,
-  newShares: Schema.Number,
-  exercisePrice: Schema.NullOr(Schema.Number),
-  stockbitId: Schema.NullOr(Schema.String),
-  // The newest reply that listed these terms; none for a seeded row.
-  confirmedAt: Schema.NullOr(Schema.String),
-  confirmedId: Schema.NullOr(Schema.Number),
-})
-type StoredAction = typeof StoredAction.Type
-
-const STORED = `SELECT code, kind, ex_date AS exDate, old_shares AS oldShares,
-  new_shares AS newShares, exercise_price AS exercisePrice,
-  stockbit_id AS stockbitId, confirmed_at AS confirmedAt,
-  confirmed_id AS confirmedId
-FROM corporate_action
-WHERE code IN (SELECT value FROM json_each(?))`
-
 // A kept reply to parse.
 export interface ReplyToParse extends ReplyOrder {
   readonly type: typeof CorporateActionType.Type
@@ -221,75 +197,17 @@ export interface ReplyToParse extends ReplyOrder {
 // Decision: a corporate action's row has one write rule
 // (apps/dashboard/docs/adr/0193-a-corporate-action-s-row-has-one-write-rule.md)
 //
-// One action of `reply` against the rows it matches: the same code, kind
-// and ex-date, or the same Stockbit id. Where a newer reply already listed
-// a matching row's terms, the reply writes nothing. Unchanged terms take
-// the reply as their confirmation and the check again; changed ones replace
-// every row they match.
-const record = Effect.fnUntraced(function* (
-  reply: ReplyOrder,
-  action: Parsed,
-  checked: Checked,
-  stored: Array<StoredAction>
-) {
-  const here = (row: StoredAction) =>
-    row.code === action.code &&
-    row.kind === action.kind &&
-    row.exDate === action.exDate
-  const matches = stored.filter(
-    (row) =>
-      here(row) ||
-      (row.kind === action.kind && row.stockbitId === action.stockbitId)
-  )
-  const newer = matches.some(
-    (row) =>
-      row.confirmedAt !== null &&
-      row.confirmedId !== null &&
-      (row.confirmedAt > reply.receivedAt ||
-        (row.confirmedAt === reply.receivedAt && row.confirmedId > reply.id))
-  )
-  if (newer) return []
-  const unchanged = matches.some(
-    (row) =>
-      here(row) &&
-      row.oldShares === action.oldShares &&
-      row.newShares === action.newShares &&
-      row.exercisePrice === action.exercisePrice
-  )
-  const moved = yield* Effect.forEach(
-    matches.filter((row) => !here(row)),
-    (row) => removeMoved(reply, row)
-  )
-  const written = unchanged
-    ? [yield* confirmTerms(reply, action), ...(yield* settle(action, checked))]
-    : [yield* replaceTerms(reply, action, checked)]
-  const rest = stored.filter((row) => !matches.includes(row))
-  stored.length = 0
-  stored.push(...rest, {
-    ...action,
-    confirmedAt: reply.receivedAt,
-    confirmedId: reply.id,
-  })
-  return [...moved, ...written]
-})
-
-// Parses one kept reply into the corporate actions table.
+// Parses one kept reply into the corporate actions table: each action it
+// lists checked against the Day close, then written in one batch that reads
+// nothing of the table beforehand.
 export const parseReply = Effect.fnUntraced(function* (reply: ReplyToParse) {
   const actions = yield* parseBody(reply.type, reply.body)
   if (actions.length === 0) return
-  const archive = yield* ArchiveDb
-  const [rows = []] = yield* archive.batch([
-    {
-      sql: STORED,
-      params: [JSON.stringify([...new Set(actions.map(({ code }) => code))])],
-    },
-  ])
-  const stored = [...(yield* decodeRows(StoredAction)(rows))]
   const outcomes = yield* check(actions)
   const statements = (yield* Effect.forEach(actions, (action, index) =>
-    record(reply, action, outcomes[index]!, stored)
+    list(reply, action, outcomes[index]!)
   )).flat()
-  if (statements.length > 0) yield* archive.batch(statements)
+  yield* (yield* ArchiveDb).batch(statements)
 })
 
 const ReplyRow = Schema.Struct({

@@ -9,10 +9,11 @@
 // Three writers change a row, and every statement any of them runs is built
 // here:
 // - The parse owns the terms, the source and the confirmation, the newest
-//   reply that listed the terms. A reply older than the confirmation writes
-//   nothing. One that lists the same terms moves the confirmation alone.
-//   One that changes them replaces the row whole, an admin's resolution
-//   with it.
+//   reply that listed the terms. A reply older than the confirmation of a
+//   row it matches, at its place or by its Stockbit id, writes nothing. One
+//   that lists the same terms moves the confirmation alone. One that
+//   changes them replaces the row whole, an admin's resolution with it. It
+//   decides inside its batch, never from a read made before it.
 // - A check owns the status and factor of a row no admin resolved, on the
 //   terms it read and only forward: waiting, then held, then applied.
 // - An admin owns the status, factor and basis from then on, on the terms
@@ -102,13 +103,10 @@ export const readMarkedActions = Effect.fnUntraced(function* (
 // The basis of the factor a check applies.
 const TERMS: typeof FactorBasis.Type = "terms"
 
-const PLACE = "code = ? AND kind = ? AND ex_date = ?"
 // The row at the terms' place while it still holds these terms: a write
 // computed from terms a reply has since replaced changes nothing.
-const THESE_TERMS = `${PLACE} AND old_shares = ? AND new_shares = ? AND exercise_price IS ?`
-// Whether the row's confirmation is no newer than the reply named after it.
-const NOT_NEWER =
-  "(confirmed_at IS NULL OR (confirmed_at, confirmed_id) <= (?, ?))"
+const THESE_TERMS =
+  "code = ? AND kind = ? AND ex_date = ? AND old_shares = ? AND new_shares = ? AND exercise_price IS ?"
 
 // A kept reply, by what orders it among the others: when the relay received
 // it, then its id.
@@ -124,20 +122,44 @@ export type Checked =
   | { readonly status: Extract<Status, "applied">; readonly factor: number }
   | { readonly status: Extract<Status, "held" | "waiting"> }
 
-// The parse's write of terms `reply` gives for the first time or changes:
-// the row at their place, whole, as `checked` leaves it, with no admin's
-// resolution.
-export const replaceTerms = (
-  reply: ReplyOrder,
-  action: Terms & { readonly stockbitId: string },
-  checked: Checked
-): Effect.Effect<Statement> =>
-  Effect.succeed({
-    sql: `INSERT INTO corporate_action
+// The parse's statements number one listed action's parameters alike:
+// ?1 code, ?2 kind, ?3 ex-date, ?4 Stockbit's id, ?5 and ?6 when the reply
+// was received and its id, ?7 old shares, ?8 new shares, ?9 exercise price,
+// then what a replaced row takes: ?10 status, ?11 factor, ?12 its basis,
+// ?13 source.
+//
+// Whether the reply is the newest to list the action: no row it matches,
+// the one at its place or the one that carries its Stockbit id at another
+// ex-date, was confirmed by a newer reply.
+const NEWEST = `NOT EXISTS (
+  SELECT 1 FROM corporate_action AS newer
+  WHERE ((newer.code = ?1 AND newer.kind = ?2 AND newer.ex_date = ?3)
+      OR (newer.kind = ?2 AND newer.stockbit_id = ?4))
+    AND (newer.confirmed_at, newer.confirmed_id) > (?5, ?6))`
+
+// The row Stockbit's id sits on at another ex-date goes: the reply moved
+// the action to this one.
+const REMOVE_MOVED = `DELETE FROM corporate_action
+WHERE kind = ?2 AND stockbit_id = ?4 AND (code, ex_date) <> (?1, ?3)
+  AND ${NEWEST}`
+
+// The row that holds these terms takes the reply as its confirmation, and
+// nothing else.
+const CONFIRM = `UPDATE corporate_action
+SET confirmed_at = ?5, confirmed_id = ?6, stockbit_id = ?4
+WHERE code = ?1 AND kind = ?2 AND ex_date = ?3 AND old_shares = ?7
+  AND new_shares = ?8 AND exercise_price IS ?9
+  AND ${NEWEST}`
+
+// Terms the reply gives for the first time or changes: the row at their
+// place, whole, with no admin's resolution. A row that holds them already
+// is left as CONFIRM wrote it.
+const REPLACE = `INSERT INTO corporate_action
   (code, kind, ex_date, old_shares, new_shares, exercise_price, status,
    factor, factor_basis, source, resolved_by, stockbit_id, confirmed_at,
    confirmed_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+SELECT ?1, ?2, ?3, ?7, ?8, ?9, ?10, ?11, ?12, ?13, NULL, ?4, ?5, ?6
+WHERE ${NEWEST}
 ON CONFLICT (code, kind, ex_date) DO UPDATE SET
   old_shares = excluded.old_shares, new_shares = excluded.new_shares,
   exercise_price = excluded.exercise_price, status = excluded.status,
@@ -145,13 +167,34 @@ ON CONFLICT (code, kind, ex_date) DO UPDATE SET
   source = excluded.source, resolved_by = NULL,
   stockbit_id = excluded.stockbit_id, confirmed_at = excluded.confirmed_at,
   confirmed_id = excluded.confirmed_id
-WHERE corporate_action.confirmed_at IS NULL
-  OR (corporate_action.confirmed_at, corporate_action.confirmed_id)
-    <= (excluded.confirmed_at, excluded.confirmed_id)`,
-    params: [
+WHERE (corporate_action.old_shares, corporate_action.new_shares)
+    <> (excluded.old_shares, excluded.new_shares)
+  OR corporate_action.exercise_price IS NOT excluded.exercise_price`
+
+// Decision: a corporate action's row has one write rule
+// (apps/dashboard/docs/adr/0193-a-corporate-action-s-row-has-one-write-rule.md)
+//
+// The parse's whole write of one action `reply` lists, for one batch with
+// the reply's others. Nothing is read first: each statement decides in its
+// own WHERE, over the rows as they stand when the batch runs, so a parse of
+// another reply that ran since this one began changes what these write, not
+// whether they agree. A reply that isn't the newest to list the action
+// writes nothing. The newest removes the row its Stockbit id sat on at
+// another ex-date, confirms the row that holds its terms and settles it as
+// `checked` found, or replaces the row at its place.
+export const list = (
+  reply: ReplyOrder,
+  action: Terms & { readonly stockbitId: string },
+  checked: Checked
+): Effect.Effect<ReadonlyArray<Statement>> =>
+  Effect.gen(function* () {
+    const params = [
       action.code,
       action.kind,
       action.exDate,
+      action.stockbitId,
+      reply.receivedAt,
+      reply.id,
       action.oldShares,
       action.newShares,
       action.exercisePrice,
@@ -159,54 +202,31 @@ WHERE corporate_action.confirmed_at IS NULL
       checked.status === "applied" ? checked.factor : null,
       checked.status === "applied" ? TERMS : null,
       String(reply.id),
-      action.stockbitId,
-      reply.receivedAt,
-      reply.id,
-    ],
-  })
-
-// The parse's write of terms `reply` lists again, unchanged: the
-// confirmation moves to it, and nothing else.
-export const confirmTerms = (
-  reply: ReplyOrder,
-  action: Terms & { readonly stockbitId: string }
-): Effect.Effect<Statement> =>
-  Effect.succeed({
-    sql: `UPDATE corporate_action SET confirmed_at = ?, confirmed_id = ?, stockbit_id = ? WHERE ${THESE_TERMS} AND ${NOT_NEWER}`,
-    params: [
-      reply.receivedAt,
-      reply.id,
-      action.stockbitId,
-      action.code,
-      action.kind,
-      action.exDate,
-      action.oldShares,
-      action.newShares,
-      action.exercisePrice,
-      reply.receivedAt,
-      reply.id,
-    ],
-  })
-
-// The parse's removal of the row `reply` moved to another ex-date.
-export const removeMoved = (
-  reply: ReplyOrder,
-  row: Pick<Terms, "code" | "kind" | "exDate">
-): Effect.Effect<Statement> =>
-  Effect.succeed({
-    sql: `DELETE FROM corporate_action WHERE ${PLACE} AND ${NOT_NEWER}`,
-    params: [row.code, row.kind, row.exDate, reply.receivedAt, reply.id],
+    ]
+    return [
+      { sql: REMOVE_MOVED, params: params.slice(0, 6) },
+      { sql: CONFIRM, params: params.slice(0, 9) },
+      ...(yield* settle(action, checked, reply)),
+      { sql: REPLACE, params },
+    ]
   })
 
 // A check's write: `checked` over the row no admin resolved while it holds
 // these terms, and only forward, so a held action is never set waiting and
-// an applied one never held.
+// an applied one never held. The check a reply's parse made settles the row
+// only while `confirmedBy`, that reply, is its confirmation.
 export const settle = (
   terms: Terms,
-  checked: Checked
+  checked: Checked,
+  confirmedBy?: ReplyOrder
 ): Effect.Effect<ReadonlyArray<Statement>> =>
   Effect.sync(() => {
     if (checked.status === "waiting") return []
+    const row = `${THESE_TERMS} AND resolved_by IS NULL${
+      confirmedBy === undefined
+        ? ""
+        : " AND confirmed_at = ? AND confirmed_id = ?"
+    }`
     const where = [
       terms.code,
       terms.kind,
@@ -214,15 +234,18 @@ export const settle = (
       terms.oldShares,
       terms.newShares,
       terms.exercisePrice,
+      ...(confirmedBy === undefined
+        ? []
+        : [confirmedBy.receivedAt, confirmedBy.id]),
     ]
     return [
       checked.status === "applied"
         ? {
-            sql: `UPDATE corporate_action SET status = 'applied', factor = ?, factor_basis = ? WHERE ${THESE_TERMS} AND resolved_by IS NULL AND status IN ('waiting', 'held')`,
+            sql: `UPDATE corporate_action SET status = 'applied', factor = ?, factor_basis = ? WHERE ${row} AND status IN ('waiting', 'held')`,
             params: [checked.factor, TERMS, ...where],
           }
         : {
-            sql: `UPDATE corporate_action SET status = 'held' WHERE ${THESE_TERMS} AND resolved_by IS NULL AND status = 'waiting'`,
+            sql: `UPDATE corporate_action SET status = 'held' WHERE ${row} AND status = 'waiting'`,
             params: where,
           },
     ]
