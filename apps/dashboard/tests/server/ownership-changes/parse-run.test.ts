@@ -266,6 +266,95 @@ describe("the ownership-change parse run, by rules", () => {
       })
   )
 
+  it.effect(
+    "reads each form's last field wrapped onto the next line or page, up to what follows its fields",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publishAkses(changeOf("ASRI"))
+        w.publishAkses(changeOf("ASRP", { number: "LK/ASRP" }))
+        w.publish(changeOf("JSMR"))
+        w.publish(changeOf("JSMP", { number: "LK/JSMP" }))
+        // Codex's probe: the value after the colon, on the next line.
+        w.file(
+          "asri.pdf",
+          formWith(
+            "asri",
+            "Hak Suara Setelah Transaksi  : 6,27%",
+            "Hak Suara Setelah Transaksi  :\n6,27%"
+          )
+        )
+        w.file(
+          "asrp.pdf",
+          formWith(
+            "asri",
+            "Hak Suara Setelah Transaksi  : 6,27%",
+            "Hak Suara Setelah Transaksi  :\n\n--- page ---\n\n6,27%"
+          )
+        )
+        w.file(
+          "jsmr.pdf",
+          formWith(
+            "jsmr",
+            "Status Kepemilikan Saham  Langsung",
+            "Status Kepemilikan Saham\nLangsung"
+          )
+        )
+        w.file(
+          "jsmp.pdf",
+          formWith(
+            "jsmr",
+            "Status Kepemilikan Saham  Langsung",
+            "Status Kepemilikan Saham\n\n--- page ---\n\nLangsung"
+          )
+        )
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, { changesParsed: 4 })
+        for (const stock of ["ASRI", "ASRP"])
+          assert.deepInclude(w.holders(stock)[0], { percent_after: 6.27 })
+        for (const stock of ["JSMR", "JSMP"])
+          assert.deepStrictEqual(
+            w.transactions(stock).map(({ ownership }) => ownership),
+            ["direct", "direct", "direct"]
+          )
+        assert.deepStrictEqual(w.ai.requests, [])
+      })
+  )
+
+  it.effect(
+    "sends a form whose figure is blank, or whose fields run on to no end, to Workers AI",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        const forms = {
+          // A figure each form always states, left blank.
+          UVCR: formWith(
+            "uvcr",
+            "Hak Suara Setelah Transaksi  : 41,22%",
+            "Hak Suara Setelah Transaksi  :"
+          ),
+          JSMR: formWith(
+            "jsmr",
+            "Persentase Saham Sesudah Transaksi  0,003586%",
+            "Persentase Saham Sesudah Transaksi"
+          ),
+          // Nothing after the last field to tell where it ends.
+          JSMP: formWith("jsmr", "Demikian untuk diketahui.\n", ""),
+        }
+        for (const [stock, text] of Object.entries(forms)) {
+          const change = changeOf(stock, { number: `LK/${stock}` })
+          if (stock === "UVCR") w.publishAkses(change)
+          else w.publish(change)
+          w.file(`${stock.toLowerCase()}.pdf`, text)
+        }
+        yield* w.archive()
+
+        yield* w.parse
+        assert.strictEqual(w.ai.requests.length, 3)
+      })
+  )
+
   it.effect("takes an other transaction either way", () =>
     Effect.gen(function* () {
       const w = changesWorld()
