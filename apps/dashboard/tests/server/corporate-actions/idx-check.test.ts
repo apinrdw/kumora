@@ -88,13 +88,19 @@ const setup = (
       .run(on)
   }
   // Stockbit's reply kept and parsed, as an ingest does.
-  const parsed = (reply: ReadonlyArray<unknown>) =>
+  const parsed = (
+    reply: ReadonlyArray<unknown>,
+    receivedAt = "2026-12-23T01:40:00.000Z"
+  ) =>
     Effect.gen(function* () {
       archive.database
         .prepare(
-          "INSERT INTO corporate_action_reply (type, year, received_at, body) VALUES ('rightissue', 2026, '2026-12-23T01:40:00.000Z', ?)"
+          "INSERT INTO corporate_action_reply (type, year, received_at, body) VALUES ('rightissue', 2026, ?, ?)"
         )
-        .run(JSON.stringify({ data: { rightissue: reply }, message: "ok" }))
+        .run(
+          receivedAt,
+          JSON.stringify({ data: { rightissue: reply }, message: "ok" })
+        )
       yield* parseKeptReplies.pipe(Effect.provide(layer))
     })
   const check = checkHeldAgainstIdx({ spacing: "0 millis" }).pipe(
@@ -284,6 +290,55 @@ describe("checking held corporate actions against IDX's day summaries", () => {
         yield* run.check
         assert.lengthOf(run.kept(), 2)
         assert.strictEqual(run.actions()[0]!.status, "applied")
+      })
+  )
+
+  it.effect(
+    "what IDX's summaries applied stays applied when a later reply lists the same terms",
+    () =>
+      Effect.gen(function* () {
+        const run = setup()
+        storeBegan(run)
+        yield* run.parsed(rows)
+        yield* run.check
+        const applied = run.actions()
+        assert.deepStrictEqual(
+          applied.map(({ status }) => status),
+          ["applied", "applied"]
+        )
+        // The next day's list names both again, unchanged.
+        yield* run.parsed(rows, "2026-12-24T01:40:00.000Z")
+        assert.deepStrictEqual(run.actions(), applied)
+      })
+  )
+
+  it.effect(
+    "a check never lands on terms a reply replaced while it read IDX",
+    () =>
+      Effect.gen(function* () {
+        const bmas = rows.filter((row) => row.company_symbol === "BMAS")
+        let corrected = false
+        const run = setup({
+          answer: (day) => {
+            // Stockbit's correction is parsed while the check waits on IDX.
+            if (!corrected) {
+              corrected = true
+              run.archive.database.exec(
+                "UPDATE corporate_action SET exercise_price = 250 WHERE code = 'BMAS'"
+              )
+            }
+            return Response.json(RECORDED[day])
+          },
+        })
+        storeBegan(run)
+        yield* run.parsed(bmas)
+        yield* run.check
+        // The factor the check computed is the old terms': the corrected
+        // ones stay held for the next run.
+        assert.deepStrictEqual(
+          run.actions().map(({ status, factor }) => ({ status, factor })),
+          [{ status: "held", factor: null }]
+        )
       })
   )
 

@@ -727,6 +727,63 @@ describe("parsing kept corporate-action replies", () => {
   )
 
   it.effect(
+    "a delayed reply older than the newest one that listed an action's terms replaces neither them nor an admin's resolution",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        day.sealed("2026-07-16", "RMKE", 2_480, 2_450)
+        day.sealed("2026-07-17", "RMKE", 500, 496)
+        const first = yield* day.send(
+          "stocksplit",
+          splitsBody([splitRow(RMKE)]),
+          "2026-12-23T01:00:00.000Z"
+        )
+        // A later list names the same terms again.
+        yield* day.send(
+          "stocksplit",
+          splitsBody([splitRow(RMKE)]),
+          "2026-12-23T03:00:00.000Z"
+        )
+        day.archive.database.exec(
+          "UPDATE corporate_action SET status = 'dismissed', resolved_by = 'admin@example.com'"
+        )
+        const standing = day.actions()
+        assert.deepStrictEqual(
+          standing.map(({ newShares, status, resolvedBy, source }) => ({
+            newShares,
+            status,
+            resolvedBy,
+            source,
+          })),
+          [
+            {
+              newShares: 5,
+              status: "dismissed",
+              resolvedBy: "admin@example.com",
+              source: first,
+            },
+          ]
+        )
+        // A reply received between the two arrives last, with other terms
+        // and, for the same Stockbit id, another ex-date.
+        yield* day.send(
+          "stocksplit",
+          splitsBody([splitRow({ ...RMKE, new: 4 })]),
+          "2026-12-23T02:00:00.000Z"
+        )
+        yield* day.send(
+          "stocksplit",
+          splitsBody([splitRow({ ...RMKE, exDate: "2026-07-20" })]),
+          "2026-12-23T02:30:00.000Z"
+        )
+        assert.deepStrictEqual(day.actions(), standing)
+        // Nor does a parse over every kept reply, oldest first.
+        yield* day.reparse
+        assert.deepStrictEqual(day.actions(), standing)
+      })
+  )
+
+  it.effect(
     "a corrected ex-date moves the action: the row at the old ex-date goes",
     () =>
       Effect.gen(function* () {
