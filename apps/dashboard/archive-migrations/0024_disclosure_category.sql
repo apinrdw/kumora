@@ -31,8 +31,7 @@ CREATE TABLE disclosure_category_count (
 -- Every disclosure stored so far is undecided.
 INSERT INTO disclosure_category_count (category, disclosures)
 SELECT 'uncategorized', COUNT(DISTINCT disclosure_key) FROM disclosure_version
-WHERE true
-ON CONFLICT (category) DO NOTHING;
+HAVING COUNT(*) > 0;
 
 CREATE TRIGGER disclosure_category_count_id_added
 AFTER INSERT ON disclosure_version WHEN NEW.language = 'id'
