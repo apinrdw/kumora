@@ -115,7 +115,7 @@ export function CorporateActionsCard() {
           </output>
         </p>
         <p>
-          Backfill:{" "}
+          Corporate-action backfill:{" "}
           <output aria-label="Corporate actions backfill">
             {Effect.runSync(backfillText(backfill, now))}
           </output>
