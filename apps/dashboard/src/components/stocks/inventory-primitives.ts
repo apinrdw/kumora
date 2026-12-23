@@ -250,7 +250,7 @@ interface ExDateColors {
 
 // Each ex-date's dashed rule at the left edge of its day's column, where
 // the new basis starts, tagged at the top with its corporate action,
-// `SS 1:5`, under the series.
+// `SS 1:5`, under the series. A tag that would cover another drops a row.
 class ExDateRules extends Drawn {
   private marks: ReadonlyArray<ExDateMark> = []
 
@@ -270,6 +270,8 @@ class ExDateRules extends Drawn {
       context.save()
       context.font = `${Math.round(10 * v)}px sans-serif`
       context.textBaseline = "middle"
+      // Each row's placed tags, as [left, right] in bitmap px.
+      const rows: Array<Array<readonly [number, number]>> = []
       for (const { day, tag } of this.marks) {
         const at = this.edges([day, day])
         if (at === undefined) continue
@@ -278,10 +280,21 @@ class ExDateRules extends Drawn {
         for (let y = 0; y < height; y += 6 * v)
           context.fillRect(x, y, Math.max(1, Math.floor(h)), 3 * v)
         const width = context.measureText(tag).width + 8 * h
+        // Right of the rule, or left of it where the pane would cut it off.
+        const left =
+          x + 2 * h + width <= scope.bitmapSize.width
+            ? x + 2 * h
+            : x - 2 * h - width
+        const free = (row: ReadonlyArray<readonly [number, number]>) =>
+          row.every(([from, to]) => left + width < from || left > to)
+        let row = rows.findIndex(free)
+        if (row === -1) row = rows.push([]) - 1
+        rows[row]?.push([left, left + width])
+        const top = (18 + row * 16) * v
         context.fillStyle = this.colors.tag
-        context.fillRect(x + 2 * h, 18 * v, width, 14 * v)
+        context.fillRect(left, top, width, 14 * v)
         context.fillStyle = this.colors.tagText
-        context.fillText(tag, x + 6 * h, 25 * v)
+        context.fillText(tag, left + 4 * h, top + 7 * v)
       }
       context.restore()
     })
