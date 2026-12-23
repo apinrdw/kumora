@@ -201,6 +201,12 @@ test.describe("on a phone", () => {
     ])
     relay.close()
     await paneOf(page).scrollIntoViewIfNeeded()
+    // The whole crowd on the Map before anything is measured: MMMN can settle
+    // in place while part of it is still arriving, before the floor lowers
+    // (#1128). Each seeded code by name, not the Map's count, since the specs
+    // share one day.
+    for (const code of [large, TAPPED, ...crowd])
+      await expect(bubbleOf(page, code)).toBeAttached()
     const small = bubbleOf(page, TAPPED)
     await settledAt(bubbleOf(page, large))
     const at = await settledAt(small)
