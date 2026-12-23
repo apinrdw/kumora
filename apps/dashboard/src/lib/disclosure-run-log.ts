@@ -52,6 +52,8 @@ export const PARSING_OFF = {
 /** Ticks of 1e-10 USD to the dollar: the unit every Workers AI cost is
  * counted in, from the answer (server/ownership-changes/workers-ai.ts) to
  * the daily cap (spend.ts) and what the page shows. */
+// Decision: ownership changes are read by rules, other layouts by Workers AI
+// (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 export const TICKS_PER_DOLLAR = 1e10
 
 // "$0.0091" or "$2.99", from ticks: one read costs under a cent.

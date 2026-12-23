@@ -1,4 +1,4 @@
-// The text our PDF reader (../holdings/pdf.ts) finds in a filing, as the
+// The text our PDF reader (../holdings/pdf.ts) finds in an attachment, as the
 // probe's rules and Workers AI read it (docs/research/xai-ownership-changes/
 // extract-text.mts.txt): each page's runs grouped into lines from the top
 // down, and from the left in a line, two spaces between runs.
@@ -7,8 +7,10 @@ import { Effect } from "effect"
 import type { TextRun } from "../holdings/pdf-content.ts"
 import { openPdf } from "../holdings/pdf.ts"
 
-// Between pages, as the probe sent Workers AI.
-const PAGE_BREAK = "\n\n--- page ---\n\n"
+// The line between two pages, blank lines around it, as the probe sent
+// Workers AI.
+export const PAGE_MARK = "--- page ---"
+const PAGE_BREAK = `\n\n${PAGE_MARK}\n\n`
 
 // Runs this close in height are one line.
 const SAME_LINE = 1
@@ -35,7 +37,7 @@ const linesOf = Effect.fnUntraced(function* (runs: ReadonlyArray<TextRun>) {
 
 // The text of `bytes`; undefined when the reader finds none to speak of, as
 // in a scan, or can't open the file.
-export const filingText = Effect.fnUntraced(function* (bytes: Uint8Array) {
+export const attachmentText = Effect.fnUntraced(function* (bytes: Uint8Array) {
   const text = yield* Effect.gen(function* () {
     const pdf = yield* openPdf(bytes)
     const pages: Array<string> = []

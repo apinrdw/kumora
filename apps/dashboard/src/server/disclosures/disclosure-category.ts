@@ -2,7 +2,7 @@
 // version's title: the dashboard's own fixed list, which the owner approved
 // from what IDX publishes (docs/research/idx-disclosure-categories, ticket
 // apinrdw/kumora#1100). IDX's form id marks the issuer's kind of security, not
-// the announcement's, so no rule reads it.
+// the disclosure's, so no rule reads it.
 //
 // Decision: a disclosure category is decided from its listing alone
 // (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)

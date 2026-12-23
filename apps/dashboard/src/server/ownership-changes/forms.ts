@@ -1,5 +1,5 @@
 // The two machine-made ownership-change forms, read by plain rules from our
-// PDF reader's text (./filing-text.ts): KSEI's AKSes form, which a holder
+// PDF reader's text (./attachment-text.ts): KSEI's AKSes form, which a holder
 // files from December 2025 on, and IDX's e-reporting form, which a company
 // filed until then. Each is in Indonesian, then again in English, which is
 // skipped. Any other layout is none of theirs, and goes to Workers AI.
@@ -12,6 +12,7 @@
 import { Effect, Option } from "effect"
 
 import type { Report } from "./answer.ts"
+import { PAGE_MARK } from "./attachment-text.ts"
 
 type Transaction = Report["transactions"][number]
 
@@ -108,9 +109,6 @@ const indonesian = Effect.fnUntraced(function* (text: string, english: string) {
   return at === -1 ? text : text.slice(0, at)
 })
 
-// Our reader's line between two pages (./filing-text.ts).
-const PAGE_BREAK = "--- page ---"
-
 // A line that opens a field: its label and the value on its line.
 type Labelled = Option.Option<readonly [label: string, value: string]>
 
@@ -128,7 +126,7 @@ const fieldsOf = Effect.fnUntraced(function* (
   const fields = new Map<string, string>()
   let open: string | undefined
   for (const line of lines) {
-    if (line.trim() === "" || line === PAGE_BREAK) continue
+    if (line.trim() === "" || line === PAGE_MARK) continue
     const opened = yield* labelled(line)
     if (Option.isSome(opened)) {
       const [label, value] = opened.value

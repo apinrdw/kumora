@@ -1,4 +1,4 @@
-// The ownership-change parse coverage: of the ownership changes, how many
+// The ownership-change coverage: of the ownership changes, how many
 // the current parser version parsed, failed or hasn't read yet, and which
 // don't add up or failed. Waiting is every ownership change the disclosure
 // index counts, less those read: one still on older rules waits too.

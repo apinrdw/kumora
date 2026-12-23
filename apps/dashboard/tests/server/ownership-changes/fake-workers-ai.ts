@@ -1,5 +1,5 @@
 // A fake Workers AI for the ownership-change parse run: the AI binding's run
-// behind the run's own Workers AI client (workersAiWith), answering a filing's
+// behind the run's own Workers AI client (workersAiWith), answering an attachment's
 // text with the reply recorded for it. The replies are the Workers AI probe's
 // for gpt-oss-120b (docs/research/xai-ownership-changes/replies-workers-ai/),
 // trimmed to their text and usage: fixtures/workers-ai/<name>.json. A reply
@@ -14,7 +14,7 @@ import {
   workersAiWith,
 } from "@/server/ownership-changes/workers-ai"
 
-import { fixtureText } from "./filing-pdf.ts"
+import { fixtureText } from "./attachment-pdf.ts"
 
 const RECORDED = import.meta.glob<{
   readonly output_text: string

@@ -14,7 +14,7 @@ export type OwnershipChangeTrigger = typeof OwnershipChangeTrigger.Type
 export type OwnershipChangeParams = RunParams<OwnershipChangeTrigger>
 
 // An ownership change that couldn't be read, or that Workers AI couldn't be
-// asked about. Its message never quotes the filing.
+// asked about. Its message never quotes the attachment.
 const OwnershipChangeFailure = Schema.Struct({
   disclosure: DisclosureKey,
   // Null when IDX names none, or it wasn't reached.

@@ -9,7 +9,7 @@
 // Raised whenever the rules (./forms.ts) change what they answer.
 const RULES_VERSION = 1
 
-// The model the owner approved: the best of five on the probe's filings.
+// The model the owner approved: the best of five on the probe's disclosures.
 const MODEL = "gpt-oss-120b"
 export const WORKERS_AI_MODEL = `@cf/openai/${MODEL}` as const
 

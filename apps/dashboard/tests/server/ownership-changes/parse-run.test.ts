@@ -6,7 +6,7 @@ import { MAX_CHANGES_PER_RUN } from "@/server/ownership-changes/parse-run"
 
 import { pathOf } from "../disclosures/fake-idx.ts"
 import { recorded } from "./fake-workers-ai.ts"
-import { fixtureText } from "./filing-pdf.ts"
+import { fixtureText } from "./attachment-pdf.ts"
 import { changeOf, changesWorld } from "./world.ts"
 
 const VERSION = "rules/1+gpt-oss-120b/1"
@@ -273,10 +273,10 @@ describe("the ownership-change parse run, by rules", () => {
     })
   )
 
-  it.effect("keeps the rows of a filing that doesn't add up, marked", () =>
+  it.effect("keeps the rows of a disclosure that doesn't add up, marked", () =>
     Effect.gen(function* () {
       const w = changesWorld()
-      // The filing shows 4,615 shares bought, where before and after differ
+      // The form shows 4,615 shares bought, where before and after differ
       // by 461,500.
       w.publishAkses(changeOf("BJTM"))
       yield* w.archive()

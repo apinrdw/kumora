@@ -1,5 +1,5 @@
-// Workers AI, as the ownership-change parse run asks it about a filing the
-// forms' rules can't read: our PDF reader's text of it, with the probe's
+// Workers AI, as the ownership-change parse run asks it about an attachment
+// the forms' rules can't read: our PDF reader's text of it, with the probe's
 // prompt and strict JSON schema (docs/research/xai-ownership-changes/
 // cfprobe.py.txt), to WORKERS_AI_MODEL through the AI binding. Only
 // Production binds AI (alchemy.run.ts); without it every read is

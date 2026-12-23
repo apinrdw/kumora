@@ -35,7 +35,7 @@ import { publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
 import { answerOf, checked, hasFigures } from "./answer.ts"
-import { filingText } from "./filing-text.ts"
+import { attachmentText } from "./attachment-text.ts"
 import { formReports } from "./forms.ts"
 import {
   type OwnershipChangeFailure,
@@ -157,7 +157,7 @@ const textOf = Effect.fnUntraced(function* (objectKey: string) {
   const bytes = yield* (yield* ArchiveBucket).getBytes(file.objectKey)
   if (bytes === undefined) return null
   const held = new Uint8Array(bytes)
-  return { bytes: held, text: yield* filingText(held) }
+  return { bytes: held, text: yield* attachmentText(held) }
 })
 
 // Why none of a change's `files` gave figures, naming those that are scans.

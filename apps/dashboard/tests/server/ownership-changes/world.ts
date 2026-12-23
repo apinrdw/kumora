@@ -2,7 +2,7 @@
 // list ownership changes, stored by a real disclosure run, read by real parse
 // runs, by rules or through a fake Workers AI (fake-workers-ai.ts), into a
 // memory HoldingsDb. A file `<name>.pdf` is a PDF of fixtures/<name>.txt,
-// real filings' text trimmed (filing-pdf.ts), and a scan where there is no
+// real attachments' text trimmed (attachment-pdf.ts), and a scan where there is no
 // such fixture.
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
@@ -18,7 +18,7 @@ import { pathOf, publish, type Published } from "../disclosures/fake-idx.ts"
 import { world as disclosureWorld } from "../disclosures/world.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 import { fakeWorkersAi } from "./fake-workers-ai.ts"
-import { fixtureText, scanPdf, textPdf } from "./filing-pdf.ts"
+import { fixtureText, scanPdf, textPdf } from "./attachment-pdf.ts"
 
 const FIXTURES = new Set(
   Object.keys(import.meta.glob("./fixtures/*.txt")).map((path) =>

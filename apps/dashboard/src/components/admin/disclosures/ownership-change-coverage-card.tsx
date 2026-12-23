@@ -1,4 +1,4 @@
-// The ownership-change parse coverage
+// The ownership-change coverage
 // (../../../server/ownership-changes/coverage.ts): how many the current
 // parser version parsed, failed or hasn't read, and which don't add up or
 // failed.
@@ -65,7 +65,7 @@ export function OwnershipChangeCoverageCard({
     <ArchiveCard title="Ownership changes" aside={null}>
       <p className="text-secondary-text max-w-[75ch] text-[13px] leading-5 text-pretty">
         Read by rules and Workers AI under parser {parserVersion}. One that
-        doesn't add up keeps its rows, since a filing can itself be wrong.
+        doesn't add up keeps its rows, since a disclosure can itself be wrong.
         Waiting ones are read by the next runs, newest first.
       </p>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-5">

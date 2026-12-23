@@ -1,6 +1,6 @@
-// Filings for the ownership-change parse run's test world: a PDF whose text
+// Attachments for the ownership-change parse run's test world: a PDF whose text
 // our reader finds as a fixture's (fixtures/<name>.txt, trimmed and
-// anonymised from the reader's text of a real filing), and a scan's, a PDF
+// anonymised from the reader's text of a real disclosure's), and a scan's, a PDF
 // with no text. Each fixture line is drawn at its own height, its runs, two
 // spaces apart in the fixture, side by side; `--- page ---` breaks pages.
 import { assert } from "@effect/vitest"
