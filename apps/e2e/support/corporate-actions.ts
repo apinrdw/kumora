@@ -41,3 +41,13 @@ export function seedCorporateActions(
       )
   })
 }
+
+/** Stockbit's correction of `code`'s corporate actions to `newShares`, as a parse of its later reply writes it. */
+export function correctNewShares(code: string, newShares: number) {
+  writeTo("ArchiveDb", (db) => {
+    db.prepare("UPDATE corporate_action SET new_shares = ? WHERE code = ?").run(
+      newShares,
+      code
+    )
+  })
+}

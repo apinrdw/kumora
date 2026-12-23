@@ -87,6 +87,33 @@ const RIGHTS_KEY = {
   exDate: day("2026-11-24"),
 } as const
 
+// RMKE's split as the page shows it while held, for a caller the page
+// shows nothing.
+const HELD_SPLIT = {
+  ...SPLIT_KEY,
+  oldShares: 1,
+  newShares: 5,
+  exercisePrice: null,
+  status: "held",
+  factor: null,
+  factorBasis: null,
+  resolvedBy: null,
+} as const
+
+// The action at `key` as the Corporate actions page shows it to the admin,
+// which every resolve is sent.
+const shown = Effect.fnUntraced(function* (
+  cookie: string,
+  key: typeof SPLIT_KEY | typeof RIGHTS_KEY
+) {
+  const { actions } = yield* corporateActionsPage(headers(cookie))
+  const action = actions.find(
+    ({ kind, exDate }) => kind === key.kind && exDate === key.exDate
+  )
+  assert.isDefined(action)
+  return action
+})
+
 // One Day close row of RMKE: its last price and the exchange's previous close.
 const dayClose = (date: string, last: number, previousClose?: number) =>
   writeDayClose({
@@ -194,7 +221,7 @@ describe("the Corporate actions page", () => {
         redirect
       )
       assert.deepStrictEqual(
-        yield* Effect.flip(applyTermsFactor(headers(), SPLIT_KEY)),
+        yield* Effect.flip(applyTermsFactor(headers(), HELD_SPLIT)),
         redirect
       )
     }).pipe(Effect.provide(layer))
@@ -213,7 +240,7 @@ describe("the Corporate actions page", () => {
           restoreCorporateAction,
         ]) {
           const refused = yield* Effect.flip(
-            resolve(headers(cookie), SPLIT_KEY)
+            resolve(headers(cookie), HELD_SPLIT)
           )
           assert.strictEqual(refused._tag, "NotFound")
         }
@@ -334,7 +361,10 @@ describe("the Corporate actions page", () => {
           close: [2_480, 500],
           exDates: ["split held"],
         })
-        const applied = yield* applyTermsFactor(headers(cookie), SPLIT_KEY)
+        const applied = yield* applyTermsFactor(
+          headers(cookie),
+          yield* shown(cookie, SPLIT_KEY)
+        )
         assert.deepStrictEqual(
           [
             applied.status,
@@ -363,7 +393,10 @@ describe("the Corporate actions page", () => {
       yield* dayClose("2026-07-15", 2_400)
       yield* dayClose("2026-07-16", 2_480)
       yield* dayClose("2026-07-17", 600, 620)
-      const applied = yield* applyCloseFactor(headers(cookie), SPLIT_KEY)
+      const applied = yield* applyCloseFactor(
+        headers(cookie),
+        yield* shown(cookie, SPLIT_KEY)
+      )
       assert.deepStrictEqual(
         [
           applied.status,
@@ -387,7 +420,10 @@ describe("the Corporate actions page", () => {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         yield* dayClose("2026-07-16", 2_480)
         yield* dayClose("2026-07-20", 600, 620)
-        const applied = yield* applyCloseFactor(headers(cookie), SPLIT_KEY)
+        const applied = yield* applyCloseFactor(
+          headers(cookie),
+          yield* shown(cookie, SPLIT_KEY)
+        )
         assert.deepStrictEqual(
           [applied.status, applied.factor, applied.factorBasis],
           ["applied", 0.25, "close"]
@@ -411,12 +447,18 @@ describe("the Corporate actions page", () => {
         const byTerms = yield* Effect.gen(function* () {
           const cookie = yield* verified(terms.mails)(ADMIN_EMAIL, "Adi")
           yield* closes
-          return yield* applyTermsFactor(headers(cookie), RIGHTS_KEY)
+          return yield* applyTermsFactor(
+            headers(cookie),
+            yield* shown(cookie, RIGHTS_KEY)
+          )
         }).pipe(Effect.provide(terms.layer))
         const byClose = yield* Effect.gen(function* () {
           const cookie = yield* verified(close.mails)(ADMIN_EMAIL, "Adi")
           yield* closes
-          return yield* applyCloseFactor(headers(cookie), RIGHTS_KEY)
+          return yield* applyCloseFactor(
+            headers(cookie),
+            yield* shown(cookie, RIGHTS_KEY)
+          )
         }).pipe(Effect.provide(close.layer))
         assert.deepStrictEqual(
           [near(byTerms.factor), byTerms.factorBasis],
@@ -437,11 +479,11 @@ describe("the Corporate actions page", () => {
       return Effect.gen(function* () {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const rights = yield* Effect.flip(
-          applyTermsFactor(headers(cookie), RIGHTS_KEY)
+          applyTermsFactor(headers(cookie), yield* shown(cookie, RIGHTS_KEY))
         )
         assert.strictEqual(rights._tag, "Conflict")
         const split = yield* Effect.flip(
-          applyCloseFactor(headers(cookie), SPLIT_KEY)
+          applyCloseFactor(headers(cookie), yield* shown(cookie, SPLIT_KEY))
         )
         assert.strictEqual(split._tag, "Conflict")
         const page = yield* corporateActionsPage(headers(cookie))
@@ -509,9 +551,10 @@ describe("the Corporate actions page", () => {
       return Effect.gen(function* () {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const refused = yield* Effect.flip(
-          applyTermsFactor(headers(cookie), SPLIT_KEY).pipe(
-            Effect.provide(corrected)
-          )
+          applyTermsFactor(
+            headers(cookie),
+            yield* shown(cookie, SPLIT_KEY)
+          ).pipe(Effect.provide(corrected))
         )
         assert.strictEqual(refused._tag, "Conflict")
         const page = yield* corporateActionsPage(headers(cookie))
@@ -573,10 +616,10 @@ describe("the Corporate actions page", () => {
           const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
           yield* dayClose("2026-07-16", 2_480)
           yield* dayClose("2026-07-17", 620, 620)
-          const [shown] = (yield* corporateActionsPage(headers(cookie))).actions
+          const before = yield* shown(cookie, SPLIT_KEY)
           archive.database.exec(`UPDATE corporate_action SET ${change}`)
           const changed = stored()
-          const refused = yield* Effect.flip(resolve(headers(cookie), shown!))
+          const refused = yield* Effect.flip(resolve(headers(cookie), before))
           assert.deepStrictEqual(
             [refused._tag, refused.message],
             [
@@ -629,10 +672,13 @@ describe("the Corporate actions page", () => {
           ]),
           [["applied", 0.2, "terms", null]]
         )
-        yield* dismissCorporateAction(headers(cookie), SPLIT_KEY)
+        yield* dismissCorporateAction(
+          headers(cookie),
+          yield* shown(cookie, SPLIT_KEY)
+        )
         const restored = yield* restoreCorporateAction(
           headers(cookie),
-          SPLIT_KEY
+          yield* shown(cookie, SPLIT_KEY)
         )
         assert.deepStrictEqual(
           [restored.status, restored.factor, restored.factorBasis],
@@ -653,17 +699,23 @@ describe("the Corporate actions page", () => {
       return Effect.gen(function* () {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const other = yield* verified(mails)("ops@example.com", "Ops")
-        yield* applyTermsFactor(headers(cookie), SPLIT_KEY)
+        yield* applyTermsFactor(
+          headers(cookie),
+          yield* shown(cookie, SPLIT_KEY)
+        )
         // ops isn't an admin: only the configured admin resolves.
         assert.strictEqual(
           (yield* Effect.flip(
-            dismissCorporateAction(headers(other), SPLIT_KEY)
+            dismissCorporateAction(
+              headers(other),
+              yield* shown(cookie, SPLIT_KEY)
+            )
           ))._tag,
           "NotFound"
         )
         const dismissed = yield* dismissCorporateAction(
           headers(cookie),
-          SPLIT_KEY
+          yield* shown(cookie, SPLIT_KEY)
         )
         assert.deepStrictEqual(
           [dismissed.status, dismissed.resolvedBy],
@@ -675,7 +727,7 @@ describe("the Corporate actions page", () => {
         })
         const restored = yield* restoreCorporateAction(
           headers(cookie),
-          SPLIT_KEY
+          yield* shown(cookie, SPLIT_KEY)
         )
         assert.deepStrictEqual(
           [restored.status, restored.factor, restored.factorBasis],
@@ -693,9 +745,15 @@ describe("the Corporate actions page", () => {
     const { layer, mails } = corporateActions([RMKE_SPLIT])
     return Effect.gen(function* () {
       const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-      yield* dismissCorporateAction(headers(cookie), SPLIT_KEY)
+      yield* dismissCorporateAction(
+        headers(cookie),
+        yield* shown(cookie, SPLIT_KEY)
+      )
       assert.deepStrictEqual((yield* closesRead).exDates, [])
-      const restored = yield* restoreCorporateAction(headers(cookie), SPLIT_KEY)
+      const restored = yield* restoreCorporateAction(
+        headers(cookie),
+        yield* shown(cookie, SPLIT_KEY)
+      )
       assert.deepStrictEqual(
         [restored.status, restored.factor, restored.resolvedBy],
         ["held", null, ADMIN_EMAIL]
@@ -721,12 +779,17 @@ describe("the Corporate actions page", () => {
           restoreCorporateAction,
         ]) {
           const refused = yield* Effect.flip(
-            resolve(headers(cookie), SPLIT_KEY)
+            resolve(headers(cookie), yield* shown(cookie, SPLIT_KEY))
           )
           assert.strictEqual(refused._tag, "Conflict")
         }
+        // A row the table doesn't hold.
         const unknown = yield* Effect.flip(
-          dismissCorporateAction(headers(cookie), RIGHTS_KEY)
+          dismissCorporateAction(headers(cookie), {
+            ...HELD_SPLIT,
+            ...RIGHTS_KEY,
+            exercisePrice: 350,
+          })
         )
         assert.strictEqual(unknown._tag, "NotFound")
         assert.deepStrictEqual((yield* closesRead).close, [496, 500])

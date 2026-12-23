@@ -11,7 +11,7 @@ import { dayCloseDbD1 } from "@/server/day-close/db"
 import {
   applyCloseFactor,
   applyTermsFactor,
-  CorporateActionKey,
+  CorporateActionRow,
   corporateActionsPage,
   dismissCorporateAction,
   restoreCorporateAction,
@@ -29,10 +29,11 @@ export const corporateActionsFn = createServerFn({ method: "GET" })
     )
   )
 
-const decodeKey = Schema.decodeUnknownSync(CorporateActionKey)
+// Each resolve is sent the action as the page showed it.
+const decodeSeen = Schema.decodeUnknownSync(CorporateActionRow)
 
 export const applyTermsFactorFn = createServerFn({ method: "POST" })
-  .validator(decodeKey)
+  .validator(decodeSeen)
   .handler(({ data }) =>
     runServerEffect(
       applyTermsFactor(getRequest().headers, data).pipe(
@@ -42,7 +43,7 @@ export const applyTermsFactorFn = createServerFn({ method: "POST" })
   )
 
 export const applyCloseFactorFn = createServerFn({ method: "POST" })
-  .validator(decodeKey)
+  .validator(decodeSeen)
   .handler(({ data }) =>
     runServerEffect(
       applyCloseFactor(getRequest().headers, data).pipe(
@@ -52,7 +53,7 @@ export const applyCloseFactorFn = createServerFn({ method: "POST" })
   )
 
 export const dismissCorporateActionFn = createServerFn({ method: "POST" })
-  .validator(decodeKey)
+  .validator(decodeSeen)
   .handler(({ data }) =>
     runServerEffect(
       dismissCorporateAction(getRequest().headers, data).pipe(
@@ -62,7 +63,7 @@ export const dismissCorporateActionFn = createServerFn({ method: "POST" })
   )
 
 export const restoreCorporateActionFn = createServerFn({ method: "POST" })
-  .validator(decodeKey)
+  .validator(decodeSeen)
   .handler(({ data }) =>
     runServerEffect(
       restoreCorporateAction(getRequest().headers, data).pipe(

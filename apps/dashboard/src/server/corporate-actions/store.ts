@@ -16,8 +16,8 @@
 //   decides inside its batch, never from a read made before it.
 // - A check owns the status and factor of a row no admin resolved, on the
 //   terms it read and only forward: waiting, then held, then applied.
-// - An admin owns the status, factor and basis from then on, on the terms
-//   the admin saw.
+// - An admin owns the status, factor and basis from then on, while the row
+//   is still the one the page showed: every click names the row it saw.
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -321,29 +321,38 @@ export const resolvableFrom = (
   to: Resolution["to"]
 ): Effect.Effect<ReadonlyArray<Status>> => Effect.succeed(RESOLVE[to].from)
 
-// An admin's write: `resolution` over the row while it holds the terms the
-// admin saw and a status the resolution takes, returning the row as
-// written, none when it changed meanwhile.
+// The row while it is still the one the Corporate actions page showed the
+// admin: its terms, status, factor, basis and resolver.
+const AS_SEEN = `${THESE_TERMS} AND status = ? AND factor IS ? AND factor_basis IS ? AND resolved_by IS ?`
+
+// An admin's write: `resolution` over the row while it is still the one the
+// admin `seen` and holds a status the resolution takes, returning the row
+// as written, none when a reply, a check or another admin changed it since
+// the page showed it.
 export const resolve = (
-  terms: Terms,
+  seen: CorporateActionRow,
   resolution: Resolution,
   admin: string
 ): Effect.Effect<Statement> =>
   Effect.sync(() => {
     const { from, set } = RESOLVE[resolution.to]
     return {
-      sql: `UPDATE corporate_action SET ${set}, resolved_by = ? WHERE ${THESE_TERMS} AND status IN (${from.map(() => "?").join(", ")}) RETURNING ${ROW_COLUMNS}`,
+      sql: `UPDATE corporate_action SET ${set}, resolved_by = ? WHERE ${AS_SEEN} AND status IN (${from.map(() => "?").join(", ")}) RETURNING ${ROW_COLUMNS}`,
       params: [
         ...(resolution.to === "applied"
           ? [resolution.factor, resolution.basis]
           : []),
         admin,
-        terms.code,
-        terms.kind,
-        terms.exDate,
-        terms.oldShares,
-        terms.newShares,
-        terms.exercisePrice,
+        seen.code,
+        seen.kind,
+        seen.exDate,
+        seen.oldShares,
+        seen.newShares,
+        seen.exercisePrice,
+        seen.status,
+        seen.factor,
+        seen.factorBasis,
+        seen.resolvedBy,
         ...from,
       ],
     }

@@ -1,13 +1,17 @@
 // The Corporate actions admin page (spec apinrdw/kumora#1113, issue
 // apinrdw/kumora#1117): an admin applies a held split's factor from
 // Stockbit's terms, dismisses it and restores it, at desktop, phone and
-// 5120 px widths.
+// 5120 px widths; and a click on a row a reply corrected since the page
+// loaded resolves nothing.
 import type { Page } from "@playwright/test"
 
 import { expect, test } from "../support/test"
 
 import { ADMIN, DASHBOARD } from "../support/accounts"
-import { seedCorporateActions } from "../support/corporate-actions"
+import {
+  correctNewShares,
+  seedCorporateActions,
+} from "../support/corporate-actions"
 
 const PAGE = `${DASHBOARD}/admin/corporate-actions`
 
@@ -106,4 +110,37 @@ test("an admin applies a held split's factor, dismisses it and restores it", asy
   await page.setViewportSize({ width: 5120, height: 1440 })
   await expect(row).toBeVisible()
   expect(await fitsTheWidth(page)).toBe(true)
+})
+
+test("a click on a held split a reply corrected since the page loaded resolves nothing", async ({
+  page,
+}) => {
+  const code = unseededCode()
+  seedCorporateActions([
+    {
+      code,
+      kind: "split",
+      exDate: "2026-07-17",
+      oldShares: 1,
+      newShares: 5,
+      status: "held",
+    },
+  ])
+  await page.goto(`${PAGE}?status=held`)
+  const row = page.getByRole("row").filter({ hasText: code })
+  await expect(row).toContainText("1:5")
+  // Stockbit's later reply says 1:10; the open page still shows 1:5.
+  correctNewShares(code, 10)
+  await row
+    .getByRole("button", {
+      name: `Apply Stockbit's factor for ${code} split ex 2026-07-17`,
+    })
+    .click()
+  await expect(
+    row.getByText("This corporate action changed meanwhile. Reload the page.")
+  ).toBeVisible()
+  await page.reload()
+  await expect(row).toContainText("1:10")
+  await expect(row).toContainText("Held")
+  await expect(row).not.toContainText("Stockbit's terms")
 })

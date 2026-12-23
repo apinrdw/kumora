@@ -5,7 +5,6 @@
 // dismissed one is restored. Each records its factor's basis and the admin.
 // The Broker inventory read (../broker-totals/inventory.ts) applies the
 // stored factor of an applied action at once.
-import { StockCode, WibDate } from "@workspace/relay"
 import { Conflict, NotFound } from "@workspace/server"
 import { Effect, Option, Schema } from "effect"
 
@@ -17,7 +16,6 @@ import { decide, type Action } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
 import {
-  CorporateActionKind,
   CorporateActionStatus,
   type CorporateActionFilter,
   type FactorBasis,
@@ -34,17 +32,11 @@ import {
 
 const PATH = "/admin/corporate-actions" satisfies keyof FileRoutesByFullPath
 
-export type { CorporateActionRow }
+// An action as the page showed it to the admin who clicks: what every
+// resolve is sent, and the server function's input.
+export { CorporateActionRow }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(CorporateActionRow))
-
-// One corporate action, by the table's key.
-export const CorporateActionKey = Schema.Struct({
-  code: StockCode,
-  kind: CorporateActionKind,
-  exDate: WibDate,
-})
-export type CorporateActionKey = typeof CorporateActionKey.Type
 
 // An admin, read past the cookie cache; anyone else gets the page's refusal.
 // The admin's email.
@@ -112,58 +104,52 @@ export const corporateActionsPage = Effect.fn("corporateActionsPage")(
   }
 )
 
-const readAction = Effect.fnUntraced(function* (key: CorporateActionKey) {
-  const [rows] = yield* (yield* ArchiveDb).batch([
-    {
-      sql: `SELECT ${ROW_COLUMNS} FROM corporate_action WHERE code = ? AND kind = ? AND ex_date = ?`,
-      params: [key.code, key.kind, key.exDate],
-    },
-  ])
-  const [row] = yield* decodeRows(rows ?? []).pipe(Effect.orDie)
-  if (row === undefined)
-    return yield* new NotFound({ message: "No such corporate action." })
-  return row
-})
-
-// A Conflict naming the action's status when `to` doesn't take it.
+// A Conflict naming the status the admin saw when `to` doesn't take it.
 const requireTakes = Effect.fnUntraced(function* (
-  row: CorporateActionRow,
+  seen: CorporateActionRow,
   to: Resolution["to"],
   what: string
 ) {
-  if (!(yield* resolvableFrom(to)).includes(row.status))
+  if (!(yield* resolvableFrom(to)).includes(seen.status))
     return yield* new Conflict({
-      message: `${what} This one is ${row.status}.`,
+      message: `${what} This one is ${seen.status}.`,
     })
 })
 
 // Decision: a corporate action's row has one write rule
 // (apps/dashboard/docs/adr/0193-a-corporate-action-s-row-has-one-write-rule.md)
 //
-// Writes `resolution` over the action as the admin saw it, and returns it as
-// written. A status or terms that changed between the read and the write
-// answer a Conflict.
+// Writes `resolution` over the action while it is still the row the admin
+// `seen`, and returns it as written. Whatever changed it since the page
+// showed it, a reply's correction, a check or another admin, answers a
+// Conflict, and a row that isn't there NotFound. Nothing is read first: the
+// one statement decides.
 const write = Effect.fnUntraced(function* (
-  row: CorporateActionRow,
+  seen: CorporateActionRow,
   resolution: Resolution,
   admin: string
 ) {
-  const [rows] = yield* (yield* ArchiveDb).batch([
-    yield* resolve(row, resolution, admin),
+  const [rows, there] = yield* (yield* ArchiveDb).batch([
+    yield* resolve(seen, resolution, admin),
+    {
+      sql: "SELECT 1 FROM corporate_action WHERE code = ? AND kind = ? AND ex_date = ?",
+      params: [seen.code, seen.kind, seen.exDate],
+    },
   ])
   const [written] = yield* decodeRows(rows ?? []).pipe(Effect.orDie)
-  if (written === undefined)
-    return yield* new Conflict({
-      message: "This corporate action changed meanwhile. Reload the page.",
-    })
-  return written
+  if (written !== undefined) return written
+  if (there?.length !== 1)
+    return yield* new NotFound({ message: "No such corporate action." })
+  return yield* new Conflict({
+    message: "This corporate action changed meanwhile. Reload the page.",
+  })
 })
 
 // The code's cum close, its last Day close before the ex-date, and the
 // exchange's previous close on the ex-date, carried to the code's next trade
 // when it didn't trade that day.
-const closesAround = Effect.fnUntraced(function* (key: CorporateActionKey) {
-  const closes = (yield* readCloses([key])).of(key)
+const closesAround = Effect.fnUntraced(function* (seen: CorporateActionRow) {
+  const closes = (yield* readCloses([seen])).of(seen)
   return {
     cumClose: Option.fromNullishOr(closes?.cumClose),
     previousClose: Option.fromNullishOr(closes?.previousClose),
@@ -172,18 +158,19 @@ const closesAround = Effect.fnUntraced(function* (key: CorporateActionKey) {
 
 const HELD_ONLY = "Only a held corporate action takes a factor."
 
+// A factor for the held action the admin `seen`: from the terms the page
+// showed, or from the Day close around its ex-date.
 const apply = Effect.fnUntraced(function* (
   headers: Headers,
-  key: CorporateActionKey,
+  seen: CorporateActionRow,
   basis: FactorBasis
 ) {
   const admin = yield* authorize(headers, "admin.resolve-corporate-action")
-  const row = yield* readAction(key)
-  yield* requireTakes(row, "applied", HELD_ONLY)
-  const { cumClose, previousClose } = yield* closesAround(key)
+  yield* requireTakes(seen, "applied", HELD_ONLY)
+  const { cumClose, previousClose } = yield* closesAround(seen)
   const factor =
     basis === "terms"
-      ? yield* termsFactor(row, cumClose)
+      ? yield* termsFactor(seen, cumClose)
       : yield* closeFactor(previousClose, cumClose)
   if (Option.isNone(factor))
     return yield* new Conflict({
@@ -193,7 +180,7 @@ const apply = Effect.fnUntraced(function* (
           : "The Day close has no previous close on or after the ex-date, or no close before it.",
     })
   return yield* write(
-    row,
+    seen,
     { to: "applied", factor: factor.value, basis },
     admin
   )
@@ -201,44 +188,42 @@ const apply = Effect.fnUntraced(function* (
 
 export const applyTermsFactor = Effect.fn("applyTermsFactor")(function* (
   headers: Headers,
-  key: CorporateActionKey
+  seen: CorporateActionRow
 ) {
-  return yield* apply(headers, key, "terms")
+  return yield* apply(headers, seen, "terms")
 })
 
 export const applyCloseFactor = Effect.fn("applyCloseFactor")(function* (
   headers: Headers,
-  key: CorporateActionKey
+  seen: CorporateActionRow
 ) {
-  return yield* apply(headers, key, "close")
+  return yield* apply(headers, seen, "close")
 })
 
 // A dismissed action keeps its factor and basis, so a restore applies them
 // again.
 export const dismissCorporateAction = Effect.fn("dismissCorporateAction")(
-  function* (headers: Headers, key: CorporateActionKey) {
+  function* (headers: Headers, seen: CorporateActionRow) {
     const admin = yield* authorize(headers, "admin.resolve-corporate-action")
-    const row = yield* readAction(key)
     yield* requireTakes(
-      row,
+      seen,
       "dismissed",
       "Only a held or applied corporate action is dismissed."
     )
-    return yield* write(row, { to: "dismissed" }, admin)
+    return yield* write(seen, { to: "dismissed" }, admin)
   }
 )
 
 // Back to applied with the factor it had when one was applied by a basis,
 // else back to held.
 export const restoreCorporateAction = Effect.fn("restoreCorporateAction")(
-  function* (headers: Headers, key: CorporateActionKey) {
+  function* (headers: Headers, seen: CorporateActionRow) {
     const admin = yield* authorize(headers, "admin.resolve-corporate-action")
-    const row = yield* readAction(key)
     yield* requireTakes(
-      row,
+      seen,
       "restored",
       "Only a dismissed corporate action is restored."
     )
-    return yield* write(row, { to: "restored" }, admin)
+    return yield* write(seen, { to: "restored" }, admin)
   }
 )

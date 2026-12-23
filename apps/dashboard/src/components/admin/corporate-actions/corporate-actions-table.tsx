@@ -24,10 +24,7 @@ import type {
   CorporateActionFilter,
   CorporateActionStatus,
 } from "@/server/corporate-actions/action"
-import type {
-  CorporateActionKey,
-  CorporateActionRow,
-} from "@/server/admin/corporate-actions"
+import type { CorporateActionRow } from "@/server/admin/corporate-actions"
 import {
   applyCloseFactorFn,
   applyTermsFactorFn,
@@ -79,7 +76,7 @@ const priceText = new Intl.NumberFormat("en")
 
 type Row = CorporateActionRow & { readonly id: string }
 
-type Resolve = (call: { data: CorporateActionKey }) => Promise<unknown>
+type Resolve = (call: { data: CorporateActionRow }) => Promise<unknown>
 
 const DISMISS = {
   label: "Dismiss",
@@ -124,14 +121,15 @@ function RowActions({ row }: { row: Row }) {
     RESOLVES[row.status]
   if (resolves.length === 0) return NONE
   const name = `${row.code} ${KIND[row.kind].toLowerCase()} ex ${row.exDate}`
-  const key: CorporateActionKey = {
-    code: row.code,
-    kind: row.kind,
-    exDate: row.exDate,
-  }
+  // Decision: a corporate action's row has one write rule
+  // (apps/dashboard/docs/adr/0193-a-corporate-action-s-row-has-one-write-rule.md)
+  //
+  // Each click sends the action as this row shows it, so the server
+  // resolves that one or answers a Conflict.
+  const { id: _, ...seen } = row
   const resolved = (resolve: Resolve, done: string) =>
     callOutcome(
-      loadServerFn(() => resolve({ data: key })),
+      loadServerFn(() => resolve({ data: seen })),
       () => `${done} ${name}.`,
       `Couldn't resolve ${name}. Try again.`
     )
