@@ -254,12 +254,15 @@ export function CorporateActionsTable({
     }))
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <RunFilter
-        label="Filter corporate actions"
-        options={FILTER_OPTIONS}
-        filter={filter}
-        onFilter={onFilter}
-      />
+      {/* A div of its own, so the column doesn't stretch the filter. */}
+      <div>
+        <RunFilter
+          label="Filter corporate actions"
+          options={FILTER_OPTIONS}
+          filter={filter}
+          onFilter={onFilter}
+        />
+      </div>
       <KDataTable
         label="Corporate actions"
         columns={COLUMNS}
