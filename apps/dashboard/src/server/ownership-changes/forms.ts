@@ -3,12 +3,15 @@
 // files from December 2025 on, and IDX's e-reporting form, which a company
 // filed until then. Each is in Indonesian, then again in English, which is
 // skipped. Any other layout is none of theirs, and goes to Workers AI.
-// A field is read from its line's text; a table's cell from the runs under
-// its column's header, by their x, never by their order in a line. A value
-// the form states as none (blank, a dash, Tidak Ada) is null; any other is
-// read by its field's rule or the form is unreadable, as is a row whose runs
-// can't all be placed: the form is then none of theirs, so no row is stored
-// half-read and no stated value is stored as none.
+// A field is read with the lines it wraps onto, up to the next field or what
+// follows the form's fields; a table's cell from the runs under its column's
+// header, by their x, never by their order in a line. A value the form
+// states as none (blank, a dash, Tidak Ada) is null, but for a figure, which
+// both forms always state; any other is read by its field's rule or the form
+// is unreadable, as is a form missing a field it reads or the end of its
+// fields, and a row whose runs can't all be placed: the form is then none of
+// theirs, so no row is stored half-read and no stated value is stored as
+// none.
 // The rule reader that drafted the probe's answers shows the layouts and
 // their wrinkles (docs/research/xai-ownership-changes/forms.py.txt).
 // A change to what these rules answer raises RULES_VERSION (./version.ts).
@@ -177,16 +180,15 @@ const indonesian = Effect.fnUntraced(function* (
 // A line that opens a field: its label and the value on its line.
 type Labelled = Option.Option<readonly [label: string, value: string]>
 
-// A form's fields, by label: a line that opens with a label starts a field,
-// and each line after it that opens with none continues its value, as a
-// wrapped name or purpose does, page breaks aside. `last` is the form's last
-// field, whose line closes them: what follows it is a table's or the
-// letter's. Unreadable when `last` isn't there, as then no field's end can be
-// told.
+// A form's fields, by label, from `lines`, its field block, which its
+// reader cuts at what it knows follows the block: a line that opens with a
+// label starts a field, and each line after it that opens with none
+// continues its value, as a wrapped name, purpose or figure does, page
+// breaks aside, up to the block's end. The last field reads by the same
+// rule as the others.
 const fieldsOf = Effect.fnUntraced(function* (
   lines: ReadonlyArray<TextLine>,
-  labelled: (line: string) => Effect.Effect<Labelled>,
-  last: string
+  labelled: (line: string) => Effect.Effect<Labelled>
 ) {
   const fields = new Map<string, string>()
   let open: string | undefined
@@ -194,13 +196,32 @@ const fieldsOf = Effect.fnUntraced(function* (
     const opened = yield* labelled(text)
     if (Option.isSome(opened)) {
       const [label, value] = opened.value
-      if (label === last) return fields.set(label, value)
       open = label
       fields.set(label, value)
     } else if (open !== undefined)
       fields.set(open, `${fields.get(open) ?? ""} ${text}`.trim())
   }
-  return yield* unreadable(`The form has no ${last}`)
+  return fields
+})
+
+// The value of the field `label`; unreadable when the form has no such
+// field, so a field missing never reads as one stated as none.
+const fieldOf = Effect.fnUntraced(function* (
+  fields: ReadonlyMap<string, string>,
+  label: string
+) {
+  const value = fields.get(label)
+  return value ?? (yield* unreadable(`The form has no ${label}`))
+})
+
+// The figure in the field `label`, shares or a percentage before or after,
+// which both forms always state: each of the 130 reports the rules read
+// from 150 real attachments states all four (measured). Unreadable when it's missing, blank or doesn't read.
+const figureOf = Effect.fnUntraced(function* (
+  fields: ReadonlyMap<string, string>,
+  label: string
+) {
+  return yield* required(yield* fieldOf(fields, label), numberOf)
 })
 
 // A run's text, trimmed.
@@ -305,8 +326,7 @@ const fieldTransactions = Effect.fnUntraced(function* (
 
 const HOLDER = "Nama Pemegang Saham"
 
-// The e-reporting form's last field.
-const EREPORT_LAST = "Status Kepemilikan Saham"
+const EREPORT_OWNERSHIP = "Status Kepemilikan Saham"
 
 // The e-reporting form's labels, as IDX's system writes them, "Pengedali"
 // too. Only these open a field: its table's cells are two spaces apart, as a
@@ -327,7 +347,7 @@ const EREPORT_LABELS = [
   "Tujuan Transaksi",
   "Jumlah Saham Setelah Transaksi",
   "Persentase Saham Sesudah Transaksi",
-  EREPORT_LAST,
+  EREPORT_OWNERSHIP,
 ]
 
 // IDX's e-reporting form writes `label  value`, or, in a third template,
@@ -343,28 +363,34 @@ const ereportLabelled = Effect.fnUntraced(function* (
   return Option.none()
 })
 
-// One holder's block of IDX's e-reporting form; unreadable when its fields
-// can't be told apart, or a value or a row of its table doesn't read.
+// One holder's block of IDX's e-reporting form; unreadable when a field it
+// reads is missing, or a value or a row of its table doesn't read.
 const ereportHolder = Effect.fnUntraced(function* (
   block: ReadonlyArray<TextLine>
 ) {
-  const fields = yield* fieldsOf(block, ereportLabelled, EREPORT_LAST)
+  const fields = yield* fieldsOf(block, ereportLabelled)
   const table = yield* tableTransactions(block)
-  const number = (label: string) => stated(fields.get(label), numberOf)
-  const ownership = yield* stated(fields.get(EREPORT_LAST), ownershipOf)
-  const purpose = yield* stated(fields.get("Tujuan Transaksi"), asText)
+  const figure = (label: string) => figureOf(fields, label)
+  const ownership = yield* stated(
+    yield* fieldOf(fields, EREPORT_OWNERSHIP),
+    ownershipOf
+  )
+  const purpose = yield* stated(
+    yield* fieldOf(fields, "Tujuan Transaksi"),
+    asText
+  )
   const transactions =
     table.length > 0 ? table : yield* fieldTransactions(fields)
   return {
-    holder: yield* required(fields.get(HOLDER), asText),
+    holder: yield* required(yield* fieldOf(fields, HOLDER), asText),
     stock_code: null,
     is_director_or_commissioner: DIRECTORS.has(
-      (fields.get("Kategori") ?? "").toLowerCase()
+      (yield* fieldOf(fields, "Kategori")).toLowerCase()
     ),
-    shares_before: yield* number("Jumlah Saham Sebelum Transaksi"),
-    shares_after: yield* number("Jumlah Saham Setelah Transaksi"),
-    voting_pct_before: yield* number("Persentase Saham Sebelum Transaksi"),
-    voting_pct_after: yield* number("Persentase Saham Sesudah Transaksi"),
+    shares_before: yield* figure("Jumlah Saham Sebelum Transaksi"),
+    shares_after: yield* figure("Jumlah Saham Setelah Transaksi"),
+    voting_pct_before: yield* figure("Persentase Saham Sebelum Transaksi"),
+    voting_pct_after: yield* figure("Persentase Saham Sesudah Transaksi"),
     transactions: transactions.map((transaction) => ({
       ...transaction,
       ownership,
@@ -373,15 +399,34 @@ const ereportHolder = Effect.fnUntraced(function* (
   } satisfies Report
 })
 
+// A line that opens a holder's block of the e-reporting form: its Kategori.
+const EREPORT_HOLDER_START = /^Kategori(?: {2}|:)/
+
+// The line that follows the e-reporting form's holders, by its label: the
+// letter's closing, its Informasi Lain, or, in the third template, its next
+// field. One of them does in every real form the rules read, 41 of a
+// 50-form sample and 12 of the probe's files (measured).
+const EREPORT_HOLDERS_END =
+  /^(?:Demikian untuk diketahui\.|Informasi Lain$|Dampak kejadian, informasi atau fakta)/
+
 // IDX's e-reporting form: a block of fields a holder, each opening at its
-// Kategori; unreadable when a block can't be read.
+// Kategori, up to the line that follows them. Unreadable when nothing
+// follows them, as then the last field's end can't be told, or when a block
+// can't be read.
 const ereport = Effect.fnUntraced(function* (lines: ReadonlyArray<TextLine>) {
   const own = yield* indonesian(lines, "Go To Indonesian Page")
-  const starts = own.flatMap(({ text }, at) =>
-    /^Kategori(?: {2}|:)/.test(text) ? [at] : []
+  const first = own.findIndex(({ text }) => EREPORT_HOLDER_START.test(text))
+  if (first === -1) return []
+  const end = own.findIndex(
+    ({ text }, at) => at > first && EREPORT_HOLDERS_END.test(text)
+  )
+  if (end === -1) return yield* unreadable("Nothing follows the holders")
+  const holders = own.slice(first, end)
+  const starts = holders.flatMap(({ text }, at) =>
+    EREPORT_HOLDER_START.test(text) ? [at] : []
   )
   return yield* Effect.forEach(starts, (start, index) =>
-    ereportHolder(own.slice(start, starts[index + 1]))
+    ereportHolder(holders.slice(start, starts[index + 1]))
   )
 })
 
@@ -394,9 +439,6 @@ const aksesLabelled = Effect.fnUntraced(function* (
     ? Option.none()
     : Option.some([label, value.trim()])
 })
-
-// The AKSes form's last field, before its table.
-const AKSES_LAST = "Hak Suara Setelah Transaksi"
 
 // The AKSes table's columns, by their headers' words, left to right.
 const AKSES_COLUMNS = [
@@ -582,20 +624,28 @@ const aksesPage = Effect.fnUntraced(function* (
   } satisfies AksesPage
 })
 
-// The rows of AKSes's table, from its header to the field after it, each
-// page of it under its own header. Unreadable when a header isn't the
-// form's, a run can't be placed, a row doesn't read, or the table has no
-// header or end.
+// Where the AKSes table's header is among `bands`, the first band after the
+// form's fields; -1 when it has none.
+const aksesHeaderAt = Effect.fnUntraced(function* (
+  bands: ReadonlyArray<ReadonlyArray<TextLine>>
+) {
+  for (const [at, band] of bands.entries())
+    if (yield* isAksesHeader(band)) return at
+  return -1
+})
+
+// The rows of AKSes's table, from its header, the first of `bands`, to the
+// field after it, each page of it under its own header. Unreadable when a
+// header isn't the form's, a run can't be placed, a row doesn't read, or the
+// table has no end.
 const aksesTransactions = Effect.fnUntraced(function* (
-  lines: ReadonlyArray<TextLine>
+  bands: ReadonlyArray<ReadonlyArray<TextLine>>
 ) {
   const rows: Array<Array<Array<string>>> = []
   let table: AksesPage | undefined
-  for (const band of yield* bandsOf(lines)) {
+  for (const band of bands) {
     if (band[0]?.text.startsWith(AKSES_TABLE_END) === true)
-      return table === undefined
-        ? yield* unreadable("The table has no header")
-        : yield* Effect.forEach(rows, aksesRow)
+      return yield* Effect.forEach(rows, aksesRow)
     if (yield* isAksesHeader(band)) table = yield* aksesPage(band, rows.length)
     else if (table !== undefined) {
       yield* placeAksesRow(rows, band, table)
@@ -615,26 +665,31 @@ const directorOf = Effect.fnUntraced(function* (text: string) {
   return flag === undefined ? null : flag === "Ya"
 })
 
-// KSEI's AKSes form: one holder, its fields, then its table; unreadable
-// when its fields can't be told apart, a value doesn't read, or its table
-// can't be read.
+// KSEI's AKSes form: one holder, its fields, then its table, whose header
+// ends the fields, the last of them included; in all 62 real forms of
+// December 2025 it opens the page after them (measured). Unreadable when it
+// has no table, a field it reads is missing, a value doesn't read, or its
+// table can't be read.
 const akses = Effect.fnUntraced(function* (lines: ReadonlyArray<TextLine>) {
   const own = yield* indonesian(lines, "REPORT OF OWNERSHIP OR ANY CHANGES")
-  const fields = yield* fieldsOf(own, aksesLabelled, AKSES_LAST)
-  const transactions = yield* aksesTransactions(own)
-  const number = (label: string) => stated(fields.get(label), numberOf)
+  const bands = yield* bandsOf(own)
+  const header = yield* aksesHeaderAt(bands)
+  if (header === -1) return yield* unreadable("The form has no table")
+  const fields = yield* fieldsOf(bands.slice(0, header).flat(), aksesLabelled)
+  const transactions = yield* aksesTransactions(bands.slice(header))
+  const figure = (label: string) => figureOf(fields, label)
   return [
     {
-      holder: yield* required(fields.get(AKSES_HOLDER), asText),
+      holder: yield* required(yield* fieldOf(fields, AKSES_HOLDER), asText),
       stock_code: null,
       is_director_or_commissioner: yield* stated(
-        fields.get("Anggota Direksi/Dewan Komisaris"),
+        yield* fieldOf(fields, "Anggota Direksi/Dewan Komisaris"),
         directorOf
       ),
-      shares_before: yield* number("Jumlah Saham Sebelum Transaksi"),
-      shares_after: yield* number("Jumlah Saham Setelah Transaksi"),
-      voting_pct_before: yield* number("Hak Suara Sebelum Transaksi"),
-      voting_pct_after: yield* number(AKSES_LAST),
+      shares_before: yield* figure("Jumlah Saham Sebelum Transaksi"),
+      shares_after: yield* figure("Jumlah Saham Setelah Transaksi"),
+      voting_pct_before: yield* figure("Hak Suara Sebelum Transaksi"),
+      voting_pct_after: yield* figure("Hak Suara Setelah Transaksi"),
       transactions,
     } satisfies Report,
   ]
