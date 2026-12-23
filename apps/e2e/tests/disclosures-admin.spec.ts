@@ -15,7 +15,10 @@ import {
   type SeededDisclosureRun,
   seedUnavailableAttachment,
 } from "../support/disclosures"
-import { seedRegisterReportReads } from "../support/holdings"
+import {
+  seedOwnershipChangeReads,
+  seedRegisterReportReads,
+} from "../support/holdings"
 import { seedRunRow } from "../support/runs"
 
 // In order, on one worker: the status is of the whole archive, which the other
@@ -826,8 +829,9 @@ test.describe("an admin's disclosure days", () => {
     await page.goto(DISCLOSURES)
     const card = page.getByRole("region", { name: "Categories", exact: true })
     await expect(card).toContainText(/\d+\.\d% uncategorized/)
+    // Its count's item, not its parsing switch's.
     await expect(
-      card.getByRole("listitem").filter({ hasText: "Ownership change" })
+      card.getByRole("listitem").filter({ hasText: /Ownership change\s*\d/ })
     ).toContainText(/Ownership change\s*[\d,]+\s*\d+\.\d%/)
     await expect(
       card.getByRole("listitem").filter({ hasText: "Uncategorized" })
@@ -1539,6 +1543,68 @@ test.describe.serial("an admin's register reports", () => {
     await expect(parseNow).toBeEnabled()
     await expect(row).not.toContainText("Parsing register reports is off.")
     await expect(failures).toBeVisible()
+  })
+})
+
+const ownershipChanges = (page: Page) =>
+  page.getByRole("rowgroup", { name: "Ownership changes", exact: true })
+
+// Serial, since the second turns the category's parsing on and off again.
+test.describe.serial("an admin's ownership changes", () => {
+  test.use({ storageState: ADMIN.storageState })
+
+  test("the coverage counts the reads and names those to look at", async ({
+    page,
+  }) => {
+    seedOwnershipChangeReads([
+      { stock: "JSMR", addsUp: true, failure: null },
+      { stock: "BJTM", addsUp: false, failure: null },
+      {
+        stock: "TRIS",
+        addsUp: true,
+        failure: "Grok found no figures in its files",
+      },
+    ])
+    await page.goto(DISCLOSURES)
+    const card = page.getByRole("region", {
+      name: "Ownership changes",
+      exact: true,
+    })
+    // How many wait is the disclosure index's, which other specs reseed.
+    await expect(card).toContainText(/2\s*parsed/)
+    await expect(card).toContainText(/1\s*not adding up/)
+    await expect(card).toContainText(/1\s*failed/)
+    await expect(
+      card.getByRole("region", { name: "Not adding up (1)" })
+    ).toContainText("BJTM")
+    await expect(
+      card.getByRole("region", { name: "Failed (1)" })
+    ).toContainText("TRIS: Grok found no figures in its files")
+  })
+
+  test("parsing ownership changes starts off, and on enables Parse now", async ({
+    page,
+  }) => {
+    await page.goto(DISCLOSURES)
+    const toggle = page
+      .getByRole("region", { name: "Categories", exact: true })
+      .getByRole("region", { name: "Parsing", exact: true })
+      .getByRole("switch", { name: "Ownership change" })
+    const row = ownershipChanges(page)
+    const parseNow = row.getByRole("button", { name: "Parse now" })
+    await expect(toggle).not.toBeChecked()
+    await expect(parseNow).toBeDisabled()
+    await expect(row).toContainText("Parsing ownership changes is off.")
+
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+    await expect(parseNow).toBeEnabled()
+    await expect(row).not.toContainText("Parsing ownership changes is off.")
+
+    // Off again, as every other spec expects it.
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    await expect(parseNow).toBeDisabled()
   })
 })
 

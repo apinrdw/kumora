@@ -12,7 +12,7 @@ import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
 import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
-import { OWNERSHIP_PARSER_VERSION } from "./xai.ts"
+import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The most disclosures each list holds, newest first.
 const MAX_LISTED = 50

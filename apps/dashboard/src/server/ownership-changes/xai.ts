@@ -3,7 +3,8 @@
 // approved (docs/research/xai-ownership-changes/probe.py.txt), never stored at
 // xAI, and the file deleted again. Only Production binds XAI_API_KEY
 // (alchemy.run.ts); without it every read is unavailable and nothing is sent.
-// Tests answer at the HTTP boundary from the probe's recorded replies.
+// PROMPT or SCHEMA changing what an answer holds raises PROMPT_VERSION
+// (./version.ts). Tests answer at the HTTP boundary from the probe's recorded replies.
 //
 // Decision: ownership changes are read by Grok and checked by rules
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -16,17 +17,9 @@ import {
   HttpClientRequest,
 } from "effect/http"
 
+import { XAI_MODEL } from "./version.ts"
+
 const API = "https://api.x.ai/v1"
-
-// The model the owner approved: it read all 32 of the probe's filings right.
-const XAI_MODEL = "grok-4.3"
-
-// Raised whenever PROMPT or SCHEMA changes what an answer holds.
-const PROMPT_VERSION = 1
-
-// The parser version: the model and the prompt's version. A new one reads
-// every ownership change again.
-export const OWNERSHIP_PARSER_VERSION = `${XAI_MODEL}/${PROMPT_VERSION}`
 
 const PROMPT =
   "This is an Indonesian report of ownership or change of ownership of a " +

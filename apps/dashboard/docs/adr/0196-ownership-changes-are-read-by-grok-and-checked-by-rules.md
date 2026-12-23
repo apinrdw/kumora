@@ -14,6 +14,7 @@ Sites:
 - `apps/dashboard/src/server/ownership-changes/coverage.ts`
 - `apps/dashboard/src/server/ownership-changes/parse-run.ts`
 - `apps/dashboard/src/server/ownership-changes/store.ts`
+- `apps/dashboard/src/server/ownership-changes/version.ts`
 - `apps/dashboard/src/server/ownership-changes/xai.ts`
 
 Source: apinrdw/kumora#1102 (docs/research/xai-ownership-changes/README.md), apinrdw/kumora#1105

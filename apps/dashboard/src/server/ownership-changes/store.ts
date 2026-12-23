@@ -16,7 +16,7 @@ import { HoldingsDb } from "../holdings/db.ts"
 import { readAtVersion } from "../holdings/read-at-version.ts"
 import { holderKey } from "../holdings/holder-key.ts"
 import type { CheckedReport } from "./answer.ts"
-import { OWNERSHIP_PARSER_VERSION } from "./xai.ts"
+import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // Those of `disclosures` a read at this parser version has read.
 export const readChanges = readAtVersion(
