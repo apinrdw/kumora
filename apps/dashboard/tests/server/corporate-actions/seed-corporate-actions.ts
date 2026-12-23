@@ -18,10 +18,15 @@ export const seedCorporateActions = (
   db: MemoryD1,
   actions: ReadonlyArray<SeededCorporateAction>
 ) => {
-  // Named by the fields above; one a row leaves out is NULL.
+  // Named by the fields above; one a row leaves out, or sets to undefined,
+  // is NULL: node:sqlite refuses to bind undefined on some Node versions.
   const insert = db.database.prepare(
     "INSERT INTO corporate_action (code, kind, ex_date, old_shares, new_shares, exercise_price, status, factor, source) VALUES (:code, :kind, :exDate, :oldShares, :newShares, :exercisePrice, :status, :factor, 'seed')"
   )
   for (const action of actions)
-    insert.run({ exercisePrice: null, factor: null, ...action })
+    insert.run({
+      ...action,
+      exercisePrice: action.exercisePrice ?? null,
+      factor: action.factor ?? null,
+    })
 }
