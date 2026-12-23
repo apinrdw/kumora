@@ -1496,6 +1496,50 @@ test.describe.serial("an admin's register reports", () => {
     await expect(row).toContainText("A run is in progress")
     await expect(row.getByRole("button", { name: "Parse now" })).toBeDisabled()
   })
+
+  test("parsing register reports turned off disables Parse now, and on again enables it", async ({
+    page,
+  }) => {
+    seedCategorizedDisclosures(wibDate(400), 3)
+    // Past the running run the test before seeded.
+    const started = Date.now() - DAY
+    const finished = {
+      ...REPORTS_PARTIAL,
+      id: `admin-${started}`,
+      trigger: "admin",
+      startedAt: new Date(started).toISOString(),
+      finishedAt: new Date(started + 60_000).toISOString(),
+    } as const
+    seedRunRow("disclosure", "parse-register-report", finished, {
+      latest: true,
+    })
+    await page.goto(DISCLOSURES)
+    const parsing = page
+      .getByRole("region", { name: "Categories", exact: true })
+      .getByRole("region", { name: "Parsing", exact: true })
+    const toggle = parsing.getByRole("switch", { name: "Register report" })
+    const row = registerReports(page)
+    const parseNow = row.getByRole("button", { name: "Parse now" })
+    const failures = problem(page, "2 register reports could not be parsed")
+    await expect(toggle).toBeChecked()
+    await expect(failures).toBeVisible()
+
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    await expect(parsing).toContainText("Parsing off.")
+    await expect(parseNow).toBeDisabled()
+    await expect(row).toContainText("Parsing register reports is off.")
+    // No run is due, and none may start.
+    await expect(failures).toBeHidden()
+    await page.reload()
+    await expect(toggle).not.toBeChecked()
+
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+    await expect(parseNow).toBeEnabled()
+    await expect(row).not.toContainText("Parsing register reports is off.")
+    await expect(failures).toBeVisible()
+  })
 })
 
 // An attachment migration run that moved its budget's worth and left more.
