@@ -3,10 +3,10 @@
 // those sold, plus or minus each of its other transactions, either way, are
 // its shares after, so with no transaction they're the same, unless shares
 // before or after, or a transaction's, go unstated; and every date is a
-// real date, no later than the disclosure's. An answer that
-// breaks them keeps its rows, marked as not adding up, since a disclosure
-// itself can break them. There is no rule between shares and percentages:
-// a rights issue breaks it.
+// real date, no later than the disclosure's. An answer that breaks them
+// keeps its rows, marked as not adding up, since a disclosure itself can
+// break them. There is no rule between shares and percentages: a rights
+// issue breaks it.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
