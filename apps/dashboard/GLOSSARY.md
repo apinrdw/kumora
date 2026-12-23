@@ -342,7 +342,7 @@ One trading day's stock codes split into Up, Down and Unchanged by their last pr
 _Avoid_: Movers, advancers / decliners
 
 **Day close**:
-Each stock code's figures as one trading day sealed them: its last price, the exchange's previous close, open, high, low, value, volume and frequency. Kept for good once the day seals, so its change is always against the exchange's own previous close, right across splits and rights issues and after days a code didn't trade. Market Summary reads it.
+Each stock code's figures as one trading day sealed them: its last price, the exchange's previous close, open, high, low, value, volume and frequency. Kept for good once the day seals, so its change is always against the exchange's own previous close, right across splits and after days a code didn't trade. On a rights issue's ex-date the exchange's previous close is the cum close, so that day's change carries the rights issue's drop. Market Summary reads it.
 _Avoid_: Closing prices, EOD candle (the broker totals' candle is regular board only and has no previous close)
 
 **Top gainers**, **Top losers**:
@@ -424,6 +424,34 @@ _Avoid_: Dirty day, outdated day
 **Reconcile**:
 The daily pass after the seal that pokes each listed day the broker totals DB holds unbuilt or built by an older build version, newest first, until a day's quota of them have accepted. A poke builds a sealed, buildable day; a day that answers it won't takes no slot.
 _Avoid_: Backfill (that is the relay's REST fetch of missed trades)
+
+### Corporate actions
+
+**Corporate action**:
+A split, reverse split or rights issue of one stock code, with its ex-date and ratio, and for a rights issue its exercise price, as Stockbit lists it. Cash dividends, bonus shares and stock dividends are not corporate actions here.
+_Avoid_: Aksi korporasi (in text), event
+
+**Ex-date**:
+The first trading day a code trades without what a corporate action gives: the first day on the new basis.
+_Avoid_: Effective date, listing date
+
+**Cum close**:
+A code's last close before an ex-date.
+
+**Theoretical ex-rights price** (**TERP**):
+What a rights issue leaves a share worth on paper: the cum close times the old shares plus the exercise price times the new shares, over the old and new shares together.
+
+**Adjustment factor**:
+What a price from before an ex-date is multiplied by. A split's is its old shares over its new, and it divides lots too; a reverse split's is the same, above 1. A rights issue's is the TERP over the cum close, touches prices only, and is 1 when the exercise price is at or above the cum close.
+_Avoid_: Ratio (that is the action's own terms)
+
+**Adjusted**:
+Said of a price, lots figure or average once every applied corporate action up to today has multiplied it by its adjustment factor, so a day reads on today's basis in every range. Rupiah value and Freq are never adjusted. The Broker inventory chart shows adjusted figures only, and marks each ex-date with its action and ratio, `SS 1:5`, adding `· not adjusted` for a rights issue whose factor is 1 and `· held` for a held corporate action.
+_Avoid_: Normalised, back-filled
+
+**Held corporate action**:
+A split or reverse split whose ratio disagrees with its day close, the exchange's previous close on the ex-date over the cum close. It applies nothing until an admin applies Stockbit's factor or the day close's, or dismisses it.
+_Avoid_: Pending, unverified
 
 ### Freshness
 
