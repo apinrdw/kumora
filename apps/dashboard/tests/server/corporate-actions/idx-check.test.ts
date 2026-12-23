@@ -6,6 +6,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
+import { TestClock } from "effect/testing"
 
 import { ArchiveDb } from "@/server/archive/archive-db"
 import { checkHeldAgainstIdx } from "@/server/corporate-actions/idx-check"
@@ -466,6 +467,48 @@ describe("checking held corporate actions against IDX's day summaries", () => {
         assert.deepStrictEqual(
           run.actions().filter(({ status }) => status !== "applied"),
           []
+        )
+      })
+  )
+
+  it.effect(
+    "more dates IDX has nothing for than a run reads don't keep the next night's run from the dates after them",
+    () =>
+      Effect.gen(function* () {
+        // IDX has QAAC's two dates, and nothing for any other.
+        const run = setup({
+          answer: (day) =>
+            Response.json(
+              summaryOf(["20261123", "20261124"].includes(day) ? ["QAAC"] : [])
+            ),
+        })
+        dayClosesBegin(run)
+        // 30 Wednesdays of one code and 30 Fridays of another, each ex-date
+        // and its cum date: some 120 dates, all before QAAC's.
+        const weeks = Array.from({ length: 30 }, (_, week) => week)
+        yield* run.parsed([
+          ...weeks.map((week) =>
+            bmasLike("QAAA", dayAfter("2026-01-07", week * 7), `3${week}`)
+          ),
+          ...weeks.map((week) =>
+            bmasLike("QAAB", dayAfter("2026-01-09", week * 7), `4${week}`)
+          ),
+          bmasLike("QAAC", "2026-11-24", "50"),
+        ])
+        const qaac = () =>
+          run.actions().find(({ code }) => code === "QAAC")?.status
+        yield* run.check
+        assert.lengthOf(run.idx.requests, 100)
+        assert.strictEqual(qaac(), "held")
+
+        // The next night's run.
+        yield* TestClock.adjust("1 day")
+        yield* run.check
+        assert.strictEqual(qaac(), "applied")
+        // It asked for no date the first night's run had nothing for.
+        assert.strictEqual(
+          new Set(run.idx.requests).size,
+          run.idx.requests.length
         )
       })
   )
