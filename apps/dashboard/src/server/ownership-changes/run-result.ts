@@ -52,7 +52,9 @@ export const OwnershipChangeResult = Schema.Struct({
   refusalError: Schema.NullOr(Schema.String),
   // The first MAX_FAILURES_SHOWN failed and waiting.
   failures: Schema.Array(OwnershipChangeFailure),
-  // What the run's Workers AI answers cost, in ticks of 1e-10 USD.
+  // What the run's Workers AI answers cost, in ticks of 1e-10 USD: all its
+  // rows in ai_spend (spentInRun in spend.ts), retried reads' and waiting
+  // ones' included.
   costTicks: Schema.Number,
   // Whether it left ownership changes for the next run, past
   // MAX_CHANGES_PER_RUN.

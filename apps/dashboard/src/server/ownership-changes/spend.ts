@@ -1,7 +1,8 @@
 // What Workers AI's answers cost, in ArchiveDb's ai_spend
-// (archive-migrations/0027_ai_spend.sql, its run from 0028): one row an
-// answer, counted across runs by WIB day against the daily cap. The forms'
-// rules cost nothing.
+// (archive-migrations/0027_ai_spend.sql, its run from 0028, found by it from
+// 0029): one row an answer, counted across runs by WIB day against the daily
+// cap, and by run for a run's cost and its reads'. The forms' rules cost
+// nothing.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -79,6 +80,32 @@ export const spentTodayBesides = Effect.fnUntraced(function* (step: ReadStep) {
         step.run,
         step.disclosure,
       ],
+    },
+  ])
+  return yield* spentOf(rows)
+})
+
+const SPENT_BY = "SELECT COALESCE(SUM(cost_ticks), 0) AS ticks FROM ai_spend"
+
+// What the run `run`'s Workers AI answers cost, in ticks: every answer it
+// bought, its retried read steps' and those of the changes it left waiting
+// included.
+export const spentInRun = Effect.fnUntraced(function* (run: RunId) {
+  const [rows = []] = yield* (yield* ArchiveDb).batch([
+    { sql: `${SPENT_BY} WHERE run_id = ?`, params: [run] },
+  ])
+  return yield* spentOf(rows)
+})
+
+// What the read `step`'s Workers AI answers cost, in ticks, its earlier
+// attempts' included. A run's cost is its reads' and those of the changes it
+// left waiting or over the cap, which their later read in another run
+// doesn't count.
+export const spentBy = Effect.fnUntraced(function* (step: ReadStep) {
+  const [rows = []] = yield* (yield* ArchiveDb).batch([
+    {
+      sql: `${SPENT_BY} WHERE run_id = ? AND disclosure_key = ?`,
+      params: [step.run, step.disclosure],
     },
   ])
   return yield* spentOf(rows)

@@ -48,6 +48,8 @@ import {
   DAILY_SPEND_CAP_TICKS,
   type ReadStep,
   recordSpend,
+  spentBy,
+  spentInRun,
   spentTodayBesides,
 } from "./spend.ts"
 import { readChanges, storeChange, storeFailed } from "./store.ts"
@@ -125,12 +127,10 @@ type StepRead =
   | {
       readonly outcome: "parsed"
       readonly addsUp: boolean
-      readonly costTicks: number
     }
   | {
       readonly outcome: "failed"
       readonly failure: OwnershipChangeFailure
-      readonly costTicks: number
     }
   // Left for the next run: `refused` when Workers AI itself was down, slow
   // or refusing, not when the stage binds no AI or a store couldn't be
@@ -139,10 +139,9 @@ type StepRead =
       readonly outcome: "waiting"
       readonly refused: boolean
       readonly failure: OwnershipChangeFailure
-      readonly costTicks: number
     }
   // Not sent to Workers AI: the day's spend had reached the cap.
-  | { readonly outcome: "over-cap"; readonly costTicks: number }
+  | { readonly outcome: "over-cap" }
 
 const fileName = Effect.fnUntraced(function* (path: string) {
   return path.slice(path.lastIndexOf("/") + 1)
@@ -240,27 +239,23 @@ const byWorkersAi = Effect.fnUntraced(function* (
   step: ReadStep,
   files: ReadonlyArray<ChangeFile>
 ) {
-  let costTicks = 0
   for (const { path, objectKey } of files) {
     const file = yield* textOf(objectKey)
     if (file === null || "unreadable" in file || file.text === undefined)
       continue
     if ((yield* spentTodayBesides(step)) >= DAILY_SPEND_CAP_TICKS)
-      return { outcome: "over-cap" as const, costTicks }
+      return { outcome: "over-cap" as const }
     const answer = yield* (yield* WorkersAi).read(file.text.text)
     yield* recordSpend(step, path, answer.costTicks)
-    costTicks += answer.costTicks
     const reports = yield* answerOf(answer.text)
-    if (Option.isNone(reports))
-      return { outcome: "not-schema" as const, path, costTicks }
+    if (Option.isNone(reports)) return { outcome: "not-schema" as const, path }
     if (yield* hasFigures(reports.value.reports))
       return {
         outcome: "read" as const,
         read: { path, bytes: file.bytes, reports: reports.value.reports },
-        costTicks,
       }
   }
-  return { outcome: "none" as const, costTicks }
+  return { outcome: "none" as const }
 })
 
 // Reads `change` and stores what it holds. The forms' rules try each of its
@@ -282,19 +277,17 @@ const readChange = Effect.fnUntraced(function* (
     0,
     MAX_FILES_READ
   )
-  let costTicks = 0
-  const failed = (message: string) =>
-    storeFailed(change, message, costTicks, now).pipe(
-      Effect.as({
-        outcome: "failed" as const,
-        failure: {
-          disclosure: change.disclosure,
-          stockCode: change.stockCode,
-          message,
-        },
-        costTicks,
-      } satisfies StepRead)
-    )
+  const failed = Effect.fnUntraced(function* (message: string) {
+    yield* storeFailed(change, message, yield* spentBy(step), now)
+    return {
+      outcome: "failed" as const,
+      failure: {
+        disclosure: change.disclosure,
+        stockCode: change.stockCode,
+        message,
+      },
+    } satisfies StepRead
+  })
   const parsed = Effect.fnUntraced(function* ({
     path,
     bytes,
@@ -311,23 +304,21 @@ const readChange = Effect.fnUntraced(function* (
         path,
         sha256: yield* sha256Hex(bytes),
         reports: rows,
-        costTicks,
+        costTicks: yield* spentBy(step),
       },
       now
     )
     return {
       outcome: "parsed",
       addsUp: rows.every(({ addsUp }) => addsUp),
-      costTicks,
     } satisfies StepRead
   })
   const rules = yield* byRules(files)
   if (rules.read !== undefined) return yield* parsed(rules.read)
   const ai = yield* byWorkersAi(step, rules.forAi)
-  costTicks = ai.costTicks
   if (ai.outcome === "read") return yield* parsed(ai.read)
   if (ai.outcome === "over-cap")
-    return { outcome: "over-cap", costTicks } satisfies StepRead
+    return { outcome: "over-cap" } satisfies StepRead
   return yield* failed(
     ai.outcome === "not-schema"
       ? `Workers AI's answer for ${yield* fileName(ai.path)} isn't the schema's`
@@ -348,7 +339,6 @@ const waitingRead = (
       stockCode: change.stockCode,
       message: cut,
     },
-    costTicks: 0,
   }))
 
 const finishedResult = Effect.fnUntraced(function* (run: ParseRun) {
@@ -387,7 +377,7 @@ const summary = Effect.fnUntraced(function* (
     changesOverCap: overCap,
     refusalError: refusals.at(-1) ?? null,
     failures: failures.slice(0, MAX_FAILURES_SHOWN),
-    costTicks: reads.reduce((sum, { costTicks }) => sum + costTicks, 0),
+    costTicks: yield* spentInRun(run.id),
     more,
   })
   yield* writeOwnershipChangeRun(result)
