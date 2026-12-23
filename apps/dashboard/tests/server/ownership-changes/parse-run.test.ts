@@ -775,21 +775,90 @@ describe("the ownership-change parse run, by Workers AI", () => {
   it.effect("reads the other files when the main one holds no figures", () =>
     Effect.gen(function* () {
       const w = changesWorld()
-      // A company's cover letter for a holder's report, then the form itself.
-      w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "jsmr.pdf"] }))
+      // A company's cover letter for a holder's report, then the report in
+      // another layout, answered as if it held BBKP's figures.
+      w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "asha.pdf"] }))
       w.ai.replies.set("hmsp", recorded("hmsp"))
+      w.ai.replies.set("asha", recorded("bbkp"))
       yield* w.archive()
 
       assert.deepInclude(yield* w.parse, {
         changesParsed: 1,
-        costTicks: HMSP_TICKS,
+        costTicks: HMSP_TICKS + BBKP_TICKS,
       })
-      assert.deepInclude(w.changes()[0], { path: pathOf("jsmr.pdf") })
+      assert.deepInclude(w.changes()[0], { path: pathOf("asha.pdf") })
       assert.deepStrictEqual(
         w.spend().map(({ path }) => path),
-        [pathOf("hmsp.pdf")]
+        [pathOf("hmsp.pdf"), pathOf("asha.pdf")]
       )
     })
+  )
+
+  it.effect(
+    "reads a form by rules after a cover letter, where the stage binds no AI",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld({ ai: false })
+        w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "jsmr.pdf"] }))
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          changesParsed: 1,
+          changesWaiting: 0,
+        })
+        assert.deepInclude(w.changes()[0], { path: pathOf("jsmr.pdf") })
+      })
+  )
+
+  it.effect(
+    "reads a form by rules after a cover letter, while Workers AI refuses",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "jsmr.pdf"] }))
+        w.ai.replies.set("hmsp", { error: "3040: Capacity exceeded" })
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          changesParsed: 1,
+          changesWaiting: 0,
+        })
+        assert.deepInclude(w.changes()[0], { path: pathOf("jsmr.pdf") })
+        assert.deepStrictEqual(w.ai.requests, [])
+      })
+  )
+
+  it.effect(
+    "reads a form by rules after a cover letter, past the day's spend cap",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "jsmr.pdf"] }))
+        w.publish(changeOf("ASHA", { stamp: "20261126101500" }))
+        // 272,728 neurons: $3.00, the cap, spent on ASHA, read first.
+        w.ai.replies.set("asha", {
+          ...recorded("bbkp"),
+          usage: { neurons: 272_728 },
+        })
+        w.ai.replies.set("hmsp", recorded("hmsp"))
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          changesParsed: 2,
+          changesOverCap: 0,
+        })
+        assert.strictEqual(w.ai.requests.length, 1)
+        assert.deepStrictEqual(
+          w.changes().map(({ stock_code, path }) => [stock_code, path]),
+          [
+            ["ASHA", pathOf("asha.pdf")],
+            ["HMSP", pathOf("jsmr.pdf")],
+          ]
+        )
+      })
   )
 
   it.effect("fails one whose files hold no figures, naming a scan", () =>
