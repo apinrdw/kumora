@@ -279,3 +279,54 @@ it.live("a walk with a known total shows its progress", () =>
     )
   })
 )
+
+it.live(
+  "the corporate actions card shows when they were last fetched, and why the last try failed",
+  () =>
+    Effect.gen(function* () {
+      const at = (wib: string) => Date.parse(`${wib}+07:00`)
+      yield* renderPage({
+        local: {
+          corporateActions: {
+            date: "2026-12-23",
+            replies: [],
+            fetchedAt: at("2026-12-22T08:40:05"),
+            failure: { at: at("2026-12-23T08:45:00"), reason: "signed-out" },
+          },
+        },
+      })
+      expect(
+        find('output[aria-label="Corporate actions last fetched"]').textContent
+      ).toBe("22 Dec 08:40 WIB")
+      expect(
+        find('output[aria-label="Corporate actions failure"]').textContent
+      ).toBe(
+        "23 Dec 08:45 WIB: Stockbit signed out. It waits for a sign-in in the Stockbit tab."
+      )
+      act(() => {
+        void chrome.storage.local.set({
+          corporateActions: {
+            date: "2026-12-23",
+            replies: [],
+            fetchedAt: at("2026-12-23T08:50:00"),
+          },
+        })
+      })
+      yield* settle
+      expect(
+        find('output[aria-label="Corporate actions last fetched"]').textContent
+      ).toBe("23 Dec 08:50 WIB")
+      expect(
+        find('output[aria-label="Corporate actions failure"]').textContent
+      ).toBe("None")
+    })
+)
+
+it.live("before any fetch the corporate actions card says never", () =>
+  Effect.gen(function* () {
+    yield* renderPage()
+    expect(
+      find('output[aria-label="Corporate actions last fetched"]').textContent
+    ).toBe("Never")
+  })
+)

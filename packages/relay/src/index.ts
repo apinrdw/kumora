@@ -73,6 +73,7 @@ export {
   decodeIngestUp,
   decodeViewerDown,
   decodeViewerUp,
+  CorporateActionType,
   EncodedIngestUp,
   encodeIngestDown,
   encodeIngestUp,

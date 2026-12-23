@@ -1,5 +1,6 @@
 import { BrokerCodesCard } from "./broker-codes-card.tsx"
 import { CodeListRelayCard } from "./code-list-card.tsx"
+import { CorporateActionsCard } from "./corporate-actions-card.tsx"
 import { DiagnosticsCard, RelayStoppedAlert } from "./diagnostics.tsx"
 import { NowCard } from "./now-card.tsx"
 import { TargetsCard } from "./targets-card.tsx"
@@ -13,6 +14,7 @@ export function OptionsPage() {
       <NowCard />
       <BrokerCodesCard />
       <CodeListRelayCard />
+      <CorporateActionsCard />
       <TargetsCard />
       <DiagnosticsCard />
     </main>
