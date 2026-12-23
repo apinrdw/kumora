@@ -67,6 +67,14 @@ const HOSTS = [
   PRODUCTION_HOST,
 ]
 
+// Stockbit's corporate-action routes and the key each reply's empty list
+// sits under (apinrdw/kumora#1119).
+const CORPORATE_ACTION_LISTS: Readonly<Record<string, string>> = {
+  "/corpaction/stocksplit": "stocksplit",
+  "/corpaction/reversesplit": "stock_reverse",
+  "/corpaction/rightissue": "rightissue",
+}
+
 // A status GET answers the same status whatever its `?after=` names.
 const BROKER_CODES_PATH = /^\/api\/broker-codes\/(\d{4}-\d{2}-\d{2})(?:\?.*)?$/
 
@@ -297,11 +305,14 @@ export async function startFakeBrokers() {
           "content-type": "application/json",
         })
         const url = new URL(path, "https://exodus.stockbit.com")
+        const corporateActions = CORPORATE_ACTION_LISTS[url.pathname]
         return response.end(
           JSON.stringify(
             url.pathname === "/order-trade/running-trade"
               ? tapes.stockbit(url.searchParams)
-              : { message: "ok", data: { key: STOCKBIT_KEY } }
+              : corporateActions !== undefined
+                ? { message: "ok", data: { [corporateActions]: [] } }
+                : { message: "ok", data: { key: STOCKBIT_KEY } }
           )
         )
       }

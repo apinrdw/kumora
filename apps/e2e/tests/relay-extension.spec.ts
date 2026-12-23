@@ -132,6 +132,66 @@ test("the relay streams only in IDX hours and subscribes Ajaib's on-demand codes
   }
 })
 
+test("the relay fetches Stockbit's corporate actions from the Stockbit tab, sends each reply raw, and the options page shows when", async () => {
+  test.setTimeout(90_000)
+  const brokers = await startFakeBrokers()
+  const ingest = await startFakeIngest()
+  const { context, worker, optionsUrl } = await launchWithExtension(
+    brokers.port
+  )
+  try {
+    await setRelayClock(worker, "2026-11-10T07:00:00")
+    const options = await context.newPage()
+    await options.goto(optionsUrl)
+    await expect(
+      options.getByLabel("Corporate actions last fetched")
+    ).toHaveText("Never")
+    await options.getByLabel("Extra target URL").fill(ingest.origin)
+    await options.getByLabel("Extra target ingest token").fill("any")
+    await options.getByRole("button", { name: "Save" }).click()
+    await expect.poll(() => ingest.sockets.length).toBe(1)
+
+    const stockbitTab = await context.newPage()
+    await stockbitTab.goto(STOCKBIT_TAB)
+    await expect
+      .poll(async () => {
+        await tickRelay(worker)
+        return (await ingest.messages()).flatMap(({ message }) =>
+          message._tag === "CorporateActionReply"
+            ? [[message.type, message.body]]
+            : []
+        )
+      }, TICKS)
+      .toEqual([
+        ["stocksplit", '{"message":"ok","data":{"stocksplit":[]}}'],
+        ["reversesplit", '{"message":"ok","data":{"stock_reverse":[]}}'],
+        ["rightissue", '{"message":"ok","data":{"rightissue":[]}}'],
+      ])
+    // Each call carried the tab's own token; none renewed it.
+    const corporateCalls = brokers.requests.filter(
+      (request) =>
+        request.path.startsWith("/corpaction/") &&
+        request.headers.authorization !== undefined
+    )
+    expect(
+      corporateCalls.map((request) => request.headers.authorization)
+    ).toEqual(Array(3).fill(`Bearer ${STOCKBIT_TOKEN}`))
+    expect(
+      brokers.requests.some((request) => request.path === "/login/refresh")
+    ).toBe(false)
+    await expect(
+      options.getByLabel("Corporate actions last fetched")
+    ).toHaveText(/^10 Nov \d\d:\d\d WIB$/)
+    await expect(options.getByLabel("Corporate actions failure")).toHaveText(
+      "None"
+    )
+  } finally {
+    await context.close()
+    await ingest.close()
+    await brokers.close()
+  }
+})
+
 test("the options page's fields and buttons are readable on a light system", async () => {
   const brokers = await startFakeBrokers()
   const { context, optionsUrl } = await launchWithExtension(brokers.port)
