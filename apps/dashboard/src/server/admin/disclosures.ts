@@ -1,7 +1,7 @@
 // The disclosure archive's admin page, /admin/disclosures: the Disclosure
 // status and what needs an admin, Run now, the recent days and runs, the
 // coverage by disclosure day, the unavailable attachments (specs
-// apinrdw/kumora#715 and #854), the register-report parse runs (#849), whose
+// apinrdw/kumora#715 and #854), the disclosure categories' counts (#1099), the register-report parse runs (#849), whose
 // Parse now and coverage are register-reports.ts's, and the attachment
 // migration runs (#1088), whose Migrate now is attachment-migration.ts's.
 import { Conflict } from "@workspace/server"
@@ -20,7 +20,10 @@ import {
   recentAttachmentMigrationRuns,
 } from "@/server/attachment-migration/runs"
 import { disclosureCoverage } from "@/server/disclosures/coverage"
-import { unavailableAttachmentsRead } from "@/server/disclosures/disclosure-index"
+import {
+  disclosureCategoriesRead,
+  unavailableAttachmentsRead,
+} from "@/server/disclosures/disclosure-index"
 import { recentDisclosureDays } from "@/server/disclosures/recent-days"
 import { disclosureStatus } from "@/server/disclosures/disclosure-status"
 import { disclosureRunIdAt } from "@/server/disclosures/run-result"
@@ -61,6 +64,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         stuck,
         stuckPaths: stuckPaths(now),
         unavailable: unavailableAttachmentsRead(now),
+        categories: disclosureCategoriesRead,
         lastRegisterReportRuns,
         recentRegisterReportRuns: recentRegisterReportRuns(now),
         lastAttachmentMigrationRuns,
@@ -76,6 +80,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         earliestDay,
         recentWaiting,
         backfillLeft,
+        olderRules: read.categories.olderRules,
         stuck: read.stuck,
         stuckPaths: read.stuckPaths,
         unavailable: read.unavailable,
@@ -84,6 +89,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         runsSchedule: scheduled,
       }),
       coverage: read.coverage,
+      categories: read.categories,
       now: DateTime.formatIso(now),
       recentDays: read.recentDays,
       recentRuns: read.recentRuns,

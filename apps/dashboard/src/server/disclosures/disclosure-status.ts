@@ -84,6 +84,8 @@ export interface DisclosureStatus {
     readonly attachments: number
     // Older days not complete.
     readonly backfillLeft: number
+    // Disclosures categorized by older rules than the current ones.
+    readonly olderRules: number
     // Whether the last finished run failed.
     readonly failed: boolean
   }
@@ -113,6 +115,8 @@ export interface DisclosureFacts {
   // The recent days' attachments waiting.
   readonly recentWaiting: number
   readonly backfillLeft: number
+  // The disclosures on older category rules, which runs decide again.
+  readonly olderRules: number
   readonly stuck: ReadonlyArray<StuckDay>
   readonly stuckPaths: ReadonlyArray<StuckAttachment>
   readonly unavailable: UnavailableAttachments
@@ -281,7 +285,7 @@ const runsOf = Effect.fnUntraced(function* ({
 export const disclosureStatus = Effect.fnUntraced(function* (
   facts: DisclosureFacts
 ): Effect.fn.Return<DisclosureStatus> {
-  const { runs, recentWaiting, backfillLeft, now } = facts
+  const { runs, recentWaiting, backfillLeft, olderRules, now } = facts
   const attention = yield* attentionOf(facts)
   const failed = runs.lastFinished?.result.outcome === "failed"
   return {
@@ -290,12 +294,19 @@ export const disclosureStatus = Effect.fnUntraced(function* (
         ? "nothing-archived"
         : attention.length > 0
           ? "needs-attention"
-          : recentWaiting > 0 || backfillLeft > 0 || failed
+          : recentWaiting > 0 || backfillLeft > 0 || olderRules > 0 || failed
             ? "waiting"
             : "current",
     attention,
     newlyUnavailable: facts.unavailable.newly,
-    waiting: { attachments: recentWaiting, backfillLeft, failed },
+    // Decision: a disclosure category is decided from its listing alone
+    // (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
+    waiting: {
+      attachments: recentWaiting,
+      backfillLeft,
+      olderRules,
+      failed,
+    },
     runs: yield* runsOf(runs),
     schedule: facts.runsSchedule
       ? {

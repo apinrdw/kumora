@@ -91,6 +91,7 @@ const CURRENT: DisclosureFacts = {
   earliestDay: WibDate.make("2023-07-03"),
   recentWaiting: 0,
   backfillLeft: 0,
+  olderRules: 0,
   stuck: [],
   stuckPaths: [],
   unavailable: { total: 0, newly: 0, attachments: [] },
@@ -322,6 +323,17 @@ const CASES: ReadonlyArray<Case> = [
     state: "waiting",
   },
   {
+    name: "a disclosure is still categorized by older rules",
+    facts: { olderRules: 1 },
+    state: "waiting",
+  },
+  {
+    name: "a disclosure is on older rules and a day is stuck",
+    facts: { olderRules: 1, stuck: [STUCK] },
+    state: "needs-attention",
+    attention: ["StuckDay"],
+  },
+  {
     name: "a partial run only spent its budget",
     facts: {
       ...runs(run(MINUTE, "partial", { attachmentsWaiting: 900 })),
@@ -460,10 +472,12 @@ describe("the Disclosure status", () => {
         ...runs(FAILED, run(20 * MINUTE, "partial")),
         recentWaiting: 12,
         backfillLeft: 900,
+        olderRules: 3000,
       })
       assert.deepStrictEqual(waiting, {
         attachments: 12,
         backfillLeft: 900,
+        olderRules: 3000,
         failed: true,
       })
     })

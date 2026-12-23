@@ -1,4 +1,4 @@
-// One disclosure run: `plan`, `fields`, one `list:<day>` step per disclosure day of
+// One disclosure run: `plan`, `fields`, `categories`, one `list:<day>` step per disclosure day of
 // the last RECENT_DAYS, newest first, `backfill`, a `list:<day>` step per
 // older day it takes up that isn't listed whole, `waiting`, one `files:<n>`
 // step per FILES_PER_STEP waiting attachments, then `summary`. Each step's body is an
@@ -15,7 +15,9 @@
 // that isn't stored stays waiting in the index, so a later run takes it up
 // without listing its day again. A `not-stored:<n>` step records the failure
 // of a `files:<n>` step.
-// `fields` fills versions stored without their fields, and asks IDX nothing.
+// `fields` fills versions stored without their fields, and `categories`
+// decides again the categories of versions decided under older rules; both
+// ask IDX nothing.
 import {
   STEP_RESULT_BYTES,
   type StepConfig,
@@ -35,6 +37,7 @@ import {
   type RunId,
   STORE_SLOWEST_ANSWER,
 } from "../archive/run.ts"
+import { categoryOf } from "./disclosure-category.ts"
 import {
   dayBefore,
   disclosureDayOf,
@@ -45,6 +48,8 @@ import {
 import {
   type Failed,
   failedCounts,
+  olderCategories,
+  recordCategories,
   fillFields,
   indexVersions,
   type ListedDay,
@@ -143,6 +148,13 @@ const VERSION_CONCURRENCY = 10
 export const FIELDS_PER_RUN = 250
 const FIELDS_CONCURRENCY = 2
 
+// The most versions a run's `categories` step decides again: one read and
+// a write of ~90,000-byte chunks, ~110 days of history a run, so a rules
+// change reaches the ~270k stored since July 2023 within a day of runs.
+// Decision: a disclosure category is decided from its listing alone
+// (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
+export const CATEGORIES_PER_RUN = 3000
+
 // A `files:` step's timeout: its rounds of FILE_CONCURRENCY downloads in
 // turn, each its request and body within DOWNLOAD_TIMEOUT, and its three
 // other calls to the stores (stored already, the object there, the index).
@@ -224,6 +236,18 @@ const fillPending = Effect.gen(function* () {
     concurrency: FIELDS_CONCURRENCY,
   })
   return { filled: filled.filter(Boolean).length }
+})
+
+// Decides again the categories of up to CATEGORIES_PER_RUN versions decided
+// under older rules, and answers how many.
+const recategorize = Effect.gen(function* () {
+  const older = yield* olderCategories(CATEGORIES_PER_RUN)
+  yield* recordCategories(
+    yield* Effect.forEach(older, ({ disclosure, title }) =>
+      Effect.map(categoryOf(title), (category) => ({ disclosure, category }))
+    )
+  )
+  return { categorized: older.length }
 })
 
 // Stores a version as IDX listed it, unless the bucket holds it: a stored
@@ -597,6 +621,17 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
             error
           ),
           { filled: 0 }
+        )
+      )
+    )
+  // What it leaves on older rules, the next run takes up.
+  yield* steps
+    .do("categories", recategorize)
+    .pipe(
+      Effect.catchTag("StepFailed", (error) =>
+        Effect.logWarning(
+          "The categories step of a disclosure run failed",
+          error
         )
       )
     )

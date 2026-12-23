@@ -651,6 +651,35 @@ describe("the Disclosures admin page", () => {
   })
 
   it.effect(
+    "counts each category, and waits on the disclosures on older rules",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        seedDay(db, "2026-11-19", { complete: true })
+        seedAttachment(db, "20261119090000-A/1", "/a.pdf", { stored: true })
+        seedAttachment(db, "20261119090000-B/2", "/b.pdf", { stored: true })
+        // As runs before categories stored them, their fields read.
+        db.database.exec(
+          "UPDATE disclosure_version SET title = 'Lain-lain', fields = 'read'"
+        )
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+        const { categories, status } = yield* disclosureArchivePage(
+          headers(cookie)
+        )
+
+        assert.deepStrictEqual(categories, {
+          categories: [{ category: "uncategorized", disclosures: 2 }],
+          olderRules: 2,
+        })
+        assert.strictEqual(status.state, "waiting")
+        assert.strictEqual(status.waiting.olderRules, 2)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
     "keeps the whole history's coverage within its stated size",
     () => {
       const { layer, mails, db } = archive()

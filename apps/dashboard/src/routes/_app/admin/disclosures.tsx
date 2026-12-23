@@ -11,6 +11,7 @@ import {
   type ReadDisclosureDay,
 } from "@/components/admin/disclosures/all-days-card"
 import { DisclosureBackfillCard } from "@/components/admin/disclosures/backfill-card"
+import { DisclosureCategoriesCard } from "@/components/admin/disclosures/categories-card"
 import { DisclosureColumns } from "@/components/admin/disclosures/columns"
 import { DisclosureNeedsAttention } from "@/components/admin/disclosures/needs-attention"
 import { DisclosureOtherJobs } from "@/components/admin/disclosures/other-jobs"
@@ -93,6 +94,7 @@ function DisclosuresPage() {
   const heading = useRef<HTMLHeadingElement>(null)
   const {
     attachmentMigrationRun,
+    categories,
     coverage,
     now,
     recentAttachmentMigrationRuns,
@@ -193,6 +195,7 @@ function DisclosuresPage() {
               inProgress={inProgress}
               retry={retry}
             />
+            <DisclosureCategoriesCard categories={categories} />
             <DisclosureOtherJobs
               registerReportRun={registerReportRun}
               attachmentMigrationRun={attachmentMigrationRun}

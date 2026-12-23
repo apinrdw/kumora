@@ -11,6 +11,11 @@ import { ArchiveDb } from "../archive/archive-db.ts"
 import type { PageRead } from "../archive/page-read.ts"
 import type { RunId } from "../archive/run.ts"
 import type { AttachmentFile } from "./attachment-file.ts"
+import {
+  CATEGORY_RULES,
+  categoryOf,
+  type DisclosureCategory,
+} from "./disclosure-category.ts"
 import { decodeRows, jsonChunks, type SqlValue, type Statement } from "../d1.ts"
 import {
   attachmentKey,
@@ -28,10 +33,11 @@ const STATEMENTS_A_BATCH = 10
 const INSERT_VERSIONS =
   "INSERT OR IGNORE INTO disclosure_version " +
   "(disclosure_key, language, day, object_key, stored_at, run_id, " +
-  "stock_code, title, form_id, fields, fields_error) " +
+  "stock_code, title, form_id, fields, fields_error, category, " +
+  "category_rules) " +
   "SELECT value->>0, value->>1, value->>2, value->>3, value->>4, " +
-  "value->>5, value->>6, value->>7, value->>8, value->>9, value->>10 " +
-  "FROM json_each(?)"
+  "value->>5, value->>6, value->>7, value->>8, value->>9, value->>10, " +
+  "value->>11, value->>12 FROM json_each(?)"
 
 // The rows `statement` answers, decoded with `row`.
 const queryRows = Effect.fnUntraced(function* <A, I>(
@@ -61,6 +67,18 @@ const fieldColumns = Effect.fnUntraced(function* (
   return fields.read
     ? [fields.stockCode, fields.title, fields.formId, "read", null]
     : [null, null, null, "unreadable", fields.error]
+})
+
+// The version columns its category fills, category and category_rules: an
+// Indonesian version's is decided once its fields are read, unreadable ones
+// too, and an English version's never is.
+// Decision: a disclosure category is decided from its listing alone
+// (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
+const categoryColumns = Effect.fnUntraced(function* (
+  fields: VersionFields | undefined
+): Effect.fn.Return<ReadonlyArray<SqlValue>> {
+  if (fields === undefined) return [null, 0]
+  return [yield* categoryOf(fields.read ? fields.title : null), CATEGORY_RULES]
 })
 
 // Whether `path` is the version's main attachment; null when its fields
@@ -127,6 +145,7 @@ export const indexVersions = Effect.fnUntraced(function* (
       storedAt,
       run,
       ...(yield* fieldColumns(version.fields)),
+      ...(yield* categoryColumns(version.fields)),
     ])
     for (const path of version.paths)
       attachmentRows.push([
@@ -207,12 +226,106 @@ export const fillFields = Effect.fnUntraced(function* (
     {
       sql:
         "UPDATE disclosure_version SET stock_code = ?, title = ?, " +
-        "form_id = ?, fields = ?, fields_error = ? " +
-        "WHERE disclosure_key = ? AND language = 'id'",
-      params: [...(yield* fieldColumns(fields)), key],
+        "form_id = ?, fields = ?, fields_error = ?, category = ?, " +
+        "category_rules = ? WHERE disclosure_key = ? AND language = 'id'",
+      params: [
+        ...(yield* fieldColumns(fields)),
+        ...(yield* categoryColumns(fields)),
+        key,
+      ],
     },
   ])
 })
+
+// A version a run decides the category of again: an Indonesian one whose
+// fields are read, decided under older rules than the run's, or none. The
+// index disclosure_version_category_rules has the same terms
+// (archive-migrations/0024_disclosure_category.sql). One whose fields aren't
+// read yet is the fields backfill's to decide.
+// Decision: a disclosure category is decided from its listing alone
+// (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
+const CATEGORIES_LEFT =
+  "language = 'id' AND fields IS NOT NULL AND category_rules < ?"
+
+// Up to `limit` versions decided under older rules, with their titles.
+export const olderCategories = Effect.fnUntraced(function* (limit: number) {
+  return yield* queryRows(
+    Schema.Struct({
+      disclosure: DisclosureKey,
+      title: Schema.NullOr(Schema.String),
+    }),
+    {
+      sql:
+        "SELECT disclosure_key AS disclosure, title FROM disclosure_version " +
+        `WHERE ${CATEGORIES_LEFT} LIMIT ?`,
+      params: [CATEGORY_RULES, limit],
+    }
+  )
+})
+
+// Records each version's category as decided under the current rules.
+export const recordCategories = Effect.fnUntraced(function* (
+  decided: ReadonlyArray<{
+    readonly disclosure: DisclosureKey
+    readonly category: DisclosureCategory
+  }>
+) {
+  yield* runBatches(
+    (yield* jsonChunks(
+      decided.map(({ disclosure, category }) => [disclosure, category])
+    )).map((chunk) => ({
+      sql:
+        "UPDATE disclosure_version SET category = decided.value->>1, " +
+        "category_rules = ? FROM json_each(?) AS decided " +
+        "WHERE disclosure_key = decided.value->>0 AND language = 'id'",
+      params: [CATEGORY_RULES, chunk],
+    }))
+  )
+})
+
+// How many disclosures a category holds.
+const CategoryCount = Schema.Struct({
+  category: Schema.String,
+  disclosures: Schema.Number,
+})
+
+const DisclosureCategories = Schema.Struct({
+  // Each category with any disclosure, the largest first; Uncategorized
+  // among them.
+  categories: Schema.Array(CategoryCount),
+  // The versions decided under older rules, which runs decide again.
+  olderRules: Schema.Number,
+})
+export type DisclosureCategories = typeof DisclosureCategories.Type
+
+// The categories' counts as a part of an admin page's read: a row a
+// category, and a count of the partial index of versions on older rules,
+// none once every one is decided.
+export const disclosureCategoriesRead = {
+  kinds: [],
+  statements: [
+    {
+      sql:
+        "SELECT category, disclosures FROM disclosure_category_count " +
+        "WHERE disclosures > 0 ORDER BY disclosures DESC, category",
+      params: [],
+    },
+    {
+      sql: `SELECT COUNT(*) AS olderRules FROM disclosure_version WHERE ${CATEGORIES_LEFT}`,
+      params: [CATEGORY_RULES],
+    },
+  ],
+  read: ([counts = [], older = []]) =>
+    Effect.gen(function* () {
+      const [row] = yield* decodeRows(
+        Schema.Struct({ olderRules: Schema.Number })
+      )(older)
+      return DisclosureCategories.make({
+        categories: yield* decodeRows(CategoryCount)(counts),
+        olderRules: row?.olderRules ?? 0,
+      })
+    }),
+} satisfies PageRead<DisclosureCategories>
 
 // A version titled as a register report, as isRegisterReportTitle says: the
 // range from its title to the next text of its length. The index

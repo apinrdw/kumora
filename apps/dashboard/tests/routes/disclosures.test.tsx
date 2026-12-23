@@ -60,7 +60,7 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
     state: "current",
     attention: [],
     newlyUnavailable: 0,
-    waiting: { attachments: 0, backfillLeft: 0, failed: false },
+    waiting: { attachments: 0, backfillLeft: 0, olderRules: 0, failed: false },
     runs: { running: inProgress ? NOW : null, last: null },
     schedule: null,
   },
@@ -76,6 +76,7 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
     backfillLeft: 0,
     months: [],
   },
+  categories: { categories: [], olderRules: 0 },
   now: NOW,
   recentDays: [],
   recentRuns: [

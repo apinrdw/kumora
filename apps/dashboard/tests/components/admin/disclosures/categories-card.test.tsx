@@ -1,0 +1,50 @@
+import { expect, test } from "vitest"
+
+import { DisclosureCategoriesCard } from "@/components/admin/disclosures/categories-card"
+import type { DisclosureCategories } from "@/server/disclosures/disclosure-index"
+
+import { renderAt } from "../../../support/render-at.tsx"
+
+const text = async (categories: DisclosureCategories) =>
+  (
+    await renderAt("/", () => (
+      <DisclosureCategoriesCard categories={categories} />
+    ))
+  )
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+
+test("names each category with its count and share, and the Uncategorized share", async () => {
+  const shown = await text({
+    categories: [
+      { category: "fund-report", disclosures: 45_220 },
+      { category: "register-report", disclosures: 35_418 },
+      { category: "uncategorized", disclosures: 2_429 },
+      { category: "ownership-change", disclosures: 10_412 },
+    ],
+    olderRules: 0,
+  })
+
+  expect(shown).toContain("Categories")
+  expect(shown).toContain("2.6% uncategorized")
+  expect(shown).toContain("Fund report 45,220 48.4%")
+  expect(shown).toContain("Register report 35,418 37.9%")
+  expect(shown).toContain("Ownership change 10,412 11.1%")
+  expect(shown).toContain("Uncategorized 2,429 2.6%")
+})
+
+test("says how many are still to be categorized again", async () => {
+  const shown = await text({
+    categories: [{ category: "uncategorized", disclosures: 3 }],
+    olderRules: 2,
+  })
+
+  expect(shown).toContain("100.0% uncategorized")
+  expect(shown).toContain("2 disclosures are to be categorized again")
+})
+
+test("shows nothing before any disclosure is stored", async () => {
+  expect(await text({ categories: [], olderRules: 0 })).not.toContain(
+    "Categories"
+  )
+})
