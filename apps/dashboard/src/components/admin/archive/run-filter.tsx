@@ -7,10 +7,12 @@ import { kFocus } from "@/components/k/styles"
 
 /** `options`, of which `filter` is picked, disabled until hydrated. */
 export function RunFilter<Filter extends string>({
+  label = "Filter runs",
   options,
   filter,
   onFilter,
 }: {
+  label?: string
   options: ReadonlyArray<{ readonly value: Filter; readonly label: string }>
   filter: Filter
   onFilter: (filter: Filter) => void
@@ -18,7 +20,7 @@ export function RunFilter<Filter extends string>({
   const hydrated = useHydrated()
   return (
     <ToggleGroup
-      aria-label="Filter runs"
+      aria-label={label}
       deselectable={false}
       disabled={!hydrated}
       value={[filter]}
@@ -28,10 +30,10 @@ export function RunFilter<Filter extends string>({
       }}
       className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
     >
-      {options.map(({ value, label }) => (
+      {options.map((option) => (
         <Toggle
-          key={value}
-          value={value}
+          key={option.value}
+          value={option.value}
           className={cn(
             "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium not-first:border-l data-pressed:text-foreground",
             kFocus,
@@ -39,7 +41,7 @@ export function RunFilter<Filter extends string>({
             "focus-visible:-outline-offset-2"
           )}
         >
-          {label}
+          {option.label}
         </Toggle>
       ))}
     </ToggleGroup>

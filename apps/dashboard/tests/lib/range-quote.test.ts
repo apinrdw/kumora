@@ -40,6 +40,8 @@ const read = (
     buyFreq: [],
     sellFreq: [],
   },
+  averageFactor: days.map(() => 1),
+  exDates: [],
 })
 
 const WEEK = [

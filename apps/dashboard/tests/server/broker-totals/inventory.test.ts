@@ -2,7 +2,7 @@
 // Broker inventory tab's range read, over the memory D1 fake.
 import { assert, describe, it } from "@effect/vitest"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Effect, Layer, Schema } from "effect"
 
 import { writeBuiltDay, type DayBuild } from "@/server/broker-totals/db"
 import {
@@ -10,6 +10,7 @@ import {
   brokerInventory,
 } from "@/server/broker-totals/inventory"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "./memory-broker-totals-db.ts"
 
 const BBCA = StockCode.make("BBCA")
@@ -121,8 +122,10 @@ describe("the broker inventory read", () => {
             buyFreq: [0, 6, 0, 6],
             sellFreq: [6, 0, 6, 0],
           },
+          averageFactor: [1, 1, 1, 1],
+          exDates: [],
         })
-      }).pipe(Effect.provide(db.layer))
+      }).pipe(Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer)))
     }
   )
 
@@ -144,7 +147,7 @@ describe("the broker inventory read", () => {
           day("2026-11-12"),
           day("2026-11-13"),
         ])
-      }).pipe(Effect.provide(db.layer))
+      }).pipe(Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer)))
     }
   )
 
@@ -159,7 +162,7 @@ describe("the broker inventory read", () => {
       )
       assert.strictEqual(read.pending, undefined)
       assert.strictEqual(read.to, "2026-11-13")
-    }).pipe(Effect.provide(db.layer))
+    }).pipe(Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer)))
   })
 
   it.effect("keeps a holiday off the axis, so it never reads as a gap", () => {
@@ -174,7 +177,7 @@ describe("the broker inventory read", () => {
       )
       assert.deepStrictEqual(read.days, [day("2026-08-14"), day("2026-08-18")])
       assert.deepStrictEqual(read.built, [true, true])
-    }).pipe(Effect.provide(db.layer))
+    }).pipe(Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer)))
   })
 
   it.effect(
@@ -194,7 +197,7 @@ describe("the broker inventory read", () => {
           day("2026-11-11"),
           day("2026-11-12"),
         ])
-      }).pipe(Effect.provide(db.layer))
+      }).pipe(Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer)))
     }
   )
 
@@ -208,7 +211,7 @@ describe("the broker inventory read", () => {
         day("2026-11-13")
       )
       assert.strictEqual(read.from, "2024-11-13")
-    }).pipe(Effect.provide(db.layer))
+    }).pipe(Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer)))
   })
 
   // CODING_STANDARDS.md, "Bounded memory on a Worker": the read's rows
@@ -256,7 +259,7 @@ describe("the broker inventory read", () => {
         assert.isAtMost(read.totals.day.length, 85_000)
         assert.strictEqual(read.brokers.length, 80)
         assert.strictEqual(read.candles.day.length, kept)
-      }).pipe(Effect.provide(db.layer))
+      }).pipe(Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer)))
     },
     { timeout: 20_000 }
   )
@@ -273,6 +276,6 @@ describe("the broker inventory read", () => {
       assert.strictEqual(read.pending, day("2026-11-13"))
       assert.deepStrictEqual(read.days, [])
       assert.deepStrictEqual(read.brokers, [])
-    }).pipe(Effect.provide(db.layer))
+    }).pipe(Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer)))
   })
 })

@@ -18,11 +18,14 @@ import {
   shiftDay,
 } from "@/lib/broker-inventory"
 
+import { CorporateActionKind } from "../corporate-actions/action.ts"
+import { readMarkedActions } from "../corporate-actions/store.ts"
 import { readBrokerTotals, readBuiltSpan } from "./db.ts"
 
 const Column = Schema.Array(Schema.Number)
 
-// Each column is indexed alike: entry k of every array is one row.
+// Each column is indexed alike: entry k of every array is one row. Prices
+// and volume are adjusted; value and trades are what the exchange recorded.
 const CandleColumns = Schema.Struct({
   // Index into `days`.
   day: Column,
@@ -38,7 +41,8 @@ const CandleColumns = Schema.Struct({
 })
 export type CandleColumns = typeof CandleColumns.Type
 
-// One row per (day, broker, investor type) the code traded through.
+// One row per (day, broker, investor type) the code traded through. Lots
+// are adjusted; value and Freq are what the exchange recorded.
 const TotalColumns = Schema.Struct({
   // Index into `days`.
   day: Column,
@@ -52,6 +56,17 @@ const TotalColumns = Schema.Struct({
   // The trades bought and sold in.
   buyFreq: Column,
   sellFreq: Column,
+})
+
+// An ex-date of the range, for the chart's marker: its corporate action's
+// kind and ratio, and whether it adjusted the days before it, applied with
+// a factor of 1 (`unadjusted`), or is held.
+const ExDate = Schema.Struct({
+  day: WibDate,
+  kind: CorporateActionKind,
+  oldShares: Schema.Number,
+  newShares: Schema.Number,
+  state: Schema.Literals(["adjusted", "unadjusted", "held"]),
 })
 
 export const BrokerInventoryRead = Schema.Struct({
@@ -74,6 +89,12 @@ export const BrokerInventoryRead = Schema.Struct({
   // The brokers `totals` names, in code order.
   brokers: Schema.Array(BrokerCode),
   totals: TotalColumns,
+  // Per day: what its rupiah value is multiplied by before an average
+  // divides it by adjusted lots, the product of every later applied rights
+  // issue's factor. Value sums themselves stay raw.
+  averageFactor: Column,
+  // Each ex-date from the axis's first day to `to`, in order.
+  exDates: Schema.Array(ExDate),
 })
 export type BrokerInventoryRead = typeof BrokerInventoryRead.Type
 
@@ -148,6 +169,28 @@ export const brokerInventory = Effect.fnUntraced(function* (
   const brokers = [...new Set(range.totals.map(({ broker }) => broker))].sort()
   const brokerIndex = new Map(brokers.map((broker, index) => [broker, index]))
   const { candles, totals } = range
+  const actions = yield* readMarkedActions(code, today)
+  // Decision: corporate actions adjust on read, to today's basis
+  // (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
+  //
+  // What `day`'s figures are multiplied by: its prices by every applied
+  // action's factor with a later ex-date, its lots divided by the splits' and
+  // reverse splits' alone, and its value, for the averages, by the rights
+  // issues' alone.
+  const factorsOn = (day: WibDate) => {
+    let lots = 1
+    let rights = 1
+    for (const action of actions)
+      if (action.status === "applied" && action.exDate > day) {
+        if (action.kind === "rights_issue") rights *= action.factor
+        else lots *= action.factor
+      }
+    return { price: lots * rights, lots, rights }
+  }
+  const factors = new Map(days.map((day) => [day, factorsOn(day)]))
+  const factorOf = (day: WibDate) => factors.get(day) ?? factorsOn(day)
+  const price = (day: WibDate, figure: number) => figure * factorOf(day).price
+  const lots = (day: WibDate, figure: number) => figure / factorOf(day).lots
   return {
     from,
     to,
@@ -158,11 +201,11 @@ export const brokerInventory = Effect.fnUntraced(function* (
     missingTrades: days.map((day) => missingOn.get(day) ?? 0),
     candles: {
       day: candles.map(({ day }) => dayIndex.get(day) ?? 0),
-      open: candles.map(({ open }) => open),
-      high: candles.map(({ high }) => high),
-      low: candles.map(({ low }) => low),
-      close: candles.map(({ close }) => close),
-      volume: candles.map(({ volume }) => volume),
+      open: candles.map(({ day, open }) => price(day, open)),
+      high: candles.map(({ day, high }) => price(day, high)),
+      low: candles.map(({ day, low }) => price(day, low)),
+      close: candles.map(({ day, close }) => price(day, close)),
+      volume: candles.map(({ day, volume }) => lots(day, volume)),
       value: candles.map(({ value }) => value),
       trades: candles.map(({ trades }) => trades),
     },
@@ -171,12 +214,27 @@ export const brokerInventory = Effect.fnUntraced(function* (
       day: totals.map(({ day }) => dayIndex.get(day) ?? 0),
       broker: totals.map(({ broker }) => brokerIndex.get(broker) ?? 0),
       investorType: totals.map(({ investorType }) => investorType),
-      buyLots: totals.map(({ buyLots }) => buyLots),
+      buyLots: totals.map(({ day, buyLots }) => lots(day, buyLots)),
       buyValue: totals.map(({ buyValue }) => buyValue),
-      sellLots: totals.map(({ sellLots }) => sellLots),
+      sellLots: totals.map(({ day, sellLots }) => lots(day, sellLots)),
       sellValue: totals.map(({ sellValue }) => sellValue),
       buyFreq: totals.map(({ buyFreq }) => buyFreq),
       sellFreq: totals.map(({ sellFreq }) => sellFreq),
     },
+    averageFactor: days.map((day) => factorOf(day).rights),
+    exDates: actions
+      .filter(({ exDate }) => exDate >= first && exDate <= to)
+      .map((action) => ({
+        day: action.exDate,
+        kind: action.kind,
+        oldShares: action.oldShares,
+        newShares: action.newShares,
+        state:
+          action.status === "held"
+            ? ("held" as const)
+            : action.factor === 1
+              ? ("unadjusted" as const)
+              : ("adjusted" as const),
+      })),
   } satisfies BrokerInventoryRead
 })

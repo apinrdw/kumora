@@ -50,6 +50,7 @@ import {
 import { BATCH_INTERVAL, makeBatcher } from "./batch.ts"
 import { ajaib, ajaibOnDemand, stockbit, type TabRequest } from "./broker.ts"
 import { makeCodeList } from "./code-list.ts"
+import { makeCorporateActions } from "./corporate-actions.ts"
 import { makeErrorLog } from "./error-log.ts"
 import { windowAt } from "./gate.ts"
 import { makeOnDemandCodes } from "./on-demand-codes.ts"
@@ -61,6 +62,8 @@ import {
   ajaibWalkStore,
   clearRelayStopped,
   codeListStore,
+  corporateActionsBackfillStore,
+  corporateActionsStore,
   errorLogStore,
   historyCatchUpFilledStore,
   historyCatchUpStore,
@@ -282,7 +285,10 @@ const makeTargets = Effect.fnUntraced(function* (options: {
   })
   yield* show
   yield* apply
-  return { apply, show }
+  // Whether the target's ingest socket is open.
+  const connected = (name: TargetName) =>
+    Effect.sync(() => states[name] === "connected")
+  return { apply, show, connected }
 })
 
 // Now on the real clock and on the relay's schedule clock, and the offset
@@ -409,6 +415,22 @@ const main = Effect.gen(function* () {
     stockbit: stockbitPacer.tab("order-queue"),
     publish,
   })
+  // Stockbit's corporate actions, once a day with the tab's own token, never
+  // renewing it. Three calls go with the backfill, as the code list does, and
+  // so do the backfill's, one per list a year, while Production's socket is
+  // open.
+  // Set once the targets are made, below.
+  let productionConnected: Effect.Effect<boolean> = Effect.succeed(false)
+  const corporateActions = yield* makeCorporateActions({
+    store: corporateActionsStore,
+    backfillStore: corporateActionsBackfillStore,
+    connected: Effect.suspend(() => productionConnected),
+    envelopes,
+  })
+  const stockbitBackfillTab = {
+    ...stockbitPacer.tab("backfill"),
+    attached: stockbitTab.attached,
+  }
   // Stockbit renewal: after the close, before the sign-in would expire in the
   // next window, the relay renews it and reloads the Stockbit tab.
   const stockbitRenewal = yield* makeStockbitRenewal({
@@ -554,13 +576,21 @@ const main = Effect.gen(function* () {
   const targets = yield* makeTargets({
     envelopes,
     day,
-    catchUp: codeList.catchUp,
+    catchUp: (socketDay) =>
+      Effect.map(
+        Effect.all([
+          codeList.catchUp(socketDay),
+          corporateActions.catchUp(socketDay),
+        ]),
+        (sent) => sent.flat()
+      ),
     receive: (name, message) =>
       message?._tag === "OrderQueueRequest"
         ? orderQueue.request(message)
         : onDemandCodes.receive(name, message),
     holds,
   })
+  productionConnected = targets.connected("production")
 
   // The tick, from the worker's own timer and the alarm. Its tab calls are
   // forked, since their answers queue behind it as worker events; `settled`
@@ -582,6 +612,10 @@ const main = Effect.gen(function* () {
     yield* Effect.forkScoped(stockbitRenewal.tick(window, schedule))
     yield* brokerCodes.tick
     const fetch = yield* codeList.tick(ajaibBackfillTab, schedule)
+    const corporateFetch = yield* corporateActions.tick(
+      stockbitBackfillTab,
+      schedule
+    )
     const earlier = settled
     settled = Option.some(
       yield* Effect.forkScoped(
@@ -590,6 +624,7 @@ const main = Effect.gen(function* () {
             ...Option.toArray(earlier),
             session,
             ...Option.toArray(fetch),
+            ...Option.toArray(corporateFetch),
           ])
           // Decision: a test-only clock offset moves the relay's schedule for e2e
           // (apps/extension/docs/adr/0006-a-test-only-clock-offset-moves-the-relay-s-schedule.md)

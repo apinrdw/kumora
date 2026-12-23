@@ -37,6 +37,7 @@ import type {
 import {
   makeDayBands,
   makeDayMarker,
+  makeExDateRules,
   makeGapCrossings,
   makeAvgLabels,
   makeLineTags,
@@ -48,6 +49,7 @@ import {
 import { idxPriceAxis } from "@/components/market-live/price-axis"
 import {
   type DaySpan,
+  exDateMarks,
   gapRuns,
   lastClose,
   type LineKey,
@@ -58,7 +60,10 @@ import { type View, clampView, daysInView, showsAll } from "@/lib/days-in-view"
 import { shortDay } from "@/lib/format"
 import { AXIS_FONT_SIZE, lineTag, signedNet } from "@/lib/line-tags"
 import { priceLabel } from "@/lib/price-axis"
-import type { CandleColumns } from "@/server/broker-totals/inventory"
+import type {
+  BrokerInventoryRead,
+  CandleColumns,
+} from "@/server/broker-totals/inventory"
 
 // The volume's share of the pane's height, along its foot, and the gap
 // between its tallest bar and the candles' and lines' lowest.
@@ -180,6 +185,7 @@ interface Drawing {
   readonly timeline: ISeriesApi<"Line", Time>
   readonly bands: Effect.Success<ReturnType<typeof makeDayBands>>
   readonly marker: Effect.Success<ReturnType<typeof makeDayMarker>>
+  readonly exDates: Effect.Success<ReturnType<typeof makeExDateRules>>
   readonly palette: Palette
   // Puts the price axis on the IDX ticks of a price.
   readonly priceAxis: { readonly setPrice: (latest: number) => void }
@@ -312,7 +318,13 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
   }
   const bands = yield* makeDayBands(bandColors)
   const marker = yield* makeDayMarker(markerColors)
+  const exDates = yield* makeExDateRules({
+    rule: colors.muted,
+    tag: colors.elevated,
+    tagText: colors.text,
+  })
   candles.attachPrimitive(bands)
+  candles.attachPrimitive(exDates)
   candles.attachPrimitive(marker)
   // The price axis labels IDX ticks and draws the grid at them, as Market
   // Live's do.
@@ -328,6 +340,7 @@ const draw = Effect.fnUntraced(function* (element: HTMLElement) {
     timeline,
     bands,
     marker,
+    exDates,
     palette: colors,
     priceAxis,
     remove: () => {
@@ -409,6 +422,17 @@ function useBands(
     const gaps = Effect.runSync(gapRuns(built))
     drawing?.bands.set(gaps, shaded)
   }, [drawing, built, shaded])
+}
+
+// Each ex-date's tagged rule.
+function useExDates(
+  drawing: Drawing | undefined,
+  days: ReadonlyArray<WibDate>,
+  exDates: BrokerInventoryRead["exDates"]
+) {
+  useEffect(() => {
+    drawing?.exDates.set(Effect.runSync(exDateMarks(days, exDates)))
+  }, [drawing, days, exDates])
 }
 
 // The marked day's crosshair and date tag.
@@ -833,6 +857,8 @@ interface CanvasProps {
   readonly onView: (span: DaySpan) => void
   // The Avg lines shown on the price axis.
   readonly avgLines: ReadonlyArray<ShownAvgLine>
+  // The read's ex-dates, each marked with its corporate action.
+  readonly exDates: BrokerInventoryRead["exDates"]
   // The pointer on a line's tag, or off it.
   readonly onFocus: (key: LineKey | undefined) => void
   // The focused broker, whose line stands out.
@@ -918,6 +944,7 @@ export default function BrokerInventoryCanvas(props: CanvasProps) {
   useTagFocus(drawing, host, tags, props.onFocus)
   useBands(drawing, props.built, drag ?? props.selection)
   useMarker(drawing, days, props.marked, props.pinned)
+  useExDates(drawing, days, props.exDates)
   useView(
     drawing,
     `${code} ${props.range.join(" ")}`,

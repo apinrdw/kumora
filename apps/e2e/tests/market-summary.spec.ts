@@ -357,9 +357,14 @@ test("draws IHSG's 1-minute line, and names a partial day's relay gaps", async (
   ).toBeVisible()
   await expect(page.getByRole("status")).toHaveCount(0)
 
-  // A partial day: two relay gaps, one still open at the seal.
+  // A partial day: two relay gaps, one still open at the seal, and a
+  // 30-second one the banner leaves out, as too short to make a day partial.
   const at = (time: string) => DateTime.toEpochMillis(wib(latest, time))
-  gaps = [{ from: at("10:05"), to: at("10:20") }, { from: at("15:40") }]
+  gaps = [
+    { from: at("09:30") + 10_000, to: at("09:30") + 40_000 },
+    { from: at("10:05"), to: at("10:20") },
+    { from: at("15:40") },
+  ]
   await page.reload()
   const banner = page.getByRole("status")
   await expect(banner).toContainText("Partial day.")

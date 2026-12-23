@@ -7,6 +7,7 @@ Sites:
 - `apps/dashboard/src/server/shareholding/cron.ts`
 - `apps/dashboard/src/server/sectors/cron.ts`
 - `apps/dashboard/src/server/special-board/cron.ts`
+- `apps/dashboard/src/server/corporate-actions/cron.ts`
 - `apps/dashboard/src/server/disclosures/cron.ts`
 - `apps/dashboard/src/server/profile-snapshots/cron.ts`
 

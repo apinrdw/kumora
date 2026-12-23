@@ -17,6 +17,7 @@ import {
 } from "@workspace/server"
 import { Clock, DateTime, Effect, Option, Schema, Scope } from "effect"
 
+import { archiveDbD1 } from "../archive/archive-db.ts"
 import { brokerTotalsDbD1 } from "../broker-totals/db.ts"
 import { dayCloseDbD1 } from "../day-close/db.ts"
 import { orderNumbersMoved } from "./broker-codes.ts"
@@ -368,6 +369,7 @@ export class TradingDayObject {
           recordDay,
           brokerTotalsDb: brokerTotalsDbD1,
           dayCloseDb: dayCloseDbD1,
+          archiveDb: archiveDbD1,
           cold: {
             bucket: daysBucket,
             markCold: postToIndex(DayIndexColdPath, date),

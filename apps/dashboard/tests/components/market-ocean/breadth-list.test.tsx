@@ -97,7 +97,7 @@ test("lists Unchanged highest value first, ties by code A to Z", () => {
   expect(codesShown(container)).toEqual(["TLKM", "ASII", "BBRI", "ADRO"])
 })
 
-test("shows each row's code, last, change, change %, value, volume in lots and frequency", () => {
+test("shows each row's code, last, change, change %, value, volume in lots, RVOL and frequency", () => {
   const container = mount(
     <BreadthList
       group="up"
@@ -109,6 +109,7 @@ test("shows each row's code, last, change, change %, value, volume in lots and f
           changePercent: 5.26,
           value: 5e9,
           volume: 5_000,
+          rvol: 1.26,
           frequency: 1_234,
         },
       ]}
@@ -126,6 +127,7 @@ test("shows each row's code, last, change, change %, value, volume in lots and f
     "Change %",
     "Value",
     "Volume (lot)",
+    "RVOL",
     "Freq",
   ])
   const cells = [...container.querySelectorAll("tbody td")].map(
@@ -139,7 +141,32 @@ test("shows each row's code, last, change, change %, value, volume in lots and f
     "▲ 5.26% naik",
     "Rp5 B",
     "5 K",
+    "1.3x",
     "1,234",
+  ])
+})
+
+test("shows RVOL amber from 2x, and a dash for a code with no baseline", () => {
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={[
+        { ...row("BBRI", 2), rvol: 2 },
+        { ...row("ADRO", 3), rvol: 1.99 },
+        row("ASII", 1),
+      ]}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  const rvolCells = [...container.querySelectorAll("tbody tr")].map((tr) => {
+    const cell = tr.querySelectorAll("td")[6]?.firstElementChild
+    return [cell?.textContent, cell?.classList.contains("text-warning")]
+  })
+  expect(rvolCells).toEqual([
+    ["2.0x", false],
+    ["2.0x", true],
+    ["—", false],
   ])
 })
 
@@ -351,4 +378,26 @@ test("given a search, it shows no search of its own and lists the codes that mat
   )
   expect(container.querySelector("input")).toBeNull()
   expect(codesShown(container)).toEqual(["ADRO"])
+})
+
+test("sorting by RVOL puts codes with no baseline last either way", () => {
+  const container = mount(
+    <BreadthList
+      group="up"
+      rows={[
+        row("ASII", 1),
+        { ...row("BBRI", 2), rvol: 3.1 },
+        { ...row("ADRO", 3), rvol: 0.4 },
+      ]}
+      selected={StockCode.make("BBCA")}
+      onSelect={noSelect}
+    />
+  )
+  click(sortButton(container, "RVOL"))
+  const first = codesShown(container)
+  click(sortButton(container, "RVOL"))
+  expect([first, codesShown(container)]).toEqual([
+    ["BBRI", "ADRO", "ASII"],
+    ["ADRO", "BBRI", "ASII"],
+  ])
 })

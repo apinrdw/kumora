@@ -32,8 +32,9 @@ const code = StockCode.make("SINI")
 const day = WibDate.make("2026-12-17")
 
 describe("order queue ingest messages", () => {
-  it("bumps the ingest protocol to 2", () => {
-    assert.strictEqual(IngestProtocolVersion, 2)
+  // 2 brought the Order queue; later versions keep it.
+  it("needs an ingest protocol of 2 or later", () => {
+    assert.isAtLeast(IngestProtocolVersion, 2)
   })
 
   it.effect("the request goes down with its id, code, price and cursor", () =>

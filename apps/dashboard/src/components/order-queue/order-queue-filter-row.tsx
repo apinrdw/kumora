@@ -15,6 +15,10 @@ const SIDES = [
 ] as const
 
 const STATUSES = [
+  {
+    value: "waiting",
+    label: `${STATUS_LABEL.open} + ${STATUS_LABEL.partial}`,
+  },
   { value: "open", label: STATUS_LABEL.open },
   { value: "partial", label: STATUS_LABEL.partial },
   { value: "matched", label: STATUS_LABEL.matched },
@@ -110,7 +114,7 @@ export function OrderQueueFilterRow({
       <KSelect
         label="Status"
         size="xs"
-        className="w-36"
+        className="w-44"
         options={STATUSES}
         value={filters.status}
         onValueChange={(status) => onFilters({ status })}

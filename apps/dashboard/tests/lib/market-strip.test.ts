@@ -4,10 +4,11 @@ import {
   WibDate,
   type RecordedBubbles,
   type RecordedDay,
+  type ViewerDown,
 } from "@workspace/relay"
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 
-import { applyBubbles, makeMarketFlow } from "@/lib/bubbles"
+import { applyBubbles, applyMessage, makeMarketFlow } from "@/lib/bubbles"
 import { ihsgChange, marketStrip } from "@/lib/market-strip"
 
 const T0 = Date.parse("2026-11-16T03:00:00Z")
@@ -153,6 +154,89 @@ const day = (date: string, close?: number): RecordedDay => ({
     : { ihsg: { close, change: 0, changePercent: 0 } }),
   trades: 1,
   gap: false,
+})
+
+// A viewer message the Worker sent `at`, carrying `baselineVolumes` when
+// given.
+const viewerSnapshot = (
+  at: number,
+  baselineVolumes?: Record<string, number>
+): ViewerDown => ({
+  _tag: "Snapshot",
+  at: DateTime.makeUnsafe(at),
+  selected: StockCode.make("IHSG"),
+  tape: [],
+  candles: [],
+  footprints: [],
+  conditions: {
+    phase: "session-1",
+    relayOnline: true,
+    feeds: { Stockbit: "live", Ajaib: "live" },
+    gaps: [],
+  },
+  ...(baselineVolumes === undefined ? {} : { baselineVolumes }),
+})
+const viewerDelta = (
+  at: number,
+  baselineVolumes?: Record<string, number>
+): ViewerDown => ({
+  _tag: "Delta",
+  at: DateTime.makeUnsafe(at),
+  tape: [],
+  candles: [],
+  ...(baselineVolumes === undefined ? {} : { baselineVolumes }),
+})
+
+describe("a Breadth row's Relative volume", () => {
+  // BBCA traded 5,000 lots, TLKM about 3,333.
+  const twoCodes = Effect.gen(function* () {
+    const flow = yield* makeMarketFlow()
+    yield* applyBubbles(flow, {
+      settledBefore: T0,
+      codes: [
+        traded("BBCA", 5e9, 120, 10_000, 9_500),
+        traded("TLKM", 1e9, 30, 3_000, 3_100),
+      ],
+    })
+    return flow
+  })
+  const rvolOf = (flow: Parameters<typeof marketStrip>[0], code: string) =>
+    Effect.map(marketStrip(flow), ({ breadth }) =>
+      [...breadth.up, ...breadth.down].find((row) => row.code === code)
+    ).pipe(Effect.map((row) => row?.rvol))
+
+  it.effect(
+    "is the code's volume over the baseline volume the snapshot sent, and none for a code it left out",
+    () =>
+      Effect.gen(function* () {
+        const flow = yield* twoCodes
+        yield* applyMessage(flow, viewerSnapshot(T0, { BBCA: 2_000 }))
+        expect(yield* rvolOf(flow, "BBCA")).toBe(2.5)
+        expect(yield* rvolOf(flow, "TLKM")).toBeUndefined()
+      })
+  )
+
+  it.effect(
+    "follows a delta's baseline volumes, and keeps them through a delta without any",
+    () =>
+      Effect.gen(function* () {
+        const flow = yield* twoCodes
+        yield* applyMessage(flow, viewerSnapshot(T0, { BBCA: 2_000 }))
+        yield* applyMessage(flow, viewerDelta(T0 + 1_000, { BBCA: 4_000 }))
+        expect(yield* rvolOf(flow, "BBCA")).toBe(1.25)
+        yield* applyMessage(flow, viewerDelta(T0 + 2_000))
+        expect(yield* rvolOf(flow, "BBCA")).toBe(1.25)
+      })
+  )
+
+  it.effect("is none for every code after a snapshot with none", () =>
+    Effect.gen(function* () {
+      const flow = yield* twoCodes
+      yield* applyMessage(flow, viewerSnapshot(T0, { BBCA: 2_000 }))
+      yield* applyMessage(flow, viewerSnapshot(T0 + 1_000))
+      expect(yield* rvolOf(flow, "BBCA")).toBeUndefined()
+    })
+  )
 })
 
 describe("IHSG's change", () => {

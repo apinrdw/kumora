@@ -9,10 +9,11 @@ import { Effect, Option } from "effect"
 import { useEffect, useState } from "react"
 
 import { runLoad } from "@/components/market-live/recorded-day"
+import { partialDayGaps } from "@/lib/volume-baseline"
 
 /** What Market Summary reads of its day's recorded GETs. */
 interface RecordedSummary {
-  /** The day's relay gaps: a partial day has one or more. */
+  /** The relay gaps that make the day partial; none on any other day. */
   readonly gaps: ReadonlyArray<RelayGap>
   /** IHSG's 1-minute candles; none while loading or when not recorded. */
   readonly ihsg?: ReadonlyArray<Candle>
@@ -30,9 +31,9 @@ const ihsgCandles = (day: WibDate) =>
 /**
  * `day`'s relay gaps and IHSG candles, from the recorded day GETs, once the
  * page is in the browser. Each GET lands on its own, so one that fails
- * costs only its own figures. A day sealed with a gap has its gaps fact
- * non-empty, as its day index row's gap flag says, so the gaps alone
- * decide a partial day.
+ * costs only its own figures. Of the day's relay gaps it keeps those that
+ * make it a partial day: most last a few seconds and miss nothing worth a
+ * banner.
  */
 export function useRecordedSummary(day: WibDate | undefined) {
   const [held, setHeld] = useState<{
@@ -52,7 +53,12 @@ export function useRecordedSummary(day: WibDate | undefined) {
         }))
       )
     const stops = [
-      runLoad(Effect.flatMap(fetchRecordedGaps(day), (gaps) => land({ gaps }))),
+      runLoad(
+        fetchRecordedGaps(day).pipe(
+          Effect.flatMap((gaps) => partialDayGaps(day, gaps)),
+          Effect.flatMap((gaps) => land({ gaps }))
+        )
+      ),
       runLoad(
         Effect.flatMap(ihsgCandles(day), (ihsg) =>
           ihsg === undefined ? Effect.void : land({ ihsg })

@@ -13,7 +13,8 @@ export interface QueueRow {
   readonly queueLot: number | undefined
 }
 
-export type StatusFilter = QueueOrder["status"] | "all"
+// "waiting" is every order still in line: open, or partly matched.
+export type StatusFilter = QueueOrder["status"] | "waiting" | "all"
 
 export interface OrderQueueFilters {
   // Part of an order ID, or empty for any.
@@ -50,14 +51,18 @@ export const STATUS_LABEL = {
   amended: "Amended",
 } as const satisfies Record<QueueOrder["status"], string>
 
-// What a clicked level opens on: its side, its open orders, the Regular board.
+// The orders still in line at a level, whose open lots are its book lots.
+const WAITING = new Set<QueueOrder["status"]>(["open", "partial"])
+
+// What a clicked level opens on: its side, its orders still in line, the
+// Regular board.
 export const filtersFor = (side: LevelSide) =>
   Effect.succeed<OrderQueueFilters>({
     orderId: "",
     from: "",
     to: "",
     side: ORDER_SIDE[side],
-    status: "open",
+    status: "waiting",
     board: "RG",
     broker: "",
   })
@@ -77,8 +82,7 @@ export const queueRows = ({ orders, unread, readThrough }: OrderQueueOrders) =>
       .map((order) => {
         const queue = `${order.side} ${order.board}`
         const queueLot = ahead.get(queue) ?? 0
-        if (order.status === "open" || order.status === "partial")
-          ahead.set(queue, queueLot + order.open)
+        if (WAITING.has(order.status)) ahead.set(queue, queueLot + order.open)
         return {
           order,
           queueLot: order.queue <= known ? queueLot : undefined,
@@ -87,7 +91,8 @@ export const queueRows = ({ orders, unread, readThrough }: OrderQueueOrders) =>
   })
 
 // The rows the filters let through. Each status shows its own orders: Open
-// the open ones, Partial match the partly matched ones.
+// the open ones, Partial match the partly matched ones, and Open + Partial
+// match both.
 export const filterRows = Effect.fnUntraced(function* (
   rows: ReadonlyArray<QueueRow>,
   filters: OrderQueueFilters
@@ -100,7 +105,9 @@ export const filterRows = Effect.fnUntraced(function* (
     const time = yield* tapeTime(DateTime.toEpochMillis(order.time))
     if (
       (filters.side === "all" || order.side === filters.side) &&
-      (filters.status === "all" || order.status === filters.status) &&
+      (filters.status === "all" ||
+        order.status === filters.status ||
+        (filters.status === "waiting" && WAITING.has(order.status))) &&
       (filters.board === "all" || order.board === filters.board) &&
       order.orderId.includes(id) &&
       (broker === "" || order.broker?.startsWith(broker) === true) &&

@@ -730,6 +730,7 @@ function ChartAndSummary({
             }
             onSelect={onSelection}
             avgLines={shownAvg}
+            exDates={read.exDates}
             focus={focus.key}
             onFocus={focus.set}
           />
