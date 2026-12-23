@@ -108,37 +108,42 @@ const indonesian = Effect.fnUntraced(function* (text: string, english: string) {
   return at === -1 ? text : text.slice(0, at)
 })
 
-// IDX's e-reporting form writes `label  value`, or, in a third template,
-// `label: value`.
-const fieldOf = Effect.fnUntraced(function* (
+// Our reader's line between two pages (./filing-text.ts).
+const PAGE_BREAK = "--- page ---"
+
+// A line that opens a field: its label and the value on its line.
+type Labelled = Option.Option<readonly [label: string, value: string]>
+
+// A form's fields, by label: a line that opens with a label starts a field,
+// and each line after it that opens with none continues its value, as a
+// wrapped name or purpose does, blank lines and page breaks aside. `last` is
+// the form's last field, whose line closes them: what follows it is a
+// table's or the letter's. None when `last` isn't there, as then no field's
+// end can be told.
+const fieldsOf = Effect.fnUntraced(function* (
   lines: ReadonlyArray<string>,
-  label: string
+  labelled: (line: string) => Effect.Effect<Labelled>,
+  last: string
 ) {
-  for (const line of lines)
-    if (line.startsWith(label)) {
-      const rest = line.slice(label.length)
-      const value = /^(?: {2}|: ?)(.*)$/.exec(rest)?.[1]
-      if (value !== undefined) return value.trim()
-    }
-  return undefined
+  const fields = new Map<string, string>()
+  let open: string | undefined
+  for (const line of lines) {
+    if (line.trim() === "" || line === PAGE_BREAK) continue
+    const opened = yield* labelled(line)
+    if (Option.isSome(opened)) {
+      const [label, value] = opened.value
+      if (label === last) return Option.some(fields.set(label, value))
+      open = label
+      fields.set(label, value)
+    } else if (open !== undefined)
+      fields.set(open, `${fields.get(open) ?? ""} ${line.trim()}`.trim())
+  }
+  return Option.none()
 })
 
-// A value that runs on over the next lines, which start lowercase.
-const longFieldOf = Effect.fnUntraced(function* (
-  lines: ReadonlyArray<string>,
-  label: string
-) {
-  for (const [at, line] of lines.entries()) {
-    const first = yield* fieldOf([line], label)
-    if (first === undefined) continue
-    let value = first
-    for (const next of lines.slice(at + 1)) {
-      if (!/^[a-z]/.test(next)) break
-      value += ` ${next}`
-    }
-    return value === "" || value === "-" ? null : value
-  }
-  return null
+// A field's value, null for none or a dash.
+const valueOf = Effect.fnUntraced(function* (value: string | undefined) {
+  return value === undefined || value === "" || value === "-" ? null : value
 })
 
 const DIRECTORS = new Set(["direksi", "komisaris", "dewan komisaris"])
@@ -171,41 +176,80 @@ const tableTransactions = Effect.fnUntraced(function* (
 
 // The third template's transactions: a field each.
 const fieldTransactions = Effect.fnUntraced(function* (
-  lines: ReadonlyArray<string>
+  fields: ReadonlyMap<string, string>
 ) {
-  const kind = yield* fieldOf(lines, "Jenis Transaksi")
-  const shares = yield* numberOf(
-    yield* fieldOf(lines, "Jumlah Saham yang ditransaksikan")
-  )
+  const kind = fields.get("Jenis Transaksi")
+  const shares = yield* numberOf(fields.get("Jumlah Saham yang ditransaksikan"))
   if (kind === undefined || shares === null) return []
   return [
     {
       kind: yield* kindOf(kind),
       shares,
-      price_rp: yield* numberOf(yield* fieldOf(lines, "Harga Transaksi")),
-      date: yield* longDate(yield* fieldOf(lines, "Tanggal Transaksi")),
+      price_rp: yield* numberOf(fields.get("Harga Transaksi")),
+      date: yield* longDate(fields.get("Tanggal Transaksi")),
     } satisfies TableTransaction,
   ]
 })
 
 const HOLDER = "Nama Pemegang Saham"
 
-// One holder's block of IDX's e-reporting form.
+// The e-reporting form's last field.
+const EREPORT_LAST = "Status Kepemilikan Saham"
+
+// The e-reporting form's labels, as IDX's system writes them, "Pengedali"
+// too. Only these open a field: its table's cells are two spaces apart, as a
+// label and its value are.
+const EREPORT_LABELS = [
+  "Kategori",
+  "Status Pengedali",
+  "Nama Saham Perusahaan Terbuka",
+  "Kewarganegaraan",
+  HOLDER,
+  "Jumlah Saham Sebelum Transaksi",
+  "Persentase Saham Sebelum Transaksi",
+  "Persentase Saham yang ditransaksikan",
+  "Jenis Transaksi",
+  "Harga Transaksi",
+  "Tanggal Transaksi",
+  "Jumlah Saham yang ditransaksikan",
+  "Tujuan Transaksi",
+  "Jumlah Saham Setelah Transaksi",
+  "Persentase Saham Sesudah Transaksi",
+  EREPORT_LAST,
+]
+
+// IDX's e-reporting form writes `label  value`, or, in a third template,
+// `label: value`; a label with no value stands alone.
+const ereportLabelled = Effect.fnUntraced(function* (
+  line: string
+): Effect.fn.Return<Labelled> {
+  for (const label of EREPORT_LABELS) {
+    if (!line.startsWith(label)) continue
+    const value = /^(?:(?: {2}|: ?)(.*))?$/.exec(line.slice(label.length))
+    if (value !== null) return Option.some([label, (value[1] ?? "").trim()])
+  }
+  return Option.none()
+})
+
+// One holder's block of IDX's e-reporting form; none when its fields can't
+// be told apart.
 const ereportHolder = Effect.fnUntraced(function* (
   block: ReadonlyArray<string>
 ) {
-  const field = (label: string) => fieldOf(block, label)
-  const number = (label: string) => Effect.flatMap(field(label), numberOf)
-  const ownership = yield* ownershipOf(yield* field("Status Kepemilikan Saham"))
-  const purpose = yield* longFieldOf(block, "Tujuan Transaksi")
+  const found = yield* fieldsOf(block, ereportLabelled, EREPORT_LAST)
+  if (Option.isNone(found)) return Option.none()
+  const fields = found.value
+  const number = (label: string) => numberOf(fields.get(label))
+  const ownership = yield* ownershipOf(fields.get(EREPORT_LAST))
+  const purpose = yield* valueOf(fields.get("Tujuan Transaksi"))
   const table = yield* tableTransactions(block)
   const transactions =
-    table.length > 0 ? table : yield* fieldTransactions(block)
-  return {
-    holder: (yield* field(HOLDER)) ?? "",
+    table.length > 0 ? table : yield* fieldTransactions(fields)
+  return Option.some({
+    holder: fields.get(HOLDER) ?? "",
     stock_code: null,
     is_director_or_commissioner: DIRECTORS.has(
-      ((yield* field("Kategori")) ?? "").toLowerCase()
+      (fields.get("Kategori") ?? "").toLowerCase()
     ),
     shares_before: yield* number("Jumlah Saham Sebelum Transaksi"),
     shares_after: yield* number("Jumlah Saham Setelah Transaksi"),
@@ -216,29 +260,35 @@ const ereportHolder = Effect.fnUntraced(function* (
       ownership,
       purpose,
     })),
-  } satisfies Report
+  } satisfies Report)
 })
 
 // IDX's e-reporting form: a block of fields a holder, each opening at its
-// Kategori.
+// Kategori; none when a block's fields can't be told apart.
 const ereport = Effect.fnUntraced(function* (text: string) {
   const lines = (yield* indonesian(text, "Go To Indonesian Page")).split("\n")
   const starts = lines.flatMap((line, at) =>
     /^Kategori(?: {2}|:)/.test(line) ? [at] : []
   )
-  return yield* Effect.forEach(starts, (start, index) =>
-    ereportHolder(lines.slice(start, starts[index + 1]))
+  return Option.all(
+    yield* Effect.forEach(starts, (start, index) =>
+      ereportHolder(lines.slice(start, starts[index + 1]))
+    )
   )
 })
 
-// AKSes's `label  : value`.
-const aksesField = Effect.fnUntraced(function* (
-  lines: ReadonlyArray<string>,
-  label: string
-) {
-  const line = lines.find((each) => each.startsWith(`${label}  :`))
-  return line?.slice(label.length + 3).trim()
+// AKSes's `label  : value`, the value maybe empty.
+const aksesLabelled = Effect.fnUntraced(function* (
+  line: string
+): Effect.fn.Return<Labelled> {
+  const [, label, value = ""] = /^(\S.*?) {2}:(?: (.*))?$/.exec(line) ?? []
+  return label === undefined
+    ? Option.none()
+    : Option.some([label, value.trim()])
 })
+
+// The AKSes form's last field, before its table.
+const AKSES_LAST = "Hak Suara Setelah Transaksi"
 
 const AMOUNT = /^\d[\d.]*,\d\d$/
 
@@ -318,7 +368,30 @@ const aksesPurpose = Effect.fnUntraced(function* (
 })
 
 // A row of AKSes's table opens with its kind, then Ya or Tidak for a
-// repurchase agreement. Its other cells wrap over the lines above and
+// repurchase agreement, and holds an amount.
+const isAksesRow = Effect.fnUntraced(function* (
+  [kind = "", repo]: ReadonlyArray<string>,
+  amount: number
+) {
+  return (
+    /^[A-Z][a-z]+$/.test(kind) &&
+    (repo === "Ya" || repo === "Tidak") &&
+    amount !== -1
+  )
+})
+
+// A status wrapped off its row leaves "Tidak" above it and "Langsung" below.
+const wrappedStatus = Effect.fnUntraced(function* (
+  above: string | undefined,
+  below: string | undefined
+) {
+  return (yield* cellsOf(above ?? ""))[0] === "Tidak" &&
+    (yield* cellsOf(below ?? ""))[0] === "Langsung"
+    ? "indirect"
+    : null
+})
+
+// A row of AKSes's table, its other cells wrapped over the lines above and
 // below.
 const aksesTransaction = Effect.fnUntraced(function* (
   lines: ReadonlyArray<string>,
@@ -326,23 +399,16 @@ const aksesTransaction = Effect.fnUntraced(function* (
 ) {
   const row = lines[at] ?? ""
   const cells = yield* cellsOf(row)
-  const [kind = "", repo, status] = cells
   const amount = cells.findIndex((cell) => AMOUNT.test(cell))
-  if (!/^[A-Z][a-z]+$/.test(kind) || (repo !== "Ya" && repo !== "Tidak"))
-    return null
-  if (amount === -1) return null
+  if (!(yield* isAksesRow(cells, amount))) return null
+  const [kind = "", , status] = cells
   const above = lines.slice(Math.max(0, at - 3), at).reverse()
   const below = lines.slice(at + 1, at + 4)
-  // A status wrapped off its row leaves "Tidak" above it and "Langsung"
-  // below.
-  const wrapped =
-    (yield* cellsOf(above[0] ?? ""))[0] === "Tidak" &&
-    (yield* cellsOf(below[0] ?? ""))[0] === "Langsung"
-      ? "indirect"
-      : null
   return {
     kind: yield* kindOf(kind),
-    ownership: (yield* ownershipOf(status)) ?? wrapped,
+    ownership:
+      (yield* ownershipOf(status)) ??
+      (yield* wrappedStatus(above[0], below[0])),
     shares: yield* numberOf(cells[amount]),
     price_rp: yield* numberOf(cells[amount + 1]),
     date: yield* aksesDate(row, above, below),
@@ -352,43 +418,49 @@ const aksesTransaction = Effect.fnUntraced(function* (
 
 const AKSES_HOLDER = "Nama (sesuai SID)"
 
-// KSEI's AKSes form: one holder, its fields, then its table.
+// KSEI's AKSes form: one holder, its fields, then its table; none when its
+// fields can't be told apart.
 const akses = Effect.fnUntraced(function* (text: string) {
   const lines = (yield* indonesian(
     text,
     "REPORT OF OWNERSHIP OR ANY CHANGES"
   )).split("\n")
-  const field = (label: string) => aksesField(lines, label)
-  const number = (label: string) => Effect.flatMap(field(label), numberOf)
+  const found = yield* fieldsOf(lines, aksesLabelled, AKSES_LAST)
+  if (Option.isNone(found)) return Option.none()
+  const fields = found.value
+  const number = (label: string) => numberOf(fields.get(label))
   const transactions: Array<Transaction> = []
   for (const at of lines.keys()) {
     const transaction = yield* aksesTransaction(lines, at)
     if (transaction !== null) transactions.push(transaction)
   }
-  return [
+  return Option.some([
     {
-      holder: (yield* field(AKSES_HOLDER)) ?? "",
+      holder: fields.get(AKSES_HOLDER) ?? "",
       stock_code: null,
       is_director_or_commissioner:
-        (yield* field("Anggota Direksi/Dewan Komisaris")) === "Ya",
+        fields.get("Anggota Direksi/Dewan Komisaris") === "Ya",
       shares_before: yield* number("Jumlah Saham Sebelum Transaksi"),
       shares_after: yield* number("Jumlah Saham Setelah Transaksi"),
       voting_pct_before: yield* number("Hak Suara Sebelum Transaksi"),
-      voting_pct_after: yield* number("Hak Suara Setelah Transaksi"),
+      voting_pct_after: yield* number(AKSES_LAST),
       transactions,
     } satisfies Report,
-  ]
+  ])
 })
 
 // The reports of `text` when it is one of the two forms; none when it is
-// another layout, or a form whose holder the rules can't find.
+// another layout, or a form whose fields or holder the rules can't read.
 export const formReports = Effect.fnUntraced(function* (text: string) {
-  const reports: ReadonlyArray<Report> = text.includes(`${AKSES_HOLDER}  :`)
+  const reports: Option.Option<ReadonlyArray<Report>> = text.includes(
+    `${AKSES_HOLDER}  :`
+  )
     ? yield* akses(text)
     : text.includes(HOLDER)
       ? yield* ereport(text)
-      : []
-  return reports.length > 0 && reports.every(({ holder }) => holder !== "")
-    ? Option.some(reports)
-    : Option.none()
+      : Option.none()
+  return Option.filter(
+    reports,
+    (all) => all.length > 0 && all.every(({ holder }) => holder !== "")
+  )
 })
