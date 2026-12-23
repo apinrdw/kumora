@@ -165,6 +165,12 @@ const pick = async (label: string, option: string) => {
   await act(async () => item.click())
 }
 
+// What the filter row's select named `label` shows.
+const selected = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('[role="combobox"]')].find(
+    (each) => each.labels[0]?.textContent === label
+  )?.textContent
+
 // Types `value` into the filter row's field named `label`.
 const type = (label: string, value: string) =>
   act(() => {
@@ -350,7 +356,7 @@ test("Refresh fetches the level again and shows the new fetch time", async () =>
   expect(asked).toHaveLength(2)
   await settle(Option.some(fetched(QUEUE.slice(1), "2026-12-17T02:31:15Z")))
   expect(host.textContent).toContain("Stockbit · fetched 09:31:15")
-  // Open only, by default: the withdrawn order is filtered out.
+  // Orders still in line, by default: the withdrawn order is filtered out.
   expect(rows(host)).toHaveLength(2)
 })
 
@@ -395,7 +401,7 @@ test("a failed fetch says so and tries again", async () => {
   act(() => button(host, "Try again")!.click())
   expect(asked).toHaveLength(2)
   await settle(Option.some(fetched(QUEUE)))
-  expect(rows(host)).toHaveLength(2)
+  expect(rows(host)).toHaveLength(3)
 })
 
 test("a fetch that ran out of time says so", async () => {
@@ -451,7 +457,7 @@ const column = (host: HTMLElement, name: string) => {
   return rows(host).map((cells) => cells[at])
 }
 
-test("opens on the clicked level's side, its open orders and the Regular board", async () => {
+test("opens on the clicked level's side, its open and partly matched orders and the Regular board", async () => {
   const { load, settle } = loader()
   const offer = render(load, { side: "offer", price: 7_800 })
   await settle(Option.some(fetched(LEVEL)))
@@ -461,15 +467,15 @@ test("opens on the clicked level's side, its open orders and the Regular board",
   const bid = loader()
   const { host } = render(bid.load)
   await bid.settle(Option.some(fetched(LEVEL)))
-  // Open shows open orders; Partial match is a status of its own.
-  expect(column(host, "Queue")).toEqual(["5", "8"])
-  // Queue lot still counts the partly matched order's open lots.
-  expect(column(host, "Queue lot")).toEqual(["40", "1,240"])
+  // Every order still in line: open, or partly matched with lots left.
+  expect(column(host, "Queue")).toEqual(["2", "5", "8"])
+  expect(column(host, "Queue lot")).toEqual(["0", "40", "1,240"])
+  expect(selected("Status")).toBe("Open + Partial match")
 })
 
 test.each<[string, ReadonlyArray<readonly [string, string]>, Array<string>]>([
-  ["Side", [["Side", "All"]], ["1", "5", "8"]],
-  ["Board", [["Board", "All"]], ["3", "5", "8"]],
+  ["Side", [["Side", "All"]], ["1", "2", "5", "8"]],
+  ["Board", [["Board", "All"]], ["2", "3", "5", "8"]],
   [
     "Board, one",
     [
@@ -478,7 +484,17 @@ test.each<[string, ReadonlyArray<readonly [string, string]>, Array<string>]>([
     ],
     ["3"],
   ],
+  // Open shows open orders; Partial match is a status of its own.
+  ["Status, open", [["Status", "Open"]], ["5", "8"]],
   ["Status, partly matched", [["Status", "Partial match"]], ["2"]],
+  [
+    "Status, open and partly matched again",
+    [
+      ["Status", "All"],
+      ["Status", "Open + Partial match"],
+    ],
+    ["2", "5", "8"],
+  ],
   ["Status, matched", [["Status", "Matched"]], ["4"]],
   ["Status, withdrawn", [["Status", "Withdrawn"]], ["6"]],
   ["Status, amended", [["Status", "Amended"]], ["7"]],
@@ -687,9 +703,14 @@ test("the summary and the open-lot bars follow the rows shown", async () => {
   const { host } = render(load)
   await settle(Option.some(fetched(LEVEL)))
   expect(summary(host)).toBe(
-    "2 orders shown · 1,210 open lots · largest 1,200 lots"
+    "3 orders shown · 1,250 open lots · largest 1,200 lots"
   )
   // Each against the largest shown.
+  expect(bars(host)).toEqual(["3.3%", "100%", "0.8%"])
+  await pick("Status", "Open")
+  expect(summary(host)).toBe(
+    "2 orders shown · 1,210 open lots · largest 1,200 lots"
+  )
   expect(bars(host)).toEqual(["100%", "0.8%"])
   await pick("Status", "Partial match")
   expect(summary(host)).toBe("1 order shown · 40 open lots · largest 40 lots")
@@ -832,8 +853,8 @@ test("a recorded Order queue says when it was fetched, how long before the repla
     "Recorded · fetched 09:30:01, 12 min before the replay time"
   )
   expect(host.textContent).not.toContain("Stockbit · fetched")
-  // The open filter shows the open orders, as live.
-  expect(rows(host)).toHaveLength(2)
+  // It opens on the orders still in line, as live.
+  expect(rows(host)).toHaveLength(3)
   expect(button(host, "Refresh")).toBeUndefined()
   // The age follows the replay time.
   show(Date.parse("2026-12-17T02:30:31Z"))
@@ -905,7 +926,7 @@ test("a recorded snapshot with rows left out shows the rest and says so", async 
   const { load, settle } = loader()
   const { host } = renderRecorded(load, Date.parse("2026-12-17T02:42:30Z"))
   await settle(Option.some({ ...recorded(QUEUE), unread: 1 }))
-  expect(rows(host)).toHaveLength(2)
+  expect(rows(host)).toHaveLength(3)
   expect(host.textContent).toContain(
     "1 order from Stockbit couldn't be read and is left out."
   )
