@@ -20,7 +20,10 @@ import {
   type KColumn,
 } from "@/components/k"
 import { NONE } from "@/lib/format"
-import type { CorporateActionFilter } from "@/server/corporate-actions/action"
+import type {
+  CorporateActionFilter,
+  CorporateActionStatus,
+} from "@/server/corporate-actions/action"
 import type {
   CorporateActionKey,
   CorporateActionRow,
@@ -49,16 +52,15 @@ const KIND = {
   rights_issue: "Rights issue",
 } as const satisfies Record<CorporateActionRow["kind"], string>
 
-const STATUS: Record<string, { label: string; tone: KBadgeTone }> = {
+const STATUS = {
   held: { label: "Held", tone: "warning" },
   waiting: { label: "Waiting", tone: "info" },
   applied: { label: "Applied", tone: "up" },
   dismissed: { label: "Dismissed", tone: "neutral" },
-}
-
-// Any other status shows as its word.
-const statusOf = (status: string) =>
-  STATUS[status] ?? { label: status, tone: "info" as const }
+} as const satisfies Record<
+  CorporateActionStatus,
+  { label: string; tone: KBadgeTone }
+>
 
 const BASIS = {
   terms: "Stockbit's terms",
@@ -77,66 +79,59 @@ const priceText = new Intl.NumberFormat("en")
 
 type Row = CorporateActionRow & { readonly id: string }
 
-const keyOf = ({
-  code,
-  kind,
-  exDate,
-}: CorporateActionRow): CorporateActionKey => ({
-  code,
-  kind,
-  exDate,
-})
-
 type Resolve = (call: { data: CorporateActionKey }) => Promise<unknown>
 
-// The resolves an action's status takes, each with what it says once done.
-const resolvesOf = (
-  status: string
-): ReadonlyArray<{ label: string; resolve: Resolve; done: string }> => {
-  const dismiss = {
-    label: "Dismiss",
-    resolve: dismissCorporateActionFn,
-    done: "Dismissed",
-  }
-  switch (status) {
-    case "held":
-      return [
-        {
-          label: "Apply Stockbit's factor",
-          resolve: applyTermsFactorFn,
-          done: "Applied Stockbit's factor to",
-        },
-        {
-          label: "Apply close-derived factor",
-          resolve: applyCloseFactorFn,
-          done: "Applied the close-derived factor to",
-        },
-        dismiss,
-      ]
-    case "applied":
-      return [dismiss]
-    case "dismissed":
-      return [
-        {
-          label: "Restore",
-          resolve: restoreCorporateActionFn,
-          done: "Restored",
-        },
-      ]
-    default:
-      return []
-  }
+const DISMISS = {
+  label: "Dismiss",
+  resolve: dismissCorporateActionFn,
+  done: "Dismissed",
 }
+
+// The resolves each status takes, each with what it says once done. A
+// waiting action takes none.
+const RESOLVES = {
+  held: [
+    {
+      label: "Apply Stockbit's factor",
+      resolve: applyTermsFactorFn,
+      done: "Applied Stockbit's factor to",
+    },
+    {
+      label: "Apply close-derived factor",
+      resolve: applyCloseFactorFn,
+      done: "Applied the close-derived factor to",
+    },
+    DISMISS,
+  ],
+  applied: [DISMISS],
+  dismissed: [
+    {
+      label: "Restore",
+      resolve: restoreCorporateActionFn,
+      done: "Restored",
+    },
+  ],
+  waiting: [],
+} as const satisfies Record<
+  CorporateActionStatus,
+  ReadonlyArray<{ label: string; resolve: Resolve; done: string }>
+>
 
 function RowActions({ row }: { row: Row }) {
   const hydrated = useHydrated()
   const { pending, outcome, run } = useAccountAction()
-  const resolves = resolvesOf(row.status)
+  const resolves: ReadonlyArray<(typeof RESOLVES)["held"][number]> =
+    RESOLVES[row.status]
   if (resolves.length === 0) return NONE
   const name = `${row.code} ${KIND[row.kind].toLowerCase()} ex ${row.exDate}`
+  const key: CorporateActionKey = {
+    code: row.code,
+    kind: row.kind,
+    exDate: row.exDate,
+  }
   const resolved = (resolve: Resolve, done: string) =>
     callOutcome(
-      loadServerFn(() => resolve({ data: keyOf(row) })),
+      loadServerFn(() => resolve({ data: key })),
       () => `${done} ${name}.`,
       `Couldn't resolve ${name}. Try again.`
     )
@@ -219,7 +214,7 @@ const COLUMNS: ReadonlyArray<KColumn<Row>> = [
     key: "status",
     label: "Status",
     cell: (row) => {
-      const { label, tone } = statusOf(row.status)
+      const { label, tone } = STATUS[row.status]
       return (
         <KBadge tone={tone} icon={false}>
           {label}

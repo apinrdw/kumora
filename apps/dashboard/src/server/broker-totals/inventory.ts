@@ -19,10 +19,7 @@ import {
 } from "@/lib/broker-inventory"
 
 import { CorporateActionKind } from "../corporate-actions/action.ts"
-import {
-  type MarkedAction,
-  readMarkedActions,
-} from "../corporate-actions/store.ts"
+import { readMarkedActions } from "../corporate-actions/store.ts"
 import { readBrokerTotals, readBuiltSpan } from "./db.ts"
 
 const Column = Schema.Array(Schema.Number)
@@ -141,31 +138,6 @@ const rangeOf = Effect.fnUntraced(function* (
   return { from: yield* customFrom(window.from, to), to }
 })
 
-// Decision: corporate actions adjust on read, to today's basis
-// (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
-//
-// What `day`'s figures are multiplied by: its prices by every applied
-// action's factor with a later ex-date, its lots divided by the splits' and
-// reverse splits' alone, and its value, for the averages, by the rights
-// issues' alone.
-const factorsOn = (day: WibDate, actions: ReadonlyArray<MarkedAction>) => {
-  let lots = 1
-  let rights = 1
-  for (const action of actions)
-    if (action.status === "applied" && action.exDate > day) {
-      if (action.kind === "rights_issue") rights *= action.factor
-      else lots *= action.factor
-    }
-  return { price: lots * rights, lots, rights }
-}
-
-const stateOf = (action: MarkedAction) =>
-  action.status === "held"
-    ? "held"
-    : action.factor === 1
-      ? "unadjusted"
-      : "adjusted"
-
 // The range read answers for `today` on Market Live Waves' clock, the
 // caller's: today is pending while it is a trading day without a built
 // day. See spec apinrdw/kumora#437, "Range".
@@ -198,8 +170,25 @@ export const brokerInventory = Effect.fnUntraced(function* (
   const brokerIndex = new Map(brokers.map((broker, index) => [broker, index]))
   const { candles, totals } = range
   const actions = yield* readMarkedActions(code, today)
-  const factors = new Map(days.map((day) => [day, factorsOn(day, actions)]))
-  const factorOf = (day: WibDate) => factors.get(day) ?? factorsOn(day, actions)
+  // Decision: corporate actions adjust on read, to today's basis
+  // (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
+  //
+  // What `day`'s figures are multiplied by: its prices by every applied
+  // action's factor with a later ex-date, its lots divided by the splits' and
+  // reverse splits' alone, and its value, for the averages, by the rights
+  // issues' alone.
+  const factorsOn = (day: WibDate) => {
+    let lots = 1
+    let rights = 1
+    for (const action of actions)
+      if (action.status === "applied" && action.exDate > day) {
+        if (action.kind === "rights_issue") rights *= action.factor
+        else lots *= action.factor
+      }
+    return { price: lots * rights, lots, rights }
+  }
+  const factors = new Map(days.map((day) => [day, factorsOn(day)]))
+  const factorOf = (day: WibDate) => factors.get(day) ?? factorsOn(day)
   const price = (day: WibDate, figure: number) => figure * factorOf(day).price
   const lots = (day: WibDate, figure: number) => figure / factorOf(day).lots
   return {
@@ -240,7 +229,12 @@ export const brokerInventory = Effect.fnUntraced(function* (
         kind: action.kind,
         oldShares: action.oldShares,
         newShares: action.newShares,
-        state: stateOf(action),
+        state:
+          action.status === "held"
+            ? ("held" as const)
+            : action.factor === 1
+              ? ("unadjusted" as const)
+              : ("adjusted" as const),
       })),
   } satisfies BrokerInventoryRead
 })

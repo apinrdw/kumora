@@ -66,7 +66,7 @@ const MarkedAction = Schema.Union([
     exDate: WibDate,
     oldShares: Schema.Number,
     newShares: Schema.Number,
-    status: Schema.Literal("applied"),
+    status: CorporateActionStatus.pick(["applied"]),
     factor: Schema.Number,
   }),
   Schema.Struct({
@@ -74,11 +74,9 @@ const MarkedAction = Schema.Union([
     exDate: WibDate,
     oldShares: Schema.Number,
     newShares: Schema.Number,
-    status: Schema.Literal("held"),
+    status: CorporateActionStatus.pick(["held"]),
   }),
 ])
-export type MarkedAction = typeof MarkedAction.Type
-
 const decodeMarked = Schema.decodeUnknownEffect(Schema.Array(MarkedAction))
 
 // `code`'s applied and held corporate actions with an ex-date at or before
@@ -101,6 +99,9 @@ export const readMarkedActions = Effect.fnUntraced(function* (
   ).pipe(Effect.orDie)
 })
 
+// The basis of the factor a check applies.
+const TERMS: typeof FactorBasis.Type = "terms"
+
 const PLACE = "code = ? AND kind = ? AND ex_date = ?"
 // The row at the terms' place while it still holds these terms: a write
 // computed from terms a reply has since replaced changes nothing.
@@ -118,9 +119,10 @@ export interface ReplyOrder {
 
 // What a check finds of an action's terms: applied with the factor from
 // them, held, or still waiting for its ex-date's Day close.
+type Status = typeof CorporateActionStatus.Type
 export type Checked =
-  | { readonly status: "applied"; readonly factor: number }
-  | { readonly status: "held" | "waiting" }
+  | { readonly status: Extract<Status, "applied">; readonly factor: number }
+  | { readonly status: Extract<Status, "held" | "waiting"> }
 
 // The parse's write of terms `reply` gives for the first time or changes:
 // the row at their place, whole, as `checked` leaves it, with no admin's
@@ -155,7 +157,7 @@ WHERE corporate_action.confirmed_at IS NULL
       action.exercisePrice,
       checked.status,
       checked.status === "applied" ? checked.factor : null,
-      checked.status === "applied" ? "terms" : null,
+      checked.status === "applied" ? TERMS : null,
       String(reply.id),
       action.stockbitId,
       reply.receivedAt,
@@ -216,8 +218,8 @@ export const settle = (
     return [
       checked.status === "applied"
         ? {
-            sql: `UPDATE corporate_action SET status = 'applied', factor = ?, factor_basis = 'terms' WHERE ${THESE_TERMS} AND resolved_by IS NULL AND status IN ('waiting', 'held')`,
-            params: [checked.factor, ...where],
+            sql: `UPDATE corporate_action SET status = 'applied', factor = ?, factor_basis = ? WHERE ${THESE_TERMS} AND resolved_by IS NULL AND status IN ('waiting', 'held')`,
+            params: [checked.factor, TERMS, ...where],
           }
         : {
             sql: `UPDATE corporate_action SET status = 'held' WHERE ${THESE_TERMS} AND resolved_by IS NULL AND status = 'waiting'`,
@@ -242,7 +244,7 @@ export const CHECK_PAGE = 200
 // time in the table's key order, so a check holds CHECK_PAGE of them however
 // many are stored. `each` may change the status of its page's rows.
 export const eachUnresolved = <E, R>(
-  status: "waiting" | "held",
+  status: Extract<typeof CorporateActionStatus.Type, "waiting" | "held">,
   each: (page: ReadonlyArray<Terms>) => Effect.Effect<void, E, R>
 ) =>
   Effect.gen(function* () {
@@ -288,14 +290,13 @@ const RESOLVE = {
   },
 } as const satisfies Record<
   Resolution["to"],
-  { from: ReadonlyArray<typeof CorporateActionStatus.Type>; set: string }
+  { from: ReadonlyArray<Status>; set: string }
 >
 
 // The statuses an action takes `to` from.
 export const resolvableFrom = (
   to: Resolution["to"]
-): Effect.Effect<ReadonlyArray<typeof CorporateActionStatus.Type>> =>
-  Effect.succeed(RESOLVE[to].from)
+): Effect.Effect<ReadonlyArray<Status>> => Effect.succeed(RESOLVE[to].from)
 
 // An admin's write: `resolution` over the row while it holds the terms the
 // admin saw and a status the resolution takes, returning the row as
