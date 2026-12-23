@@ -607,6 +607,14 @@ const aksesTransactions = Effect.fnUntraced(function* (
 
 const AKSES_HOLDER = "Nama (sesuai SID)"
 
+// Whether AKSes's holder is a director or commissioner, Ya or Tidak, and
+// the next field, Jabatan, on its line when a form wraps it there, as one
+// real form does ("Tidak  Jabatan  :"); null when it's neither.
+const directorOf = Effect.fnUntraced(function* (text: string) {
+  const [, flag] = /^(Ya|Tidak)(?: {2}Jabatan {2}:.*)?$/.exec(text) ?? []
+  return flag === undefined ? null : flag === "Ya"
+})
+
 // KSEI's AKSes form: one holder, its fields, then its table; unreadable
 // when its fields can't be told apart, a value doesn't read, or its table
 // can't be read.
@@ -619,8 +627,10 @@ const akses = Effect.fnUntraced(function* (lines: ReadonlyArray<TextLine>) {
     {
       holder: yield* required(fields.get(AKSES_HOLDER), asText),
       stock_code: null,
-      is_director_or_commissioner:
-        fields.get("Anggota Direksi/Dewan Komisaris") === "Ya",
+      is_director_or_commissioner: yield* stated(
+        fields.get("Anggota Direksi/Dewan Komisaris"),
+        directorOf
+      ),
       shares_before: yield* number("Jumlah Saham Sebelum Transaksi"),
       shares_after: yield* number("Jumlah Saham Setelah Transaksi"),
       voting_pct_before: yield* number("Hak Suara Sebelum Transaksi"),
