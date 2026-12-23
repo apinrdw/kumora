@@ -342,7 +342,7 @@ One trading day's stock codes split into Up, Down and Unchanged by their last pr
 _Avoid_: Movers, advancers / decliners
 
 **Day close**:
-Each stock code's figures as one trading day sealed them: its last price, the exchange's previous close, open, high, low, value, volume and frequency. Kept for good once the day seals, so its change is always against the exchange's own previous close, right across splits and after days a code didn't trade. On a rights issue's ex-date the exchange's previous close is the cum close, so that day's change carries the rights issue's drop. Market Summary reads it.
+Each stock code's figures as one trading day sealed them: its last price, the exchange's previous close, open, high, low, value, volume and frequency. Kept for good once the day seals, so its change is always against the exchange's own previous close, right across splits and rights issues and after days a code didn't trade. Market Summary reads it.
 _Avoid_: Closing prices, EOD candle (the broker totals' candle is regular board only and has no previous close)
 
 **Top gainers**, **Top losers**:
@@ -450,7 +450,7 @@ Said of a price, lots figure or average once every applied corporate action up t
 _Avoid_: Normalised, back-filled
 
 **Held corporate action**:
-A split or reverse split whose ratio disagrees with its day close, the exchange's previous close on the ex-date over the cum close. It applies nothing until an admin applies Stockbit's factor or the day close's, or dismisses it.
+A corporate action whose adjustment factor disagrees with its day close beyond the rounding to a tick: the exchange's previous close on the ex-date over the cum close, which the exchange sets from the action's terms. It applies nothing until an admin applies the factor from Stockbit's terms or the day close's, or dismisses it.
 _Avoid_: Pending, unverified
 
 ### Freshness
