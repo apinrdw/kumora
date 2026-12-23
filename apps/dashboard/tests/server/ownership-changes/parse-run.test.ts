@@ -1083,6 +1083,40 @@ describe("the ownership-change parse run, by Workers AI", () => {
         )
       })
   )
+
+  it.effect(
+    "counts every answer a run bought in its cost, a retried read's and a waiting one's",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("ASHA"))
+        w.ai.replies.set("asha", recorded("bbkp"))
+        yield* w.archive()
+        // The first attempt's rows don't reach HoldingsDb: the step retries,
+        // and buys a second answer.
+        w.storeDown(1)
+
+        assert.deepInclude(yield* w.parse, {
+          changesParsed: 1,
+          costTicks: 2 * BBKP_TICKS,
+        })
+        assert.strictEqual(w.ai.requests.length, 2)
+        assert.deepInclude(w.reads()[0], { cost_ticks: 2 * BBKP_TICKS })
+
+        const waiting = changesWorld()
+        waiting.publish(changeOf("ASHA"))
+        waiting.ai.replies.set("asha", recorded("bbkp"))
+        yield* waiting.archive()
+        // Every attempt of the read step: the first and its five retries.
+        waiting.storeDown(6)
+
+        assert.deepInclude(yield* waiting.parse, {
+          changesWaiting: 1,
+          costTicks: 6 * BBKP_TICKS,
+        })
+        assert.strictEqual(waiting.ai.requests.length, 6)
+      })
+  )
 })
 
 describe("the ownership-change parse run's plan and cap", () => {
