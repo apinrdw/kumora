@@ -176,8 +176,8 @@ export const isReleaseStage = Effect.fnUntraced(function* (
 // Workers AI, and binds it. Every other Stage calls none, so a Preview or a
 // dev server never spends.
 //
-// Decision: ownership changes are read by rules, other layouts by Workers AI
-// (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
+// Decision: only Production calls a service billed by use
+// (packages/deploy/docs/adr/0005-only-production-calls-a-service-billed-by-use.md)
 export const paysForOutsideCalls = Effect.fnUntraced(function* (
   stage: Stage
 ): Effect.fn.Return<boolean> {

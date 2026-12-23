@@ -140,6 +140,9 @@ const turnstileKeys = (stage: Stage) =>
 // (src/server/ownership-changes/workers-ai.ts).
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
+//
+// Decision: only Production calls a service billed by use
+// (packages/deploy/docs/adr/0005-only-production-calls-a-service-billed-by-use.md)
 const workersAi = (stage: Stage) =>
   Effect.gen(function* () {
     const ai: Partial<Record<"AI", Cloudflare.AIBinding>> =
