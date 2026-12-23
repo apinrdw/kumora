@@ -98,6 +98,43 @@ describe("Market Summary's recorded GETs", () => {
     )
   })
 
+  test("a day whose only relay gap is under a minute shows no banner", async () => {
+    mocks.gaps = Effect.succeed([
+      {
+        from: DateTime.makeUnsafe(`${DAY}T11:26:05+07:00`),
+        to: DateTime.makeUnsafe(`${DAY}T11:26:45+07:00`),
+      },
+    ])
+    mocks.candles = Effect.succeed(
+      Option.some({ code: IHSG, candles: [candleAt("09:00")] })
+    )
+    const page = mount()
+    await vi.waitFor(() =>
+      expect(page.querySelector("figcaption")?.textContent).toContain(
+        "1 one-minute close"
+      )
+    )
+    await act(() => new Promise((settle) => setTimeout(settle, 20)))
+    expect(page.querySelector("output")).toBeNull()
+  })
+
+  test("the banner names only the gaps that make the day partial", async () => {
+    mocks.gaps = Effect.succeed([
+      {
+        from: DateTime.makeUnsafe(`${DAY}T09:30:10+07:00`),
+        to: DateTime.makeUnsafe(`${DAY}T09:30:40+07:00`),
+      },
+      { from: at("10:05"), to: at("10:20") },
+    ])
+    mocks.candles = Effect.fail("recorded day not served")
+    const page = mount()
+    await vi.waitFor(() =>
+      expect(page.querySelector("output")?.textContent).toContain(
+        "The relay missed 10:05–10:20 WIB. The figures miss what traded during that gap."
+      )
+    )
+  })
+
   test("a failed gaps GET still draws IHSG's line", async () => {
     mocks.gaps = Effect.fail("recorded day not served")
     mocks.candles = Effect.succeed(
