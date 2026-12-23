@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
 import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
+import { MAX_ATTACHMENT_RUNS } from "@/server/ownership-changes/attachment-text"
 import { MAX_CHANGES_PER_RUN } from "@/server/ownership-changes/parse-run"
 
 import { pathOf } from "../disclosures/fake-idx.ts"
@@ -694,7 +695,7 @@ describe("the ownership-change parse run, by Workers AI", () => {
         w.ai.replies.set("hmsp", recorded("hmsp"))
         // Two pages, each of half the most runs and one more.
         const half = Array.from(
-          { length: 15_000 / 2 + 1 },
+          { length: MAX_ATTACHMENT_RUNS / 2 + 1 },
           (_, at) => `BT 1 0 0 1 10 ${2 * at} Tm /F1 8 Tf (A) Tj ET\n`
         ).join("")
         w.idx.files.set(pathOf("hmsp-2.pdf"), { body: pdfOf([half, half]) })
@@ -703,8 +704,7 @@ describe("the ownership-change parse run, by Workers AI", () => {
         assert.deepInclude(yield* w.parse, { changesFailed: 1 })
         assert.deepInclude(w.reads()[0], {
           outcome: "failed",
-          message:
-            "No figures found, and hmsp-2.pdf can't be read: The PDF draws over 15,000 runs of text",
+          message: `No figures found, and hmsp-2.pdf can't be read: The PDF draws over ${MAX_ATTACHMENT_RUNS.toLocaleString("en-US")} runs of text`,
         })
       })
   )

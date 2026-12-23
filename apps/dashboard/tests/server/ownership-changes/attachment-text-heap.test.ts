@@ -4,11 +4,13 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
+import {
+  MAX_ATTACHMENT_RUNS,
+  MAX_ATTACHMENT_TEXT,
+} from "@/server/ownership-changes/attachment-text"
+
 import { inBoundedHeap, PARSE_HEAP_MIB } from "../holdings/bounded-heap.ts"
 import { pdfOf, pdfOfObjects, streamObject } from "../holdings/pdf-of.ts"
-
-const MAX_ATTACHMENT_RUNS = 15_000
-const MAX_ATTACHMENT_TEXT = 120_000
 
 // `count` runs of `words`, each a line of its own.
 const runs = (count: number, words: string) =>

@@ -149,27 +149,42 @@ const fileName = Effect.fnUntraced(function* (path: string) {
 })
 
 // A stored file and its text: undefined when it has none to read, as a
-// scan, or is too big for our reader. Null when the file is gone.
+// scan, or why our reader can't read it. Null when the file is gone.
 const textOf = Effect.fnUntraced(function* (objectKey: string) {
   const file = yield* heldFile(objectKey)
   if (file === undefined) return null
   if (file.bytes > MAX_PDF_BYTES)
-    return { bytes: new Uint8Array(), text: undefined }
+    return {
+      unreadable: `The PDF is over ${MAX_PDF_BYTES.toLocaleString("en-US")} bytes`,
+    }
   const bytes = yield* (yield* ArchiveBucket).getBytes(file.objectKey)
   if (bytes === undefined) return null
   const held = new Uint8Array(bytes)
-  return { bytes: held, text: yield* attachmentText(held) }
+  return yield* attachmentText(held).pipe(
+    Effect.map((text) => ({ bytes: held, text })),
+    Effect.catchTag("AttachmentUnreadable", ({ message }) =>
+      Effect.succeed({ unreadable: message })
+    )
+  )
 })
 
-// Why none of a change's `files` gave figures, naming those that are scans.
+// Why none of a change's `files` gave figures, naming those that are scans
+// and those our reader can't read, with why.
 const noFigures = Effect.fnUntraced(function* (
   files: number,
-  scans: ReadonlyArray<string>
+  scans: ReadonlyArray<string>,
+  unreadable: ReadonlyArray<string>
 ) {
+  const why = [
+    ...(scans.length > 0
+      ? [`no text to read in ${scans.join(", ")}, as in a scan`]
+      : []),
+    ...unreadable,
+  ]
   return files === 0
     ? "The disclosure archive has no file of it"
-    : scans.length > 0
-      ? `No figures found, and no text to read in ${scans.join(", ")}, as in a scan`
+    : why.length > 0
+      ? `No figures found, and ${why.join(", and ")}`
       : "No figures found in its files"
 })
 
@@ -209,8 +224,9 @@ const readChange = Effect.fnUntraced(function* (
     MAX_FILES_READ
   )
   let costTicks = 0
-  // Files with no text to read, by name.
+  // Files with no text to read, by name, and why others can't be read.
   const scans: Array<string> = []
+  const unreadable: Array<string> = []
   const failed = (message: string) =>
     storeFailed(change, message, costTicks, now).pipe(
       Effect.as({
@@ -226,6 +242,12 @@ const readChange = Effect.fnUntraced(function* (
   for (const { path, objectKey } of files) {
     const file = yield* textOf(objectKey)
     if (file === null) continue
+    if ("unreadable" in file) {
+      unreadable.push(
+        `${yield* fileName(path)} can't be read: ${file.unreadable}`
+      )
+      continue
+    }
     if (file.text === undefined) {
       scans.push(yield* fileName(path))
       continue
@@ -264,7 +286,7 @@ const readChange = Effect.fnUntraced(function* (
       costTicks,
     } satisfies StepRead
   }
-  return yield* failed(yield* noFigures(files.length, scans))
+  return yield* failed(yield* noFigures(files.length, scans, unreadable))
 })
 
 const waitingRead = (
