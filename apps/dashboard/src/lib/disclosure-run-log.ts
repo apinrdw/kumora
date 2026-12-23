@@ -42,6 +42,13 @@ export const OWNERSHIP_CHANGE_RUN_NAME = "Ownership-change parse run"
  * is off (server/admin/ownership-changes.ts). */
 export const OWNERSHIP_CHANGES_OFF = "Parsing ownership changes is off."
 
+/** Each parsed category's note while parsing it is off: why its scheduled
+ * run is skipped and its Parse now refused. */
+export const PARSING_OFF = {
+  "register-report": REGISTER_REPORTS_OFF,
+  "ownership-change": OWNERSHIP_CHANGES_OFF,
+} as const
+
 /** Ticks of 1e-10 USD to the dollar: the unit every Workers AI cost is
  * counted in, from the answer (server/ownership-changes/workers-ai.ts) to
  * the daily cap (spend.ts) and what the page shows. */

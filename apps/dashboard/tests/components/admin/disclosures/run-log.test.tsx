@@ -840,6 +840,7 @@ describe("an ownership-change parse run", () => {
             changesParsed: 12,
             changesFailed: 1,
             changesWaiting: 2,
+            changesRefused: 2,
             changesOverCap: 3,
           },
         ],

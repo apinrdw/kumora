@@ -1,18 +1,15 @@
 // The ownership changes on /admin/disclosures, whose page (disclosures.ts)
 // reads their parse runs: the coverage, a parse run the run log opens, and
 // Parse now. Spec apinrdw/kumora#1099, ticket #1105.
-import { Conflict } from "@workspace/server"
 import { Effect } from "effect"
 
-import { OWNERSHIP_CHANGES_OFF } from "@/lib/disclosure-run-log"
 import { authorizeArchive } from "@/server/admin/archive-access"
 import { DISCLOSURES_PATH } from "@/server/admin/disclosures"
 import { type OpenedRun, openedRun } from "@/server/admin/opened-run"
 import { timePart } from "@/server/admin/part-timing"
-import { parseNow } from "@/server/admin/start-now"
+import { parseCategoryNow } from "@/server/admin/start-now"
 import { readPage } from "@/server/archive/page-read"
 import type { RunId } from "@/server/archive/run"
-import { isParsing } from "@/server/disclosures/parsed-categories"
 import { ownershipChangeCoverage } from "@/server/ownership-changes/coverage"
 import type { OwnershipChangeResult } from "@/server/ownership-changes/run-result"
 import {
@@ -57,8 +54,8 @@ export const parseOwnershipChangesNow = Effect.fn("parseOwnershipChangesNow")(
       "admin.run-ownership-change-parse",
       DISCLOSURES_PATH
     )
-    if (!(yield* isParsing("ownership-change")))
-      return yield* new Conflict({ message: OWNERSHIP_CHANGES_OFF })
-    return yield* parseNow({ start: startOwnershipChangeRun })
+    return yield* parseCategoryNow("ownership-change", {
+      start: startOwnershipChangeRun,
+    })
   }
 )

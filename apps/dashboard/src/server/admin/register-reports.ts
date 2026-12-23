@@ -2,18 +2,15 @@
 // reads their parse runs: the coverage by period, a parse run the run log
 // opens, and Parse now. Spec apinrdw/kumora#835, "Parsing and operations", and
 // #849.
-import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
-import { REGISTER_REPORTS_OFF } from "@/lib/disclosure-run-log"
 import { authorizeArchive } from "@/server/admin/archive-access"
 import { DISCLOSURES_PATH } from "@/server/admin/disclosures"
 import { type OpenedRun, openedRun } from "@/server/admin/opened-run"
-import { parseNow } from "@/server/admin/start-now"
+import { parseCategoryNow } from "@/server/admin/start-now"
 import { timePart } from "@/server/admin/part-timing"
 import type { RunId } from "@/server/archive/run"
 import { readPage } from "@/server/archive/page-read"
-import { isParsing } from "@/server/disclosures/parsed-categories"
 import { registerReportCoverage } from "@/server/register-reports/coverage"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
 import {
@@ -59,8 +56,8 @@ export const parseRegisterReportsNow = Effect.fn("parseRegisterReportsNow")(
       "admin.run-register-report-parse",
       DISCLOSURES_PATH
     )
-    if (!(yield* isParsing("register-report")))
-      return yield* new Conflict({ message: REGISTER_REPORTS_OFF })
-    return yield* parseNow({ start: startRegisterReportRun })
+    return yield* parseCategoryNow("register-report", {
+      start: startRegisterReportRun,
+    })
   }
 )
