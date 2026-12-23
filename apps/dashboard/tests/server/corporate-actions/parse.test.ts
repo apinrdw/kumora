@@ -171,10 +171,12 @@ const tradingDay = Effect.fnUntraced(function* (date = "2026-12-23") {
     })
   )
   // Sends a reply received at `receivedAt` and returns the id it is kept by.
+  // A backfill's reply names its year.
   const send = Effect.fnUntraced(function* (
     type: ReplyType,
     body: string,
-    receivedAt: string
+    receivedAt: string,
+    year?: number
   ) {
     yield* ingest(
       yield* encodeIngestUp({
@@ -182,6 +184,7 @@ const tradingDay = Effect.fnUntraced(function* (date = "2026-12-23") {
         protocolVersion: IngestProtocolVersion,
         receivedAt: DateTime.makeUnsafe(receivedAt),
         type,
+        ...(year === undefined ? {} : { year }),
         body,
       })
     )
@@ -423,6 +426,47 @@ describe("parsing kept corporate-action replies", () => {
           [
             { code: "AKRA", status: "held", factor: null },
             { code: "RMKE", status: "applied", factor: 0.2 },
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "a backfill's reply of one year parses as the day's does, an action before the Day close store held for want of its closes",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        day.sealed("2026-07-16", "RMKE", 2480, 2400)
+        day.sealed("2026-07-17", "RMKE", 500, 496)
+        const reply = yield* day.send(
+          "stocksplit",
+          splitsBody([
+            splitRow(RMKE),
+            splitRow({ ...RMKE, id: "4001", exDate: "2025-11-03" }),
+          ]),
+          "2026-12-23T01:40:00.000Z",
+          2025
+        )
+        assert.deepStrictEqual(
+          rounded(day.actions()).map(({ exDate, status, factor, source }) => ({
+            exDate,
+            status,
+            factor,
+            source,
+          })),
+          [
+            {
+              exDate: "2025-11-03",
+              status: "held",
+              factor: null,
+              source: reply,
+            },
+            {
+              exDate: "2026-07-17",
+              status: "applied",
+              factor: 0.2,
+              source: reply,
+            },
           ]
         )
       })
