@@ -501,6 +501,44 @@ describe("the corporate-action backfill", () => {
       })
   )
 
+  it.effect(
+    "a backfill run again and cut short goes on with what it lacks, and still says when it last finished",
+    () =>
+      Effect.gen(function* () {
+        const relay = yield* harness({ connected: true })
+        yield* relay.tick("2026-12-16T08:40:00")
+        const finished = relay.backfill()?.completedAt
+        relay.answer((url) =>
+          url === yearUrls(2025)[1]
+            ? answer(502, "bad gateway")
+            : answer(200, bodyOf(url))
+        )
+        yield* TestClock.adjust("7 days")
+        yield* relay.tick("2026-12-23T08:40:00")
+        assert.deepStrictEqual(relay.backfill(), {
+          kept: [{ type: "stocksplit", year: 2025 }],
+          completedAt: finished,
+        })
+
+        // A worker that restarts goes on from there.
+        const restarted = yield* harness({
+          connected: true,
+          held: relay.stored()!,
+          backfill: relay.backfill()!,
+        })
+        yield* TestClock.adjust("5 minutes")
+        yield* restarted.tick("2026-12-23T08:45:00")
+        assert.deepStrictEqual(
+          restarted.fetches.map(({ url }) => url),
+          [...yearUrls(2025).slice(1), ...yearUrls(2026)]
+        )
+        assert.strictEqual(
+          restarted.backfill()?.completedAt,
+          DateTime.toEpochMillis(wib("2026-12-23T08:45:00"))
+        )
+      })
+  )
+
   it.effect("a new year fetches that year's lists alone", () =>
     Effect.gen(function* () {
       const relay = yield* harness({ connected: true })

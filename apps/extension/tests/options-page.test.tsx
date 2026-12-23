@@ -370,5 +370,19 @@ it.live(
       expect(
         find('output[aria-label="Corporate actions backfill"]').textContent
       ).toBe("Done 23 Dec 08:41 WIB: 6 of 6 lists kept (2025–2026)")
+      // A week on it runs again: what it has kept since, and when it last
+      // kept them all.
+      yield* Effect.promise(() =>
+        chrome.storage.local.set({
+          corporateActionsBackfill: {
+            kept: lists([2025]),
+            completedAt: Date.parse("2026-12-16T08:41:00+07:00"),
+          },
+        })
+      )
+      yield* settle
+      expect(
+        find('output[aria-label="Corporate actions backfill"]').textContent
+      ).toBe("3 of 6 lists kept (2025–2026), last done 16 Dec 08:41 WIB")
     })
 )

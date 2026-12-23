@@ -68,15 +68,19 @@ export interface CorporateActionsStore {
 // totals can ever be built for, through the current year. Each list kept is
 // recorded here, under its own key (settings.ts), so a backfill a restart or
 // a miss cut short goes on with only the lists it lacks. Its replies are
-// sent once, never to a later socket: a fresh socket's catch-up is the day's
-// lists alone.
+// never sent to a later socket: a fresh socket's catch-up is the day's lists
+// alone. Nothing tells the relay a reply arrived, so the whole backfill runs
+// again BACKFILL_AGAIN after it last finished, and a reply lost on its way
+// up arrives with the next.
 export const BACKFILL_FIRST_YEAR = Number(FIRST_HISTORY_DAY.slice(0, 4))
+export const BACKFILL_AGAIN = Duration.days(7)
 
 export const CorporateActionsBackfill = Schema.Struct({
+  // The lists kept since the backfill last started over.
   kept: Schema.Array(
     Schema.Struct({ type: CorporateActionType, year: Schema.Int })
   ),
-  // When the last list of the years asked for was kept.
+  // When it last kept every list of the years asked for.
   completedAt: Schema.optionalKey(Schema.Finite),
 })
 export type CorporateActionsBackfill = typeof CorporateActionsBackfill.Type
@@ -86,29 +90,38 @@ export interface CorporateActionsBackfillStore {
   readonly save: (record: CorporateActionsBackfill) => Effect.Effect<void>
 }
 
-// Each list the backfill lacks through `today`'s year, oldest year first.
-export const backfillPending = (
+interface YearList {
+  readonly type: CorporateActionType
+  readonly year: number
+}
+
+// Every list of the backfill through `today`'s year, oldest year first.
+export const backfillLists = (today: WibDate) =>
+  Effect.sync(() => {
+    const through = Number(today.slice(0, 4))
+    const lists: Array<YearList> = []
+    for (let year = BACKFILL_FIRST_YEAR; year <= through; year++)
+      for (const type of TYPES) lists.push({ type, year })
+    return lists
+  })
+
+// Each list the backfill hasn't kept since it last started over.
+export const backfillPending = Effect.fnUntraced(function* (
   record: CorporateActionsBackfill | undefined,
   today: WibDate
-) => {
-  const through = Number(today.slice(0, 4))
-  const pending: Array<{
-    readonly type: CorporateActionType
-    readonly year: number
-  }> = []
-  for (let year = BACKFILL_FIRST_YEAR; year <= through; year++)
-    for (const type of TYPES)
-      if (
-        !record?.kept.some((kept) => kept.type === type && kept.year === year)
+) {
+  return (yield* backfillLists(today)).filter(
+    (list) =>
+      !record?.kept.some(
+        (kept) => kept.type === list.type && kept.year === list.year
       )
-        pending.push({ type, year })
-  return pending
-}
+  )
+})
 
 // A try that called Stockbit and missed waits this long before the next:
 // three lists a day need no faster retry. Waiting on a sign-in or a tab
 // calls nothing, so the first tick after either goes at once.
-const RETRY = Duration.minutes(5)
+export const CORPORATE_ACTION_RETRY = Duration.minutes(5)
 
 const REFUSED = new Set([401, 403])
 
@@ -264,26 +277,45 @@ export const makeCorporateActions = Effect.fnUntraced(function* (options: {
     return true
   })
 
+  // What the backfill is to fetch at `now`: each list it lacks, or, once it
+  // finished BACKFILL_AGAIN ago, every list again.
+  const backfillDue = Effect.fnUntraced(function* (
+    today: WibDate,
+    now: DateTime.Utc
+  ) {
+    const pending = yield* backfillPending(backfill, today)
+    const finishedAt = backfill?.completedAt
+    const again =
+      pending.length === 0 &&
+      finishedAt !== undefined &&
+      DateTime.toEpochMillis(now) - finishedAt >=
+        Duration.toMillis(BACKFILL_AGAIN)
+    return again
+      ? { lists: yield* backfillLists(today), startsOver: true }
+      : { lists: pending, startsOver: false }
+  })
+
   // One list the backfill lacked, kept: recorded, and a failure left on the
-  // day's record, the backfill's own, dropped.
+  // day's record, the backfill's own, dropped. `startsOver`: it is the
+  // first of a backfill run again, which keeps only when the last finished.
   const keepBackfilled = Effect.fnUntraced(function* (
     today: WibDate,
     now: DateTime.Utc,
-    list: { readonly type: CorporateActionType; readonly year: number }
+    list: YearList,
+    startsOver: boolean
   ) {
-    const kept = [...(backfill?.kept ?? []), list]
-    backfill = {
-      kept,
-      ...(backfillPending({ kept }, today).length === 0
-        ? { completedAt: DateTime.toEpochMillis(now) }
-        : {}),
-    }
+    const kept = [...(startsOver ? [] : (backfill?.kept ?? [])), list]
+    const finished = (yield* backfillPending({ kept }, today)).length === 0
+    const completedAt = finished
+      ? DateTime.toEpochMillis(now)
+      : backfill?.completedAt
+    backfill = { kept, ...(completedAt === undefined ? {} : { completedAt }) }
     yield* options.backfillStore.save(backfill)
     const { failure, ...rest } = dayRecord(today)
     if (failure !== undefined) yield* save(rest)
   })
 
-  // The day's lists, then each the backfill lacks while Production's socket
+  // The day's lists, then each the backfill is due while Production's socket
   // is open; a miss ends the try.
   const fetchMissing = Effect.fnUntraced(function* (
     tab: PacedTab,
@@ -292,21 +324,22 @@ export const makeCorporateActions = Effect.fnUntraced(function* (options: {
     accessToken: string
   ) {
     if (!(yield* fetchDay(tab, today, now, accessToken))) return
-    for (const list of backfillPending(backfill, today)) {
+    const { lists, startsOver } = yield* backfillDue(today, now)
+    for (const [index, list] of lists.entries()) {
       if (!(yield* options.connected)) return
       const envelope = yield* fetchList(tab, today, now, accessToken, list)
       if (Option.isNone(envelope)) return
       yield* PubSub.publish(options.envelopes, envelope.value)
-      yield* keepBackfilled(today, now, list)
+      yield* keepBackfilled(today, now, list, startsOver && index === 0)
     }
   })
 
-  // A try waits on the pacer, which a throttle stops for longer than RETRY,
+  // A try waits on the pacer, which a throttle stops for longer than CORPORATE_ACTION_RETRY,
   // so a tick meanwhile starts none.
   const trying = yield* Semaphore.make(1)
 
   // On a tick: fetch what the day lacks, unless a try is under way or
-  // called Stockbit within RETRY. Forked, since the tab's answers come in as
+  // called Stockbit within CORPORATE_ACTION_RETRY. Forked, since the tab's answers come in as
   // worker events; the tick gives its fiber, none when it fetched nothing.
   // A defect is logged.
   const tick = Effect.fnUntraced(function* (
@@ -315,12 +348,12 @@ export const makeCorporateActions = Effect.fnUntraced(function* (options: {
   ) {
     const none = Option.none<Fiber.Fiber<unknown>>()
     const today = yield* wibDateAt(now)
-    const backfillDue =
-      backfillPending(backfill, today).length > 0 && (yield* options.connected)
-    if (dayRecord(today).replies.length === TYPES.length && !backfillDue)
-      return none
+    const due =
+      (yield* backfillDue(today, now)).lists.length > 0 &&
+      (yield* options.connected)
+    if (dayRecord(today).replies.length === TYPES.length && !due) return none
     const ms = DateTime.toEpochMillis(now)
-    if (ms - lastMiss < Duration.toMillis(RETRY)) return none
+    if (ms - lastMiss < Duration.toMillis(CORPORATE_ACTION_RETRY)) return none
     if (!(yield* tab.attached)) {
       yield* fail(today, now, { reason: "no-tab" })
       return none
