@@ -273,8 +273,28 @@ const registerReportAttention = Effect.fnUntraced(function* ({
   ]
 })
 
-// Judged over the finished ownership-change runs that each left changes
-// waiting as Workers AI refused, from the last finished one back, and only while parsing them is
+// The finished ownership-change runs that each left changes waiting as
+// Workers AI refused, from the last finished one back.
+const refusedRuns = Effect.fnUntraced(function* (
+  recent: DisclosureFacts["recentOwnershipChangeRuns"]
+) {
+  const finished = recent.filter(({ outcome }) => outcome !== "running")
+  const end = finished.findIndex(({ changesRefused }) => changesRefused === 0)
+  return finished.slice(0, end === -1 ? undefined : end)
+})
+
+// Since the first refused run started, or Workers AI last answered after it.
+const refusingSince = Effect.fnUntraced(function* (
+  firstStartedAt: string,
+  answeredAt: string | null
+) {
+  return answeredAt !== null &&
+    Date.parse(answeredAt) > Date.parse(firstStartedAt)
+    ? answeredAt
+    : firstStartedAt
+})
+
+// Judged over the refused runs, and only while parsing ownership changes is
 // on: a run off can't refuse.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
@@ -285,19 +305,11 @@ const workersAiRefusingAttention = Effect.fnUntraced(function* ({
   ownershipChangesParsing,
   workersAiAnsweredAt,
 }: DisclosureFacts): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
-  const finished = recentOwnershipChangeRuns.filter(
-    ({ outcome }) => outcome !== "running"
-  )
-  const end = finished.findIndex(({ changesRefused }) => changesRefused === 0)
-  const refused = finished.slice(0, end === -1 ? undefined : end)
+  const refused = yield* refusedRuns(recentOwnershipChangeRuns)
   const [last] = refused
   const first = refused.at(-1)
   if (!ownershipChangesParsing || last?.finishedAt == null || !first) return []
-  const since =
-    workersAiAnsweredAt !== null &&
-    Date.parse(workersAiAnsweredAt) > Date.parse(first.startedAt)
-      ? workersAiAnsweredAt
-      : first.startedAt
+  const since = yield* refusingSince(first.startedAt, workersAiAnsweredAt)
   if (
     Date.parse(last.finishedAt) - Date.parse(since) <
     Duration.toMillis(REFUSING_AFTER)
