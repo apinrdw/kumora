@@ -6,13 +6,13 @@ Research for [#1102](https://github.com/apinrdw/kumora/issues/1102), part of [#1
 
 - **`grok-4.3` read all 32 sampled filings right, in both input modes** (measured). The cheaper `grok-4.20-0309-non-reasoning` missed 2 of 64. One of those misses is the worst kind: it silently "corrected" a filer's typo, and its corrected numbers add up, so no rule can catch it.
 - **Proposed model: `grok-4.3`.** It is the cheapest model that passed: $1.25 per million input tokens and $2.50 per million output, the same list price as `grok-4.20`. `grok-4.7` passed too, at 3–4× the cost and about 2× the time.
-- **Proposed input mode: our PDF reader's text, with the PDF itself when the reader finds no text.** Text costs $0.0041 a filing and the PDF $0.0075 (measured, `grok-4.3`). xAI reads PDFs itself, scans included, by running its own document search on the file. So sending text instead is a saving, not a workaround.
+- **Proposed input mode: our PDF reader's text, with the PDF itself when the reader finds no text** (the owner chose the PDF always). Text costs $0.0041 a filing and the PDF $0.0075 (measured, `grok-4.3`). xAI reads PDFs itself, scans included, by running its own document search on the file. So sending text instead is a saving, not a workaround.
 - **Cost: about $2 a month, and about $50 for all of history** at today's volume: ~430 a month, a median of 12 a day, at most 92 in one day, and 10,463 in history (measured).
-- **Proposed daily cap: $1.** See [The daily cap](#the-daily-cap). It is not ~2× a usual day ($0.12), because that would take years to read history.
+- **Proposed daily cap: $1** (the owner chose $3). See [The daily cap](#the-daily-cap). It is not ~2× a usual day ($0.12), because that would take years to read history.
 - **Three findings change what #1105 builds:**
   - **Every KSEI-era file is stored with `is_main = 0`.** The shared main-attachment query (`mainAttachments` in `apps/dashboard/src/server/disclosures/disclosure-index.ts`) only takes `is_main = 1`, so a parse run that reuses it would skip every ownership change since December 2025.
   - **4 of the 16 company-filed filings keep their figures only in a second attachment**, behind a cover letter, and 3 of those 4 are scans. 3 of the 4 are from 2026. Grok read all 4 second attachments from the PDF.
-  - **3 of 32 filings don't add up as filed:** a typo, more shares sold than held, and an off-by-218. The rule that such an answer is a failure of that disclosure (ADR 0193) would fail about 9% of them through the filer's fault, not Grok's.
+  - **3 of 32 filings don't add up as filed:** a typo, more shares sold than held, and an off-by-218. The rule that such an answer is a failure of that disclosure (ADR 0196, in #1107) would fail about 9% of them through the filer's fault, not Grok's.
 
 ## The sample
 
@@ -109,7 +109,7 @@ The ~2× a usual day the ticket suggests is $0.12. It covers new filings, but le
 
 - It is ~1.5× the busiest day ever.
 - A usual day leaves ~$0.94 for history, ~200 filings a day, so history takes ~2 months.
-- A busy day past the cap waits for the next run, as ADR 0193 has it for xAI being down.
+- A busy day past the cap waits for the next run, as ADR 0196 has it for xAI being down.
 
 ## Prompt and output shape
 
@@ -119,11 +119,14 @@ As sent ([probe.py.txt](probe.py.txt)), with `store: false` and a strict JSON sc
 
 Each transaction has: kind (buy, sell or other), direct or indirect, shares, price in rupiah, date, and purpose. The schema doesn't say which way an "other" transaction moves the holding. A parse run that checks the shares needs that direction, or must allow either.
 
-## Open questions for the owner
+## The owner's decisions
 
-- **Filings that don't add up (9% measured):** fail the disclosure, as ADR 0193 says, or keep the rows and mark them as not adding up?
-- **Second attachments:** should the parse run read a disclosure's other attachments when its main file holds no figures?
-- **Model, input mode and cap:** `grok-4.3`, our reader's text with the PDF as fallback, and $1 a day?
+Settled on 2026-12-23, and written into ADR 0196:
+
+- **Model and input:** `grok-4.3`, always sent the PDF itself, not our reader's text. Every ownership-change attachment in history is a PDF: 18,371 files over 10,463 disclosures (measured). At $0.0075 a filing that is ~$3.5 a month, and ~$80 for history.
+- **Daily cap: $3.** A usual day spends ~$0.09, so history is read in about four weeks.
+- **Filings that don't add up** keep their rows, marked as not adding up, rather than failing the disclosure.
+- **Other attachments are read** when the main file holds no figures.
 
 ## Files
 
