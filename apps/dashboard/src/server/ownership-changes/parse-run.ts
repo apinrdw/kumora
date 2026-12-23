@@ -35,7 +35,7 @@ import { publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
 import { answerOf, checked, hasFigures } from "./answer.ts"
-import { attachmentText } from "./attachment-text.ts"
+import { type AttachmentText, attachmentText } from "./attachment-text.ts"
 import { formReports } from "./forms.ts"
 import {
   type OwnershipChangeFailure,
@@ -173,19 +173,19 @@ const noFigures = Effect.fnUntraced(function* (
       : "No figures found in its files"
 })
 
-// The reports of a file's `text`: the forms' rules', or Workers AI's when
-// they can't read it, unless the day's spend has reached the cap.
+// The reports of a file's `attachment` text: the forms' rules', or Workers
+// AI's when they can't read it, unless the day's spend has reached the cap.
 const reportsOf = Effect.fnUntraced(function* (
   step: ReadStep,
   path: string,
-  text: string
+  attachment: AttachmentText
 ) {
-  const form = yield* formReports(text)
+  const form = yield* formReports(attachment)
   if (Option.isSome(form))
     return { outcome: "read" as const, reports: form, costTicks: 0 }
   if ((yield* spentTodayBesides(step)) >= DAILY_SPEND_CAP_TICKS)
     return { outcome: "over-cap" as const, costTicks: 0 }
-  const answer = yield* (yield* WorkersAi).read(text)
+  const answer = yield* (yield* WorkersAi).read(attachment.text)
   yield* recordSpend(step, path, answer.costTicks)
   return {
     outcome: "read" as const,
