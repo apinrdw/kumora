@@ -16,7 +16,7 @@ const reportOf = (
   before: number,
   after: number,
   transactions: ReadonlyArray<
-    readonly [Report["transactions"][number]["kind"], number]
+    readonly [Report["transactions"][number]["kind"], number | null]
   >
 ): Report => ({
   holder: "PT Contoh",
@@ -90,5 +90,32 @@ describe("an answer's shares adding up", () => {
           yield* addsUp(reportOf(0, 1, others(MAX_OTHERS_SIGNED + 1)))
         )
       })
+  )
+
+  it.effect("takes a transaction of unstated shares as adding up", () =>
+    Effect.gen(function* () {
+      // A buy of 50 would make it.
+      assert.isTrue(yield* addsUp(reportOf(100, 150, [["buy", null]])))
+      assert.isTrue(
+        yield* addsUp(
+          reportOf(100, 150, [
+            ["sell", 30],
+            ["other", null],
+          ])
+        )
+      )
+    })
+  )
+
+  it.effect("still checks the dates of a transaction of unstated shares", () =>
+    Effect.gen(function* () {
+      const [transaction] = reportOf(100, 150, [["buy", null]]).transactions
+      assert.isFalse(
+        yield* addsUp({
+          ...reportOf(100, 150, []),
+          transactions: [{ ...transaction!, date: "2026-11-25" }],
+        })
+      )
+    })
   )
 })
