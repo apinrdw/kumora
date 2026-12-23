@@ -97,6 +97,7 @@ function DisclosuresPage() {
     categories,
     coverage,
     now,
+    parsing,
     recentAttachmentMigrationRuns,
     recentDays,
     recentRegisterReportRuns,
@@ -195,7 +196,10 @@ function DisclosuresPage() {
               inProgress={inProgress}
               retry={retry}
             />
-            <DisclosureCategoriesCard categories={categories} />
+            <DisclosureCategoriesCard
+              categories={categories}
+              parsing={parsing}
+            />
             <DisclosureOtherJobs
               registerReportRun={registerReportRun}
               attachmentMigrationRun={attachmentMigrationRun}

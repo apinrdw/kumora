@@ -12,6 +12,7 @@ import { TestClock } from "effect/testing"
 
 import {
   disclosureArchivePage,
+  setCategoryParsing,
   runDisclosuresNow,
 } from "@/server/admin/disclosures"
 import { disclosureDayPage } from "@/server/admin/disclosure-days"
@@ -675,6 +676,33 @@ describe("the Disclosures admin page", () => {
         })
         assert.strictEqual(status.state, "waiting")
         assert.strictEqual(status.waiting.olderRules, 2)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "shows whether each parsed category is parsing, register reports on until an admin turns them off",
+    () => {
+      const { layer, mails } = archive()
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const parsing = Effect.map(
+          disclosureArchivePage(headers(cookie)),
+          (page) => page.parsing
+        )
+
+        assert.deepStrictEqual(yield* parsing, [
+          { category: "register-report", parsing: true },
+        ])
+        for (const on of [false, true, false]) {
+          yield* setCategoryParsing(headers(cookie), {
+            category: "register-report",
+            parsing: on,
+          })
+          assert.deepStrictEqual(yield* parsing, [
+            { category: "register-report", parsing: on },
+          ])
+        }
       }).pipe(Effect.provide(layer))
     }
   )
@@ -1888,6 +1916,7 @@ describe("the register-report parse runs, for the admin page", () => {
         assert.deepStrictEqual(preview.registerReportRun, {
           lastRun: undefined,
           nextRun: null,
+          parsing: true,
         })
         assert.deepStrictEqual(preview.recentRegisterReportRuns, [])
         const production = yield* pageOf(archive("production"), at)
@@ -1898,6 +1927,29 @@ describe("the register-report parse runs, for the admin page", () => {
         // None ever ran, so none was missed.
         assert.deepStrictEqual(production.status.attention, [])
       })
+  )
+
+  it.effect(
+    "shows no next run on Production while parsing register reports is off",
+    () => {
+      const { layer, mails } = archive("production")
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-01T13:00:00.000Z"))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        yield* setCategoryParsing(headers(cookie), {
+          category: "register-report",
+          parsing: false,
+        })
+
+        const page = yield* disclosureArchivePage(headers(cookie))
+
+        assert.deepStrictEqual(page.registerReportRun, {
+          lastRun: undefined,
+          nextRun: null,
+          parsing: false,
+        })
+      }).pipe(Effect.provide(layer))
+    }
   )
 
   it.effect(

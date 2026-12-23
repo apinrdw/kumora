@@ -11,6 +11,7 @@ import { plain } from "@/lib/format"
 import {
   ATTACHMENT_MIGRATION_JOB,
   REGISTER_REPORT_JOB,
+  REGISTER_REPORTS_OFF,
 } from "@/lib/disclosure-run-log"
 import { migrateAttachmentsNowFn } from "@/server/admin/attachment-migration.functions"
 import { parseRegisterReportsNowFn } from "@/server/admin/register-reports.functions"
@@ -45,14 +46,17 @@ const movedOf = Effect.fnUntraced(function* ({
 /** The last register-report parse run and Parse now, and the last
  * attachment migration run and Migrate now. */
 export function DisclosureOtherJobs({
-  registerReportRun: { lastRun, nextRun },
+  registerReportRun: { lastRun, nextRun, parsing },
   attachmentMigrationRun,
   now,
 }: {
   registerReportRun: {
     readonly lastRun: RunView<RegisterReportResult> | undefined
-    // When the schedule next starts one, an ISO instant; null where none runs.
+    // When the schedule next starts one, an ISO instant; null where none
+    // runs, or while parsing register reports is off.
     readonly nextRun: string | null
+    // Whether parsing register reports is on: off, Parse now is disabled.
+    readonly parsing: boolean
   }
   // No schedule starts one.
   attachmentMigrationRun: {
@@ -81,6 +85,7 @@ export function DisclosureOtherJobs({
             job={REGISTER_REPORT_JOB}
             icon={IconFileAnalytics}
             inProgress={lastRun?.inProgress ?? false}
+            off={parsing ? undefined : REGISTER_REPORTS_OFF}
             start={parseRegisterReportsNowFn}
           />
         }

@@ -77,6 +77,7 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
     months: [],
   },
   categories: { categories: [], olderRules: 0 },
+  parsing: [{ category: "register-report", parsing: true }],
   now: NOW,
   recentDays: [],
   recentRuns: [
@@ -94,7 +95,7 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
     },
   ],
   unavailable: { total: 0, newly: 0, attachments: [] },
-  registerReportRun: { lastRun: undefined, nextRun: null },
+  registerReportRun: { lastRun: undefined, nextRun: null, parsing: true },
   recentRegisterReportRuns: [],
   attachmentMigrationRun: { lastRun: undefined },
   recentAttachmentMigrationRuns: [],

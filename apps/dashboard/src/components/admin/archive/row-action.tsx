@@ -14,14 +14,15 @@ export const QUIET = "bg-transparent"
 
 /**
  * A job's action, named for its job, which starts a run with `start`: quiet
- * in its row, `outlined` in its attention item. A run in progress disables
- * it and says so under it. With `confirm`, it asks first.
+ * in its row, `outlined` in its attention item. A run in progress, or `off`,
+ * disables it and says so under it. With `confirm`, it asks first.
  */
 export function RowRunAction({
   label,
   job,
   icon,
   inProgress,
+  off,
   start,
   onStarted,
   outlined = false,
@@ -33,6 +34,8 @@ export function RowRunAction({
   job?: string
   icon?: TablerIcon
   inProgress: boolean
+  // Why no run may start, as the server's refusal says it.
+  off?: string
   start: () => Promise<{ readonly id: RunId }>
   // Told the run's id before the page's data reloads.
   onStarted?: (id: RunId) => void
@@ -43,6 +46,7 @@ export function RowRunAction({
     <div className="flex flex-col items-end gap-1 text-right">
       <RunArchiveButton
         inProgress={inProgress}
+        off={off}
         start={start}
         onStarted={onStarted}
         icon={icon}
@@ -54,7 +58,11 @@ export function RowRunAction({
       >
         {job === undefined ? label : <RowActionLabel label={label} job={job} />}
       </RunArchiveButton>
-      {inProgress && <InProgressNote />}
+      {inProgress ? (
+        <InProgressNote />
+      ) : (
+        off !== undefined && <RowNote>{off}</RowNote>
+      )}
     </div>
   )
 }
@@ -69,9 +77,11 @@ export function RowActionLabel({ label, job }: { label: string; job: string }) {
 }
 
 export function InProgressNote() {
+  return <RowNote>{RUN_IN_PROGRESS}</RowNote>
+}
+
+function RowNote({ children }: { children: string }) {
   return (
-    <p className="text-xs leading-[18px] text-muted-foreground">
-      {RUN_IN_PROGRESS}
-    </p>
+    <p className="text-xs leading-[18px] text-muted-foreground">{children}</p>
   )
 }

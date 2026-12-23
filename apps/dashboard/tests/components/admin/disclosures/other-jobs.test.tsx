@@ -25,7 +25,8 @@ const row = async (
   result: RegisterReportResult | undefined,
   nextRun: string | null = null,
   inProgress = false,
-  migration?: AttachmentMigrationResult
+  migration?: AttachmentMigrationResult,
+  parsing = true
 ) =>
   (
     await renderAt("/", () => (
@@ -36,6 +37,7 @@ const row = async (
               ? undefined
               : { result, inProgress, workflowStatus: null },
           nextRun,
+          parsing,
         }}
         attachmentMigrationRun={{
           lastRun:
@@ -102,4 +104,23 @@ test("has the attachment migration run, with Migrate now and no schedule", async
   expect(text).toContain("Partial Dec 01, 20:00 WIB")
   expect(text).toContain("100,000 moved, 2 failed")
   expect(text).toContain("More attachments wait for the next run")
+})
+
+test("disables Parse now while parsing register reports is off, and says so", async () => {
+  const html = await renderAt("/", () => (
+    <DisclosureOtherJobs
+      registerReportRun={{
+        lastRun: { result: COMPLETE, inProgress: false, workflowStatus: null },
+        nextRun: null,
+        parsing: false,
+      }}
+      attachmentMigrationRun={{ lastRun: undefined }}
+      now="2026-12-01T14:00:48.000Z"
+    />
+  ))
+  // Before hydration every button is disabled: the title says why this one is.
+  expect(html).toMatch(
+    /<button[^>]*title="Parsing register reports is off\."[^>]*>[^<]*(<[^>]*>[^<]*)*?Parse now/
+  )
+  expect(html).toContain(">Parsing register reports is off.</p>")
 })

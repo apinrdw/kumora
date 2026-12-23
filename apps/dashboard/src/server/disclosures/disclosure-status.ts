@@ -121,6 +121,8 @@ export interface DisclosureFacts {
   readonly stuckPaths: ReadonlyArray<StuckAttachment>
   readonly unavailable: UnavailableAttachments
   readonly registerReportRuns: LastRuns<RegisterReportResult>
+  // Whether parsing register reports is on (parsed-categories.ts).
+  readonly registerReportsParsing: boolean
   readonly now: DateTime.Utc
   // Whether this stage runs the schedule (../stage.ts).
   readonly runsSchedule: boolean
@@ -200,11 +202,18 @@ const skippedAttention = Effect.fnUntraced(function* (
       ]
 })
 
+// Nothing while parsing register reports is off: no run is due, and Parse now
+// is refused.
+//
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
 const registerReportAttention = Effect.fnUntraced(function* ({
   registerReportRuns: { last, lastFinished },
+  registerReportsParsing,
   now,
   runsSchedule,
 }: DisclosureFacts): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
+  if (!registerReportsParsing) return []
   const run = lastFinished?.result
   // Where none ever started, none was missed, as unreadAttention judges.
   const missed =

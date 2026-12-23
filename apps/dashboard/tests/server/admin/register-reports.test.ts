@@ -4,6 +4,7 @@ import { Conflict, jsonBytes, NotFound, Unauthorized } from "@workspace/server"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
+import { setCategoryParsing } from "@/server/admin/disclosures"
 import {
   openedRegisterReportRun,
   parseRegisterReportsNow,
@@ -14,7 +15,10 @@ import { ArchiveWorkflow } from "@/server/archive/workflow"
 import type { Mail } from "@/server/auth/mailer"
 import { DisclosureKey, publishDateOf } from "@/server/disclosures/key"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
-import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
+import {
+  RegisterReportParseWorkflow,
+  scheduledRegisterReportRun,
+} from "@/server/register-reports/runs"
 
 import { plain } from "../../plain.ts"
 import { fakeWorkflow } from "../archive/fake-workflow.ts"
@@ -573,4 +577,76 @@ describe("Parse now", () => {
         assert.deepStrictEqual([...workflow.instances.keys()], [running.id])
       }).pipe(Effect.provide(layer))
     })
+})
+
+describe("parsing register reports", () => {
+  const switched = (cookie: string, parsing: boolean) =>
+    setCategoryParsing(headers(cookie), {
+      category: "register-report",
+      parsing,
+    })
+
+  it.effect(
+    "off, starts no scheduled run and refuses Parse now, keeping the rows; on again, reads the backlog",
+    () => {
+      const w = reports()
+      return Effect.gen(function* () {
+        const cookie = yield* verified(w.mails)(ADMIN_EMAIL, "Adi")
+        w.publish(reportOf("BBCA"), fixture("bbca-2026-04"))
+        yield* w.archive()
+        yield* w.parse
+
+        yield* switched(cookie, false)
+        w.publish(
+          reportOf("BYAN", { stamp: "20261124101500" }),
+          fixture("byan-2026-10")
+        )
+        yield* w.archive()
+        yield* TestClock.setTime(NOW)
+        yield* scheduledRegisterReportRun(NOW)
+        assert.deepStrictEqual(
+          yield* Effect.flip(parseRegisterReportsNow(headers(cookie))),
+          new Conflict({ message: "Parsing register reports is off." })
+        )
+        assert.strictEqual(w.workflow.instances.size, 0)
+        assert.deepStrictEqual(
+          w.reports().map(({ stock_code }) => stock_code),
+          ["BBCA"]
+        )
+
+        yield* switched(cookie, true)
+        yield* scheduledRegisterReportRun(NOW)
+        assert.deepStrictEqual(
+          [...w.workflow.instances.values()].map(
+            ({ options }) => options.params
+          ),
+          [{ trigger: "cron" }]
+        )
+        assert.deepInclude(yield* w.parse, { reportsParsed: 1 })
+        assert.deepStrictEqual(
+          w.reports().map(({ stock_code }) => stock_code),
+          ["BBCA", "BYAN"]
+        )
+      }).pipe(Effect.provide(w.layer))
+    }
+  )
+
+  it.effect("is an admin's alone to switch", () => {
+    const w = reports()
+    return Effect.gen(function* () {
+      const cookie = yield* verified(w.mails)("ayu@example.com", "Ayu")
+      for (const from of [undefined, cookie]) {
+        const failure = yield* Effect.flip(
+          setCategoryParsing(headers(from), {
+            category: "register-report",
+            parsing: false,
+          })
+        )
+        assert.notInstanceOf(failure, Conflict)
+      }
+      yield* TestClock.setTime(NOW)
+      yield* scheduledRegisterReportRun(NOW)
+      assert.strictEqual(w.workflow.instances.size, 1)
+    }).pipe(Effect.provide(w.layer))
+  })
 })

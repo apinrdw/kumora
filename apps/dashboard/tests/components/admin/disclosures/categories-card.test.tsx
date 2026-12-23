@@ -5,14 +5,16 @@ import type { DisclosureCategories } from "@/server/disclosures/disclosure-index
 
 import { renderAt } from "../../../support/render-at.tsx"
 
+const html = (categories: DisclosureCategories, parsing = true) =>
+  renderAt("/", () => (
+    <DisclosureCategoriesCard
+      categories={categories}
+      parsing={[{ category: "register-report", parsing }]}
+    />
+  ))
+
 const text = async (categories: DisclosureCategories) =>
-  (
-    await renderAt("/", () => (
-      <DisclosureCategoriesCard categories={categories} />
-    ))
-  )
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
+  (await html(categories)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
 
 test("names each category with its count and share, and the Uncategorized share", async () => {
   const shown = await text({
@@ -47,4 +49,20 @@ test("shows nothing before any disclosure is stored", async () => {
   expect(await text({ categories: [], olderRules: 0 })).not.toContain(
     "Categories"
   )
+})
+
+test("switches parsing per parsed category, on or off as it stands", async () => {
+  const categories = {
+    categories: [{ category: "register-report", disclosures: 3 }],
+    olderRules: 0,
+  }
+  for (const parsing of [true, false]) {
+    const shown = await html(categories, parsing)
+    expect(shown).toMatch(/<h3[^>]*>Parsing<\/h3>/)
+    expect(shown).toMatch(
+      new RegExp(
+        `<label[^>]*><span>Register report</span><[^>]*role="switch"[^>]*aria-checked="${parsing}"`
+      )
+    )
+  }
 })

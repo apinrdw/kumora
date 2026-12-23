@@ -96,6 +96,7 @@ const CURRENT: DisclosureFacts = {
   stuckPaths: [],
   unavailable: { total: 0, newly: 0, attachments: [] },
   registerReportRuns: { last: undefined, lastFinished: undefined },
+  registerReportsParsing: true,
   now: DateTime.makeUnsafe(NOW),
   runsSchedule: true,
 }
@@ -406,6 +407,26 @@ const CASES: ReadonlyArray<Case> = [
     }),
     state: "needs-attention",
     attention: ["MissedParse"],
+  },
+  {
+    name: "parsing register reports is off, after a partial run",
+    facts: {
+      ...reportRuns(reportRun("partial")),
+      registerReportsParsing: false,
+    },
+    state: "current",
+  },
+  {
+    name: "parsing register reports is off, so Production started no run since",
+    facts: {
+      ...reportRuns({
+        ...reportRun("complete"),
+        startedAt: ago(40 * HOUR),
+        finishedAt: ago(40 * HOUR),
+      }),
+      registerReportsParsing: false,
+    },
+    state: "current",
   },
   {
     name: "another stage started no register-report parse run since",

@@ -1,12 +1,25 @@
 // How many disclosures each Disclosure category (GLOSSARY.md) holds
 // (../../../server/disclosures/disclosure-index.ts), so an admin sees what the
-// archive holds and when the rules need another category.
+// archive holds and when the rules need another category, and the switch
+// that turns parsing on or off for each Parsed category
+// (../../../server/disclosures/parsed-categories.ts).
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch"
+import { useHydrated } from "@tanstack/react-router"
+import { clientRuntime } from "@workspace/client"
+import { loadServerFn } from "@workspace/server/loader"
 import { Effect } from "effect"
 
+import {
+  OutcomeLine,
+  useAccountAction,
+} from "@/components/account/account-section"
 import { ArchiveCard } from "@/components/admin/archive/archive-card"
+import { callOutcome } from "@/components/admin/archive/call-outcome"
 import { plain } from "@/lib/format"
+import { setCategoryParsingFn } from "@/server/admin/disclosures.functions"
 import type { DisclosureCategory } from "@/server/disclosures/disclosure-category"
 import type { DisclosureCategories } from "@/server/disclosures/disclosure-index"
+import type { Parsing } from "@/server/disclosures/parsed-categories"
 
 const NAMES: Record<DisclosureCategory, string> = {
   "register-report": "Register report",
@@ -42,12 +55,48 @@ const nameOf = (category: string) =>
 const share = (disclosures: number, total: number) =>
   `${Effect.runSync(plain((disclosures / total) * 100, 1))}%`
 
-/** Each category's count and share, the largest first; nothing before any
- * disclosure is stored. */
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
+function ParsingSwitch({ category, parsing }: Parsing) {
+  const hydrated = useHydrated()
+  const { pending, outcome, run } = useAccountAction()
+  const set = (on: boolean) =>
+    clientRuntime.runFork(
+      run(
+        callOutcome(
+          loadServerFn(() =>
+            setCategoryParsingFn({ data: { category, parsing: on } })
+          ),
+          () => `Parsing ${on ? "on" : "off"}.`,
+          "Couldn't switch parsing. Try again."
+        )
+      )
+    )
+  return (
+    <li className="flex flex-col gap-1">
+      <label className="flex items-center justify-between gap-3">
+        <span>{nameOf(category)}</span>
+        <Switch
+          checked={parsing}
+          disabled={!hydrated || pending}
+          onCheckedChange={set}
+        >
+          <SwitchThumb />
+        </Switch>
+      </label>
+      <OutcomeLine outcome={outcome} />
+    </li>
+  )
+}
+
+/** Each category's count and share, the largest first, and each parsed
+ * category's switch; nothing before any disclosure is stored. */
 export function DisclosureCategoriesCard({
   categories: { categories, olderRules },
+  parsing,
 }: {
   categories: DisclosureCategories
+  parsing: ReadonlyArray<Parsing>
 }) {
   const total = categories.reduce((sum, each) => sum + each.disclosures, 0)
   if (total === 0) return null
@@ -79,6 +128,23 @@ export function DisclosureCategoriesCard({
           </li>
         ))}
       </ul>
+      <section
+        aria-labelledby="disclosure-parsing"
+        className="flex flex-col gap-1 text-[13px] leading-6"
+      >
+        <h3 id="disclosure-parsing" className="font-medium">
+          Parsing
+        </h3>
+        <p className="text-secondary-text leading-5 text-pretty">
+          Off, a category's parse run doesn't start and what it read stays; on
+          again, its next runs read what waits.
+        </p>
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-x-8">
+          {parsing.map((each) => (
+            <ParsingSwitch key={each.category} {...each} />
+          ))}
+        </ul>
+      </section>
       {olderRules > 0 && (
         <p className="text-secondary-text text-[13px] leading-5 text-pretty">
           {Effect.runSync(plain(olderRules))}{" "}

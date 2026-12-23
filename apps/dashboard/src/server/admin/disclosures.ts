@@ -1,7 +1,7 @@
 // The disclosure archive's admin page, /admin/disclosures: the Disclosure
 // status and what needs an admin, Run now, the recent days and runs, the
 // coverage by disclosure day, the unavailable attachments (specs
-// apinrdw/kumora#715 and #854), the disclosure categories' counts (#1099), the register-report parse runs (#849), whose
+// apinrdw/kumora#715 and #854), the disclosure categories' counts and parsing switches (#1099), the register-report parse runs (#849), whose
 // Parse now and coverage are register-reports.ts's, and the attachment
 // migration runs (#1088), whose Migrate now is attachment-migration.ts's.
 import { Conflict } from "@workspace/server"
@@ -24,6 +24,11 @@ import {
   disclosureCategoriesRead,
   unavailableAttachmentsRead,
 } from "@/server/disclosures/disclosure-index"
+import {
+  type Parsing,
+  parsingRead,
+  setParsing,
+} from "@/server/disclosures/parsed-categories"
 import { recentDisclosureDays } from "@/server/disclosures/recent-days"
 import { disclosureStatus } from "@/server/disclosures/disclosure-status"
 import { disclosureRunIdAt } from "@/server/disclosures/run-result"
@@ -65,6 +70,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         stuckPaths: stuckPaths(now),
         unavailable: unavailableAttachmentsRead(now),
         categories: disclosureCategoriesRead,
+        parsing: parsingRead,
         lastRegisterReportRuns,
         recentRegisterReportRuns: recentRegisterReportRuns(now),
         lastAttachmentMigrationRuns,
@@ -73,6 +79,9 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
       timed
     ).pipe(timed("reads"), importingAsConflict)
     const { earliestDay, recentWaiting, backfillLeft } = read.coverage
+    const registerReportsParsing = read.parsing.some(
+      ({ category, parsing }) => category === "register-report" && parsing
+    )
     return {
       status: yield* disclosureStatus({
         runs: read.lastRuns,
@@ -85,21 +94,26 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         stuckPaths: read.stuckPaths,
         unavailable: read.unavailable,
         registerReportRuns: read.lastRegisterReportRuns,
+        registerReportsParsing,
         now,
         runsSchedule: scheduled,
       }),
       coverage: read.coverage,
       categories: read.categories,
+      // Each parsed category, and whether parsing is on for it.
+      parsing: read.parsing,
       now: DateTime.formatIso(now),
       recentDays: read.recentDays,
       recentRuns: read.recentRuns,
       unavailable: read.unavailable,
       registerReportRun: {
         lastRun: read.lastRegisterReportRuns.last,
-        // An ISO instant, null where no schedule runs.
-        nextRun: scheduled
-          ? (yield* nextParseRun(DateTime.toDateUtc(now))).toISOString()
-          : null,
+        // An ISO instant, null where no schedule runs or parsing is off.
+        nextRun:
+          scheduled && registerReportsParsing
+            ? (yield* nextParseRun(DateTime.toDateUtc(now))).toISOString()
+            : null,
+        parsing: registerReportsParsing,
       },
       // Of the past 30 days.
       recentRegisterReportRuns: read.recentRegisterReportRuns,
@@ -120,6 +134,19 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
 export const runInProgress = Effect.fail(
   new Conflict({ message: RUN_IN_PROGRESS })
 )
+
+// Turns parsing on or off for a parsed category.
+export const setCategoryParsing = Effect.fn("setCategoryParsing")(function* (
+  headers: Headers,
+  parsing: Parsing
+) {
+  yield* authorizeArchive(
+    headers,
+    "admin.set-category-parsing",
+    DISCLOSURES_PATH
+  )
+  yield* setParsing(parsing)
+})
 
 // Starts a run now, refused while one is in progress.
 export const runDisclosuresNow = Effect.fn("runDisclosuresNow")(function* (

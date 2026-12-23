@@ -2,7 +2,7 @@
 // (src/server/archive/): rows in ArchiveDb, starts and last run. They are a run kind of
 // the disclosure archive, whose bucket never held run records, so the cutover
 // import finds none and only marks the kind imported.
-import { Context, type DateTime } from "effect"
+import { Context, type DateTime, Effect } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
 import type { PageRead, Rows } from "../archive/page-read.ts"
@@ -15,6 +15,7 @@ import {
   startRunOf,
 } from "../archive/runs.ts"
 import { type ArchiveWorkflow, onWorkflow } from "../archive/workflow.ts"
+import { isParsing } from "../disclosures/parsed-categories.ts"
 import {
   RegisterReportResult,
   RegisterReportSummary,
@@ -80,6 +81,16 @@ export const startRegisterReportRun = (
 
 // What each parse cron firing runs (../shareholding/parse-runs.ts): one run a
 // day, named after its scheduled date (UTC), unless a run is still in
-// progress.
-export const scheduledRegisterReportRun = (scheduledTime: number) =>
-  onParseWorkflow(scheduledRun(REGISTER_REPORT_RUNS, scheduledTime))
+// progress or an admin turned parsing register reports off.
+//
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
+export const scheduledRegisterReportRun = Effect.fnUntraced(function* (
+  scheduledTime: number
+) {
+  if (!(yield* isParsing("register-report")))
+    return yield* Effect.logInfo(
+      `${REGISTER_REPORT_RUNS.runName} skipped: parsing register reports is off`
+    )
+  yield* onParseWorkflow(scheduledRun(REGISTER_REPORT_RUNS, scheduledTime))
+})

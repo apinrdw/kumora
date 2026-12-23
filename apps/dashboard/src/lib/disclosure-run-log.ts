@@ -27,6 +27,10 @@ export const DISCLOSURE_RUN_NAME = "Disclosure run"
 export const REGISTER_REPORT_JOB = "Register reports"
 export const REGISTER_REPORT_RUN_NAME = "Register-report parse run"
 
+/** Why Parse now is refused, and disabled, while parsing register reports is
+ * off (server/admin/register-reports.ts). */
+export const REGISTER_REPORTS_OFF = "Parsing register reports is off."
+
 /** The job that moves attachments onto their files stored once, and what
  * its runs are called. */
 export const ATTACHMENT_MIGRATION_JOB = "Attachment migration"
