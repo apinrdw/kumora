@@ -153,8 +153,11 @@ const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
 //
 // Decision: each parsed category has a parse run of its own
 // (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
-const isListedAsReport = ({ category }: RegisterReport) =>
-  category === "register-report"
+const isListedAsReport = Effect.fnUntraced(function* ({
+  category,
+}: RegisterReport) {
+  return category === "register-report"
+})
 
 // Reads one candidate and stores what it holds: whether it was parsed, or
 // passed over.
@@ -167,7 +170,7 @@ const parseCandidate = Effect.fnUntraced(function* (
     Effect.catchDefect(() => Effect.fail(unreadable(BROKEN)))
   )
   if (read._tag === "Other") {
-    if (isListedAsReport(candidate))
+    if (yield* isListedAsReport(candidate))
       return yield* unreadable("The file isn't headed as a register report")
     yield* storePassedOver(candidate, "other", null, now)
     return "passed over" as const
@@ -222,7 +225,7 @@ const isKnownReport = Effect.fnUntraced(function* (
 ) {
   return (
     period !== null ||
-    isListedAsReport(candidate) ||
+    (yield* isListedAsReport(candidate)) ||
     (yield* wasParsed(candidate.disclosure))
   )
 })
