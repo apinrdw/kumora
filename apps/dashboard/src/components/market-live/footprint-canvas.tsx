@@ -40,7 +40,6 @@ import type { ChartSettings, FootprintMode } from "@/lib/chart-settings"
 import {
   MIN_FONT_PX,
   drawMode,
-  footerLabelled,
   footprintColumns,
   type DrawMode,
   type FootprintColumn,
@@ -576,11 +575,11 @@ class FootprintView
   }
 }
 
-type FooterMode = "labelled" | "numbers" | "bars"
+type FooterMode = "numbers" | "bars"
 
 // The footer under the footprint: each minute's Vol, Δ and CVD as three
-// rows of cells, labelled from 76 px a minute, numbers alone from 28 px, and
-// as small bars below that. A minute after the cursor is left blank.
+// rows of cells, numbers from 28 px a minute and small bars below that; the
+// price-scale strip names the rows. A minute after the cursor is left blank.
 class FooterView
   extends Drawing
   implements ICustomSeriesPaneView<Time, ColumnItem>
@@ -593,7 +592,7 @@ class FooterView
 
   constructor(
     palette: Palette,
-    // Told how each draw wrote the cells: labelled, numbers alone, or bars.
+    // Told how each draw wrote the cells: numbers or bars.
     private readonly drawn: (mode: FooterMode) => void
   ) {
     super(palette)
@@ -648,8 +647,7 @@ class FooterView
   private cells(scope: Scope, spacing: number) {
     const { context, horizontalPixelRatio: h, verticalPixelRatio: v } = scope
     const band = scope.bitmapSize.height / 3
-    const labelled = Effect.runSync(footerLabelled(spacing))
-    this.drawn(labelled ? "labelled" : "numbers")
+    this.drawn("numbers")
     const px = spacing >= 44 ? 10.5 : 9
     context.textBaseline = "middle"
     for (const { x, column } of this.shown()) {
@@ -659,25 +657,22 @@ class FooterView
       const { delta, cvd } = column.totals
       const rows = [
         [
-          "Vol",
           column.volumeText,
           this.palette.text,
           this.alpha(this.palette.muted, 0.1),
         ],
         [
-          "Δ",
           column.deltaText,
           this.balanceTone(delta),
           this.alpha(this.balanceTone(delta), 0.1),
         ],
         [
-          "CVD",
           column.cvdText,
           this.balanceTone(cvd),
           this.alpha(this.balanceTone(cvd), 0.06),
         ],
       ] as const
-      rows.forEach(([label, value, tone, fill], index) => {
+      rows.forEach(([value, tone, fill], index) => {
         context.fillStyle = fill
         context.fillRect(
           Math.round(left),
@@ -687,19 +682,6 @@ class FooterView
         )
         const y = band * (index + 0.5)
         const room = wide - 8 * h
-        context.font = `${px * v}px ${FONT}`
-        if (
-          labelled &&
-          context.measureText(`${label}  ${value}`).width <= room
-        ) {
-          context.textAlign = "left"
-          context.fillStyle = this.palette.muted
-          context.fillText(label, left + 5 * h, y)
-          context.textAlign = "right"
-          context.fillStyle = tone
-          context.fillText(value, left + wide - 5 * h, y)
-          return
-        }
         this.fit(context, px, v, room, (c) => c.measureText(value).width)
         context.textAlign = "center"
         context.fillStyle = tone

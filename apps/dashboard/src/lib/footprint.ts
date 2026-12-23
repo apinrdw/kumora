@@ -91,11 +91,6 @@ export const drawMode = (barSpacing: number, rowHeight: number) =>
     return barSpacing < 56 ? "compact" : "text"
   })
 
-// Whether the footer writes each cell's label (`Vol`, `Δ`, `CVD`) beside its
-// number, or the number alone.
-export const footerLabelled = (barSpacing: number) =>
-  Effect.succeed(barSpacing >= 76)
-
 // The visible logical range that shows the last `count` whole bars of
 // `bars`. Lightweight Charts 5.2.1 draws bars a…b of a range from a to b,
 // both ends included, so `count` bars span a range `count - 1` wide.

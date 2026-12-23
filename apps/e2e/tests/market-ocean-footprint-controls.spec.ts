@@ -77,7 +77,7 @@ test("the footprint chart's tabs, imbalance select and POC and VWAP toggles chan
   await expect(canvas).toHaveAttribute("data-imbalances", "0")
   await expect(canvas).toHaveAttribute("data-pocs", "0")
   // The footer, VWAP and header stay.
-  await expect(canvas).toHaveAttribute("data-footer", "labelled")
+  await expect(canvas).toHaveAttribute("data-footer", "numbers")
   await expect(canvas).toHaveAttribute("data-vwap-points", "7")
   await expect(header).toContainText("POC 505")
 
