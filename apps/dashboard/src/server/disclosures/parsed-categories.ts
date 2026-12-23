@@ -26,11 +26,10 @@ export const ParsedCategory = Schema.Literals(
 )
 export type ParsedCategory = typeof ParsedCategory.Type
 
-const Parsing = Schema.Struct({
-  category: ParsedCategory,
-  parsing: Schema.Boolean,
-})
-export type Parsing = typeof Parsing.Type
+export interface Parsing {
+  readonly category: ParsedCategory
+  readonly parsing: boolean
+}
 
 const SetRow = Schema.Struct({
   category: Schema.String,
