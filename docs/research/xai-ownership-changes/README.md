@@ -1,6 +1,6 @@
 # How well xAI's Grok reads ownership changes
 
-Research for [#1102](https://github.com/apinrdw/kumora/issues/1102), part of [#1099](https://github.com/apinrdw/kumora/issues/1099). Run on 2026-12-23 from the owner's machine, with xAI's Responses API and production's disclosure archive (read-only `SELECT`s, files from `www.idx.id`). "Measured" marks what I counted. Everything else is what xAI's model list or the filings say.
+Research for [#1102](https://github.com/apinrdw/kumora/issues/1102), part of [#1099](https://github.com/apinrdw/kumora/issues/1099). Source: IDX disclosures only, as Kumora's disclosure archive stores them from IDX's Keterbukaan Informasi. This is not KSEI's own daily list of holders above 5%, which is a separate source. Run on 2026-12-23 from the owner's machine, with xAI's Responses API and production's disclosure archive (read-only `SELECT`s, files from `www.idx.id`). "Measured" marks what I counted. Everything else is what xAI's model list or the filings say.
 
 ## Answer
 
@@ -10,7 +10,7 @@ Research for [#1102](https://github.com/apinrdw/kumora/issues/1102), part of [#1
 - **Cost: about $2 a month, and about $50 for all of history** at today's volume: ~430 a month, a median of 12 a day, at most 92 in one day, and 10,463 in history (measured).
 - **Proposed daily cap: $1** (the owner chose $3). See [The daily cap](#the-daily-cap). It is not ~2× a usual day ($0.12), because that would take years to read history.
 - **Three findings change what #1105 builds:**
-  - **Every KSEI-era file is stored with `is_main = 0`.** The shared main-attachment query (`mainAttachments` in `apps/dashboard/src/server/disclosures/disclosure-index.ts`) only takes `is_main = 1`, so a parse run that reuses it would skip every ownership change since December 2025.
+  - **Every AKSes-form file is stored with `is_main = 0`.** The shared main-attachment query (`mainAttachments` in `apps/dashboard/src/server/disclosures/disclosure-index.ts`) only takes `is_main = 1`, so a parse run that reuses it would skip every ownership change since December 2025.
   - **4 of the 16 company-filed filings keep their figures only in a second attachment**, behind a cover letter, and 3 of those 4 are scans. 3 of the 4 are from 2026. Grok read all 4 second attachments from the PDF.
   - **3 of 32 filings don't add up as filed:** a typo, more shares sold than held, and an off-by-218. The rule that such an answer is a failure of that disclosure (ADR 0196, in #1107) would fail about 9% of them through the filer's fault, not Grok's.
 
@@ -19,13 +19,13 @@ Research for [#1102](https://github.com/apinrdw/kumora/issues/1102), part of [#1
 Measured: 32 disclosures drawn at random (seed 1102) from 1,500 ownership changes, spread over the years, 16 filed each way ([sample.csv](sample.csv)):
 
 - **EREP (company-filed):** the company files through IDX's e-reporting system. The main file is IDX's generated form, and the letter or scan follows as further attachments. It was the only way until November 2025, and still brings a few filings a month.
-- **KSEI (holder-filed, December 2025 on):** the holder files through KSEI's AKSes. The disclosure is one KSEI-generated PDF, in Indonesian then English.
+- **AKSes (holder-filed, December 2025 on):** the holder files through AKSes, KSEI's reporting service, and IDX publishes it as the disclosure: one generated PDF, in Indonesian then English, under IDX's `From_KSEI` path.
 
-| Month range       | Disclosures | KSEI files | EREP files |
-| ----------------- | ----------: | ---------: | ---------: |
-| 2023-10 – 2025-10 |       6,144 |          0 |     13,642 |
-| 2025-11           |         235 |          9 |        504 |
-| 2025-12 – 2026-12 |       4,084 |      3,972 |        244 |
+| Month range       | Disclosures | AKSes files | EREP files |
+| ----------------- | ----------: | ----------: | ---------: |
+| 2023-10 – 2025-10 |       6,144 |           0 |     13,642 |
+| 2025-11           |         235 |           9 |        504 |
+| 2025-12 – 2026-12 |       4,084 |       3,972 |        244 |
 
 These are titles matched by the ownership-change rules of [#1100](https://github.com/apinrdw/kumora/issues/1100). Other layouts showed up among the company-filed ones: an IDX exchange announcement, a share registrar's letter, and a company's material-fact cover over a holder's letter.
 
