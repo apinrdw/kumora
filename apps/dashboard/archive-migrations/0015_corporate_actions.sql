@@ -1,8 +1,11 @@
 -- Corporate actions (spec apinrdw/kumora#1113): one row per split, reverse
 -- split or rights issue of a stock code on an ex-date, parsed from a kept
 -- Stockbit reply. Every read of the Broker inventory chart multiplies the
--- days before an applied one's ex-date by its factor
--- (apps/dashboard/docs/adr/0191); nothing else is rewritten.
+-- days before an applied one's ex-date by its factor, and nothing stored is
+-- rewritten
+-- (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md).
+-- It sits in ArchiveDb because nothing can rebuild it, as nothing rebuilds
+-- the replies it is parsed from.
 CREATE TABLE corporate_action (
   code TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('split', 'reverse_split', 'rights_issue')),
