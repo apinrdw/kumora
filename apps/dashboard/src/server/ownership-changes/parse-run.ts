@@ -143,7 +143,9 @@ type StepRead =
   // Not sent to Workers AI: the day's spend had reached the cap.
   | { readonly outcome: "over-cap"; readonly costTicks: number }
 
-const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1)
+const fileName = Effect.fnUntraced(function* (path: string) {
+  return path.slice(path.lastIndexOf("/") + 1)
+})
 
 // A stored file and its text: undefined when it has none to read, as a
 // scan, or is too big for our reader. Null when the file is gone.
@@ -159,12 +161,16 @@ const textOf = Effect.fnUntraced(function* (objectKey: string) {
 })
 
 // Why none of a change's `files` gave figures, naming those that are scans.
-const noFigures = (files: number, scans: ReadonlyArray<string>) =>
-  files === 0
+const noFigures = Effect.fnUntraced(function* (
+  files: number,
+  scans: ReadonlyArray<string>
+) {
+  return files === 0
     ? "The disclosure archive has no file of it"
     : scans.length > 0
       ? `No figures found, and no text to read in ${scans.join(", ")}, as in a scan`
       : "No figures found in its files"
+})
 
 // The reports of a file's `text`: the forms' rules', or Workers AI's when
 // they can't read it, unless the day's spend has reached the cap.
@@ -217,7 +223,7 @@ const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
     const file = yield* textOf(objectKey)
     if (file === null) continue
     if (file.text === undefined) {
-      scans.push(fileName(path))
+      scans.push(yield* fileName(path))
       continue
     }
     const read = yield* reportsOf(change, path, file.text)
@@ -226,9 +232,9 @@ const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
       return { outcome: "over-cap", costTicks } satisfies StepRead
     if (Option.isNone(read.reports))
       return yield* failed(
-        `Workers AI's answer for ${fileName(path)} isn't the schema's`
+        `Workers AI's answer for ${yield* fileName(path)} isn't the schema's`
       )
-    if (!hasFigures(read.reports.value)) continue
+    if (!(yield* hasFigures(read.reports.value))) continue
     const published = yield* publishedAt(change.disclosure)
     if (Option.isNone(published))
       return yield* failed("The disclosure key has no publish time")
@@ -250,7 +256,7 @@ const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
       costTicks,
     } satisfies StepRead
   }
-  return yield* failed(noFigures(files.length, scans))
+  return yield* failed(yield* noFigures(files.length, scans))
 })
 
 const waitingRead = (

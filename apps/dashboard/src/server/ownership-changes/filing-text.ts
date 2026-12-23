@@ -17,7 +17,7 @@ const SAME_LINE = 1
 // producer's stamp at most, ~50 characters in the probe's.
 const MIN_TEXT = 100
 
-const linesOf = (runs: ReadonlyArray<TextRun>) => {
+const linesOf = Effect.fnUntraced(function* (runs: ReadonlyArray<TextRun>) {
   const sorted = [...runs].sort((a, b) =>
     Math.abs(a.y - b.y) <= SAME_LINE ? a.x - b.x : b.y - a.y
   )
@@ -31,7 +31,7 @@ const linesOf = (runs: ReadonlyArray<TextRun>) => {
   return lines
     .map(({ texts }) => texts.filter((text) => text !== "").join("  "))
     .filter((line) => line !== "")
-}
+})
 
 // The text of `bytes`; undefined when the reader finds none to speak of, as
 // in a scan, or can't open the file.
@@ -40,7 +40,7 @@ export const filingText = Effect.fnUntraced(function* (bytes: Uint8Array) {
     const pdf = yield* openPdf(bytes)
     const pages: Array<string> = []
     for (let index = 0; index < pdf.pages; index++)
-      pages.push(linesOf((yield* pdf.page(index)).runs).join("\n"))
+      pages.push((yield* linesOf((yield* pdf.page(index)).runs)).join("\n"))
     return pages.join(PAGE_BREAK)
   }).pipe(Effect.orElseSucceed(() => ""))
   return text.replaceAll(/\s/g, "").length < MIN_TEXT ? undefined : text

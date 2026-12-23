@@ -20,30 +20,34 @@ export const readChanges = readAtVersion(
   OWNERSHIP_PARSER_VERSION
 )
 
-const readStatement = (
+const readStatement = Effect.fnUntraced(function* (
   { disclosure, day, stockCode }: OwnershipChange,
   outcome: "parsed" | "failed",
   message: string | null,
   costTicks: number,
   readAt: string
-): Statement => ({
-  sql:
-    "INSERT OR REPLACE INTO ownership_change_read (disclosure_key, day, " +
-    "stock_code, outcome, message, parser_version, cost_ticks, read_at) " +
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  params: [
-    disclosure,
-    day,
-    stockCode,
-    outcome,
-    message,
-    OWNERSHIP_PARSER_VERSION,
-    Math.round(costTicks),
-    readAt,
-  ],
+) {
+  return {
+    sql:
+      "INSERT OR REPLACE INTO ownership_change_read (disclosure_key, day, " +
+      "stock_code, outcome, message, parser_version, cost_ticks, read_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    params: [
+      disclosure,
+      day,
+      stockCode,
+      outcome,
+      message,
+      OWNERSHIP_PARSER_VERSION,
+      Math.round(costTicks),
+      readAt,
+    ],
+  } satisfies Statement
 })
 
-const bool = (value: boolean | null) => (value === null ? null : Number(value))
+const bool = Effect.fnUntraced(function* (value: boolean | null) {
+  return value === null ? null : Number(value)
+})
 
 // An ownership change read into rows.
 export interface ParsedChange {
@@ -72,7 +76,7 @@ export const storeChange = Effect.fnUntraced(function* (
       index + 1,
       report.holder,
       yield* holderKey(report.holder),
-      bool(report.is_director_or_commissioner),
+      yield* bool(report.is_director_or_commissioner),
       report.shares_before,
       report.shares_after,
       report.voting_pct_before,
@@ -137,7 +141,7 @@ export const storeChange = Effect.fnUntraced(function* (
         parsedAt,
       ],
     },
-    readStatement(change, "parsed", null, costTicks, parsedAt),
+    yield* readStatement(change, "parsed", null, costTicks, parsedAt),
   ])
 })
 
@@ -150,6 +154,6 @@ export const storeFailed = Effect.fnUntraced(function* (
   readAt: string
 ) {
   yield* (yield* HoldingsDb).batch([
-    readStatement(change, "failed", message, costTicks, readAt),
+    yield* readStatement(change, "failed", message, costTicks, readAt),
   ])
 })

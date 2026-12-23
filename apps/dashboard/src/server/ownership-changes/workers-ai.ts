@@ -179,20 +179,24 @@ const TICKS_PER_NEURON = (0.011 * TICKS_PER_DOLLAR) / 1000
 const NEURONS_PER_INPUT_TOKEN = 31_818 / 1e6
 const NEURONS_PER_OUTPUT_TOKEN = 68_182 / 1e6
 
-const costOf = (usage: (typeof Reply.Type)["usage"]) =>
-  Math.round(
+const costOf = Effect.fnUntraced(function* (
+  usage: (typeof Reply.Type)["usage"]
+) {
+  return Math.round(
     TICKS_PER_NEURON *
       (usage?.neurons ??
         (usage?.prompt_tokens ?? 0) * NEURONS_PER_INPUT_TOKEN +
           (usage?.completion_tokens ?? 0) * NEURONS_PER_OUTPUT_TOKEN)
   )
+})
 
-const textOf = (content: unknown) =>
-  typeof content === "string"
+const textOf = Effect.fnUntraced(function* (content: unknown) {
+  return typeof content === "string"
     ? content
     : typeof content === "object" && content !== null
       ? JSON.stringify(content)
       : null
+})
 
 const MAX_DETAIL = 200
 
@@ -227,15 +231,18 @@ const over = (run: WorkersAiRun) =>
               })
             ),
         }),
-        Effect.map((json): WorkersAiAnswer => {
-          // A reply of another shape holds no answer to read, and no cost.
-          const reply = Schema.decodeUnknownOption(Reply)(json)
-          if (reply._tag === "None") return { text: null, costTicks: 0 }
-          return {
-            text: textOf(reply.value.choices?.[0]?.message?.content),
-            costTicks: costOf(reply.value.usage),
-          }
-        })
+        Effect.flatMap((json) =>
+          Effect.gen(function* () {
+            // A reply of another shape holds no answer to read, and no cost.
+            const reply = Schema.decodeUnknownOption(Reply)(json)
+            if (reply._tag === "None")
+              return { text: null, costTicks: 0 } satisfies WorkersAiAnswer
+            return {
+              text: yield* textOf(reply.value.choices?.[0]?.message?.content),
+              costTicks: yield* costOf(reply.value.usage),
+            } satisfies WorkersAiAnswer
+          })
+        )
       ),
   })
 

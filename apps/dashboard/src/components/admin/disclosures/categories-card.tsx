@@ -46,14 +46,16 @@ const NAMES: Record<DisclosureCategory, string> = {
 
 // A category's name; one the rules no longer have, while runs decide its
 // disclosures again, by its own.
-const nameOf = (category: string) =>
-  Object.hasOwn(NAMES, category)
+const nameOf = Effect.fnUntraced(function* (category: string) {
+  return Object.hasOwn(NAMES, category)
     ? NAMES[category as DisclosureCategory]
     : category
+})
 
 // 2.6%
-const share = (disclosures: number, total: number) =>
-  `${Effect.runSync(plain((disclosures / total) * 100, 1))}%`
+const share = Effect.fnUntraced(function* (disclosures: number, total: number) {
+  return `${yield* plain((disclosures / total) * 100, 1)}%`
+})
 
 // Decision: each parsed category has a parse run of its own
 // (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
@@ -75,7 +77,7 @@ function ParsingSwitch({ category, parsing }: Parsing) {
   return (
     <li className="flex flex-col gap-1">
       <label className="flex items-center justify-between gap-3">
-        <span>{nameOf(category)}</span>
+        <span>{Effect.runSync(nameOf(category))}</span>
         <Switch
           checked={parsing}
           disabled={!hydrated || pending}
@@ -108,7 +110,7 @@ export function DisclosureCategoriesCard({
       title="Categories"
       aside={
         <span className="num text-secondary-text text-[13px]">
-          {share(uncategorized, total)} uncategorized
+          {Effect.runSync(share(uncategorized, total))} uncategorized
         </span>
       }
     >
@@ -118,12 +120,14 @@ export function DisclosureCategoriesCard({
             key={category}
             className="flex items-baseline gap-3 border-b border-border"
           >
-            <span className="min-w-0 grow truncate">{nameOf(category)}</span>
+            <span className="min-w-0 grow truncate">
+              {Effect.runSync(nameOf(category))}
+            </span>
             <span className="font-data tabular-nums">
               {Effect.runSync(plain(disclosures))}
             </span>
             <span className="font-data text-secondary-text w-14 text-right tabular-nums">
-              {share(disclosures, total)}
+              {Effect.runSync(share(disclosures, total))}
             </span>
           </li>
         ))}

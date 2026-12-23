@@ -50,13 +50,16 @@ export const answerOf = Effect.fnUntraced(function* (text: string | null) {
 })
 
 // Whether the answer states any number of shares: a cover letter's has none.
-export const hasFigures = (reports: ReadonlyArray<Report>) =>
-  reports.some(
+export const hasFigures = Effect.fnUntraced(function* (
+  reports: ReadonlyArray<Report>
+) {
+  return reports.some(
     (report) =>
       report.shares_before !== null ||
       report.shares_after !== null ||
       report.transactions.some(({ shares }) => shares !== null)
   )
+})
 
 // Shares are whole, but Workers AI answers numbers: half a share is the
 // slack.
@@ -64,7 +67,11 @@ const SLACK = 0.5
 
 const SIGN = { buy: 1, sell: -1, other: 0 } as const
 
-const sharesAddUp = ({ shares_before, shares_after, transactions }: Report) => {
+const sharesAddUp = Effect.fnUntraced(function* ({
+  shares_before,
+  shares_after,
+  transactions,
+}: Report) {
   if (shares_before === null || shares_after === null) return true
   if (transactions.length === 0) return true
   const net = transactions.reduce(
@@ -76,11 +83,14 @@ const sharesAddUp = ({ shares_before, shares_after, transactions }: Report) => {
     0
   )
   return Math.abs(Math.abs(shares_after - shares_before - net) - other) <= SLACK
-}
+})
 
 const DATE = /^(\d{4})-(\d\d)-(\d\d)$/
 
-const isRealDate = (date: string, through: WibDate) => {
+const isRealDate = Effect.fnUntraced(function* (
+  date: string,
+  through: WibDate
+) {
   const [, year, month, day] = DATE.exec(date) ?? []
   if (year === undefined) return false
   const at = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)))
@@ -90,19 +100,22 @@ const isRealDate = (date: string, through: WibDate) => {
     at.getUTCDate() === Number(day) &&
     date <= through
   )
-}
+})
 
 // Each report, checked, of a disclosure published on `day`.
 export const checked = Effect.fnUntraced(function* (
   reports: ReadonlyArray<Report>,
   day: WibDate
 ) {
-  return reports.map((report): CheckedReport => ({
-    ...report,
-    addsUp:
-      sharesAddUp(report) &&
-      report.transactions.every(
-        ({ date }) => date === null || isRealDate(date, day)
-      ),
-  }))
+  return yield* Effect.forEach(reports, (report) =>
+    Effect.gen(function* () {
+      const dates = yield* Effect.forEach(report.transactions, ({ date }) =>
+        date === null ? Effect.succeed(true) : isRealDate(date, day)
+      )
+      return {
+        ...report,
+        addsUp: (yield* sharesAddUp(report)) && dates.every(Boolean),
+      } satisfies CheckedReport
+    })
+  )
 })
