@@ -11,7 +11,10 @@
 // is unreadable, as is a form missing a field it reads or the end of its
 // fields, and a row whose runs can't all be placed: the form is then none of
 // theirs, so no row is stored half-read and no stated value is stored as
-// none.
+// none. Every field is read through `stated` or `required`, which fail on a
+// missing label, so a missing field never reads as one stated as none; only
+// a form with no table and none of the four transaction fields reads as no
+// transaction.
 // The rule reader that drafted the probe's answers shows the layouts and
 // their wrinkles (docs/research/xai-ownership-changes/forms.py.txt).
 // A change to what these rules answer raises RULES_VERSION (./version.ts).
@@ -39,25 +42,27 @@ const unreadable = (reason: string) => new FormUnreadable({ reason })
 // A value the forms state as none: blank, a dash, or Tidak Ada (none).
 const ABSENT = /^(?:-?|tidak ada)$/i
 
-// `value` read by `read`, null when the form states none. Fails when it
-// states one that `read` can't read (null): never read as none.
-const stated = <A>(
-  value: string | undefined,
-  read: (text: string) => Effect.Effect<A | null>
-) =>
+// A field's or cell's text, read by its rule; null when it isn't the
+// rule's.
+type Read<A> = (text: string) => Effect.Effect<A | null>
+
+// A table cell's `text` read by `read`, null when the form states none.
+// Fails when it states one that `read` can't read (null): never read as
+// none. A cell is there even when blank; a field may not be, so a field is
+// read by `stated`, which tells the two apart.
+const statedCell = <A>(text: string, read: Read<A>) =>
   Effect.gen(function* () {
-    const text = (value ?? "").trim()
-    if (ABSENT.test(text)) return null
-    return (yield* read(text)) ?? (yield* unreadable(`"${text}" doesn't read`))
+    const value = text.trim()
+    if (ABSENT.test(value)) return null
+    return (
+      (yield* read(value)) ?? (yield* unreadable(`"${value}" doesn't read`))
+    )
   })
 
-// `value` read by `read`. Fails when the form states none, or one that
-// `read` can't read.
-const required = <A>(
-  value: string | undefined,
-  read: (text: string) => Effect.Effect<A | null>
-) =>
-  Effect.flatMap(stated(value, read), (found) =>
+// A table cell's `text` read by `read`. Fails when the form states none, or
+// one that `read` can't read.
+const requiredCell = <A>(text: string, read: Read<A>) =>
+  Effect.flatMap(statedCell(text, read), (found) =>
     found === null ? unreadable("A value is missing") : Effect.succeed(found)
   )
 
@@ -214,6 +219,24 @@ const fieldOf = Effect.fnUntraced(function* (
   return value ?? (yield* unreadable(`The form has no ${label}`))
 })
 
+// The field `label` of `fields`, read by `read`, null when the form states
+// none. Unreadable when the form has no such field, or states a value that
+// `read` can't read.
+const stated = <A>(
+  fields: ReadonlyMap<string, string>,
+  label: string,
+  read: Read<A>
+) => Effect.flatMap(fieldOf(fields, label), (value) => statedCell(value, read))
+
+// The field `label` of `fields`, read by `read`. Unreadable when the form
+// has no such field, states none, or states a value `read` can't read.
+const required = <A>(
+  fields: ReadonlyMap<string, string>,
+  label: string,
+  read: Read<A>
+) =>
+  Effect.flatMap(fieldOf(fields, label), (value) => requiredCell(value, read))
+
 // The figure in the field `label`, shares or a percentage before or after,
 // which both forms always state: each of the 130 reports the rules read
 // from 150 real attachments states all four (measured). Unreadable when
@@ -222,7 +245,7 @@ const figureOf = Effect.fnUntraced(function* (
   fields: ReadonlyMap<string, string>,
   label: string
 ) {
-  return yield* required(yield* fieldOf(fields, label), numberOf)
+  return yield* required(fields, label, numberOf)
 })
 
 // A run's text, trimmed.
@@ -283,12 +306,12 @@ const ereportRow = Effect.fnUntraced(function* (
     const distances = middles.map((at) => Math.abs(at - middle))
     cells[distances.indexOf(Math.min(...distances))]?.push(yield* textOf(run))
   }
-  const [kind, price, date, shares] = cells.map((cell) => cell.join(" "))
+  const cell = (at: number) => (cells[at] ?? []).join(" ")
   return {
-    kind: yield* required(kind, ereportKind),
-    shares: yield* required(shares, numberOf),
-    price_rp: yield* stated(price, numberOf),
-    date: yield* required(date, longDate),
+    kind: yield* requiredCell(cell(0), ereportKind),
+    shares: yield* requiredCell(cell(3), numberOf),
+    price_rp: yield* statedCell(cell(1), numberOf),
+    date: yield* requiredCell(cell(2), longDate),
   } satisfies TableTransaction
 })
 
@@ -320,19 +343,29 @@ const tableTransactions = Effect.fnUntraced(function* (
   return transactions
 })
 
-// The third template's transaction: a field each. None when it states none
-// of them; unreadable when it states one without its kind or shares.
+// The third template's transaction fields, which a form with no table has
+// all of or none of: of the 53 holders in 50 sampled forms and the probe's
+// files, 51 have a table, one all four fields (BBKP) and one none, as it
+// reports no transaction (measured).
+const FIELD_TRANSACTION = [
+  "Jenis Transaksi",
+  "Jumlah Saham yang ditransaksikan",
+  "Harga Transaksi",
+  "Tanggal Transaksi",
+]
+
+// The third template's transaction: a field each. None when the form has
+// none of its fields, or states none of them; unreadable when it lacks some
+// of them, or states one without its kind or shares.
 const fieldTransactions = Effect.fnUntraced(function* (
   fields: ReadonlyMap<string, string>
 ) {
+  if (!FIELD_TRANSACTION.some((label) => fields.has(label))) return []
   const transaction = {
-    kind: yield* stated(fields.get("Jenis Transaksi"), ereportKind),
-    shares: yield* stated(
-      fields.get("Jumlah Saham yang ditransaksikan"),
-      numberOf
-    ),
-    price_rp: yield* stated(fields.get("Harga Transaksi"), numberOf),
-    date: yield* stated(fields.get("Tanggal Transaksi"), longDate),
+    kind: yield* stated(fields, "Jenis Transaksi", ereportKind),
+    shares: yield* stated(fields, "Jumlah Saham yang ditransaksikan", numberOf),
+    price_rp: yield* stated(fields, "Harga Transaksi", numberOf),
+    date: yield* stated(fields, "Tanggal Transaksi", longDate),
   }
   const { kind, shares } = transaction
   if (Object.values(transaction).every((value) => value === null)) return []
@@ -388,23 +421,14 @@ const ereportHolder = Effect.fnUntraced(function* (
   const fields = yield* fieldsOf(block, ereportLabelled)
   const table = yield* tableTransactions(block)
   const figure = (label: string) => figureOf(fields, label)
-  const ownership = yield* stated(
-    yield* fieldOf(fields, EREPORT_OWNERSHIP),
-    ownershipOf
-  )
-  const purpose = yield* stated(
-    yield* fieldOf(fields, "Tujuan Transaksi"),
-    asText
-  )
+  const ownership = yield* stated(fields, EREPORT_OWNERSHIP, ownershipOf)
+  const purpose = yield* stated(fields, "Tujuan Transaksi", asText)
   const transactions =
     table.length > 0 ? table : yield* fieldTransactions(fields)
   return {
-    holder: yield* required(yield* fieldOf(fields, HOLDER), asText),
+    holder: yield* required(fields, HOLDER, asText),
     stock_code: null,
-    is_director_or_commissioner: yield* stated(
-      yield* fieldOf(fields, "Kategori"),
-      kategoriOf
-    ),
+    is_director_or_commissioner: yield* stated(fields, "Kategori", kategoriOf),
     shares_before: yield* figure("Jumlah Saham Sebelum Transaksi"),
     shares_after: yield* figure("Jumlah Saham Setelah Transaksi"),
     voting_pct_before: yield* figure("Persentase Saham Sebelum Transaksi"),
@@ -583,14 +607,14 @@ const aksesRow = Effect.fnUntraced(function* (cells: AksesCells) {
     (cells[AKSES_COLUMNS.findIndex(([name]) => name === column)] ?? []).join(
       between
     )
-  yield* required(cell("repo"), repoOf)
+  yield* requiredCell(cell("repo"), repoOf)
   return {
-    kind: yield* required(cell("kind"), aksesKind),
-    ownership: yield* required(cell("status"), ownershipOf),
-    shares: yield* required(cell("shares"), amountOf),
-    price_rp: yield* stated(cell("price"), amountOf),
-    date: yield* required(cell("date", ""), shortDate),
-    purpose: yield* stated(cell("purpose"), asText),
+    kind: yield* requiredCell(cell("kind"), aksesKind),
+    ownership: yield* requiredCell(cell("status"), ownershipOf),
+    shares: yield* requiredCell(cell("shares"), amountOf),
+    price_rp: yield* statedCell(cell("price"), amountOf),
+    date: yield* requiredCell(cell("date", ""), shortDate),
+    purpose: yield* statedCell(cell("purpose"), asText),
   } satisfies Transaction
 })
 
@@ -698,10 +722,11 @@ const akses = Effect.fnUntraced(function* (lines: ReadonlyArray<TextLine>) {
   const figure = (label: string) => figureOf(fields, label)
   return [
     {
-      holder: yield* required(yield* fieldOf(fields, AKSES_HOLDER), asText),
+      holder: yield* required(fields, AKSES_HOLDER, asText),
       stock_code: null,
       is_director_or_commissioner: yield* stated(
-        yield* fieldOf(fields, "Anggota Direksi/Dewan Komisaris"),
+        fields,
+        "Anggota Direksi/Dewan Komisaris",
         directorOf
       ),
       shares_before: yield* figure("Jumlah Saham Sebelum Transaksi"),
