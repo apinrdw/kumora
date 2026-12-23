@@ -265,15 +265,36 @@ const leanFreq = ({
     Math.round((buyLots - sellLots) * SHARES_PER_LOT) >= 0 ? buyFreq : sellFreq
   )
 
-// The sides a totals row carries as they are; `net` is the lens's.
+// The sides a totals row carries; `net` is the lens's.
 const ROW_SIDES = [
   "buyLots",
   "buyValue",
+  "buyAveraged",
   "sellLots",
   "sellValue",
+  "sellAveraged",
   "buyFreq",
   "sellFreq",
 ] as const
+
+// Decision: corporate actions adjust on read, to today's basis
+// (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
+//
+// Each totals row's sides: the read's columns, and its value times its
+// day's average factor, which only the averages divide, so a rights issue
+// moves Avg buy and Avg sell while every value sum stays raw.
+const rowSides = Effect.fnUntraced(function* (read: BrokerInventoryRead) {
+  const { totals, averageFactor } = read
+  const averaged = (value: ReadonlyArray<number>) =>
+    value.map(
+      (figure, row) => figure * (averageFactor[totals.day[row] ?? -1] ?? 1)
+    )
+  return {
+    ...totals,
+    buyAveraged: averaged(totals.buyValue),
+    sellAveraged: averaged(totals.sellValue),
+  } satisfies Record<(typeof ROW_SIDES)[number], ReadonlyArray<number>>
+})
 
 // One pair's sums over the range under the lens.
 type PairSums = { -readonly [Side in keyof Sides]: number }
@@ -295,6 +316,7 @@ const sumsByPair = Effect.fnUntraced(function* (
   span: DaySpan | undefined
 ) {
   const { totals } = read
+  const sides = yield* rowSides(read)
   const rows = yield* rowsUnder(read, lens)
   const sums = new Map<number, PairSums>()
   for (let row = 0; row < totals.day.length; row++) {
@@ -305,12 +327,14 @@ const sumsByPair = Effect.fnUntraced(function* (
       net: 0,
       buyLots: 0,
       buyValue: 0,
+      buyAveraged: 0,
       sellLots: 0,
       sellValue: 0,
+      sellAveraged: 0,
       buyFreq: 0,
       sellFreq: 0,
     }
-    for (const side of ROW_SIDES) sum[side] += totals[side][row] ?? 0
+    for (const side of ROW_SIDES) sum[side] += sides[side][row] ?? 0
     sum.net += rows.net[row] ?? 0
     sums.set(pair, sum)
   }
@@ -341,8 +365,8 @@ export const brokerSummary = Effect.fnUntraced(function* (
       sellLots: sum.sellLots,
       sellValue: sum.sellValue,
       net: sum.net,
-      avgBuy: yield* average(sum.buyValue, sum.buyLots),
-      avgSell: yield* average(sum.sellValue, sum.sellLots),
+      avgBuy: yield* average(sum.buyAveraged, sum.buyLots),
+      avgSell: yield* average(sum.sellAveraged, sum.sellLots),
       freq: yield* leanFreq(sum),
     })
   }
@@ -714,6 +738,9 @@ interface Sides {
   readonly buyValue: number
   readonly sellLots: number
   readonly sellValue: number
+  // Value as the averages divide it: on today's basis.
+  readonly buyAveraged: number
+  readonly sellAveraged: number
   // The trades bought and sold in.
   readonly buyFreq: number
   readonly sellFreq: number
@@ -739,8 +766,10 @@ const zeroColumns = (length: number) =>
     net: Array.from({ length }, () => 0),
     buyLots: Array.from({ length }, () => 0),
     buyValue: Array.from({ length }, () => 0),
+    buyAveraged: Array.from({ length }, () => 0),
     sellLots: Array.from({ length }, () => 0),
     sellValue: Array.from({ length }, () => 0),
+    sellAveraged: Array.from({ length }, () => 0),
     buyFreq: Array.from({ length }, () => 0),
     sellFreq: Array.from({ length }, () => 0),
   }))
@@ -780,6 +809,7 @@ export const brokersToDate = Effect.fnUntraced(function* (
 ) {
   const { byPair, byLine } = yield* lineColumns(read, lines)
   const { totals } = read
+  const sides = yield* rowSides(read)
   const rows = yield* rowsUnder(read, lens)
   for (let row = 0; row < totals.day.length; row++) {
     const sums = byPair.get(
@@ -789,7 +819,7 @@ export const brokersToDate = Effect.fnUntraced(function* (
     const day = totals.day[row] ?? 0
     sums.net[day] = (sums.net[day] ?? 0) + (rows.net[row] ?? 0)
     for (const side of ROW_SIDES)
-      sums[side][day] = (sums[side][day] ?? 0) + (totals[side][row] ?? 0)
+      sums[side][day] = (sums[side][day] ?? 0) + (sides[side][row] ?? 0)
   }
   const toDate = new Map<LineKey, ToDate>()
   for (const line of lines) {
@@ -803,6 +833,8 @@ export const brokersToDate = Effect.fnUntraced(function* (
       buyValue: yield* runningSum(sums.buyValue),
       sellLots: yield* runningSum(sums.sellLots),
       sellValue: yield* runningSum(sums.sellValue),
+      buyAveraged: yield* runningSum(sums.buyAveraged),
+      sellAveraged: yield* runningSum(sums.sellAveraged),
       buyFreq: yield* runningSum(sums.buyFreq),
       sellFreq: yield* runningSum(sums.sellFreq),
     })
@@ -822,19 +854,23 @@ const spanFigures = Effect.fnUntraced(function* (
   const buyValue = over("buyValue")
   const sellLots = over("sellLots")
   const sellValue = over("sellValue")
+  const buyAveraged = over("buyAveraged")
+  const sellAveraged = over("sellAveraged")
   const sides = {
     net: over("net"),
     buyLots,
     buyValue,
+    buyAveraged,
     sellLots,
     sellValue,
+    sellAveraged,
     buyFreq: over("buyFreq"),
     sellFreq: over("sellFreq"),
   }
   return {
     ...sides,
-    avgBuy: yield* average(buyValue, buyLots),
-    avgSell: yield* average(sellValue, sellLots),
+    avgBuy: yield* average(buyAveraged, buyLots),
+    avgSell: yield* average(sellAveraged, sellLots),
     freq: yield* leanFreq(sides),
   } satisfies SpanFigures
 })
