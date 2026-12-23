@@ -1,0 +1,12 @@
+---
+Status: proposed
+Sites: none
+---
+
+# Corporate actions adjust on read, to today's basis
+
+A split, reverse split or rights issue breaks the Broker inventory chart's days apart: candles before the ex-date sit on another share basis, and a split also changes what a lot of net inventory means. Rewriting broker totals or day closes when an action lands would lose what the exchange recorded and need a rebuild every time an action arrives late or is corrected. So stored broker totals and day closes stay raw, and each read of a range multiplies every day before an applied action's ex-date by its adjustment factor: prices and Avg buy and Avg sell always, lots only for a split or reverse split. Rupiah value and Freq never change. The basis is today's, not the range's newest day's, so a day reads the same in every range and matches Stockbit's charts. A rights issue leaves lots alone because no holder's shares change on its ex-date. Undoing this means rebuilding stored history on an adjusted basis and giving up the raw day close Market Summary relies on.
+
+Sites: none until the implementing PR, which replaces this with its sites.
+
+Source: none
