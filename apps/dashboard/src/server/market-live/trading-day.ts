@@ -46,12 +46,12 @@ import {
   MINUTE_MS,
 } from "@workspace/relay"
 import type { WorkerEnv } from "@workspace/server"
-import type { Layer } from "effect"
 import {
   Clock,
   DateTime,
   Duration,
   Effect,
+  Layer,
   Option,
   Schema,
   Scheduler,
@@ -62,6 +62,7 @@ import {
 import { tradePosition } from "../../lib/trade-position.ts"
 import { BROKER_TOTALS_VERSION } from "../broker-totals/version.ts"
 import type { ArchiveDb } from "../archive/archive-db.ts"
+import { checkWaitingActions, parseReply } from "../corporate-actions/parse.ts"
 import { keepReply } from "../corporate-actions/replies.ts"
 import { dayClosesOf } from "../day-close/closes.ts"
 import { writeDayClose, type DayCloseDb } from "../day-close/db.ts"
@@ -1497,14 +1498,37 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // (packages/relay/docs/adr/0037-corporate-actions-come-from-stockbit-through-the-relay.md)
   //
   // A reply D1 failed to keep is logged: the relay sends the day's replies
-  // again on its next socket.
+  // again on its next socket. Each kept reply is parsed into corporate
+  // actions at once, checked against the Day close DB; a parse run again
+  // over the same reply changes nothing, so the resent one is parsed again.
   const keepCorporateActionReply = (reply: Parameters<typeof keepReply>[0]) =>
     options.archiveDb === undefined
       ? Effect.void
-      : keepReply(reply).pipe(
+      : Effect.gen(function* () {
+          const kept = yield* keepReply(reply)
+          if (options.dayCloseDb !== undefined)
+            yield* parseReply(kept).pipe(Effect.provide(options.dayCloseDb))
+        }).pipe(
           Effect.provide(options.archiveDb),
           Effect.catchCause((cause) =>
-            Effect.logError("Corporate-action reply not kept", cause)
+            Effect.logError("Corporate-action reply not kept or parsed", cause)
+          )
+        )
+
+  // Decision: a corporate action applies only when the exchange's previous
+  // close agrees (apps/dashboard/docs/adr/0192-a-corporate-action-applies-only-when-the-exchange-s-previous-close-agrees.md)
+  //
+  // The day's Day close may be the ex-date a waiting corporate action needs.
+  // A check that fails is logged; the next seal checks every waiting one.
+  const checkWaitingCorporateActions = (
+    dayCloseDb: Layer.Layer<DayCloseDb, never, WorkerEnv>
+  ) =>
+    options.archiveDb === undefined
+      ? Effect.void
+      : checkWaitingActions.pipe(
+          Effect.provide(Layer.merge(options.archiveDb, dayCloseDb)),
+          Effect.catchCause((cause) =>
+            Effect.logError("Waiting corporate actions not checked", cause)
           )
         )
 
@@ -1522,6 +1546,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       ),
       ihsgClose: (yield* store.livePrice(IHSG))?.last,
     }).pipe(Effect.provide(options.dayCloseDb))
+
+    yield* checkWaitingCorporateActions(options.dayCloseDb)
   })
 
   // The seal: everything left, the day's relay gaps and the index row are

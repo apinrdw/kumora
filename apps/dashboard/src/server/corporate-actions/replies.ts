@@ -25,20 +25,22 @@ WHERE NOT EXISTS (
   WHERE type = ?1 AND year IS ?2 AND received_at = ?3
 )`
 
+// The kept reply, by its id, whether this envelope or an earlier copy of it
+// kept it.
 export const keepReply = Effect.fnUntraced(function* (
   reply: CorporateActionReply
 ) {
-  yield* (yield* ArchiveDb).batch([
+  const receivedAt = DateTime.formatIso(reply.receivedAt)
+  const params = [reply.type, reply.year ?? null, receivedAt]
+  const [, rows = []] = yield* (yield* ArchiveDb).batch([
+    { sql: KEEP, params: [...params, reply.body] },
     {
-      sql: KEEP,
-      params: [
-        reply.type,
-        reply.year ?? null,
-        DateTime.formatIso(reply.receivedAt),
-        reply.body,
-      ],
+      sql: "SELECT id FROM corporate_action_reply WHERE type = ?1 AND year IS ?2 AND received_at = ?3",
+      params,
     },
   ])
+  const [kept] = yield* decodeRows(Schema.Struct({ id: Schema.Int }))(rows)
+  return { id: kept!.id, type: reply.type, receivedAt, body: reply.body }
 })
 
 const KeptReply = Schema.Struct({

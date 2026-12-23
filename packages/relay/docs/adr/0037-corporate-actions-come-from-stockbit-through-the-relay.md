@@ -6,9 +6,10 @@ The relay fetches the three lists (`stocksplit`, `reversesplit`, `rightissue`) t
 
 Sites:
 
+- `apps/dashboard/src/server/corporate-actions/parse.ts`
 - `apps/dashboard/src/server/corporate-actions/replies.ts`
 - `apps/dashboard/src/server/market-live/trading-day.ts`
 - `apps/extension/src/worker/corporate-actions.ts`
 - `packages/relay/src/envelope.ts`
 
-Source: apinrdw/kumora#1113, apinrdw/kumora#1115
+Source: apinrdw/kumora#1113, apinrdw/kumora#1115, apinrdw/kumora#1116
