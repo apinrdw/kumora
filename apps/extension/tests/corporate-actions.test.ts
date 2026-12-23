@@ -458,6 +458,49 @@ describe("the corporate-action backfill", () => {
     })
   )
 
+  it.effect(
+    "runs again a week after it last finished, so a reply lost on its way up goes up then",
+    () =>
+      Effect.gen(function* () {
+        const relay = yield* harness({ connected: true })
+        yield* relay.tick("2026-12-16T08:40:00")
+        assert.lengthOf(relay.fetches, 9)
+        yield* relay.sent
+
+        // Six days on, only the day's lists.
+        yield* TestClock.adjust("6 days")
+        yield* relay.tick("2026-12-22T08:40:00")
+        assert.deepStrictEqual(
+          relay.fetches.slice(9).map(({ url }) => url),
+          URLS
+        )
+        yield* relay.sent
+
+        yield* TestClock.adjust("1 day")
+        yield* relay.tick("2026-12-23T08:40:00")
+        assert.deepStrictEqual(
+          relay.fetches.slice(12).map(({ url }) => url),
+          [...URLS, ...yearUrls(2025), ...yearUrls(2026)]
+        )
+        assert.deepStrictEqual(
+          (yield* relay.sent)
+            .slice(3)
+            .map((message) =>
+              message._tag === "CorporateActionReply"
+                ? [message.type, message.year]
+                : message._tag
+            ),
+          [2025, 2026].flatMap((year) =>
+            CorporateActionType.literals.map((type) => [type, year])
+          )
+        )
+        assert.strictEqual(
+          relay.backfill()?.completedAt,
+          DateTime.toEpochMillis(wib("2026-12-23T08:40:00"))
+        )
+      })
+  )
+
   it.effect("a new year fetches that year's lists alone", () =>
     Effect.gen(function* () {
       const relay = yield* harness({ connected: true })
