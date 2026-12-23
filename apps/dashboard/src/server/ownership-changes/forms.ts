@@ -4,22 +4,64 @@
 // filed until then. Each is in Indonesian, then again in English, which is
 // skipped. Any other layout is none of theirs, and goes to Workers AI.
 // A field is read from its line's text; a table's cell from the runs under
-// its column's header, by their x, never by their order in a line: a row
-// whose runs can't all be placed, or whose cells don't read, makes the form
-// none of theirs, so no row is stored half-read.
+// its column's header, by their x, never by their order in a line. A value
+// the form states as none (blank, a dash, Tidak Ada) is null; any other is
+// read by its field's rule or the form is unreadable, as is a row whose runs
+// can't all be placed: the form is then none of theirs, so no row is stored
+// half-read and no stated value is stored as none.
 // The rule reader that drafted the probe's answers shows the layouts and
 // their wrinkles (docs/research/xai-ownership-changes/forms.py.txt).
 // A change to what these rules answer raises RULES_VERSION (./version.ts).
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
-import { Effect, Option } from "effect"
+import { Effect, Option, Schema } from "effect"
 
 import type { TextRun } from "../holdings/pdf-content.ts"
 import type { Report } from "./answer.ts"
 import type { AttachmentText, TextLine } from "./attachment-text.ts"
 
 type Transaction = Report["transactions"][number]
+
+// Why the rules can't read a form whole: a part of it missing, or a value it
+// states that its field's rule can't read. formReports reads it as another
+// layout.
+class FormUnreadable extends Schema.TaggedError<FormUnreadable>()(
+  "FormUnreadable",
+  { reason: Schema.String }
+) {}
+
+const unreadable = (reason: string) => new FormUnreadable({ reason })
+
+// A value the forms state as none: blank, a dash, or Tidak Ada (none).
+const ABSENT = /^(?:-?|tidak ada)$/i
+
+// `value` read by `read`, null when the form states none. Fails when it
+// states one that `read` can't read (null): never read as none.
+const stated = <A>(
+  value: string | undefined,
+  read: (text: string) => Effect.Effect<A | null>
+) =>
+  Effect.gen(function* () {
+    const text = (value ?? "").trim()
+    if (ABSENT.test(text)) return null
+    return (yield* read(text)) ?? (yield* unreadable(`"${text}" doesn't read`))
+  })
+
+// `value` read by `read`. Fails when the form states none, or one that
+// `read` can't read.
+const required = <A>(
+  value: string | undefined,
+  read: (text: string) => Effect.Effect<A | null>
+) =>
+  Effect.flatMap(stated(value, read), (found) =>
+    found === null ? unreadable("A value is missing") : Effect.succeed(found)
+  )
+
+// Text as itself: a name or a purpose.
+const asText = Effect.fnUntraced(function* (text: string) {
+  return text
+})
 
 const MONTHS: Readonly<Record<string, number>> = {
   januari: 1,
@@ -67,10 +109,15 @@ const kindOf = Effect.fnUntraced(function* (kind: string) {
   return KINDS[kind.toLowerCase()] ?? "other"
 })
 
-// An Indonesian number, as 1.000.000 or 4.173,325 or 0,00222%%; null for
-// none or a dash.
-const numberOf = Effect.fnUntraced(function* (text: string | undefined) {
-  const plain = (text ?? "")
+// A kind as the e-reporting form writes it; null when it isn't one word.
+const ereportKind = Effect.fnUntraced(function* (kind: string) {
+  return KIND.test(kind) ? yield* kindOf(kind) : null
+})
+
+// An Indonesian number, as 1.000.000 or 4.173,325 or 0,00222%%; null when
+// it isn't one.
+const numberOf = Effect.fnUntraced(function* (text: string) {
+  const plain = text
     .replace(/%+$/, "")
     .replace(/ Unit$/, "")
     .trim()
@@ -88,35 +135,33 @@ const isoDate = Effect.fnUntraced(function* (
     : `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
 })
 
+// A date `pattern` matches as its day, month and year, the month named as
+// in `months`; null when it doesn't match.
+const dateBy = (pattern: RegExp, months: Readonly<Record<string, number>>) =>
+  Effect.fnUntraced(function* (text: string) {
+    const [, day, month, year] = pattern.exec(text) ?? []
+    if (day === undefined || month === undefined || year === undefined)
+      return null
+    return yield* isoDate(
+      Number(year),
+      months[month.toLowerCase()],
+      Number(day)
+    )
+  })
+
 // "31 Oktober 2023", as IDX's form writes a date.
-const longDate = Effect.fnUntraced(function* (text: string | undefined) {
-  const [, day, month, year] =
-    /^(\d{1,2}) ([A-Za-z]+) (\d{4})$/.exec(text?.trim() ?? "") ?? []
-  if (day === undefined || month === undefined || year === undefined)
-    return null
-  return yield* isoDate(Number(year), MONTHS[month.toLowerCase()], Number(day))
-})
+const longDate = dateBy(/^(\d{1,2}) ([A-Za-z]+) (\d{4})$/, MONTHS)
 
 // "02-Des-2025", as AKSes writes a date.
-const shortDate = Effect.fnUntraced(function* (text: string) {
-  const [, day, month, year] =
-    /^(\d\d)-([A-Z][a-z]{2})-(20\d\d)$/.exec(text) ?? []
-  if (day === undefined || month === undefined || year === undefined)
-    return null
-  return yield* isoDate(
-    Number(year),
-    SHORT_MONTHS[month.toLowerCase()],
-    Number(day)
-  )
-})
+const shortDate = dateBy(/^(\d\d)-([A-Z][a-z]{2})-(20\d\d)$/, SHORT_MONTHS)
 
 const OWNERSHIP: Readonly<Record<string, Transaction["ownership"]>> = {
   langsung: "direct",
   "tidak langsung": "indirect",
 }
 
-const ownershipOf = Effect.fnUntraced(function* (text: string | undefined) {
-  return OWNERSHIP[(text ?? "").trim().toLowerCase()] ?? null
+const ownershipOf = Effect.fnUntraced(function* (text: string) {
+  return OWNERSHIP[text.toLowerCase()] ?? null
 })
 
 // The Indonesian half of `lines`: those before the first that holds
@@ -136,7 +181,8 @@ type Labelled = Option.Option<readonly [label: string, value: string]>
 // and each line after it that opens with none continues its value, as a
 // wrapped name or purpose does, page breaks aside. `last` is the form's last
 // field, whose line closes them: what follows it is a table's or the
-// letter's. None when `last` isn't there, as then no field's end can be told.
+// letter's. Unreadable when `last` isn't there, as then no field's end can be
+// told.
 const fieldsOf = Effect.fnUntraced(function* (
   lines: ReadonlyArray<TextLine>,
   labelled: (line: string) => Effect.Effect<Labelled>,
@@ -148,18 +194,13 @@ const fieldsOf = Effect.fnUntraced(function* (
     const opened = yield* labelled(text)
     if (Option.isSome(opened)) {
       const [label, value] = opened.value
-      if (label === last) return Option.some(fields.set(label, value))
+      if (label === last) return fields.set(label, value)
       open = label
       fields.set(label, value)
     } else if (open !== undefined)
       fields.set(open, `${fields.get(open) ?? ""} ${text}`.trim())
   }
-  return Option.none()
-})
-
-// A field's value, null for none or a dash.
-const valueOf = Effect.fnUntraced(function* (value: string | undefined) {
-  return value === undefined || value === "" || value === "-" ? null : value
+  return yield* unreadable(`The form has no ${last}`)
 })
 
 // A run's text, trimmed.
@@ -192,8 +233,8 @@ const ereportColumns = Effect.fnUntraced(function* (line: TextLine) {
 })
 
 // A line of the e-reporting table, each run taken by the column whose
-// middle is nearest its own: its kind, price, date and shares. None when a
-// cell doesn't read; a price may be blank.
+// middle is nearest its own: its kind, price, date and shares. Unreadable
+// when a cell doesn't read; only a price may be none.
 const ereportRow = Effect.fnUntraced(function* (
   line: TextLine,
   middles: ReadonlyArray<number>
@@ -204,25 +245,18 @@ const ereportRow = Effect.fnUntraced(function* (
     const distances = middles.map((at) => Math.abs(at - middle))
     cells[distances.indexOf(Math.min(...distances))]?.push(yield* textOf(run))
   }
-  const [kind = "", price = "", date = "", shares = ""] = cells.map((cell) =>
-    cell.join(" ")
-  )
-  const count = yield* numberOf(shares)
-  const day = yield* longDate(date)
-  const priced = yield* numberOf(price)
-  if (!KIND.test(kind) || count === null || day === null) return Option.none()
-  if (priced === null && price !== "") return Option.none()
-  return Option.some({
-    kind: yield* kindOf(kind),
-    shares: count,
-    price_rp: priced,
-    date: day,
-  } satisfies TableTransaction)
+  const [kind, price, date, shares] = cells.map((cell) => cell.join(" "))
+  return {
+    kind: yield* required(kind, ereportKind),
+    shares: yield* required(shares, numberOf),
+    price_rp: yield* stated(price, numberOf),
+    date: yield* required(date, longDate),
+  } satisfies TableTransaction
 })
 
 // A holder's transactions in the e-reporting form's table: every line from
-// its header to the next field a row. Some empty when the block has no
-// table; none when a row doesn't read.
+// its header to the next field a row. Empty when the block has no table;
+// unreadable when a row doesn't read.
 const tableTransactions = Effect.fnUntraced(function* (
   lines: ReadonlyArray<TextLine>
 ) {
@@ -243,28 +277,30 @@ const tableTransactions = Effect.fnUntraced(function* (
     }
     headerWraps = false
     if (Option.isSome(yield* ereportLabelled(line.text))) break
-    const row = yield* ereportRow(line, middles)
-    if (Option.isNone(row)) return Option.none()
-    transactions.push(row.value)
+    transactions.push(yield* ereportRow(line, middles))
   }
-  return Option.some(transactions)
+  return transactions
 })
 
-// The third template's transactions: a field each.
+// The third template's transaction: a field each. None when it states none
+// of them; unreadable when it states one without its kind or shares.
 const fieldTransactions = Effect.fnUntraced(function* (
   fields: ReadonlyMap<string, string>
 ) {
-  const kind = fields.get("Jenis Transaksi")
-  const shares = yield* numberOf(fields.get("Jumlah Saham yang ditransaksikan"))
-  if (kind === undefined || shares === null) return []
-  return [
-    {
-      kind: yield* kindOf(kind),
-      shares,
-      price_rp: yield* numberOf(fields.get("Harga Transaksi")),
-      date: yield* longDate(fields.get("Tanggal Transaksi")),
-    } satisfies TableTransaction,
-  ]
+  const transaction = {
+    kind: yield* stated(fields.get("Jenis Transaksi"), ereportKind),
+    shares: yield* stated(
+      fields.get("Jumlah Saham yang ditransaksikan"),
+      numberOf
+    ),
+    price_rp: yield* stated(fields.get("Harga Transaksi"), numberOf),
+    date: yield* stated(fields.get("Tanggal Transaksi"), longDate),
+  }
+  const { kind, shares } = transaction
+  if (Object.values(transaction).every((value) => value === null)) return []
+  if (kind === null || shares === null)
+    return yield* unreadable("A transaction states no kind or shares")
+  return [{ ...transaction, kind, shares } satisfies TableTransaction]
 })
 
 const HOLDER = "Nama Pemegang Saham"
@@ -307,22 +343,20 @@ const ereportLabelled = Effect.fnUntraced(function* (
   return Option.none()
 })
 
-// One holder's block of IDX's e-reporting form; none when its fields can't
-// be told apart, or a row of its table doesn't read.
+// One holder's block of IDX's e-reporting form; unreadable when its fields
+// can't be told apart, or a value or a row of its table doesn't read.
 const ereportHolder = Effect.fnUntraced(function* (
   block: ReadonlyArray<TextLine>
 ) {
-  const found = yield* fieldsOf(block, ereportLabelled, EREPORT_LAST)
+  const fields = yield* fieldsOf(block, ereportLabelled, EREPORT_LAST)
   const table = yield* tableTransactions(block)
-  if (Option.isNone(found) || Option.isNone(table)) return Option.none()
-  const fields = found.value
-  const number = (label: string) => numberOf(fields.get(label))
-  const ownership = yield* ownershipOf(fields.get(EREPORT_LAST))
-  const purpose = yield* valueOf(fields.get("Tujuan Transaksi"))
+  const number = (label: string) => stated(fields.get(label), numberOf)
+  const ownership = yield* stated(fields.get(EREPORT_LAST), ownershipOf)
+  const purpose = yield* stated(fields.get("Tujuan Transaksi"), asText)
   const transactions =
-    table.value.length > 0 ? table.value : yield* fieldTransactions(fields)
-  return Option.some({
-    holder: fields.get(HOLDER) ?? "",
+    table.length > 0 ? table : yield* fieldTransactions(fields)
+  return {
+    holder: yield* required(fields.get(HOLDER), asText),
     stock_code: null,
     is_director_or_commissioner: DIRECTORS.has(
       (fields.get("Kategori") ?? "").toLowerCase()
@@ -336,20 +370,18 @@ const ereportHolder = Effect.fnUntraced(function* (
       ownership,
       purpose,
     })),
-  } satisfies Report)
+  } satisfies Report
 })
 
 // IDX's e-reporting form: a block of fields a holder, each opening at its
-// Kategori; none when a block can't be read.
+// Kategori; unreadable when a block can't be read.
 const ereport = Effect.fnUntraced(function* (lines: ReadonlyArray<TextLine>) {
   const own = yield* indonesian(lines, "Go To Indonesian Page")
   const starts = own.flatMap(({ text }, at) =>
     /^Kategori(?: {2}|:)/.test(text) ? [at] : []
   )
-  return Option.all(
-    yield* Effect.forEach(starts, (start, index) =>
-      ereportHolder(own.slice(start, starts[index + 1]))
-    )
+  return yield* Effect.forEach(starts, (start, index) =>
+    ereportHolder(own.slice(start, starts[index + 1]))
   )
 })
 
@@ -422,7 +454,7 @@ const runsOf = Effect.fnUntraced(function* (band: ReadonlyArray<TextLine>) {
 })
 
 // Where the AKSes table's columns start, from its header `band`: the left of
-// each column's words. None when the headers aren't the form's.
+// each column's words. Unreadable when the headers aren't the form's.
 const aksesColumns = Effect.fnUntraced(function* (
   band: ReadonlyArray<TextLine>
 ) {
@@ -435,14 +467,14 @@ const aksesColumns = Effect.fnUntraced(function* (
     else columns.push({ left: run.x, words: [yield* textOf(run)] })
   }
   const headers = columns.map(({ words }) => words.join(" ")).join("\n")
-  return headers === AKSES_COLUMNS.map(([, header]) => header).join("\n")
-    ? Option.some(columns.map(({ left }) => left))
-    : Option.none()
+  if (headers !== AKSES_COLUMNS.map(([, header]) => header).join("\n"))
+    return yield* unreadable("The table's headers aren't the form's")
+  return columns.map(({ left }) => left)
 })
 
 // Each column's runs in a row `band`, by the columns that start at `lefts`:
 // a run belongs to the last that starts left of it, and reaches no further
-// than the next one's start. None when a run can't be placed.
+// than the next one's start. Unreadable when a run can't be placed.
 const aksesCells = Effect.fnUntraced(function* (
   band: ReadonlyArray<TextLine>,
   lefts: ReadonlyArray<number>
@@ -454,10 +486,10 @@ const aksesCells = Effect.fnUntraced(function* (
     const next = lefts[column + 1]
     const cell = cells[column]
     if (cell === undefined || (next !== undefined && run.reach > next))
-      return Option.none()
+      return yield* unreadable(`"${run.text.trim()}" is under no column`)
     cell.push(yield* textOf(run))
   }
-  return Option.some(cells)
+  return cells
 })
 
 // A row's cells, by column.
@@ -467,37 +499,39 @@ type AksesCells = ReadonlyArray<ReadonlyArray<string>>
 // (exercise) Efek Bersifat Ekuitas.
 const AKSES_KIND = /^[A-Z][A-Za-z() ]*$/
 
+// A kind as AKSes writes it; null when it isn't one.
+const aksesKind = Effect.fnUntraced(function* (kind: string) {
+  return AKSES_KIND.test(kind) ? yield* kindOf(kind) : null
+})
+
+// A count or price as AKSes writes it; null when it isn't one.
+const amountOf = Effect.fnUntraced(function* (text: string) {
+  return AMOUNT.test(text) ? yield* numberOf(text) : null
+})
+
+// Whether a row is a repurchase agreement, Ya or Tidak; null when neither.
+const repoOf = Effect.fnUntraced(function* (text: string) {
+  return text === "Ya" || text === "Tidak" ? text : null
+})
+
 // A row of AKSes's table, each cell by its own rule. A date is whole, or in
-// pieces over lines, as 16-Des- and 2025. None when its kind, repo, status,
-// shares, price or date doesn't read; a price may be a dash.
+// pieces over lines, as 16-Des- and 2025. Unreadable when its kind, repo,
+// status, shares, price or date doesn't read; only a price or purpose may be
+// none.
 const aksesRow = Effect.fnUntraced(function* (cells: AksesCells) {
   const cell = (column: AksesColumn, between = " ") =>
     (cells[AKSES_COLUMNS.findIndex(([name]) => name === column)] ?? []).join(
       between
     )
-  const kind = cell("kind")
-  const repo = cell("repo")
-  const ownership = yield* ownershipOf(cell("status"))
-  const shares = cell("shares")
-  const price = cell("price")
-  const date = yield* shortDate(cell("date", ""))
-  if (
-    !AKSES_KIND.test(kind) ||
-    (repo !== "Ya" && repo !== "Tidak") ||
-    ownership === null ||
-    !AMOUNT.test(shares) ||
-    (price !== "-" && !AMOUNT.test(price)) ||
-    date === null
-  )
-    return Option.none()
-  return Option.some({
-    kind: yield* kindOf(kind),
-    ownership,
-    shares: yield* numberOf(shares),
-    price_rp: yield* numberOf(price),
-    date,
-    purpose: yield* valueOf(cell("purpose")),
-  } satisfies Transaction)
+  yield* required(cell("repo"), repoOf)
+  return {
+    kind: yield* required(cell("kind"), aksesKind),
+    ownership: yield* required(cell("status"), ownershipOf),
+    shares: yield* required(cell("shares"), amountOf),
+    price_rp: yield* stated(cell("price"), amountOf),
+    date: yield* required(cell("date", ""), shortDate),
+    purpose: yield* stated(cell("purpose"), asText),
+  } satisfies Transaction
 })
 
 // Whether `band` is the AKSes table's header: it holds the words "Jenis
@@ -519,41 +553,39 @@ interface AksesPage {
 }
 
 // Places the row `band` under `table`'s columns in `rows`: a row of its own,
-// or, opening a page with no kind, the rest of the row the page cut. None
-// when a run can't be placed.
+// or, opening a page with no kind, the rest of the row the page cut.
+// Unreadable when a run can't be placed.
 const placeAksesRow = Effect.fnUntraced(function* (
   rows: Array<Array<Array<string>>>,
   band: ReadonlyArray<TextLine>,
   table: AksesPage
 ) {
-  const cells =
-    band[0]?.page === table.page
-      ? yield* aksesCells(band, table.lefts)
-      : Option.none()
-  if (Option.isNone(cells)) return Option.none()
+  if (band[0]?.page !== table.page)
+    return yield* unreadable("A row is on a page of no header")
+  const cells = yield* aksesCells(band, table.lefts)
   const cut = rows.at(-1)
-  if (table.opensPage && cut !== undefined && cells.value[0]?.length === 0)
-    cells.value.forEach((cell, at) => cut[at]?.push(...cell))
-  else rows.push(cells.value)
-  return Option.some(rows)
+  if (table.opensPage && cut !== undefined && cells[0]?.length === 0)
+    cells.forEach((cell, at) => cut[at]?.push(...cell))
+  else rows.push(cells)
 })
 
 // The page of AKSes's table that the header `band` opens, with `read` rows
-// before it. None when its headers aren't the form's.
+// before it. Unreadable when its headers aren't the form's.
 const aksesPage = Effect.fnUntraced(function* (
   band: ReadonlyArray<TextLine>,
   read: number
 ) {
-  return Option.map(yield* aksesColumns(band), (lefts): AksesPage => ({
+  return {
     page: band[0]?.page ?? 0,
-    lefts,
+    lefts: yield* aksesColumns(band),
     opensPage: read > 0,
-  }))
+  } satisfies AksesPage
 })
 
 // The rows of AKSes's table, from its header to the field after it, each
-// page of it under its own header. None when a header isn't the form's, a
-// run can't be placed, a row doesn't read, or the table has no end.
+// page of it under its own header. Unreadable when a header isn't the
+// form's, a run can't be placed, a row doesn't read, or the table has no
+// header or end.
 const aksesTransactions = Effect.fnUntraced(function* (
   lines: ReadonlyArray<TextLine>
 ) {
@@ -562,35 +594,30 @@ const aksesTransactions = Effect.fnUntraced(function* (
   for (const band of yield* bandsOf(lines)) {
     if (band[0]?.text.startsWith(AKSES_TABLE_END) === true)
       return table === undefined
-        ? Option.none()
-        : Option.all(yield* Effect.forEach(rows, aksesRow))
-    if (yield* isAksesHeader(band)) {
-      const opened = yield* aksesPage(band, rows.length)
-      if (Option.isNone(opened)) return Option.none()
-      table = opened.value
-    } else if (table !== undefined) {
-      if (Option.isNone(yield* placeAksesRow(rows, band, table)))
-        return Option.none()
+        ? yield* unreadable("The table has no header")
+        : yield* Effect.forEach(rows, aksesRow)
+    if (yield* isAksesHeader(band)) table = yield* aksesPage(band, rows.length)
+    else if (table !== undefined) {
+      yield* placeAksesRow(rows, band, table)
       table = { ...table, opensPage: false }
     }
   }
-  return Option.none()
+  return yield* unreadable(`The table has no ${AKSES_TABLE_END}`)
 })
 
 const AKSES_HOLDER = "Nama (sesuai SID)"
 
-// KSEI's AKSes form: one holder, its fields, then its table; none when its
-// fields can't be told apart or its table can't be read.
+// KSEI's AKSes form: one holder, its fields, then its table; unreadable
+// when its fields can't be told apart, a value doesn't read, or its table
+// can't be read.
 const akses = Effect.fnUntraced(function* (lines: ReadonlyArray<TextLine>) {
   const own = yield* indonesian(lines, "REPORT OF OWNERSHIP OR ANY CHANGES")
-  const found = yield* fieldsOf(own, aksesLabelled, AKSES_LAST)
+  const fields = yield* fieldsOf(own, aksesLabelled, AKSES_LAST)
   const transactions = yield* aksesTransactions(own)
-  if (Option.isNone(found) || Option.isNone(transactions)) return Option.none()
-  const fields = found.value
-  const number = (label: string) => numberOf(fields.get(label))
-  return Option.some([
+  const number = (label: string) => stated(fields.get(label), numberOf)
+  return [
     {
-      holder: fields.get(AKSES_HOLDER) ?? "",
+      holder: yield* required(fields.get(AKSES_HOLDER), asText),
       stock_code: null,
       is_director_or_commissioner:
         fields.get("Anggota Direksi/Dewan Komisaris") === "Ya",
@@ -598,27 +625,27 @@ const akses = Effect.fnUntraced(function* (lines: ReadonlyArray<TextLine>) {
       shares_after: yield* number("Jumlah Saham Setelah Transaksi"),
       voting_pct_before: yield* number("Hak Suara Sebelum Transaksi"),
       voting_pct_after: yield* number(AKSES_LAST),
-      transactions: transactions.value,
+      transactions,
     } satisfies Report,
-  ])
+  ]
 })
 
 // The reports of `attachment` when it is one of the two forms; none when it
-// is another layout, or a form whose fields, holder or table rows the rules
-// can't read.
+// is another layout, or a form with no holder, or whose fields, stated values
+// or table rows the rules can't read.
 export const formReports = Effect.fnUntraced(function* ({
   text,
   lines,
 }: AttachmentText) {
-  const reports: Option.Option<ReadonlyArray<Report>> = text.includes(
-    `${AKSES_HOLDER}  :`
-  )
-    ? yield* akses(lines)
+  const form = text.includes(`${AKSES_HOLDER}  :`)
+    ? akses(lines)
     : text.includes(HOLDER)
-      ? yield* ereport(lines)
-      : Option.none()
-  return Option.filter(
-    reports,
-    (all) => all.length > 0 && all.every(({ holder }) => holder !== "")
+      ? ereport(lines)
+      : Effect.succeed([])
+  return yield* form.pipe(
+    Effect.map((reports: ReadonlyArray<Report>) =>
+      reports.length > 0 ? Option.some(reports) : Option.none()
+    ),
+    Effect.catchTag("FormUnreadable", () => Effect.succeed(Option.none()))
   )
 })
