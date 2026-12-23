@@ -55,19 +55,17 @@ export const earlierDays = (recorded: ReadonlyArray<WibDate>, day: WibDate) =>
 const PARTIAL_GAP_MS = MINUTE_MS
 const SESSIONS: ReadonlySet<MarketPhase> = new Set(["session-1", "session-2"])
 
-// Whether recorded day `date` is a partial day: one of its relay `gaps`
-// covers a minute or more of session 1, or of session 2, so its volumes
+// The relay `gaps` of recorded day `date` that make it a partial day: each
+// covering a minute or more of session 1, or of session 2, so its volumes
 // miss what traded then. A gap still open at the seal runs to the
 // session's end.
-// Decision: today's volume baselines fold at most 40 recorded days, once a day
-// (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
-export const isPartialDay = Effect.fnUntraced(
+export const partialDayGaps = Effect.fnUntraced(
   function* (date: WibDate, gaps: ReadonlyArray<RelayGap>) {
-    if (gaps.length === 0) return false
+    if (gaps.length === 0) return gaps
     const sessions = (yield* marketPhases(date)).filter((phase) =>
       SESSIONS.has(phase.phase)
     )
-    return gaps.some((gap) => {
+    return gaps.filter((gap) => {
       const from = DateTime.toEpochMillis(gap.from)
       const to =
         gap.to === undefined ? Infinity : DateTime.toEpochMillis(gap.to)
@@ -80,8 +78,17 @@ export const isPartialDay = Effect.fnUntraced(
     })
   },
   // A day past the baked schedule has no sessions to miss.
-  Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(false))
+  Effect.catchTag("ScheduleYearMissing", () =>
+    Effect.succeed<ReadonlyArray<RelayGap>>([])
+  )
 )
+
+// Whether recorded day `date` is a partial day: one of its relay `gaps`
+// makes it one.
+// Decision: today's volume baselines fold at most 40 recorded days, once a day
+// (packages/relay/docs/adr/0031-today-s-object-keeps-every-code-s-volume-baseline.md)
+export const isPartialDay = (date: WibDate, gaps: ReadonlyArray<RelayGap>) =>
+  Effect.map(partialDayGaps(date, gaps), (partial) => partial.length > 0)
 
 const DAY_MS = 86_400_000
 const WIB_OFFSET_MS = WIB_UTC_OFFSET_HOURS * 3_600_000
