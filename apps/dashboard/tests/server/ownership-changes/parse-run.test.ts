@@ -182,6 +182,78 @@ describe("the ownership-change parse run, by rules", () => {
       })
   )
 
+  it.effect(
+    "reads each field wrapped onto the lines after it whole, in either form",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        w.publishAkses(changeOf("UVCR"))
+        w.file(
+          "jsmr.pdf",
+          fixtureText("jsmr")
+            .replace(
+              "Nama Pemegang Saham  Mohamad Agus Setiawan",
+              "Nama Pemegang Saham  Mohamad Agus\nSetiawan"
+            )
+            .replace(
+              "Tujuan Transaksi  Investasi",
+              "Tujuan Transaksi  Investasi\nJangka Panjang"
+            )
+        )
+        w.file(
+          "uvcr.pdf",
+          fixtureText("uvcr").replace(
+            "Nama (sesuai SID)  : TRIMEGAH SUMBER MAS",
+            "Nama (sesuai SID)  : TRIMEGAH\nSUMBER MAS"
+          )
+        )
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, { changesParsed: 2 })
+        assert.deepInclude(w.holders("JSMR")[0], {
+          holder: "Mohamad Agus Setiawan",
+          holder_key: "AGUS MOHAMAD SETIAWAN",
+        })
+        assert.deepInclude(w.transactions("JSMR")[0], {
+          purpose: "Investasi Jangka Panjang",
+        })
+        assert.deepInclude(w.holders("UVCR")[0], {
+          holder: "TRIMEGAH SUMBER MAS",
+          holder_key: "MAS SUMBER TRIMEGAH",
+        })
+        assert.deepStrictEqual(w.ai.requests, [])
+      })
+  )
+
+  it.effect(
+    "sends a form whose last field is missing to Workers AI, past telling where its fields end",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        w.publishAkses(changeOf("UVCR"))
+        w.file(
+          "jsmr.pdf",
+          fixtureText("jsmr").replace(
+            "Status Kepemilikan Saham  Langsung\n",
+            ""
+          )
+        )
+        w.file(
+          "uvcr.pdf",
+          fixtureText("uvcr").replace(
+            "Hak Suara Setelah Transaksi  : 41,22%\n",
+            ""
+          )
+        )
+        yield* w.archive()
+
+        yield* w.parse
+        assert.strictEqual(w.ai.requests.length, 2)
+      })
+  )
+
   it.effect("takes an other transaction either way", () =>
     Effect.gen(function* () {
       const w = changesWorld()
