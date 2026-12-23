@@ -30,6 +30,7 @@ import { Route as AppInvestorTidesRouteImport } from './routes/_app/investor-tid
 import { Route as AppMarketOceanRouteImport } from './routes/_app/market-ocean'
 import { Route as AppMarketSummaryRouteImport } from './routes/_app/market-summary'
 import { Route as LogosCodeRouteImport } from './routes/logos/$code'
+import { Route as AppAdminCorporateActionsRouteImport } from './routes/_app/admin/corporate-actions'
 import { Route as AppAdminDisclosuresRouteImport } from './routes/_app/admin/disclosures'
 import { Route as AppAdminKseiRouteImport } from './routes/_app/admin/ksei'
 import { Route as AppAdminShareholdingRouteImport } from './routes/_app/admin/shareholding'
@@ -142,6 +143,12 @@ const LogosCodeRoute = LogosCodeRouteImport.update({
   path: '/logos/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppAdminCorporateActionsRoute =
+  AppAdminCorporateActionsRouteImport.update({
+    id: '/admin/corporate-actions',
+    path: '/admin/corporate-actions',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppAdminDisclosuresRoute = AppAdminDisclosuresRouteImport.update({
   id: '/admin/disclosures',
   path: '/admin/disclosures',
@@ -199,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/market-ocean': typeof AppMarketOceanRoute
   '/market-summary': typeof AppMarketSummaryRoute
   '/logos/$code': typeof LogosCodeRoute
+  '/admin/corporate-actions': typeof AppAdminCorporateActionsRoute
   '/admin/disclosures': typeof AppAdminDisclosuresRoute
   '/admin/ksei': typeof AppAdminKseiRoute
   '/admin/shareholding': typeof AppAdminShareholdingRoute
@@ -228,6 +236,7 @@ export interface FileRoutesByTo {
   '/market-summary': typeof AppMarketSummaryRoute
   '/logos/$code': typeof LogosCodeRoute
   '/': typeof AppIndexRoute
+  '/admin/corporate-actions': typeof AppAdminCorporateActionsRoute
   '/admin/disclosures': typeof AppAdminDisclosuresRoute
   '/admin/ksei': typeof AppAdminKseiRoute
   '/admin/shareholding': typeof AppAdminShareholdingRoute
@@ -259,6 +268,7 @@ export interface FileRoutesById {
   '/_app/market-summary': typeof AppMarketSummaryRoute
   '/logos/$code': typeof LogosCodeRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/admin/corporate-actions': typeof AppAdminCorporateActionsRoute
   '/_app/admin/disclosures': typeof AppAdminDisclosuresRoute
   '/_app/admin/ksei': typeof AppAdminKseiRoute
   '/_app/admin/shareholding': typeof AppAdminShareholdingRoute
@@ -290,6 +300,7 @@ export interface FileRouteTypes {
     | '/market-ocean'
     | '/market-summary'
     | '/logos/$code'
+    | '/admin/corporate-actions'
     | '/admin/disclosures'
     | '/admin/ksei'
     | '/admin/shareholding'
@@ -319,6 +330,7 @@ export interface FileRouteTypes {
     | '/market-summary'
     | '/logos/$code'
     | '/'
+    | '/admin/corporate-actions'
     | '/admin/disclosures'
     | '/admin/ksei'
     | '/admin/shareholding'
@@ -349,6 +361,7 @@ export interface FileRouteTypes {
     | '/_app/market-summary'
     | '/logos/$code'
     | '/_app/'
+    | '/_app/admin/corporate-actions'
     | '/_app/admin/disclosures'
     | '/_app/admin/ksei'
     | '/_app/admin/shareholding'
@@ -524,6 +537,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LogosCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/admin/corporate-actions': {
+      id: '/_app/admin/corporate-actions'
+      path: '/admin/corporate-actions'
+      fullPath: '/admin/corporate-actions'
+      preLoaderRoute: typeof AppAdminCorporateActionsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/admin/disclosures': {
       id: '/_app/admin/disclosures'
       path: '/admin/disclosures'
@@ -585,6 +605,7 @@ interface AppRouteChildren {
   AppMarketOceanRoute: typeof AppMarketOceanRoute
   AppMarketSummaryRoute: typeof AppMarketSummaryRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppAdminCorporateActionsRoute: typeof AppAdminCorporateActionsRoute
   AppAdminDisclosuresRoute: typeof AppAdminDisclosuresRoute
   AppAdminKseiRoute: typeof AppAdminKseiRoute
   AppAdminShareholdingRoute: typeof AppAdminShareholdingRoute
@@ -602,6 +623,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMarketOceanRoute: AppMarketOceanRoute,
   AppMarketSummaryRoute: AppMarketSummaryRoute,
   AppIndexRoute: AppIndexRoute,
+  AppAdminCorporateActionsRoute: AppAdminCorporateActionsRoute,
   AppAdminDisclosuresRoute: AppAdminDisclosuresRoute,
   AppAdminKseiRoute: AppAdminKseiRoute,
   AppAdminShareholdingRoute: AppAdminShareholdingRoute,
@@ -631,13 +653,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

@@ -1,0 +1,520 @@
+// Spec apinrdw/kumora#1113, "Seam 3: the admin resolve": the Corporate
+// actions page's read and its four admin server functions, over the auth
+// seam and memory D1s, each resolve read back through the Broker inventory
+// read (seam 1).
+import { assert, describe, it } from "@effect/vitest"
+import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import { Unauthorized } from "@workspace/server"
+import { DateTime, Effect, Layer } from "effect"
+
+import {
+  applyCloseFactor,
+  applyTermsFactor,
+  corporateActionsPage,
+  dismissCorporateAction,
+  restoreCorporateAction,
+} from "@/server/admin/corporate-actions"
+import type { Mail } from "@/server/auth/mailer"
+import { writeBuiltDay, type DayBuild } from "@/server/broker-totals/db"
+import { brokerInventory } from "@/server/broker-totals/inventory"
+import { writeDayClose } from "@/server/day-close/db"
+
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import {
+  ADMIN_EMAIL,
+  cookiesFrom,
+  linkIn,
+  post,
+  seam,
+  send,
+} from "../auth/seam.ts"
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
+import {
+  seedCorporateActions,
+  type SeededCorporateAction,
+} from "../corporate-actions/seed-corporate-actions.ts"
+import { memoryDayCloseDb } from "../day-close/memory-day-close-db.ts"
+
+const headers = (cookie?: string) =>
+  new Headers(cookie === undefined ? {} : { cookie })
+
+const verified = (mails: ReadonlyArray<Mail>) =>
+  Effect.fnUntraced(function* (email: string, name: string) {
+    yield* post("/sign-up/email", {
+      email,
+      password: "correct horse",
+      name,
+      callbackURL: "/",
+    })
+    return cookiesFrom(yield* send(linkIn(mails.at(-1))))
+  })
+
+const RMKE = StockCode.make("RMKE")
+const day = (date: string) => WibDate.make(date)
+
+// RMKE's 1:5 split, ex 2026-07-17, held: IDX's previous close was 2,480 ÷ 5.
+const RMKE_SPLIT: SeededCorporateAction = {
+  code: "RMKE",
+  kind: "split",
+  exDate: "2026-07-17",
+  oldShares: 1,
+  newShares: 5,
+  status: "held",
+}
+
+// BMAS-like 655:104 at 350 on RMKE, ex 2026-11-24, held.
+const RMKE_RIGHTS: SeededCorporateAction = {
+  code: "RMKE",
+  kind: "rights_issue",
+  exDate: "2026-11-24",
+  oldShares: 655,
+  newShares: 104,
+  exercisePrice: 350,
+  status: "held",
+}
+
+const SPLIT_KEY = {
+  code: RMKE,
+  kind: "split",
+  exDate: day("2026-07-17"),
+} as const
+const RIGHTS_KEY = {
+  code: RMKE,
+  kind: "rights_issue",
+  exDate: day("2026-11-24"),
+} as const
+
+// One Day close row of RMKE: its last price and the exchange's previous close.
+const dayClose = (date: string, last: number, previousClose?: number) =>
+  writeDayClose({
+    day: day(date),
+    ihsgClose: undefined,
+    closes: [
+      {
+        code: RMKE,
+        last,
+        ...(previousClose === undefined ? {} : { previousClose }),
+        open: last,
+        high: last,
+        low: last,
+        value: 1_000_000,
+        volume: 100,
+        frequency: 10,
+        regularValue: 1_000_000,
+      },
+    ],
+  })
+
+// One built day of RMKE closing at `close`: YP buys 400 lots from AK.
+const session = (close: number): DayBuild => ({
+  totals: [
+    {
+      code: RMKE,
+      broker: BrokerCode.make("AK"),
+      investorType: "F",
+      buyLots: 0,
+      buyValue: 0,
+      sellLots: 400,
+      sellValue: 400 * 100 * close,
+      buyFreq: 0,
+      sellFreq: 40,
+    },
+    {
+      code: RMKE,
+      broker: BrokerCode.make("YP"),
+      investorType: "D",
+      buyLots: 400,
+      buyValue: 400 * 100 * close,
+      sellLots: 0,
+      sellValue: 0,
+      buyFreq: 25,
+      sellFreq: 0,
+    },
+  ],
+  candles: [
+    {
+      code: RMKE,
+      open: close,
+      high: close,
+      low: close,
+      close,
+      volume: 400,
+      value: 400 * 100 * close,
+      trades: 65,
+    },
+  ],
+  missingTrades: 0,
+})
+
+const BUILT_AT = DateTime.makeUnsafe("2026-12-01T10:00:00Z")
+
+const corporateActions = (actions: ReadonlyArray<SeededCorporateAction>) => {
+  const auth = seam()
+  const archive = memoryArchiveDb()
+  seedCorporateActions(archive, actions)
+  return {
+    ...auth,
+    layer: Layer.mergeAll(
+      auth.layer,
+      archive.layer,
+      memoryDayCloseDb().layer,
+      memoryBrokerTotalsDb().layer
+    ),
+  }
+}
+
+// RMKE's closes around both ex-dates, as the read shows them on 2026-12-01.
+const closesRead = Effect.gen(function* () {
+  yield* writeBuiltDay(day("2026-07-16"), session(2_480), 1, BUILT_AT)
+  yield* writeBuiltDay(day("2026-07-17"), session(500), 1, BUILT_AT)
+  const read = yield* brokerInventory(
+    RMKE,
+    { from: day("2026-07-16"), to: day("2026-07-17") },
+    day("2026-12-01")
+  )
+  return {
+    close: read.candles.close.map((close) => Math.round(close * 1e6) / 1e6),
+    exDates: read.exDates.map(({ kind, state }) => `${kind} ${state}`),
+  }
+})
+
+describe("the Corporate actions page", () => {
+  it.effect("sends a visitor with no session to sign-in", () => {
+    const { layer } = corporateActions([RMKE_SPLIT])
+    return Effect.gen(function* () {
+      const redirect = new Unauthorized({
+        redirectTo: "/sign-in?redirect=%2Fadmin%2Fcorporate-actions",
+      })
+      assert.deepStrictEqual(
+        yield* Effect.flip(corporateActionsPage(headers())),
+        redirect
+      )
+      assert.deepStrictEqual(
+        yield* Effect.flip(applyTermsFactor(headers(), SPLIT_KEY)),
+        redirect
+      )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "answers not found to a member, and resolves nothing for one",
+    () => {
+      const { layer, mails } = corporateActions([RMKE_SPLIT])
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
+        for (const resolve of [
+          applyTermsFactor,
+          applyCloseFactor,
+          dismissCorporateAction,
+          restoreCorporateAction,
+        ]) {
+          const refused = yield* Effect.flip(
+            resolve(headers(cookie), SPLIT_KEY)
+          )
+          assert.strictEqual(refused._tag, "NotFound")
+        }
+        assert.strictEqual(
+          (yield* Effect.flip(corporateActionsPage(headers(cookie))))._tag,
+          "NotFound"
+        )
+        assert.deepStrictEqual((yield* closesRead).exDates, ["split held"])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "lists every corporate action newest ex-date first, a held one needing attention",
+    () => {
+      const { layer, mails } = corporateActions([
+        RMKE_SPLIT,
+        RMKE_RIGHTS,
+        {
+          code: "BAJA",
+          kind: "reverse_split",
+          exDate: "2026-09-28",
+          oldShares: 3,
+          newShares: 2,
+          status: "applied",
+          factor: 1.5,
+        },
+        {
+          code: "AKRA",
+          kind: "split",
+          exDate: "2026-09-28",
+          oldShares: 1,
+          newShares: 2,
+          status: "dismissed",
+        },
+      ])
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const page = yield* corporateActionsPage(headers(cookie))
+        assert.deepStrictEqual(page.state, "needs-attention")
+        assert.deepStrictEqual(page.held, 2)
+        assert.deepStrictEqual<unknown>(page.actions, [
+          {
+            code: "RMKE",
+            kind: "rights_issue",
+            exDate: "2026-11-24",
+            oldShares: 655,
+            newShares: 104,
+            exercisePrice: 350,
+            status: "held",
+            factor: null,
+            factorBasis: null,
+            resolvedBy: null,
+          },
+          {
+            code: "AKRA",
+            kind: "split",
+            exDate: "2026-09-28",
+            oldShares: 1,
+            newShares: 2,
+            exercisePrice: null,
+            status: "dismissed",
+            factor: null,
+            factorBasis: null,
+            resolvedBy: null,
+          },
+          {
+            code: "BAJA",
+            kind: "reverse_split",
+            exDate: "2026-09-28",
+            oldShares: 3,
+            newShares: 2,
+            exercisePrice: null,
+            status: "applied",
+            factor: 1.5,
+            factorBasis: null,
+            resolvedBy: null,
+          },
+          {
+            code: "RMKE",
+            kind: "split",
+            exDate: "2026-07-17",
+            oldShares: 1,
+            newShares: 5,
+            exercisePrice: null,
+            status: "held",
+            factor: null,
+            factorBasis: null,
+            resolvedBy: null,
+          },
+        ])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "is current with nothing held, and nothing archived when empty",
+    () => {
+      const { layer, mails } = corporateActions([])
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const empty = yield* corporateActionsPage(headers(cookie))
+        assert.deepStrictEqual(
+          [empty.state, empty.held],
+          ["nothing-archived", 0]
+        )
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "applies Stockbit's factor to a held split, and the read adjusts at once",
+    () => {
+      const { layer, mails } = corporateActions([RMKE_SPLIT])
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        assert.deepStrictEqual(yield* closesRead, {
+          close: [2_480, 500],
+          exDates: ["split held"],
+        })
+        const applied = yield* applyTermsFactor(headers(cookie), SPLIT_KEY)
+        assert.deepStrictEqual(
+          [
+            applied.status,
+            applied.factor,
+            applied.factorBasis,
+            applied.resolvedBy,
+          ],
+          ["applied", 0.2, "terms", ADMIN_EMAIL]
+        )
+        assert.deepStrictEqual(yield* closesRead, {
+          close: [496, 500],
+          exDates: ["split adjusted"],
+        })
+        const page = yield* corporateActionsPage(headers(cookie))
+        assert.deepStrictEqual([page.state, page.held], ["current", 0])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  // Calibration: Stockbit's 1:5 says 0.2, but the Day close says 2,480 went
+  // to 620 (1:4); the close-derived factor must be the Day close's.
+  it.effect("applies the close-derived factor from the Day close", () => {
+    const { layer, mails } = corporateActions([RMKE_SPLIT])
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      yield* dayClose("2026-07-15", 2_400)
+      yield* dayClose("2026-07-16", 2_480)
+      yield* dayClose("2026-07-17", 600, 620)
+      const applied = yield* applyCloseFactor(headers(cookie), SPLIT_KEY)
+      assert.deepStrictEqual(
+        [
+          applied.status,
+          applied.factor,
+          applied.factorBasis,
+          applied.resolvedBy,
+        ],
+        ["applied", 0.25, "close", ADMIN_EMAIL]
+      )
+      assert.deepStrictEqual((yield* closesRead).close, [620, 500])
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "applies a rights issue's TERP over its cum close, or the close-derived factor",
+    () => {
+      const terms = corporateActions([RMKE_RIGHTS])
+      const close = corporateActions([RMKE_RIGHTS])
+      const closes = Effect.gen(function* () {
+        yield* dayClose("2026-11-23", 428)
+        yield* dayClose("2026-11-24", 420, 418)
+      })
+      const near = (factor: number | null) =>
+        factor === null ? null : Math.round(factor * 1e6) / 1e6
+      return Effect.gen(function* () {
+        const byTerms = yield* Effect.gen(function* () {
+          const cookie = yield* verified(terms.mails)(ADMIN_EMAIL, "Adi")
+          yield* closes
+          return yield* applyTermsFactor(headers(cookie), RIGHTS_KEY)
+        }).pipe(Effect.provide(terms.layer))
+        const byClose = yield* Effect.gen(function* () {
+          const cookie = yield* verified(close.mails)(ADMIN_EMAIL, "Adi")
+          yield* closes
+          return yield* applyCloseFactor(headers(cookie), RIGHTS_KEY)
+        }).pipe(Effect.provide(close.layer))
+        assert.deepStrictEqual(
+          [near(byTerms.factor), byTerms.factorBasis],
+          [0.975029, "terms"]
+        )
+        assert.deepStrictEqual(
+          [near(byClose.factor), byClose.factorBasis],
+          [0.976636, "close"]
+        )
+      })
+    }
+  )
+
+  it.effect(
+    "refuses a factor it has no Day close for, and changes nothing",
+    () => {
+      const { layer, mails } = corporateActions([RMKE_SPLIT, RMKE_RIGHTS])
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const rights = yield* Effect.flip(
+          applyTermsFactor(headers(cookie), RIGHTS_KEY)
+        )
+        assert.strictEqual(rights._tag, "Conflict")
+        const split = yield* Effect.flip(
+          applyCloseFactor(headers(cookie), SPLIT_KEY)
+        )
+        assert.strictEqual(split._tag, "Conflict")
+        const page = yield* corporateActionsPage(headers(cookie))
+        assert.deepStrictEqual(
+          page.actions.map(({ status }) => status),
+          ["held", "held"]
+        )
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "dismisses an applied action, and a restore applies its factor again",
+    () => {
+      const { layer, mails } = corporateActions([RMKE_SPLIT])
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const other = yield* verified(mails)("ops@example.com", "Ops")
+        yield* applyTermsFactor(headers(cookie), SPLIT_KEY)
+        // ops isn't an admin: only the configured admin resolves.
+        assert.strictEqual(
+          (yield* Effect.flip(
+            dismissCorporateAction(headers(other), SPLIT_KEY)
+          ))._tag,
+          "NotFound"
+        )
+        const dismissed = yield* dismissCorporateAction(
+          headers(cookie),
+          SPLIT_KEY
+        )
+        assert.deepStrictEqual(
+          [dismissed.status, dismissed.resolvedBy],
+          ["dismissed", ADMIN_EMAIL]
+        )
+        assert.deepStrictEqual(yield* closesRead, {
+          close: [2_480, 500],
+          exDates: [],
+        })
+        const restored = yield* restoreCorporateAction(
+          headers(cookie),
+          SPLIT_KEY
+        )
+        assert.deepStrictEqual(
+          [restored.status, restored.factor, restored.factorBasis],
+          ["applied", 0.2, "terms"]
+        )
+        assert.deepStrictEqual(yield* closesRead, {
+          close: [496, 500],
+          exDates: ["split adjusted"],
+        })
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect("restores a dismissed held action to held", () => {
+    const { layer, mails } = corporateActions([RMKE_SPLIT])
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      yield* dismissCorporateAction(headers(cookie), SPLIT_KEY)
+      assert.deepStrictEqual((yield* closesRead).exDates, [])
+      const restored = yield* restoreCorporateAction(headers(cookie), SPLIT_KEY)
+      assert.deepStrictEqual(
+        [restored.status, restored.factor, restored.resolvedBy],
+        ["held", null, ADMIN_EMAIL]
+      )
+      assert.deepStrictEqual(yield* closesRead, {
+        close: [2_480, 500],
+        exDates: ["split held"],
+      })
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect(
+    "refuses a resolve its status doesn't take, or an unknown action",
+    () => {
+      const { layer, mails } = corporateActions([
+        { ...RMKE_SPLIT, status: "applied", factor: 0.2 },
+      ])
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        for (const resolve of [
+          applyTermsFactor,
+          applyCloseFactor,
+          restoreCorporateAction,
+        ]) {
+          const refused = yield* Effect.flip(
+            resolve(headers(cookie), SPLIT_KEY)
+          )
+          assert.strictEqual(refused._tag, "Conflict")
+        }
+        const unknown = yield* Effect.flip(
+          dismissCorporateAction(headers(cookie), RIGHTS_KEY)
+        )
+        assert.strictEqual(unknown._tag, "NotFound")
+        assert.deepStrictEqual((yield* closesRead).close, [496, 500])
+      }).pipe(Effect.provide(layer))
+    }
+  )
+})
