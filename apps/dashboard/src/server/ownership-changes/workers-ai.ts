@@ -133,9 +133,11 @@ class WorkersAiUnbound extends Schema.TaggedError<WorkersAiUnbound>()(
 ) {}
 
 // What Workers AI answered for one file: its text, null when the reply held
-// none, and what it cost.
+// none; the refusal its message carried instead, null when none; and what it
+// cost, which a refusal costs too.
 interface WorkersAiAnswer {
   readonly text: string | null
+  readonly refusal: string | null
   // In ticks of 1e-10 USD.
   readonly costTicks: number
 }
@@ -150,13 +152,17 @@ export class WorkersAi extends Context.Service<
 >()("dashboard/ownership-changes/WorkersAi") {}
 
 // A chat completion, of which only the message and the usage are read. A
-// strict schema's message can come as the object itself.
+// strict schema's message can come as the object itself, and a model that
+// refuses answers its refusal in place of content.
 const Reply = Schema.Struct({
   choices: Schema.optional(
     Schema.Array(
       Schema.Struct({
         message: Schema.optional(
-          Schema.Struct({ content: Schema.optional(Schema.Unknown) })
+          Schema.Struct({
+            content: Schema.optional(Schema.Unknown),
+            refusal: Schema.optional(Schema.NullOr(Schema.String)),
+          })
         ),
       })
     )
@@ -236,9 +242,15 @@ const over = (run: WorkersAiRun) =>
             // A reply of another shape holds no answer to read, and no cost.
             const reply = Schema.decodeUnknownOption(Reply)(json)
             if (reply._tag === "None")
-              return { text: null, costTicks: 0 } satisfies WorkersAiAnswer
+              return {
+                text: null,
+                refusal: null,
+                costTicks: 0,
+              } satisfies WorkersAiAnswer
+            const message = reply.value.choices?.[0]?.message
             return {
-              text: yield* textOf(reply.value.choices?.[0]?.message?.content),
+              text: yield* textOf(message?.content),
+              refusal: message?.refusal?.slice(0, MAX_DETAIL) || null,
               costTicks: yield* costOf(reply.value.usage),
             } satisfies WorkersAiAnswer
           })

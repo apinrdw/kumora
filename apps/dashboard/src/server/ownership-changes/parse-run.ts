@@ -235,7 +235,9 @@ const byRules = Effect.fnUntraced(function* (files: ReadonlyArray<ChangeFile>) {
 // Workers AI over each of `files` in turn while the day's spend is under the
 // cap, each opened again, so one file's text is held at a time, as
 // attachment-text.ts bounds one: the first that gives figures, the cap, an
-// answer that isn't the schema's, or none.
+// answer that refuses, one that isn't the schema's, or none. A refusal is
+// Workers AI's to give again or not, so it never fails the change for the
+// parser version.
 const byWorkersAi = Effect.fnUntraced(function* (
   step: ReadStep,
   files: ReadonlyArray<ChangeFile>
@@ -247,7 +249,12 @@ const byWorkersAi = Effect.fnUntraced(function* (
     if ((yield* spentTodayBesides(step)) >= DAILY_SPEND_CAP_TICKS)
       return { outcome: "over-cap" as const }
     const answer = yield* (yield* WorkersAi).read(file.text.text)
-    yield* recordSpend(step, path, answer.costTicks)
+    yield* recordSpend(step, path, answer)
+    if (answer.refusal !== null)
+      return {
+        outcome: "refused" as const,
+        message: `Workers AI refused: ${answer.refusal}`,
+      }
     const reports = yield* answerOf(answer.text)
     if (Option.isNone(reports)) return { outcome: "not-schema" as const, path }
     if (yield* hasFigures(reports.value.reports))
@@ -259,12 +266,28 @@ const byWorkersAi = Effect.fnUntraced(function* (
   return { outcome: "none" as const }
 })
 
+const waitingRead = (
+  change: OwnershipChange,
+  message: string,
+  refused: boolean
+): Effect.Effect<StepRead> =>
+  Effect.map(runError(message), (cut) => ({
+    outcome: "waiting",
+    refused,
+    failure: {
+      disclosure: change.disclosure,
+      stockCode: change.stockCode,
+      message: cut,
+    },
+  }))
+
 // Reads `change` and stores what it holds. The forms' rules try each of its
 // files first, the first with figures read; only when none has them does
 // Workers AI read those the rules can't. So an unbound or unavailable
 // Workers AI, or the cap, leaves a change waiting only when no file of it is
-// a form the rules read. Only Workers AI being unavailable or a store that
-// can't be reached fails it.
+// a form the rules read. Workers AI refusing in its answer leaves it waiting
+// as refused. Only Workers AI being unavailable or a store that can't be
+// reached fails it.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -320,27 +343,14 @@ const readChange = Effect.fnUntraced(function* (
   if (ai.outcome === "read") return yield* parsed(ai.read)
   if (ai.outcome === "over-cap")
     return { outcome: "over-cap" } satisfies StepRead
+  if (ai.outcome === "refused")
+    return yield* waitingRead(change, ai.message, true)
   return yield* failed(
     ai.outcome === "not-schema"
       ? `Workers AI's answer for ${yield* fileName(ai.path)} isn't the schema's`
       : yield* noFigures(files.length, rules.scans, rules.unreadable)
   )
 })
-
-const waitingRead = (
-  change: OwnershipChange,
-  message: string,
-  refused: boolean
-): Effect.Effect<StepRead> =>
-  Effect.map(runError(message), (cut) => ({
-    outcome: "waiting",
-    refused,
-    failure: {
-      disclosure: change.disclosure,
-      stockCode: change.stockCode,
-      message: cut,
-    },
-  }))
 
 const finishedResult = Effect.fnUntraced(function* (run: ParseRun) {
   return {

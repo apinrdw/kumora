@@ -1,8 +1,8 @@
 // What Workers AI's answers cost, in ArchiveDb's ai_spend
 // (archive-migrations/0027_ai_spend.sql, its run from 0028, found by it from
-// 0029): one row an answer, counted across runs by WIB day against the daily
-// cap, and by run for a run's cost and its reads'. The forms' rules cost
-// nothing.
+// 0029, a refusal marked from 0030): one row an answer, counted across runs
+// by WIB day against the daily cap, and by run for a run's cost and its
+// reads'. The forms' rules cost nothing.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -29,18 +29,23 @@ export interface ReadStep {
 }
 
 // Records what a Workers AI answer for the attachment `path` of the read
-// `step` cost, as it comes: a read that then fails spent it too.
+// `step` cost, as it comes: a read that then fails spent it too, and so did
+// an answer that refuses, marked so it never reads as Workers AI answering.
 export const recordSpend = Effect.fnUntraced(function* (
   step: ReadStep,
   path: string,
-  costTicks: number
+  {
+    costTicks,
+    refusal,
+  }: { readonly costTicks: number; readonly refusal: string | null }
 ) {
   const now = yield* DateTime.now
   yield* (yield* ArchiveDb).batch([
     {
       sql:
         "INSERT INTO ai_spend (day, spent_at, disclosure_key, path, " +
-        "parser_version, cost_ticks, run_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "parser_version, cost_ticks, run_id, refused) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       params: [
         yield* wibDateAt(now),
         DateTime.formatIso(now),
@@ -49,6 +54,7 @@ export const recordSpend = Effect.fnUntraced(function* (
         OWNERSHIP_PARSER_VERSION,
         Math.round(costTicks),
         step.run,
+        refusal === null ? 0 : 1,
       ],
     },
   ])
@@ -118,13 +124,14 @@ interface WorkersAiSpend {
   // In ticks, on the WIB day of the page's now.
   readonly spentToday: number
   readonly capTicks: number
-  // An ISO instant, null when Workers AI never answered.
+  // An ISO instant, null when Workers AI never answered. An answer that
+  // refused isn't one: the refusal alarm runs from the last real answer.
   readonly answeredAt: string | null
 }
 
 // The spend as a part of the disclosures page's read, on the WIB day of
 // `now`. The last answer is found through the day index: the newest day's
-// rows, then their newest.
+// rows that didn't refuse, then their newest.
 export const workersAiSpendRead = Effect.fnUntraced(function* (
   now: DateTime.Utc
 ) {
@@ -134,8 +141,8 @@ export const workersAiSpendRead = Effect.fnUntraced(function* (
       { sql: SPENT_ON, params: [yield* wibDateAt(now)] },
       {
         sql:
-          "SELECT MAX(spent_at) AS answeredAt FROM ai_spend " +
-          "WHERE day = (SELECT MAX(day) FROM ai_spend)",
+          "SELECT MAX(spent_at) AS answeredAt FROM ai_spend WHERE NOT " +
+          "refused AND day = (SELECT MAX(day) FROM ai_spend WHERE NOT refused)",
         params: [],
       },
     ],
