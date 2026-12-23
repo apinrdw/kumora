@@ -576,7 +576,7 @@ The Indonesian or the English text of a disclosure, with the attachments IDX lis
 _Avoid_: Translation, listing, edition
 
 **Disclosure category**:
-The one kind of announcement a disclosure is, from the dashboard's own fixed list, such as a register report, an ownership change or a financial statement; **Uncategorized** when none fits, or while only its English version is stored. It is decided from the title and form IDX lists for the disclosure, never from its files, and decided again for every stored disclosure whenever the list's rules change. A correction is categorized as what it corrects.
+The one kind of announcement a disclosure is, from the dashboard's own fixed list, such as a register report, an ownership change or a financial statement; **Uncategorized** when none fits, or while only its English version is stored. It is decided from the title IDX lists for the disclosure's Indonesian version, never from its form (which marks the kind of security) or its files, and decided again for every stored disclosure whenever the list's rules change. A correction is categorized as what it corrects.
 _Avoid_: Type, kind (which a shareholding report has), form, Form_Id (which is IDX's own code)
 
 **Parsed category**:
