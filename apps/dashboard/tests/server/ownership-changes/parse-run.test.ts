@@ -481,6 +481,53 @@ describe("the ownership-change parse run, by the AKSes table's columns", () => {
   )
 
   it.effect(
+    "reads a row cut by a page, its cells going on under the next page's header",
+    () =>
+      Effect.gen(function* () {
+        const header = fixtureText("bjtm")
+          .split("\n")
+          .filter((line) => /^@7[0-3]\d\.\d /.test(line))
+        assert.lengthOf(header, 7)
+        const w = yield* bjtmRead([
+          BJTM_ROWS,
+          "@114.7 47.4:Penjualan  98:Tidak  147.9:Langsung  200:-  244.1:-  " +
+            "306.2:-  361.9:400.000,00  409.4:Saham  453.9:88,00  " +
+            "493.2:30-Des-  535.8:Investasi",
+          "",
+          "--- page ---",
+          "",
+          ...header,
+          "@674.2 409.4:Biasa  493.2:2025",
+        ])
+
+        assert.deepStrictEqual(
+          w.transactions("BJTM").map((row) => Object.values(row)),
+          [
+            ...BJTM_ROW,
+            [1, 2, "sell", "direct", 400_000, 88, "2025-12-30", "Investasi"],
+          ]
+        )
+        assert.deepStrictEqual(w.ai.requests, [])
+      })
+  )
+
+  it.effect("reads a kind wrapped over the row's lines as other", () =>
+    Effect.gen(function* () {
+      const w = yield* bjtmRead([
+        "@674.2 47.4:Pelaksanaan  409.4:Saham  493.2:16-Des-",
+        "@669 47.4:(exercise) Efek  98:Tidak  147.9:Langsung  200:-  " +
+          "244.1:-  306.2:-  361.9:4.615,00  453.9:540,00  535.8:Investasi",
+        "@663.7 47.4:Bersifat Ekuitas  409.4:Biasa  493.2:2025",
+      ])
+
+      assert.deepStrictEqual(
+        w.transactions("BJTM").map((row) => Object.values(row)),
+        [[1, 1, "other", "direct", 4615, 540, "2025-12-16", "Investasi"]]
+      )
+    })
+  )
+
+  it.effect(
     "sends a form with a run under none of the table's columns to Workers AI",
     () =>
       Effect.gen(function* () {
