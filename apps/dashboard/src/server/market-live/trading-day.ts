@@ -61,6 +61,8 @@ import {
 
 import { tradePosition } from "../../lib/trade-position.ts"
 import { BROKER_TOTALS_VERSION } from "../broker-totals/version.ts"
+import type { ArchiveDb } from "../archive/archive-db.ts"
+import { keepReply } from "../corporate-actions/replies.ts"
 import { dayClosesOf } from "../day-close/closes.ts"
 import { writeDayClose, type DayCloseDb } from "../day-close/db.ts"
 import {
@@ -525,6 +527,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // The Day close DB the seal writes the day's Day close to. A day without
   // one writes none.
   readonly dayCloseDb?: Layer.Layer<DayCloseDb, never, WorkerEnv>
+  // The ArchiveDb the relay's corporate-action replies are kept in. A day
+  // without one keeps none.
+  readonly archiveDb?: Layer.Layer<ArchiveDb, never, WorkerEnv>
   // Where the day moves once its walk is done (cold-days.ts). A day without
   // it never moves.
   readonly cold?: {
@@ -1488,6 +1493,21 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     )
   })
 
+  // Decision: corporate actions come from Stockbit through the relay
+  // (packages/relay/docs/adr/0037-corporate-actions-come-from-stockbit-through-the-relay.md)
+  //
+  // A reply D1 failed to keep is logged: the relay sends the day's replies
+  // again on its next socket.
+  const keepCorporateActionReply = (reply: Parameters<typeof keepReply>[0]) =>
+    options.archiveDb === undefined
+      ? Effect.void
+      : keepReply(reply).pipe(
+          Effect.provide(options.archiveDb),
+          Effect.catchCause((cause) =>
+            Effect.logError("Corporate-action reply not kept", cause)
+          )
+        )
+
   // The day's Day close, before the index row, so the index never lists a
   // day sealed since without one; written again by a seal run again.
   // Decision: a Day close is kept at the seal, in a D1 of its own
@@ -2016,6 +2036,10 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       const message = yield* decodeIngestUp(text)
       if (message._tag === "OrderQueuePage")
         return yield* orderQueue.page(message)
+      // Any day's object keeps a reply, sealed or not: the relay sends it
+      // to whichever day its socket is on.
+      if (message._tag === "CorporateActionReply")
+        return yield* keepCorporateActionReply(message)
       // Decision: a day's code list is fixed once taken; only a missing one is filled
       // (apps/dashboard/docs/adr/0120-a-day-s-code-list-is-fixed-once-taken.md)
       if (!(yield* takesIngest)) {
