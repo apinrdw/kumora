@@ -5,6 +5,7 @@ import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
 import { MAX_CHANGES_PER_RUN } from "@/server/ownership-changes/parse-run"
 
 import { pathOf } from "../disclosures/fake-idx.ts"
+import { pdfOf } from "../holdings/pdf-of.ts"
 import { recorded } from "./fake-workers-ai.ts"
 import { fixtureText } from "./attachment-pdf.ts"
 import { changeOf, changesWorld } from "./world.ts"
@@ -682,6 +683,30 @@ describe("the ownership-change parse run, by Workers AI", () => {
         ]
       )
     })
+  )
+
+  it.effect(
+    "fails one whose file holds more text than our reader takes, saying why",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "hmsp-2.pdf"] }))
+        w.ai.replies.set("hmsp", recorded("hmsp"))
+        // Two pages, each of half the most runs and one more.
+        const half = Array.from(
+          { length: 15_000 / 2 + 1 },
+          (_, at) => `BT 1 0 0 1 10 ${2 * at} Tm /F1 8 Tf (A) Tj ET\n`
+        ).join("")
+        w.idx.files.set(pathOf("hmsp-2.pdf"), { body: pdfOf([half, half]) })
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, { changesFailed: 1 })
+        assert.deepInclude(w.reads()[0], {
+          outcome: "failed",
+          message:
+            "No figures found, and hmsp-2.pdf can't be read: The PDF draws over 15,000 runs of text",
+        })
+      })
   )
 
   it.effect("fails a scan as unreadable, asking Workers AI nothing", () =>
