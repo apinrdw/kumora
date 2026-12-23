@@ -13,8 +13,9 @@ import {
 import { Effect, Option, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
-import { decodeRows, jsonChunks, type Statement } from "../d1.ts"
-import { DayCloseDb } from "../day-close/db.ts"
+import { decodeRows, type Statement } from "../d1.ts"
+import { readCloses, type ExDateCloses } from "./closes.ts"
+import { termsFactor } from "./factor.ts"
 import { CorporateActionKind } from "./store.ts"
 
 type Kind = typeof CorporateActionKind.Type
@@ -125,52 +126,24 @@ const parseBody = (type: typeof CorporateActionType.Type, body: string) => {
 // lacks a close the check needs, which leaves it held until IDX's day
 // summary gives it (idx-check.ts).
 type Check =
-  | { readonly status: "applied"; readonly factor: number }
-  | { readonly status: "held" | "waiting" | "unread"; readonly factor: null }
+  | {
+      readonly status: "applied"
+      readonly factor: number
+      readonly basis: "terms"
+    }
+  | {
+      readonly status: "held" | "waiting" | "unread"
+      readonly factor: null
+      readonly basis: null
+    }
 
-const HELD: Check = { status: "held", factor: null }
-const WAITING: Check = { status: "waiting", factor: null }
-const UNREAD: Check = { status: "unread", factor: null }
+const HELD: Check = { status: "held", factor: null, basis: null }
+const WAITING: Check = { status: "waiting", factor: null, basis: null }
+const UNREAD: Check = { status: "unread", factor: null, basis: null }
 
 // A check's outcome as stored: unread is held.
 const asStored = (check: Check): Check =>
   check.status === "unread" ? HELD : check
-
-const Closes = Schema.Struct({
-  code: StockCode,
-  exDate: WibDate,
-  // The code's last close before the ex-date.
-  cumClose: Schema.NullOr(Schema.Number),
-  // The code's first Day close on or after the ex-date, and the exchange's
-  // previous close on it.
-  tradedOn: Schema.NullOr(WibDate),
-  previousClose: Schema.NullOr(Schema.Number),
-  exSealed: Schema.Number,
-})
-
-// Per action, the closes its check reads, in one statement a chunk.
-const CLOSES = `SELECT a.value->>0 AS code, a.value->>1 AS exDate,
-  (SELECT last FROM day_close
-    WHERE code = a.value->>0 AND day < a.value->>1
-    ORDER BY day DESC LIMIT 1) AS cumClose,
-  (SELECT day FROM day_close
-    WHERE code = a.value->>0 AND day >= a.value->>1
-    ORDER BY day LIMIT 1) AS tradedOn,
-  (SELECT previous_close FROM day_close
-    WHERE code = a.value->>0 AND day >= a.value->>1
-    ORDER BY day LIMIT 1) AS previousClose,
-  EXISTS (SELECT 1 FROM sealed_days WHERE day = a.value->>1) AS exSealed
-FROM json_each(?) AS a`
-
-// The factor a price before the ex-date is multiplied by, from the terms.
-const factorOf = (terms: Terms, cumClose: number) => {
-  if (terms.exercisePrice === null) return terms.oldShares / terms.newShares
-  if (terms.exercisePrice >= cumClose) return 1
-  const terp =
-    (cumClose * terms.oldShares + terms.exercisePrice * terms.newShares) /
-    (terms.oldShares + terms.newShares)
-  return terp / cumClose
-}
 
 // The two closes the check compares, either missing where the Day close
 // store lacks it.
@@ -185,30 +158,34 @@ export interface Figures {
 // IDX sets the ex-date's previous close from the terms, rounded to a tick in
 // either direction, so agreement is less than one tick of that previous
 // close. A missing close leaves the action unread.
-export const verdict = Effect.fnUntraced(function* (
+export const verdict = (
   terms: Terms,
-  figures: Figures
-) {
-  const { previousClose, cumClose } = figures
-  if (previousClose === null || cumClose === null) return UNREAD
-  const factor = factorOf(terms, cumClose)
-  const tick = yield* tickAt(previousClose)
-  return Math.abs(previousClose - cumClose * factor) < tick
-    ? ({ status: "applied", factor } satisfies Check)
-    : HELD
-})
+  { previousClose, cumClose }: Figures
+): Effect.Effect<Check> => {
+  if (previousClose === null || cumClose === null) return Effect.succeed(UNREAD)
+  return Option.match(termsFactor(terms, Option.some(cumClose)), {
+    onNone: () => Effect.succeed(HELD),
+    onSome: (factor) =>
+      tickAt(previousClose).pipe(
+        Effect.map((tick): Check =>
+          Math.abs(previousClose - cumClose * factor) < tick
+            ? { status: "applied", factor, basis: "terms" }
+            : HELD
+        )
+      ),
+  })
+}
 
 // Decision: a corporate action applies only when the exchange's previous
 // close agrees (apps/dashboard/docs/adr/0192-a-corporate-action-applies-only-when-the-exchange-s-previous-close-agrees.md)
 //
-// What the Day close store gives an action's check. A code that didn't trade
-// on its ex-date carries that previous close to its next trade. An ex-date
-// before the newest sealed day that was never sealed, as every day before
-// the Day close store began, gives no previous close. An ex-date after the
-// newest sealed day, or a code that hasn't traded since, waits.
+// What the Day close store gives an action's check. An ex-date before the
+// newest sealed day that was never sealed, as every day before the Day
+// close store began, gives no previous close. An ex-date after the newest
+// sealed day, or a code that hasn't traded since, waits.
 const figuresOf = (
   terms: Terms,
-  closes: typeof Closes.Type | undefined,
+  closes: ExDateCloses | undefined,
   newestSealed: WibDate | null
 ): Figures | "waiting" => {
   if (closes === undefined || closes.exSealed === 0)
@@ -219,32 +196,13 @@ const figuresOf = (
   return { cumClose: closes.cumClose, previousClose: closes.previousClose }
 }
 
-const NewestSealed = Schema.Struct({ day: Schema.NullOr(WibDate) })
-
 // Each action's figures from the Day close store, in the order given.
 export const dayCloseFigures = Effect.fnUntraced(function* (
   actions: ReadonlyArray<Terms>
 ) {
   if (actions.length === 0) return []
-  const chunks = yield* jsonChunks(
-    actions.map((action) => [action.code, action.exDate])
-  )
-  const { rows } = yield* (yield* DayCloseDb).batch([
-    { sql: "SELECT max(day) AS day FROM sealed_days", params: [] },
-    ...chunks.map((chunk) => ({ sql: CLOSES, params: [chunk] })),
-  ])
-  const [newest] = yield* decodeRows(NewestSealed)(rows[0] ?? [])
-  const closes = new Map<string, typeof Closes.Type>()
-  for (const chunk of rows.slice(1))
-    for (const row of yield* decodeRows(Closes)(chunk))
-      closes.set(`${row.code} ${row.exDate}`, row)
-  return actions.map((action) =>
-    figuresOf(
-      action,
-      closes.get(`${action.code} ${action.exDate}`),
-      newest?.day ?? null
-    )
-  )
+  const { newestSealed, of } = yield* readCloses(actions)
+  return actions.map((action) => figuresOf(action, of(action), newestSealed))
 })
 
 // Each action's check against the Day close store, in the order given.
@@ -284,12 +242,13 @@ WHERE a.code IN (SELECT value FROM json_each(?))`
 
 const UPSERT = `INSERT INTO corporate_action
   (code, kind, ex_date, old_shares, new_shares, exercise_price, status,
-   factor, source, resolved_by, stockbit_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+   factor, factor_basis, source, resolved_by, stockbit_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
 ON CONFLICT (code, kind, ex_date) DO UPDATE SET
   old_shares = excluded.old_shares, new_shares = excluded.new_shares,
   exercise_price = excluded.exercise_price, status = excluded.status,
-  factor = excluded.factor, source = excluded.source, resolved_by = NULL,
+  factor = excluded.factor, factor_basis = excluded.factor_basis,
+  source = excluded.source, resolved_by = NULL,
   stockbit_id = excluded.stockbit_id`
 
 const samePlace = (a: Terms, b: Terms) =>
@@ -346,8 +305,14 @@ const record = (
     statements.push(
       kept.resolvedBy === null
         ? {
-            sql: "UPDATE corporate_action SET status = ?, factor = ?, stockbit_id = ? WHERE code = ? AND kind = ? AND ex_date = ?",
-            params: [outcome.status, outcome.factor, action.stockbitId, ...key],
+            sql: "UPDATE corporate_action SET status = ?, factor = ?, factor_basis = ?, stockbit_id = ? WHERE code = ? AND kind = ? AND ex_date = ?",
+            params: [
+              outcome.status,
+              outcome.factor,
+              outcome.basis,
+              action.stockbitId,
+              ...key,
+            ],
           }
         : {
             sql: "UPDATE corporate_action SET stockbit_id = ? WHERE code = ? AND kind = ? AND ex_date = ?",
@@ -364,6 +329,7 @@ const record = (
         action.exercisePrice,
         outcome.status,
         outcome.factor,
+        outcome.basis,
         String(reply.id),
         action.stockbitId,
       ],
@@ -457,10 +423,11 @@ export const checkWaitingActions = Effect.gen(function* () {
       ? []
       : [
           {
-            sql: "UPDATE corporate_action SET status = ?, factor = ? WHERE code = ? AND kind = ? AND ex_date = ? AND status = 'waiting'",
+            sql: "UPDATE corporate_action SET status = ?, factor = ?, factor_basis = ? WHERE code = ? AND kind = ? AND ex_date = ? AND status = 'waiting'",
             params: [
               outcome.status,
               outcome.factor,
+              outcome.basis,
               action.code,
               action.kind,
               action.exDate,

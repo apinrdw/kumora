@@ -4,7 +4,7 @@
 // mostly predates it, and the parse holds it for want of a close. This pass
 // reads IDX's GetStockSummary for each date the store lacks, the exchange's
 // close and previous close of every code, keeps each reply raw in ArchiveDb's
-// idx_day_summary (archive-migrations/0018), and runs the parse's own check
+// idx_day_summary (archive-migrations/0019), and runs the parse's own check
 // with it. A date is read from IDX once and reused from then on. An admin's
 // resolution is never checked again.
 // Decision: a corporate action applies only when the exchange's previous
@@ -181,7 +181,8 @@ const HeldRow = Schema.Struct({
   exercisePrice: Schema.NullOr(Schema.Number),
 })
 
-const APPLY = `UPDATE corporate_action SET status = 'applied', factor = ?
+const APPLY = `UPDATE corporate_action
+SET status = 'applied', factor = ?, factor_basis = 'terms'
 WHERE code = ? AND kind = ? AND ex_date = ? AND status = 'held'
   AND resolved_by IS NULL`
 
