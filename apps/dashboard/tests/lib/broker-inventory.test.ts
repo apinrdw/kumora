@@ -16,6 +16,7 @@ import {
   summaryColumns,
   brokersToDate,
   avgLines,
+  exDateMarks,
   type Lens,
   pinSummary,
   removeLine,
@@ -1330,6 +1331,52 @@ describe("the averages across a rights issue's ex-date", () => {
       ).toStrictEqual([975])
       expect(toDate.get(BrokerPair.make("YP.D"))?.net).toStrictEqual([
         10_000_000, 19_750_000,
+      ])
+    })
+  )
+})
+
+describe("the ex-date markers", () => {
+  it.effect("tags each ex-date on its axis day with its kind and ratio", () =>
+    Effect.gen(function* () {
+      const marked = {
+        ...read(WEEK, [], []),
+        exDates: [
+          {
+            day: WibDate.make("2026-11-02"),
+            kind: "split",
+            oldShares: 1,
+            newShares: 5,
+            state: "adjusted",
+          },
+          {
+            day: WibDate.make("2026-11-03"),
+            kind: "reverse_split",
+            oldShares: 3,
+            newShares: 2,
+            state: "held",
+          },
+          {
+            day: WibDate.make("2026-11-05"),
+            kind: "rights_issue",
+            oldShares: 9,
+            newShares: 1,
+            state: "unadjusted",
+          },
+          {
+            day: WibDate.make("2026-11-06"),
+            kind: "rights_issue",
+            oldShares: 655,
+            newShares: 104,
+            state: "adjusted",
+          },
+        ],
+      } satisfies BrokerInventoryRead
+      expect(yield* exDateMarks(marked.days, marked.exDates)).toStrictEqual([
+        { day: 0, tag: "SS 1:5" },
+        { day: 1, tag: "RS 3:2 · held" },
+        { day: 3, tag: "HMETD 9:1 · not adjusted" },
+        { day: 4, tag: "HMETD 655:104" },
       ])
     })
   )

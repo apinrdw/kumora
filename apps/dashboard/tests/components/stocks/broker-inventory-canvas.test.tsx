@@ -440,6 +440,7 @@ function Harness({ initial }: { initial: Props }) {
       onView={props.onView ?? (() => undefined)}
       focus={props.focus}
       avgLines={props.avgLines ?? []}
+      exDates={[]}
       onFocus={props.onFocus ?? (() => undefined)}
     />
   )

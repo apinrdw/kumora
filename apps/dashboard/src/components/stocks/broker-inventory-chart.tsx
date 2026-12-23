@@ -3,7 +3,8 @@
 // Lightweight Charts by spec apinrdw/kumora#938): each plotted broker's
 // running net, one point per day of the axis, tagged on the net axis, over
 // a zero line. A day that isn't built, a gap day, is an amber dashed band the
-// lines cross dotted. Over the lines, the code's daily candles on a
+// lines cross dotted. Each corporate action's ex-date is a dashed rule
+// tagged with its kind and ratio. Over the lines, the code's daily candles on a
 // left-hand price axis, hollow when up; its daily volume along the foot of
 // the same pane. Nothing lies over the plot: the Broker summary is its
 // legend. A candle's body opens that recorded day in Market Live
@@ -26,7 +27,10 @@ import type {
   NetAxis,
 } from "@/lib/broker-inventory"
 import { viewInRange } from "@/lib/days-in-view"
-import type { CandleColumns } from "@/server/broker-totals/inventory"
+import type {
+  BrokerInventoryRead,
+  CandleColumns,
+} from "@/server/broker-totals/inventory"
 
 // Decision: Lightweight Charts runs only in the browser, in its own chunk
 // (apps/dashboard/docs/adr/0025-lightweight-charts-runs-only-in-the-browser.md)
@@ -59,6 +63,7 @@ export function BrokerInventoryChart({
   onPin,
   onSelect,
   avgLines,
+  exDates,
   focus,
   onFocus,
 }: {
@@ -83,6 +88,8 @@ export function BrokerInventoryChart({
   // The Avg lines shown, the focused broker, whose line stands out, and a
   // line's tag hovered or left.
   avgLines: ReadonlyArray<ShownAvgLine>
+  // The read's ex-dates, each marked with its corporate action.
+  exDates: BrokerInventoryRead["exDates"]
   focus: LineKey | undefined
   onFocus: (key: LineKey | undefined) => void
 }) {
@@ -115,6 +122,7 @@ export function BrokerInventoryChart({
               onPrice={setPrice}
               onView={setView}
               avgLines={avgLines}
+              exDates={exDates}
               focus={focus}
               onFocus={onFocus}
             />
@@ -136,6 +144,7 @@ export function BrokerInventoryChart({
         inView={Effect.runSync(viewInRange(view, days.length))}
         pointerPrice={price}
         avgLines={avgLines}
+        exDates={exDates}
       />
     </div>
   )

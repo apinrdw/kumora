@@ -1125,3 +1125,48 @@ export const lastClose = (candles: CandleColumns) =>
     const before = candles.close[last - 1] ?? candles.open[last] ?? close
     return { close, rising: close >= before }
   })
+
+// One ex-date's marker on the chart: its axis day and its tag, `SS 1:5`,
+// `RS 3:2` or `HMETD 9:1`, with `· not adjusted` for a factor of 1 and
+// `· held` for a held corporate action.
+export interface ExDateMark {
+  readonly day: number
+  readonly tag: string
+}
+
+const KIND_TAG = {
+  split: "SS",
+  reverse_split: "RS",
+  rights_issue: "HMETD",
+} as const satisfies Record<
+  BrokerInventoryRead["exDates"][number]["kind"],
+  string
+>
+
+const STATE_TAG = {
+  adjusted: "",
+  unadjusted: " · not adjusted",
+  held: " · held",
+} as const satisfies Record<
+  BrokerInventoryRead["exDates"][number]["state"],
+  string
+>
+
+// The markers of `exDates` on the axis of `days`.
+export const exDateMarks = (
+  days: ReadonlyArray<WibDate>,
+  exDates: BrokerInventoryRead["exDates"]
+) =>
+  Effect.sync((): ReadonlyArray<ExDateMark> =>
+    exDates.flatMap(({ day, kind, oldShares, newShares, state }) => {
+      const at = days.indexOf(day)
+      return at === -1
+        ? []
+        : [
+            {
+              day: at,
+              tag: `${KIND_TAG[kind]} ${oldShares}:${newShares}${STATE_TAG[state]}`,
+            },
+          ]
+    })
+  )
