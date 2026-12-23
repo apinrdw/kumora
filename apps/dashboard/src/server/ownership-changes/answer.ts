@@ -1,7 +1,8 @@
 // What the forms' rules or Workers AI answer for an ownership change, checked
-// by the plain rules: a holder's shares before, plus those bought, minus those sold, give
-// or take its other transactions, are its shares after; and every date is a
-// real date, no later than the disclosure's. An answer that breaks them keeps
+// by the plain rules: a holder's shares before, plus those bought, minus
+// those sold, plus or minus each of its other transactions, either way, are
+// its shares after; and every date is a real date, no later than the
+// disclosure's. An answer that breaks them keeps
 // its rows, marked as not adding up, since a disclosure itself can break them.
 // There is no rule between shares and percentages: a rights issue breaks it.
 //
@@ -67,6 +68,13 @@ const SLACK = 0.5
 
 const SIGN = { buy: 1, sell: -1, other: 0 } as const
 
+// The most other transactions whose directions are tried, 2 ** 12 = 4,096
+// ways. A form doesn't say which way an other transaction goes, and a
+// report can hold some of each, so the shares add up when any direction of
+// each makes them. Past this many, which way they go can't be told in
+// reasonable time: the report is taken as adding up, unknown, never marked.
+export const MAX_OTHERS_SIGNED = 12
+
 const sharesAddUp = Effect.fnUntraced(function* ({
   shares_before,
   shares_after,
@@ -74,15 +82,20 @@ const sharesAddUp = Effect.fnUntraced(function* ({
 }: Report) {
   if (shares_before === null || shares_after === null) return true
   if (transactions.length === 0) return true
-  const net = transactions.reduce(
-    (sum, { kind, shares }) => sum + SIGN[kind] * (shares ?? 0),
-    0
+  const others = transactions.flatMap(({ kind, shares }) =>
+    kind === "other" ? [shares ?? 0] : []
   )
-  const other = transactions.reduce(
-    (sum, { kind, shares }) => sum + (kind === "other" ? (shares ?? 0) : 0),
-    0
+  if (others.length > MAX_OTHERS_SIGNED) return true
+  const left = transactions.reduce(
+    (sum, { kind, shares }) => sum - SIGN[kind] * (shares ?? 0),
+    shares_after - shares_before
   )
-  return Math.abs(Math.abs(shares_after - shares_before - net) - other) <= SLACK
+  // Every sum of the others, each taken in or out.
+  const sums = others.reduce<ReadonlyArray<number>>(
+    (reached, shares) => reached.flatMap((sum) => [sum + shares, sum - shares]),
+    [0]
+  )
+  return sums.some((sum) => Math.abs(left - sum) <= SLACK)
 })
 
 const DATE = /^(\d{4})-(\d\d)-(\d\d)$/
