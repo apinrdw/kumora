@@ -8,6 +8,7 @@ import {
   deployTarget,
   devStage,
   isReleaseStage,
+  paysForOutsideCalls,
   parseStage,
   Preview,
   stageTarget,
@@ -184,6 +185,23 @@ describe("isReleaseStage", () => {
   ] as const)("%s is %s", ([raw, release]) =>
     Effect.gen(function* () {
       assert.strictEqual(yield* isReleaseStage(yield* parseStage(raw)), release)
+    })
+  )
+})
+
+describe("paysForOutsideCalls", () => {
+  it.effect.each([
+    ["production", true],
+    ["staging", false],
+    ["feature-login-df7c7a", false],
+    ["dev_jarvis", false],
+    ["test", false],
+  ] as const)("%s is %s", ([raw, pays]) =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* paysForOutsideCalls(yield* parseStage(raw)),
+        pays
+      )
     })
   )
 })
