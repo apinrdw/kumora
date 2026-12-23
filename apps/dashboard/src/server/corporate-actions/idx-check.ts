@@ -133,6 +133,8 @@ const KEEP =
 // as long after each miss in a row, up to 512 days. The dates IDX never has
 // so take ever fewer of a run's reads, and can't keep it from the rest.
 // ?1 the date, ?2 the run's.
+// Decision: a corporate action applies only when the previous close agrees
+// (apps/dashboard/docs/adr/0192-a-corporate-action-applies-only-when-the-exchange-s-previous-close-agrees.md)
 const MISS = `INSERT INTO idx_day_summary_miss (day, misses, next_read)
 VALUES (?1, 1, date(?2, '+2 days'))
 ON CONFLICT (day) DO UPDATE SET

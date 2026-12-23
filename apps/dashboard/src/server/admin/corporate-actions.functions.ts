@@ -30,6 +30,8 @@ export const corporateActionsFn = createServerFn({ method: "GET" })
   )
 
 // Each resolve is sent the action as the page showed it.
+// Decision: a corporate action's row has one write rule
+// (apps/dashboard/docs/adr/0193-a-corporate-action-s-row-has-one-write-rule.md)
 const decodeSeen = Schema.decodeUnknownSync(CorporateActionRow)
 
 export const applyTermsFactorFn = createServerFn({ method: "POST" })

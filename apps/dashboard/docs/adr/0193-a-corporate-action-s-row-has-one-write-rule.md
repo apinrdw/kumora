@@ -11,6 +11,7 @@ Each guard sits in the statement's `WHERE`, so it holds between requests, not on
 Sites:
 
 - `apps/dashboard/src/components/admin/corporate-actions/corporate-actions-table.tsx`
+- `apps/dashboard/src/server/admin/corporate-actions.functions.ts`
 - `apps/dashboard/src/server/admin/corporate-actions.ts`
 - `apps/dashboard/src/server/corporate-actions/idx-check.ts`
 - `apps/dashboard/src/server/corporate-actions/parse.ts`
