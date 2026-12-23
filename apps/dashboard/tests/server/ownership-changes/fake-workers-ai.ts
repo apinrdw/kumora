@@ -5,7 +5,8 @@
 // trimmed to their text and usage: fixtures/workers-ai/<name>.json. A reply
 // is set for a fixture's text (fixtures/<name>.txt); a text with none
 // answers `{"reports":[]}`. Tests set a reply to an error (Workers AI
-// refusing) or a text of their own, and read `requests`.
+// refusing), a refusal in its answer, or a text of their own, and read
+// `requests`.
 import { assert } from "@effect/vitest"
 import { Effect } from "effect"
 
@@ -31,6 +32,12 @@ export type FakeReply =
       readonly usage: Readonly<Record<string, number>>
     }
   | { readonly error: string }
+  // A chat completion that refuses: its message's refusal, its content
+  // null.
+  | {
+      readonly refusal: string
+      readonly usage: Readonly<Record<string, number>>
+    }
 
 // The probe's reply for fixtures/<name>.txt.
 export const recorded = (name: string): FakeReply => {
@@ -75,7 +82,10 @@ export const fakeWorkersAi = (): FakeWorkersAi => {
       choices: [
         {
           index: 0,
-          message: { role: "assistant", content: reply.text },
+          message:
+            "refusal" in reply
+              ? { role: "assistant", content: null, refusal: reply.refusal }
+              : { role: "assistant", content: reply.text },
           finish_reason: "stop",
         },
       ],

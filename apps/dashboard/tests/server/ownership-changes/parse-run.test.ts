@@ -1155,6 +1155,45 @@ describe("the ownership-change parse run, by Workers AI", () => {
   )
 
   it.effect(
+    "leaves one for the next run when Workers AI's answer refuses, and counts what it cost",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("ASHA"))
+        // Codex's probe: a chat completion whose message refuses, its
+        // content null.
+        w.ai.replies.set("asha", {
+          refusal: "I can't help with that.",
+          usage: { neurons: 25 },
+        })
+        yield* w.archive()
+
+        const result = yield* w.parse
+
+        assert.deepInclude(result, {
+          outcome: "partial",
+          changesParsed: 0,
+          changesFailed: 0,
+          changesWaiting: 1,
+          changesRefused: 1,
+          refusalError: "Workers AI refused: I can't help with that.",
+          costTicks: 2_750_000,
+        })
+        assert.deepStrictEqual(w.reads(), [])
+        assert.deepStrictEqual(
+          w.spend().map(({ cost_ticks }) => cost_ticks),
+          [2_750_000]
+        )
+
+        w.ai.replies.set("asha", recorded("bbkp"))
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          changesParsed: 1,
+        })
+      })
+  )
+
+  it.effect(
     "reads the forms by rules where the stage binds no AI, and leaves the rest waiting",
     () =>
       Effect.gen(function* () {

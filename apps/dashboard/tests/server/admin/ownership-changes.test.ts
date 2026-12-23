@@ -265,6 +265,32 @@ describe("Workers AI refusing", () => {
     }
   )
 
+  it.effect(
+    "asks once Workers AI's answers refused for an hour, though they cost",
+    () => {
+      const w = changes()
+      return Effect.gen(function* () {
+        const { refusals } = yield* refusing(w)
+        w.ai.replies.set("asha", {
+          refusal: "I can't help with that.",
+          usage: { neurons: 25 },
+        })
+        yield* w.parseAt("2026-12-01T14:00:00Z")
+        yield* w.parseAt("2026-12-01T14:59:00Z")
+        assert.deepStrictEqual(yield* refusals, [])
+        yield* w.parseAt("2026-12-01T15:00:00Z")
+        assert.deepStrictEqual(yield* refusals, [
+          {
+            _tag: "WorkersAiRefusing",
+            since: "2026-12-01T14:00:00.000Z",
+            runs: 3,
+            error: "Workers AI refused: I can't help with that.",
+          },
+        ])
+      }).pipe(Effect.provide(w.layer))
+    }
+  )
+
   it.effect("asks nothing of a brief outage, or while parsing is off", () => {
     const w = changes()
     return Effect.gen(function* () {
