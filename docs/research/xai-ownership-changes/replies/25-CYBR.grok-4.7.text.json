@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"MB INVESTMENT MANAGEMENT PTE.LTD.\",\"stock_code\":\"CYBR\",\"is_director_or_commissioner\":false,\"shares_before\":1710200057,\"shares_after\":1710500057,\"voting_pct_before\":25.7,\"voting_pct_after\":25.525,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":200000,\"price_rp\":1315,\"date\":\"2026-03-06\",\"purpose\":\"Investasi\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":100000,\"price_rp\":1310,\"date\":\"2026-03-06\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 2935,
+  "output_tokens": 3095,
+  "cost_in_usd_ticks": 227120000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 41.4
+}

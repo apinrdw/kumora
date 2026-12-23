@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"Hendra Kurniawan\",\"stock_code\":\"MDIY\",\"is_director_or_commissioner\":true,\"shares_before\":0,\"shares_after\":180600,\"voting_pct_before\":0,\"voting_pct_after\":0,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":180600,\"price_rp\":1750,\"date\":\"2024-12-19\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 2688,
+  "output_tokens": 427,
+  "cost_in_usd_ticks": 62100000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 5.8
+}

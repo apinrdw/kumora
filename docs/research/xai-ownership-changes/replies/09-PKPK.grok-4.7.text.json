@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"HARYANTO SOFIAN\",\"stock_code\":\"PKPK\",\"is_director_or_commissioner\":true,\"shares_before\":1689000,\"shares_after\":1849000,\"voting_pct_before\":0.14,\"voting_pct_after\":0.15,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":50000,\"price_rp\":750,\"date\":\"2025-03-13\",\"purpose\":\"INVESTASI\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":50000,\"price_rp\":755,\"date\":\"2025-03-13\",\"purpose\":\"INVESTASI\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":60000,\"price_rp\":765,\"date\":\"2025-03-13\",\"purpose\":\"INVESTASI\"}]}]}",
+ "usage": {
+  "input_tokens": 2914,
+  "output_tokens": 738,
+  "cost_in_usd_ticks": 85280000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 10.2
+}

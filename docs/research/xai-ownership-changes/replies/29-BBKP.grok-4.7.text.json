@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"Widodo Suryadi\",\"stock_code\":\"BBKP\",\"is_director_or_commissioner\":true,\"shares_before\":0,\"shares_after\":1000000,\"voting_pct_before\":0,\"voting_pct_after\":0.000538,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":1000000,\"price_rp\":50,\"date\":\"2026-06-30\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 3042,
+  "output_tokens": 1279,
+  "cost_in_usd_ticks": 112620000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 23.0
+}

@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.3",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"PT Sumi Traktor Perkasa\",\n      \"stock_code\": \"SKRN\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 4405000000,\n      \"shares_after\": 4417500000,\n      \"voting_pct_before\": 58.73,\n      \"voting_pct_after\": 58.9,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 12500000,\n          \"price_rp\": 585,\n          \"date\": \"2023-12-08\",\n          \"purpose\": \"Investasi\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 4283,
+  "output_tokens": 610,
+  "cost_in_usd_ticks": 60723500,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 8.0
+}

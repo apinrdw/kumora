@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"BP BUMN\",\n      \"stock_code\": \"SMGR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": null,\n          \"shares\": null,\n          \"price_rp\": null,\n          \"date\": \"2026-01-05\",\n          \"purpose\": \"Transfer of shares from PT Danantara Asset Management (DAM) to BP BUMN resulting in BP BUMN holding 1% of the total state ownership in the company through BP BUMN and PT DAM\"\n        }\n      ]\n    },\n    {\n      \"holder\": \"PT Danantara Asset Management (DAM)\",\n      \"stock_code\": \"SMGR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": null,\n          \"shares\": null,\n          \"price_rp\": null,\n          \"date\": \"2026-01-05\",\n          \"purpose\": \"Transfer of shares owned by PT DAM to BP BUMN\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 2375,
+  "output_tokens": 309,
+  "cost_in_usd_ticks": 32036500,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 2.1
+}

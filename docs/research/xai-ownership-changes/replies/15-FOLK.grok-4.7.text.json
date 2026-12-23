@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"SUMBER GARAM PRATAMA\",\"stock_code\":\"FOLK\",\"is_director_or_commissioner\":false,\"shares_before\":1048773345,\"shares_after\":1032106745,\"voting_pct_before\":26.56,\"voting_pct_after\":26.14,\"transactions\":[{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":16666600,\"price_rp\":300,\"date\":\"2025-12-08\",\"purpose\":\"Mendapatkan Keuntungan\"}]}]}",
+ "usage": {
+  "input_tokens": 2869,
+  "output_tokens": 908,
+  "cost_in_usd_ticks": 94580000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 13.1
+}

@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.3",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"VIKRAM SINHA\",\n      \"stock_code\": \"ISAT\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 14256900,\n      \"shares_after\": 17913300,\n      \"voting_pct_before\": 0.0442,\n      \"voting_pct_after\": 0.0555,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 3656400,\n          \"price_rp\": 1365,\n          \"date\": \"2026-10-30\",\n          \"purpose\": \"Investasi\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 4980,
+  "output_tokens": 645,
+  "cost_in_usd_ticks": 70311000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 19.0
+}

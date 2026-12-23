@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"DICKY YORDAN\",\"stock_code\":\"TOBA\",\"is_director_or_commissioner\":true,\"shares_before\":125651321,\"shares_after\":125801321,\"voting_pct_before\":1.521,\"voting_pct_after\":1.523,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":150000,\"price_rp\":615,\"date\":\"2026-02-02\",\"purpose\":\"Diversifikasi Portofolio Investasi Pribadi\"}]}]}",
+ "usage": {
+  "input_tokens": 5548,
+  "output_tokens": 697,
+  "cost_in_usd_ticks": 123980000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 10.3
+}

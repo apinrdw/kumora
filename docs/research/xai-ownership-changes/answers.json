@@ -1,0 +1,544 @@
+{
+ "01-JSMR": {
+  "holder": "Mohamad Agus Setiawan",
+  "shares_before": 161300.0,
+  "shares_after": 260300.0,
+  "voting_pct_before": 0.00222,
+  "voting_pct_after": 0.003586,
+  "transactions": {
+   "count": 3,
+   "shares_total": 99000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2023-10-31",
+    "price_rp": 4173.325
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "02-AKRA": {
+  "holder": "Haryanto Adikoesoemo",
+  "shares_before": 193799100.0,
+  "shares_after": 194775300.0,
+  "voting_pct_before": 0.9654,
+  "voting_pct_after": 0.9703,
+  "transactions": {
+   "count": 2,
+   "shares_total": 976200.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2023-11-09",
+    "price_rp": 1471.75
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "03-MCAS": {
+  "holder": "Suryandy Jahja",
+  "shares_before": 10554000.0,
+  "shares_after": 10630000.0,
+  "voting_pct_before": 1.22,
+  "voting_pct_after": 1.22,
+  "transactions": {
+   "count": 1,
+   "shares_total": 76000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2023-12-08",
+    "price_rp": 3602.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "04-SKRN": {
+  "holder": "PT Sumi Traktor Perkasa",
+  "shares_before": 4405000000.0,
+  "shares_after": 4417500000.0,
+  "voting_pct_before": 58.73,
+  "voting_pct_after": 58.9,
+  "transactions": {
+   "count": 1,
+   "shares_total": 12500000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2023-12-08",
+    "price_rp": 585.0
+   }
+  }
+ },
+ "05-UFOE": {
+  "holder": "Poedji Harixon",
+  "shares_before": 85200000.0,
+  "shares_after": 87200000.0,
+  "voting_pct_before": 3.73,
+  "voting_pct_after": 3.81,
+  "transactions": {
+   "count": 1,
+   "shares_total": 2000000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2024-05-29",
+    "price_rp": 198.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "06-JAST": {
+  "holder": "Yentoro",
+  "shares_before": 32501000.0,
+  "shares_after": 32641000.0,
+  "voting_pct_before": 3.0,
+  "voting_pct_after": 3.0,
+  "transactions": {
+   "count": 1,
+   "shares_total": 140000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2024-06-25",
+    "price_rp": 32.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "07-HMSP": {
+  "no_figures": true
+ },
+ "08-MDIY": {
+  "holder": "Hendra Kurniawan",
+  "shares_before": 0.0,
+  "shares_after": 180600.0,
+  "voting_pct_before": 0.0,
+  "voting_pct_after": 0.0,
+  "transactions": {
+   "count": 1,
+   "shares_total": 180600.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2024-12-19",
+    "price_rp": 1750.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "09-PKPK": {
+  "holder": "HARYANTO SOFIAN",
+  "shares_before": 1689000.0,
+  "shares_after": 1849000.0,
+  "voting_pct_before": 0.14,
+  "voting_pct_after": 0.15,
+  "transactions": {
+   "count": 3,
+   "shares_total": 160000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2025-03-13",
+    "price_rp": 750.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "10-CYBR": {
+  "holder": "INV Management Pte. Ltd.",
+  "shares_before": 2802120697.0,
+  "shares_after": 2798286797.0,
+  "voting_pct_before": 42.523,
+  "voting_pct_after": 42.465,
+  "transactions": {
+   "count": 13,
+   "shares_total": 3833900.0,
+   "kinds": [
+    "sell"
+   ],
+   "first": {
+    "date": "2025-05-26",
+    "price_rp": 1090.0
+   }
+  }
+ },
+ "11-PIPA": {
+  "holder": "Nanang Saputra",
+  "shares_before": 250000000.0,
+  "shares_after": 0.0,
+  "voting_pct_before": 7.3,
+  "voting_pct_after": 0.0,
+  "transactions": {
+   "count": 1,
+   "shares_total": 250000000.0,
+   "kinds": [
+    "sell"
+   ],
+   "first": {
+    "date": "2025-10-06",
+    "price_rp": 26.0
+   }
+  }
+ },
+ "12-TRIS": {
+  "holder": "PT Inti Nusa Damai",
+  "shares_before": 1635384048.0,
+  "shares_after": 635384048.0,
+  "voting_pct_before": 52.06,
+  "voting_pct_after": 20.23,
+  "transactions": {
+   "count": 1,
+   "shares_total": 1000000000.0,
+   "kinds": [
+    "other"
+   ],
+   "first": {
+    "date": "2025-11-06",
+    "price_rp": 200.0
+   }
+  }
+ },
+ "13-UVCR": {
+  "holder": "TRIMEGAH SUMBER MAS",
+  "shares_before": 862057467.0,
+  "shares_after": 824557467.0,
+  "voting_pct_before": 43.1,
+  "voting_pct_after": 41.22,
+  "transactions": {
+   "count": 1,
+   "shares_total": 37500000.0,
+   "kinds": [
+    "sell"
+   ],
+   "first": {
+    "date": "2025-12-02",
+    "price_rp": 113.0
+   }
+  },
+  "is_director_or_commissioner": false
+ },
+ "14-KETR": {
+  "holder": "BAHTERA BINTANG NUSANTARA",
+  "shares_before": 64425000.0,
+  "shares_after": 0.0,
+  "voting_pct_before": 2.27,
+  "voting_pct_after": 0.0,
+  "transactions": {
+   "count": 37,
+   "shares_total": 77709400.0,
+   "kinds": [
+    "sell"
+   ],
+   "first": {
+    "date": "2025-12-03",
+    "price_rp": 610.0
+   }
+  },
+  "is_director_or_commissioner": false
+ },
+ "15-FOLK": {
+  "holder": "SUMBER GARAM PRATAMA",
+  "shares_before": 1048773345.0,
+  "shares_after": 1032106745.0,
+  "voting_pct_before": 26.56,
+  "voting_pct_after": 26.14,
+  "transactions": {
+   "count": 1,
+   "shares_total": 16666600.0,
+   "kinds": [
+    "sell"
+   ],
+   "first": {
+    "date": "2025-12-08",
+    "price_rp": 300.0
+   }
+  },
+  "is_director_or_commissioner": false
+ },
+ "16-ARCI": {
+  "holder": "CHRISTIAN EMANUEL DAVID SOMPIE",
+  "shares_before": 0.0,
+  "shares_after": 20000000.0,
+  "voting_pct_before": 0.0,
+  "voting_pct_after": 0.079,
+  "transactions": {
+   "count": 1,
+   "shares_total": 20000000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2025-12-09",
+    "price_rp": 750.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "17-BJTM": {
+  "holder": "R ARIEF WICAKSONO",
+  "shares_before": 1397100.0,
+  "shares_after": 1858600.0,
+  "voting_pct_before": 0.0093,
+  "voting_pct_after": 0.0123,
+  "transactions": {
+   "count": 1,
+   "shares_total": 4615.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2025-12-16",
+    "price_rp": 540.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "18-ASRI": {
+  "holder": "MAYBANK SEKURITAS INDONESIA",
+  "shares_before": 893056400.0,
+  "shares_after": 1236044300.0,
+  "voting_pct_before": 4.54,
+  "voting_pct_after": 6.27,
+  "transactions": {
+   "count": 1,
+   "shares_total": 342987900,
+   "kinds": [
+    "other"
+   ],
+   "first": {
+    "date": "2025-12-09",
+    "price_rp": null
+   }
+  },
+  "is_director_or_commissioner": false
+ },
+ "19-PANI": {
+  "holder": "PANTAI INDAH KAPUK DUA TBK",
+  "shares_before": 2602050000.0,
+  "shares_after": 4872208968.0,
+  "voting_pct_before": 45.9,
+  "voting_pct_after": 85.95,
+  "transactions": {
+   "count": 5,
+   "shares_total": 2270158968.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2025-12-15",
+    "price_rp": 6450.0
+   }
+  },
+  "is_director_or_commissioner": false
+ },
+ "20-LOPI": {
+  "holder": "WAHYU DWI JATMIKO",
+  "shares_before": 3897560.0,
+  "shares_after": 358800.0,
+  "voting_pct_before": 0.0,
+  "voting_pct_after": 0.0,
+  "transactions": {
+   "count": 1,
+   "shares_total": 3538760.0,
+   "kinds": [
+    "sell"
+   ],
+   "first": {
+    "date": "2025-12-30",
+    "price_rp": 158.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "21-ASHA": {
+  "no_figures": true,
+  "holder": "MESTIKA ARTA DIRGA"
+ },
+ "22-SMGR": {
+  "no_figures": true,
+  "holder": "BP BUMN"
+ },
+ "23-TOBA": {
+  "holder": "DICKY YORDAN",
+  "shares_before": 125651321.0,
+  "shares_after": 125801321.0,
+  "voting_pct_before": 1.521,
+  "voting_pct_after": 1.523,
+  "transactions": {
+   "count": 1,
+   "shares_total": 150000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2026-02-02",
+    "price_rp": 615.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "24-CBUT": {
+  "holder": "RONNY HERTANTYO RAHARJO",
+  "shares_before": 0.0,
+  "shares_after": 10000.0,
+  "voting_pct_before": 0.0,
+  "voting_pct_after": 0.0,
+  "transactions": {
+   "count": 1,
+   "shares_total": 10000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2026-02-19",
+    "price_rp": 1050.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "25-CYBR": {
+  "holder": "MB INVESTMENT MANAGEMENT PTE.LTD.",
+  "shares_before": 1710200057.0,
+  "shares_after": 1710500057.0,
+  "voting_pct_before": 25.7,
+  "voting_pct_after": 25.525,
+  "transactions": {
+   "count": 2,
+   "shares_total": 300000.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2026-03-06",
+    "price_rp": 1315.0
+   }
+  },
+  "is_director_or_commissioner": false
+ },
+ "26-DEWA": {
+  "holder": "CGS INTERNATIONAL SEKURITAS INDONESIA",
+  "shares_before": 2249540595.0,
+  "shares_after": 1949540377.0,
+  "voting_pct_before": 5.53,
+  "voting_pct_after": 4.79,
+  "transactions": {
+   "count": 1,
+   "shares_total": 300000000.0,
+   "kinds": [
+    "other"
+   ],
+   "first": {
+    "date": "2026-03-16",
+    "price_rp": 264.0
+   }
+  },
+  "is_director_or_commissioner": false
+ },
+ "27-BTPS": {
+  "no_figures": true
+ },
+ "28-AVIA": {
+  "holder": "HERMANTO TANOKO",
+  "shares_before": 0.0,
+  "shares_after": 114380800.0,
+  "voting_pct_before": 0.0,
+  "voting_pct_after": 0.1846,
+  "transactions": {
+   "count": 1,
+   "shares_total": 114380800.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2026-06-24",
+    "price_rp": 310.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "29-BBKP": {
+  "holder": "Widodo Suryadi",
+  "is_director_or_commissioner": true,
+  "shares_before": 0,
+  "shares_after": 1000000,
+  "voting_pct_before": 0,
+  "voting_pct_after": 0.000538,
+  "transactions": {
+   "count": 1,
+   "shares_total": 1000000,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2026-06-30",
+    "price_rp": 50
+   }
+  }
+ },
+ "30-CSIS": {
+  "holder": "TJOEA AUBINTORO",
+  "shares_before": 4832700.0,
+  "shares_after": 4994000.0,
+  "voting_pct_before": 0.26,
+  "voting_pct_after": 0.27,
+  "transactions": {
+   "count": 1,
+   "shares_total": 161300.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2026-07-08",
+    "price_rp": 150.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "31-BYAN": {
+  "holder": "Low Tuck Kwong",
+  "shares_before": 13416921870.0,
+  "shares_after": 13383588535.0,
+  "voting_pct_before": 40.25,
+  "voting_pct_after": 40.15,
+  "transactions": {
+   "count": 1,
+   "shares_total": 33333335.0,
+   "kinds": [
+    "sell"
+   ],
+   "first": {
+    "date": "2026-10-06",
+    "price_rp": 11025.0
+   }
+  },
+  "is_director_or_commissioner": true
+ },
+ "32-ISAT": {
+  "holder": "VIKRAM SINHA",
+  "shares_before": 14256900.0,
+  "shares_after": 17913300.0,
+  "voting_pct_before": 0.0442,
+  "voting_pct_after": 0.0555,
+  "transactions": {
+   "count": 1,
+   "shares_total": 3656400.0,
+   "kinds": [
+    "buy"
+   ],
+   "first": {
+    "date": "2026-10-30",
+    "price_rp": 1365.0
+   }
+  },
+  "is_director_or_commissioner": true
+ }
+}

@@ -1,0 +1,157 @@
+"""Local smoke probe of xAI on ownership-change filings (#1102).
+
+usage: python3 -I probe.py <key-file> <files-dir> <out-dir> <model>...
+Each disclosure's main file, <id>-1.pdf, runs in two modes: "file" (uploaded,
+input_file) and "text" (<id>-1.reader.txt, our PDF reader's text of it, from
+extract-text.mts). Replies and usage are kept as JSON per run, and a run
+already kept is not asked again.
+"""
+
+import json
+import pathlib
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+import threading
+import urllib.request
+import uuid
+
+API = "https://api.x.ai/v1"
+KEY = pathlib.Path(sys.argv[1]).read_text().strip()
+FILES = pathlib.Path(sys.argv[2])
+OUT = pathlib.Path(sys.argv[3])
+MODELS = sys.argv[4:]
+OUT.mkdir(parents=True, exist_ok=True)
+
+NUM = {"type": ["number", "null"]}
+STR = {"type": ["string", "null"]}
+SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["reports"],
+    "properties": {
+        "reports": {
+            "type": "array",
+            "description": "One per holder reported in the filing.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "holder", "stock_code", "is_director_or_commissioner",
+                    "shares_before", "shares_after", "voting_pct_before",
+                    "voting_pct_after", "transactions",
+                ],
+                "properties": {
+                    "holder": {"type": "string"},
+                    "stock_code": STR,
+                    "is_director_or_commissioner": {"type": ["boolean", "null"]},
+                    "shares_before": NUM,
+                    "shares_after": NUM,
+                    "voting_pct_before": NUM,
+                    "voting_pct_after": NUM,
+                    "transactions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": [
+                                "kind", "ownership", "shares", "price_rp",
+                                "date", "purpose",
+                            ],
+                            "properties": {
+                                "kind": {"type": "string", "enum": ["buy", "sell", "other"]},
+                                "ownership": {"type": ["string", "null"], "enum": ["direct", "indirect", None]},
+                                "shares": NUM,
+                                "price_rp": NUM,
+                                "date": {"type": ["string", "null"], "description": "YYYY-MM-DD"},
+                                "purpose": STR,
+                            },
+                        },
+                    },
+                },
+            },
+        }
+    },
+}
+
+PROMPT = (
+    "This is an Indonesian report of ownership or change of ownership of a "
+    "listed company's shares (POJK 4/2024). Extract every holder it reports "
+    "and each transaction. Numbers use Indonesian format: '.' groups "
+    "thousands and ',' is the decimal mark; answer plain numbers (shares as "
+    "a count, percentages as e.g. 3.44 for 3,44%). Pembelian = buy, "
+    "Penjualan = sell, anything else = other. Langsung = direct, Tidak "
+    "Langsung = indirect. Use null for anything the filing does not state; "
+    "never guess. The filing may repeat the same report in English: report "
+    "each holder once."
+)
+
+
+def call(method, path, body=None, headers=None):
+    req = urllib.request.Request(
+        API + path, data=body, method=method,
+        headers={"Authorization": f"Bearer {KEY}", **(headers or {})},
+    )
+    with urllib.request.urlopen(req, timeout=300) as r:
+        return json.load(r)
+
+
+def upload(pdf):
+    b = uuid.uuid4().hex
+    body = (
+        f"--{b}\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nassistants\r\n"
+        f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{pdf.name}\"\r\n"
+        "Content-Type: application/pdf\r\n\r\n"
+    ).encode() + pdf.read_bytes() + f"\r\n--{b}--\r\n".encode()
+    return call("POST", "/files", body, {"Content-Type": f"multipart/form-data; boundary={b}"})["id"]
+
+
+def respond(model, content):
+    body = {
+        "model": model,
+        "store": False,
+        "input": [{"role": "user", "content": content}],
+        "text": {"format": {"type": "json_schema", "name": "ownership_change", "schema": SCHEMA, "strict": True}},
+    }
+    return call("POST", "/responses", json.dumps(body).encode(), {"Content-Type": "application/json"})
+
+
+uploads = {}
+lock = threading.Lock()
+
+
+def file_id(pdf):
+    with lock:
+        if pdf not in uploads:
+            uploads[pdf] = upload(pdf)
+        return uploads[pdf]
+
+
+def run(job):
+    pdf, model, mode = job
+    out = OUT / f"{pdf.stem[:-2]}.{model}.{mode}.json"
+    if out.exists():
+        return
+    txt = pdf.with_name(pdf.stem + ".reader.txt").read_text()
+    if mode == "text" and (len(txt.strip()) < 50 or txt.startswith("UNREADABLE")):
+        out.write_text(json.dumps({"skipped": "no text layer"}))
+        return
+    try:
+        if mode == "file":
+            content = [{"type": "input_file", "file_id": file_id(pdf)}, {"type": "input_text", "text": PROMPT}]
+        else:
+            content = [{"type": "input_text", "text": PROMPT + "\n\n---\n" + txt}]
+        t = time.time()
+        r = respond(model, content)
+        r["_seconds"] = round(time.time() - t, 1)
+    except urllib.error.HTTPError as e:
+        r = {"error": e.code, "body": e.read().decode()[:2000]}
+    except Exception as e:  # noqa: BLE001
+        r = {"error": repr(e)}
+    out.write_text(json.dumps(r, indent=1))
+    print(pdf.stem, model, mode, "error" if r.get("error") else "ok", r.get("_seconds"), flush=True)
+
+
+jobs = [(pdf, m, mode) for pdf in sorted(FILES.glob("*-1.pdf")) for m in MODELS for mode in ("file", "text")]
+with ThreadPoolExecutor(6) as pool:
+    list(pool.map(run, jobs))

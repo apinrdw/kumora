@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"CGS INTERNATIONAL SEKURITAS INDONESIA\",\"stock_code\":\"DEWA\",\"is_director_or_commissioner\":false,\"shares_before\":2249540595,\"shares_after\":1949540377,\"voting_pct_before\":5.53,\"voting_pct_after\":4.79,\"transactions\":[{\"kind\":\"other\",\"ownership\":\"direct\",\"shares\":300000000,\"price_rp\":264,\"date\":\"2026-03-16\",\"purpose\":\"Transaksi Repurchase Agreement (REPO)\"}]}]}",
+ "usage": {
+  "input_tokens": 5566,
+  "output_tokens": 735,
+  "cost_in_usd_ticks": 126620000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 11.4
+}

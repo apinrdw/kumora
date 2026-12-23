@@ -1,0 +1,90 @@
+"""Reads the two machine-made ownership-change forms from our reader's text,
+as a baseline for hand-checking (and to see whether rules alone would do).
+
+  EREP: IDX's e-reporting form (to Nov 2025), "Nama Pemegang Saham  X" lines.
+  KSEI: KSEI's AKSes form (Dec 2025 on), "Nama (sesuai SID)  : X" lines.
+
+usage: python3 -I forms.py <files-dir>   prints JSON {id: answer|null}
+"""
+
+import json
+import pathlib
+import re
+import sys
+
+MONTHS = {m: i for i, m in enumerate(
+    "januari februari maret april mei juni juli agustus september oktober november desember".split(), 1)}
+SHORT = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "mei": 5, "jun": 6, "jul": 7,
+         "agu": 8, "agt": 8, "aug": 8, "sep": 9, "okt": 10, "oct": 10, "nov": 11, "des": 12, "dec": 12}
+KIND = {"pembelian": "buy", "penjualan": "sell"}
+
+
+def num(s):
+    s = s.strip().rstrip("%").strip()
+    if s in ("", "-"):
+        return None
+    return float(s.replace(".", "").replace(",", "."))
+
+
+def field(text, label):
+    m = re.search(rf"^{label}\s+:?\s*(.+)$", text, re.M)
+    return m.group(1).strip() if m else None
+
+
+def erep(text):
+    holders = []
+    for part in re.split(r"(?=^Kategori  )", text.split("Go To Indonesian Page")[0], flags=re.M)[1:]:
+        txs = []
+        for m in re.finditer(r"^(Pembelian|Penjualan|[A-Z][a-zA-Z ]+?)  ([\d.,]+)  (\d{1,2}) ([A-Za-z]+) (\d{4})  ([\d.,]+)$", part, re.M):
+            d = f"{m.group(5)}-{MONTHS[m.group(4).lower()]:02d}-{int(m.group(3)):02d}"
+            txs.append({"kind": KIND.get(m.group(1).lower(), "other"), "shares": num(m.group(6)),
+                        "price_rp": num(m.group(2)), "date": d})
+        holders.append({
+            "holder": field(part, "Nama Pemegang Saham"),
+            "is_director_or_commissioner": (field(part, "Kategori") or "").lower() in ("direksi", "komisaris", "dewan komisaris"),
+            "shares_before": num(field(part, "Jumlah Saham Sebelum Transaksi") or ""),
+            "shares_after": num(field(part, "Jumlah Saham Setelah Transaksi") or ""),
+            "voting_pct_before": num((field(part, "Persentase Saham Sebelum Transaksi") or "").replace("%", "")),
+            "voting_pct_after": num((field(part, "Persentase Saham Sesudah Transaksi") or "").replace("%", "")),
+            "transactions": txs,
+        })
+    return holders
+
+
+def ksei(text):
+    head = text.split("LAPORAN KEPEMILIKAN ATAU SETIAP PERUBAHAN")[1] if "LAPORAN KEPEMILIKAN ATAU SETIAP PERUBAHAN" in text else text
+    head = head.split("Number of shares owned before")[0]
+    lines = head.splitlines()
+    txs = []
+    for i, line in enumerate(lines):
+        m = re.match(r"^(\S.*?)  (Ya|Tidak)  (Langsung|Tidak Langsung)  (.*)$", line)
+        if not m:
+            continue
+        amounts = re.findall(r"[\d.]+,\d\d", m.group(4))
+        window = " ".join(lines[max(0, i - 3): i + 4])
+        day = re.search(r"\b(\d{2})-", window)
+        mon = re.search(r"\b([A-Z][a-z]{2})-", window)
+        year = re.search(r"\b(20\d\d)\b", " ".join(lines[i: i + 4]))
+        date = f"{year.group(1)}-{SHORT[mon.group(1).lower()]:02d}-{day.group(1)}" if day and mon and year else None
+        txs.append({"kind": KIND.get(m.group(1).lower(), "other"), "shares": num(amounts[0]) if amounts else None,
+                    "price_rp": num(amounts[1]) if len(amounts) > 1 else None, "date": date})
+    return [{
+        "holder": field(head, r"Nama \(sesuai SID\)").lstrip(": ").strip(),
+        "is_director_or_commissioner": field(head, "Anggota Direksi/Dewan Komisaris").lstrip(": ") == "Ya",
+        "shares_before": num(field(head, "Jumlah Saham Sebelum Transaksi").lstrip(": ").replace(" Unit", "")),
+        "shares_after": num(field(head, "Jumlah Saham Setelah Transaksi").lstrip(": ").replace(" Unit", "")),
+        "voting_pct_before": num(field(head, "Hak Suara Sebelum Transaksi").lstrip(": ")),
+        "voting_pct_after": num(field(head, "Hak Suara Setelah Transaksi").lstrip(": ")),
+        "transactions": txs,
+    }]
+
+
+out = {}
+for f in sorted(pathlib.Path(sys.argv[1]).glob("*-1.reader.txt")):
+    t = f.read_text()
+    key = f.name[: -len("-1.reader.txt")]
+    try:
+        out[key] = ksei(t) if "Nama (sesuai SID)" in t else erep(t) if "Nama Pemegang Saham" in t else None
+    except Exception as e:  # noqa: BLE001
+        out[key] = {"error": repr(e)}
+print(json.dumps(out, indent=1))

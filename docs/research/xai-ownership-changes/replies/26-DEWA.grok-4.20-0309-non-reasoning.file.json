@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"CGS INTERNATIONAL SEKURITAS INDONESIA\",\n      \"stock_code\": \"DEWA\",\n      \"is_director_or_commissioner\": false,\n      \"shares_before\": 2249540595,\n      \"shares_after\": 1949540377,\n      \"voting_pct_before\": 5.53,\n      \"voting_pct_after\": 4.79,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": \"direct\",\n          \"shares\": 300000000,\n          \"price_rp\": 264,\n          \"date\": \"2026-03-16\",\n          \"purpose\": \"Transaksi Repurchase Agreement (REPO)\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 33232,
+  "output_tokens": 473,
+  "cost_in_usd_ticks": 465145000,
+  "num_server_side_tools_used": 6
+ },
+ "seconds": 8.5
+}

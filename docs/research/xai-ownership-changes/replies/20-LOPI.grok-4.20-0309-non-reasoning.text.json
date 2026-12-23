@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"WAHYU DWI JATMIKO\",\n      \"stock_code\": \"LOPI\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 3897560,\n      \"shares_after\": 358800,\n      \"voting_pct_before\": 0,\n      \"voting_pct_after\": 0,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 3538760,\n          \"price_rp\": 158,\n          \"date\": \"2025-12-30\",\n          \"purpose\": \"Strategi Investasi\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 1818,
+  "output_tokens": 150,
+  "cost_in_usd_ticks": 21099000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 1.5
+}

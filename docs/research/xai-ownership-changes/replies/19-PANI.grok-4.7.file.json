@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"PANTAI INDAH KAPUK DUA TBK\",\"stock_code\":\"PANI\",\"is_director_or_commissioner\":false,\"shares_before\":2602050000,\"shares_after\":4872208968,\"voting_pct_before\":45.9,\"voting_pct_after\":85.95,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":20377200,\"price_rp\":6450,\"date\":\"2025-12-15\",\"purpose\":\"Peningkatan Kepemilikan pada Perseroan\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":782614191,\"price_rp\":6450,\"date\":\"2025-12-16\",\"purpose\":\"Peningkatan Kepemilikan pada Perseroan\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":225534214,\"price_rp\":6450,\"date\":\"2025-12-17\",\"purpose\":\"Peningkatan Kepemilikan pada Perseroan\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":466439565,\"price_rp\":6450,\"date\":\"2025-12-18\",\"purpose\":\"Peningkatan Kepemilikan pada Perseroan\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":775193798,\"price_rp\":6450,\"date\":\"2025-12-19\",\"purpose\":\"Peningkatan Kepemilikan pada Perseroan\"}]}]}",
+ "usage": {
+  "input_tokens": 7424,
+  "output_tokens": 2004,
+  "cost_in_usd_ticks": 249520000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 24.5
+}

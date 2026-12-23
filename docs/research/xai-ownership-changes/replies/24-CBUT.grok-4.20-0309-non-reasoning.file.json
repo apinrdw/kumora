@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\"reports\":[{\"holder\":\"RONNY HERTANTYO RAHARJO\",\"stock_code\":\"CBUT\",\"is_director_or_commissioner\":true,\"shares_before\":0,\"shares_after\":10000,\"voting_pct_before\":0,\"voting_pct_after\":0,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":10000,\"price_rp\":1050,\"date\":\"2026-02-19\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 16652,
+  "output_tokens": 185,
+  "cost_in_usd_ticks": 303911000,
+  "num_server_side_tools_used": 4
+ },
+ "seconds": 5.9
+}
