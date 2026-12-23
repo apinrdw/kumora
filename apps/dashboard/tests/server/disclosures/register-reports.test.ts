@@ -55,7 +55,8 @@ const reportsWorld = () => {
   const forgetFields = () => {
     db.database.exec(
       "UPDATE disclosure_version SET stock_code = NULL, title = NULL, " +
-        "form_id = NULL, fields = NULL, fields_error = NULL; " +
+        "form_id = NULL, fields = NULL, fields_error = NULL, category = NULL, " +
+        "category_rules = 0; " +
         "UPDATE disclosure_attachment SET is_main = NULL"
     )
   }
@@ -102,6 +103,7 @@ const listed = (published: Published, body?: string) => ({
   ),
   stockCode: published.stock ?? "BBCA",
   title: published.title ?? "",
+  category: "register-report",
   path: pathOf(published.files[0] ?? ""),
   // The blob of the file IDX served, by its SHA-256.
   objectKey: `blobs/${createHash("sha256")

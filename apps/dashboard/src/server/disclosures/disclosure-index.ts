@@ -15,6 +15,7 @@ import {
   CATEGORY_RULES,
   categoryOf,
   type DisclosureCategory,
+  POSSIBLE_TITLES,
 } from "./disclosure-category.ts"
 import { decodeRows, jsonChunks, type SqlValue, type Statement } from "../d1.ts"
 import {
@@ -25,7 +26,6 @@ import {
 } from "./key.ts"
 import { UNAVAILABLE_AFTER } from "./disclosure-day.ts"
 import type { VersionContent, VersionFields } from "./listing.ts"
-import { REGISTER_REPORT_TITLE } from "./register-report-title.ts"
 
 // The most statements one batch sends: 10 chunks of at most 90,000 bytes.
 const STATEMENTS_A_BATCH = 10
@@ -327,14 +327,15 @@ export const disclosureCategoriesRead = {
     }),
 } satisfies PageRead<DisclosureCategories>
 
-// A version titled as a register report, as isRegisterReportTitle says: the
-// range from its title to the next text of its length. The index
-// disclosure_version_register_report has the same terms
-// (archive-migrations/0010_disclosure_fields.sql).
+// A register report's version: an Indonesian one its category puts there,
+// decided under the current rules, so a run never reads one on older rules.
+// The index disclosure_version_category_day takes it
+// (archive-migrations/0025_parsed_category.sql).
+//
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
 const IS_REGISTER_REPORT =
-  "language = 'id' " +
-  `AND title >= '${REGISTER_REPORT_TITLE}' ` +
-  `AND title < '${REGISTER_REPORT_TITLE.replace(/k$/, "l")}'`
+  "language = 'id' AND category = 'register-report' AND category_rules = ?"
 
 // A stored register report's main attachment.
 const RegisterReportRow = Schema.Struct({
@@ -344,6 +345,8 @@ const RegisterReportRow = Schema.Struct({
   // As IDX's version has it.
   stockCode: Schema.NullOr(Schema.String),
   title: Schema.String,
+  // Its Disclosure category, null until one is decided.
+  category: Schema.NullOr(Schema.String),
   path: Schema.String,
   objectKey: Schema.String,
 })
@@ -358,19 +361,16 @@ export interface RegisterReport extends Omit<
 
 const isStockCode = Schema.is(StockCode)
 
-// A version whose title isn't a register report's, but may be one's: it
-// names a registration, as `Laporan Bulanan Registrasi Pemilik Efek periode
-// September 2026`, or the other use of the same IDX form, `Perubahan Struktur
-// Pemegang Saham`. IDX listed 41 from April to November 2026. LIKE takes no
-// index, so this reads every version of the days: ~12,000 a month.
+// A version of another category whose title may be a register report's
+// (POSSIBLE_TITLES), decided under the current rules. IDX listed 41 from April
+// to November 2026. LIKE takes no index, so this reads every version of the
+// days: ~12,000 a month.
 //
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
 // (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const MAY_BE_REGISTER_REPORT =
-  "language = 'id' " +
-  "AND (title LIKE '%registrasi%' OR title LIKE '%LBRE%' " +
-  "OR title LIKE 'Perubahan Struktur Pemegang Saham%') " +
-  `AND NOT (${IS_REGISTER_REPORT})`
+  "language = 'id' AND category <> 'register-report' AND category_rules = ? " +
+  `AND (${POSSIBLE_TITLES["register-report"].map(() => "title LIKE ?").join(" OR ")})`
 
 // The most main attachments one read answers, ~400 bytes each. A month has
 // ~1,140.
@@ -387,7 +387,8 @@ const mainAttachments = Effect.fnUntraced(function* (
   const rows = yield* queryRows(RegisterReportRow, {
     sql:
       "SELECT v.disclosure_key AS disclosure, v.day AS day, " +
-      "stock_code AS stockCode, title, path, a.object_key AS objectKey " +
+      "stock_code AS stockCode, title, category, path, " +
+      "a.object_key AS objectKey " +
       "FROM disclosure_version AS v JOIN disclosure_attachment AS a " +
       "ON a.disclosure_key = v.disclosure_key " +
       `WHERE ${where} ` +
@@ -402,9 +403,9 @@ const mainAttachments = Effect.fnUntraced(function* (
   }))
 })
 
-// A page of the stored main attachments of disclosures titled as register
-// reports, corrections included, published from day `from` to `through`, in
-// publish order, which is their keys'.
+// A page of the stored main attachments of register reports, corrections
+// included, published from day `from` to `through`, in publish order, which
+// is their keys'.
 export const registerReports = (
   from: WibDate,
   through: WibDate,
@@ -412,7 +413,7 @@ export const registerReports = (
 ) =>
   mainAttachments(
     `${IS_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`,
-    [from, through],
+    [CATEGORY_RULES, from, through],
     after
   )
 
@@ -425,7 +426,7 @@ export const otherTitledReports = (
 ) =>
   mainAttachments(
     `${MAY_BE_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`,
-    [from, through],
+    [CATEGORY_RULES, ...POSSIBLE_TITLES["register-report"], from, through],
     after
   )
 

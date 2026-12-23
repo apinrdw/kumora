@@ -23,7 +23,6 @@ import {
   REPORTS_A_PAGE,
 } from "../disclosures/disclosure-index.ts"
 import { type DisclosureKey, publishedAt } from "../disclosures/key.ts"
-import { isRegisterReportTitle } from "../disclosures/register-report-title.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
 import {
@@ -170,6 +169,14 @@ const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
   return bytes
 })
 
+// Whether a candidate's listing makes it a register report: its category's,
+// not one of the possible titles of another, whose file alone says.
+//
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
+const isListedAsReport = ({ category }: RegisterReport) =>
+  category === "register-report"
+
 // Reads one candidate and stores what it holds: whether it was parsed, or
 // passed over.
 const parseCandidate = Effect.fnUntraced(function* (
@@ -181,7 +188,7 @@ const parseCandidate = Effect.fnUntraced(function* (
     Effect.catchDefect(() => Effect.fail(unreadable(BROKEN)))
   )
   if (read._tag === "Other") {
-    if (yield* isRegisterReportTitle(candidate.title))
+    if (isListedAsReport(candidate))
       return yield* unreadable("The file isn't headed as a register report")
     yield* storePassedOver(candidate, "other", null, now)
     return "passed over" as const
@@ -225,19 +232,19 @@ const parseCandidate = Effect.fnUntraced(function* (
 })
 
 // Whether a candidate that failed to be read, at `period`, is known to be a
-// register report: by its title, by the sentence that names its period, or by
-// an earlier read that parsed it.
+// register report: by its category, by the sentence that names its period,
+// or by an earlier read that parsed it.
 //
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
 // (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const isKnownReport = Effect.fnUntraced(function* (
-  { title, disclosure }: RegisterReport,
+  candidate: RegisterReport,
   period: Month | null
 ) {
   return (
     period !== null ||
-    (yield* isRegisterReportTitle(title)) ||
-    (yield* wasParsed(disclosure))
+    isListedAsReport(candidate) ||
+    (yield* wasParsed(candidate.disclosure))
   )
 })
 

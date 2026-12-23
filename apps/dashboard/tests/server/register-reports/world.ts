@@ -12,6 +12,7 @@ import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
+import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
 import { registerReportRun } from "@/server/register-reports/parse-run"
 
 import { localSteps } from "../archive/local-steps.ts"
@@ -126,6 +127,24 @@ export const reportsWorld = (holdings = memoryHoldingsDb()) => {
         "SELECT stock_code, outcome, period, message " +
           "FROM register_report_read ORDER BY disclosure_key"
       ),
+    // The category the disclosure index holds for `disclosure`.
+    category: (disclosure: string) =>
+      (
+        db.database
+          .prepare(
+            "SELECT category FROM disclosure_version " +
+              "WHERE disclosure_key = ? AND language = 'id'"
+          )
+          .get(disclosure) as { readonly category: string } | undefined
+      )?.category,
+    // As if every category were decided under older rules than the current.
+    olderRules: () =>
+      db.database
+        .prepare(
+          "UPDATE disclosure_version SET category_rules = ? " +
+            "WHERE language = 'id'"
+        )
+        .run(CATEGORY_RULES - 1),
     // As if an earlier parser version had read everything.
     bumpParser: () => {
       holdings.database.exec(

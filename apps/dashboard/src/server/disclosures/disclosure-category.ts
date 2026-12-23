@@ -245,6 +245,22 @@ const RULES = [
 
 export type DisclosureCategory = (typeof RULES)[number][0] | "uncategorized"
 
+// The titles in other categories that a parsed category's parse run reads
+// too, keeping one only when its file proves it is the category's, as SQL
+// LIKE patterns (ASCII case ignored): a disclosure keeps the category its
+// title gives. A register report's are a registration's, as `Laporan Bulanan
+// Registrasi Pemilik Efek periode September 2026`, and the other use of its
+// IDX form, `Perubahan Struktur Pemegang Saham` (the research's "Register
+// reports' possible titles"). They read no rules version: a parse run reads
+// them as they stand.
+export const POSSIBLE_TITLES = {
+  "register-report": [
+    "%registrasi%",
+    "%lbre%",
+    "perubahan struktur pemegang saham%",
+  ],
+} as const satisfies Partial<Record<DisclosureCategory, ReadonlyArray<string>>>
+
 // What marks a correction, so it is categorized as what it corrects: IDX's
 // `(KOREKSI)` after the title, and a company's own `Ralat`, `Revisi` or
 // `Koreksi atas` before it.
