@@ -37,6 +37,7 @@ Findings from research tickets, one file per question. Each records what was tru
 - [Where the IDX-IC sector of every stock code comes from](idx-sector-classification.md)
 - [What IDX's above-1% report holds, and how stable its holder names are](idx-above-1-report.md)
 - [Where directors, subsidiaries and beneficial owners of listed companies are published](idx-company-people-and-groups/README.md)
+- [How well xAI's Grok reads ownership changes, at what cost](xai-ownership-changes/README.md)
 
 ## KSEI
 

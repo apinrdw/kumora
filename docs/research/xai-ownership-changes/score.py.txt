@@ -1,0 +1,124 @@
+"""Scores probe replies against the hand-checked answers and the plain rules.
+
+usage: python3 -I score.py <out-dir> <truth.json> [--rows]
+A reply is correct when every hand-checked field matches: holder (contains),
+shares and percentages before and after, the transactions' count, total
+shares, kinds, and the first one's date and price. A filing whose main file
+holds no figures ("no_figures") is correct only with no shares anywhere.
+The rules: before + bought - sold, give or take the "other" transactions,
+is after; and every date is a real date from 2020 to 2026.
+"""
+
+import collections
+import json
+import pathlib
+import re
+import sys
+
+OUT = pathlib.Path(sys.argv[1])
+TRUTH = json.loads(pathlib.Path(sys.argv[2]).read_text())
+ROWS = "--rows" in sys.argv
+
+
+def reply(r):
+    for o in r.get("output", []):
+        for c in o.get("content", []) or []:
+            if c.get("type") == "output_text":
+                return json.loads(c["text"])
+    return None
+
+
+def rules(rep):
+    bad = []
+    b, a, txs = rep["shares_before"], rep["shares_after"], rep["transactions"]
+    if b is not None and a is not None and txs:
+        net = sum((t["shares"] or 0) * {"buy": 1, "sell": -1}.get(t["kind"], 0) for t in txs)
+        other = sum(t["shares"] or 0 for t in txs if t["kind"] == "other")
+        if abs(abs(a - b - net) - other) > 0.5:
+            bad.append("shares don't add up")
+    for t in txs:
+        d = t["date"]
+        if d is not None and not (re.fullmatch(r"20(2[0-6])-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", d)):
+            bad.append(f"date {d}")
+    return bad
+
+
+def close(g, w):
+    return g == w or (g is not None and w is not None and abs(g - w) <= max(0.0006, abs(w) * 1e-9))
+
+
+def misses(got, want):
+    reps = got["reports"]
+    if want.get("no_figures"):
+        shares = [x for r in reps for x in (r["shares_before"], r["shares_after"], *[t["shares"] for t in r["transactions"]]) if x]
+        return [f"invented {len(shares)} figures"] if shares else []
+    if not reps:
+        return ["no report"]
+    g, m = reps[0], []
+    if len(reps) > 1:
+        m.append(f"{len(reps)} reports")
+    for k, v in want.items():
+        if k == "holder":
+            if v.lower() not in (g["holder"] or "").lower():
+                m.append(f"holder {g['holder']!r}")
+        elif k == "transactions":
+            tx = g["transactions"]
+            if len(tx) != v["count"]:
+                m.append(f"tx {len(tx)}!={v['count']}")
+            total = sum(t["shares"] or 0 for t in tx)
+            if abs(total - v["shares_total"]) > 0.5:
+                m.append(f"tx shares {total:,.0f}!={v['shares_total']:,.0f}")
+            if sorted({t["kind"] for t in tx}) != v["kinds"]:
+                m.append(f"kinds {sorted({t['kind'] for t in tx})}")
+            if tx and v["first"]:
+                if tx[0]["date"] != v["first"]["date"]:
+                    m.append(f"date {tx[0]['date']}!={v['first']['date']}")
+                if not close(tx[0]["price_rp"], v["first"]["price_rp"]):
+                    m.append(f"price {tx[0]['price_rp']}!={v['first']['price_rp']}")
+        elif not close(g[k], v):
+            m.append(f"{k} {g[k]}!={v}")
+    return m
+
+
+stats = collections.defaultdict(lambda: collections.Counter())
+cost = collections.defaultdict(float)
+secs = collections.defaultdict(list)
+wrong = collections.defaultdict(list)
+for f in sorted(OUT.glob("*.json")):
+    stem, rest = f.name.split(".", 1)
+    model, mode = rest[: -len(".json")].rsplit(".", 1)
+    r = json.loads(f.read_text())
+    k = (model, mode)
+    if r.get("skipped"):
+        stats[k]["skipped"] += 1
+        continue
+    stats[k]["n"] += 1
+    if r.get("error"):
+        stats[k]["error"] += 1
+        wrong[k].append(f"{stem}: ERROR {str(r.get('error'))[:60]}")
+        continue
+    cost[k] += r["usage"]["cost_in_usd_ticks"] / 1e10
+    secs[k].append(r["_seconds"])
+    got = reply(r)
+    m = misses(got, TRUTH[stem])
+    broken = sorted({x for rep in got["reports"] for x in rules(rep)})
+    stats[k]["correct"] += not m
+    stats[k]["rule-flagged"] += bool(broken)
+    stats[k]["wrong but passes rules"] += bool(m) and not broken
+    if m:
+        wrong[k].append(f"{stem}: {'; '.join(m)}{' [rules: ' + ', '.join(broken) + ']' if broken else ''}")
+    if ROWS:
+        print(f"{stem:8} {model:30} {mode:4} {'OK ' if not m else 'BAD'} {'; '.join(m)} {broken or ''}")
+
+print(f"{'model':30} {'mode':4} {'correct':>8} {'errors':>6} {'flagged':>7} {'silent':>6} {'$/filing':>8} {'p50 s':>6} {'max s':>6}")
+for k in sorted(stats):
+    s, n = stats[k], stats[k]["n"]
+    done = n - s["error"]
+    t = sorted(secs[k]) or [0]
+    print(f"{k[0]:30} {k[1]:4} {s['correct']:>3}/{n:<4} {s['error']:>6} {s['rule-flagged']:>7} {s['wrong but passes rules']:>6} "
+          f"{cost[k] / max(done, 1):>8.4f} {t[len(t) // 2]:>6} {t[-1]:>6}")
+print()
+for k in sorted(wrong):
+    print(f"{k[0]} {k[1]}:")
+    for w in wrong[k]:
+        print("   ", w)

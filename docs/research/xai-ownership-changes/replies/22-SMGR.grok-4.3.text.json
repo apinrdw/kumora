@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.3",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"BP BUMN\",\n      \"stock_code\": \"SMGR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": null,\n          \"shares\": null,\n          \"price_rp\": null,\n          \"date\": \"2026-01-06\",\n          \"purpose\": null\n        }\n      ]\n    },\n    {\n      \"holder\": \"PT Danantara Asset Management\",\n      \"stock_code\": \"SMGR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": null,\n          \"shares\": null,\n          \"price_rp\": null,\n          \"date\": \"2026-01-06\",\n          \"purpose\": null\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 2383,
+  "output_tokens": 1193,
+  "cost_in_usd_ticks": 58268500,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 11.8
+}

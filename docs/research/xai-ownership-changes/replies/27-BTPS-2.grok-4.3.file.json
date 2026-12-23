@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.3",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Fachmy Achmad\",\n      \"stock_code\": null,\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 137900,\n      \"shares_after\": 139400,\n      \"voting_pct_before\": 0.00179,\n      \"voting_pct_after\": 0.00181,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": \"direct\",\n          \"shares\": 1500,\n          \"price_rp\": 985,\n          \"date\": \"2026-05-04\",\n          \"purpose\": \"Dalam rangka penerimaan remunerasi yang bersifat variable sebagai anggota Direksi atas kinerja Perseroan untuk memenuhi Peraturan Otoritas Jasa Keuangan Nomor 59/POJK.03/2017 tentang Penerapan Tata Kelola dalam Pemberian Remunerasi bagi Bank Umum Syariah dan Unit Usaha Syariah dan sebagai tindak lanjut dari Rapat Umum Pemegang Saham Tahunan tahun 2026 mata acara kelima mengenai penetapan besarnya remunerasi bagi para anggota Direksi, Dewan Komisaris dan Dewan Pengawas Syariah Perseroan tahun 2026.\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 4942,
+  "output_tokens": 704,
+  "cost_in_usd_ticks": 78031000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 15.5
+}

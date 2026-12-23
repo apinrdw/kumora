@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[]}",
+ "usage": {
+  "input_tokens": 14741,
+  "output_tokens": 470,
+  "cost_in_usd_ticks": 365500000,
+  "num_server_side_tools_used": 3
+ },
+ "seconds": 9.3
+}

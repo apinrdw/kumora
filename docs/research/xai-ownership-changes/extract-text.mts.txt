@@ -1,0 +1,56 @@
+// The text our PDF reader (apps/dashboard/src/server/holdings/pdf.ts) finds
+// in each PDF: per page, runs grouped into lines from the top down, and
+// from the left in a line, two spaces between runs.
+// usage: node extract-text.mts <repo-root> <pdf>...  (writes <pdf>.reader.txt)
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { pathToFileURL } from "node:url"
+
+const [root, ...pdfs] = process.argv.slice(2)
+if (root === undefined) throw new Error("usage: extract-text.mts <repo-root> <pdf>...")
+const { Effect } = await import(
+  pathToFileURL(join(root, "node_modules/effect/dist/index.js")).href
+)
+const { openPdf } = await import(
+  pathToFileURL(join(root, "apps/dashboard/src/server/holdings/pdf.ts")).href
+)
+
+interface Run {
+  readonly x: number
+  readonly y: number
+  readonly text: string
+}
+
+const linesOf = (runs: ReadonlyArray<Run>) => {
+  const sorted = [...runs].sort((a, b) =>
+    Math.abs(a.y - b.y) <= 1 ? a.x - b.x : b.y - a.y
+  )
+  const lines: Array<{ y: number; texts: Array<string> }> = []
+  for (const run of sorted) {
+    const last = lines.at(-1)
+    if (last !== undefined && Math.abs(last.y - run.y) <= 1)
+      last.texts.push(run.text.trim())
+    else lines.push({ y: run.y, texts: [run.text.trim()] })
+  }
+  return lines
+    .map(({ texts }) => texts.filter((t) => t !== "").join("  "))
+    .filter((line) => line !== "")
+}
+
+for (const pdf of pdfs) {
+  const text = await Effect.runPromise(
+    Effect.gen(function* () {
+      const doc = yield* openPdf(new Uint8Array(readFileSync(pdf)))
+      const pages: Array<string> = []
+      for (let index = 0; index < doc.pages; index++)
+        pages.push(linesOf((yield* doc.page(index)).runs).join("\n"))
+      return pages.join("\n\n--- page ---\n\n")
+    }).pipe(
+      Effect.catch((error: unknown) =>
+        Effect.succeed(`UNREADABLE: ${String((error as { message?: string }).message ?? error)}`)
+      )
+    )
+  )
+  writeFileSync(pdf.replace(/\.pdf$/, ".reader.txt"), text)
+  console.log(pdf.split("/").at(-1), text.length)
+}

@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\"reports\":[{\"holder\":\"Haryanto Adikoesoemo\",\"stock_code\":\"AKRA\",\"is_director_or_commissioner\":true,\"shares_before\":193799100,\"shares_after\":194775300,\"voting_pct_before\":0.9654,\"voting_pct_after\":0.9703,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":286200,\"price_rp\":1471.75,\"date\":\"2023-11-09\",\"purpose\":\"Investasi\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":690000,\"price_rp\":1480,\"date\":\"2023-11-15\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 16651,
+  "output_tokens": 213,
+  "cost_in_usd_ticks": 305670500,
+  "num_server_side_tools_used": 3
+ },
+ "seconds": 3.8
+}

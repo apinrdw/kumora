@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"Mohamad Agus Setiawan\",\"stock_code\":\"JSMR\",\"is_director_or_commissioner\":true,\"shares_before\":161300,\"shares_after\":260300,\"voting_pct_before\":0.00222,\"voting_pct_after\":0.003586,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":80000,\"price_rp\":4173.325,\"date\":\"2023-10-31\",\"purpose\":\"Investasi\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":10000,\"price_rp\":4190,\"date\":\"2023-11-01\",\"purpose\":\"Investasi\"},{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":9000,\"price_rp\":4180,\"date\":\"2023-11-02\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 6558,
+  "output_tokens": 2355,
+  "cost_in_usd_ticks": 253260000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 34.4
+}

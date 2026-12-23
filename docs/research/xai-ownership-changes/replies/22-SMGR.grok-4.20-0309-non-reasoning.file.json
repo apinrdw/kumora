@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\"reports\":[{\"holder\":\"BP BUMN\",\"stock_code\":\"SMGR\",\"is_director_or_commissioner\":null,\"shares_before\":null,\"shares_after\":null,\"voting_pct_before\":null,\"voting_pct_after\":1,\"transactions\":[{\"kind\":\"other\",\"ownership\":null,\"shares\":null,\"price_rp\":null,\"date\":\"2026-01-05\",\"purpose\":\"Transfer of shares from PT DAM to BP BUMN as per share transfer agreement, resulting in BP BUMN holding 1% of the total government ownership in the company through BP BUMN and PT DAM\"}]}]}",
+ "usage": {
+  "input_tokens": 42595,
+  "output_tokens": 300,
+  "cost_in_usd_ticks": 435121500,
+  "num_server_side_tools_used": 5
+ },
+ "seconds": 7.8
+}

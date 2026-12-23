@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.3",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Badan Pengaturan BUMN (BP BUMN)\",\n      \"stock_code\": \"SMGR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": \"direct\",\n          \"shares\": null,\n          \"price_rp\": null,\n          \"date\": \"2026-01-05\",\n          \"purpose\": \"Pengalihan saham milik negara sesuai UU 16/2025\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 4990,
+  "output_tokens": 919,
+  "cost_in_usd_ticks": 84006000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 12.9
+}

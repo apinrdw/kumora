@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"PT MESTIKA ARTA DIRGA\",\"stock_code\":\"ASHA\",\"is_director_or_commissioner\":null,\"shares_before\":null,\"shares_after\":null,\"voting_pct_before\":null,\"voting_pct_after\":null,\"transactions\":[{\"kind\":\"sell\",\"ownership\":null,\"shares\":null,\"price_rp\":null,\"date\":null,\"purpose\":null}]}]}",
+ "usage": {
+  "input_tokens": 2713,
+  "output_tokens": 2850,
+  "cost_in_usd_ticks": 200300000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 47.6
+}

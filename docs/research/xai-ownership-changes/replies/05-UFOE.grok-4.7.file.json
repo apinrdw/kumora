@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"Poedji Harixon\",\"stock_code\":\"UFOE\",\"is_director_or_commissioner\":true,\"shares_before\":85200000,\"shares_after\":87200000,\"voting_pct_before\":3.73,\"voting_pct_after\":3.81,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":2000000,\"price_rp\":198,\"date\":\"2024-05-29\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 5374,
+  "output_tokens": 886,
+  "cost_in_usd_ticks": 131840000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 10.4
+}

@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"PT MESTIKA ARTA DIRGA\",\n      \"stock_code\": \"ASHA\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": null,\n          \"shares\": null,\n          \"price_rp\": null,\n          \"date\": \"2026-01-04\",\n          \"purpose\": null\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 1636,
+  "output_tokens": 134,
+  "cost_in_usd_ticks": 18424000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 1.2
+}
