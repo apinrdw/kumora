@@ -3,7 +3,7 @@
 // disclosure archive's register reports not yet read, one `parse:<n>` step per REPORTS_PER_STEP of them, then `summary`. It reads the
 // archive alone, never IDX. A report it can't parse fails alone; a later run
 // reads it again only under a new parser version, as its bytes never change.
-import { WibDate, wibDateAt } from "@workspace/relay"
+import { WibDate } from "@workspace/relay"
 import type { StepFailed, WorkflowSteps } from "@workspace/server"
 import { DateTime, Effect, Option, Result } from "effect"
 
@@ -22,6 +22,7 @@ import {
   registerReports,
   REPORTS_A_PAGE,
 } from "../disclosures/disclosure-index.ts"
+import { planByMonth } from "../disclosures/plan-months.ts"
 import { type DisclosureKey, publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
@@ -62,23 +63,6 @@ export const REPORTS_PER_STEP = 10
 
 // Failures a run's record keeps, of those it counts.
 const MAX_FAILURES_SHOWN = 100
-
-// The first and last day of `day`'s month, and no later than `day`.
-const monthTo = Effect.fnUntraced(function* (day: WibDate) {
-  return { from: WibDate.make(`${day.slice(0, 7)}-01`), through: day }
-})
-
-// The day before the month `day` is in.
-const beforeMonth = Effect.fnUntraced(function* (day: WibDate) {
-  return WibDate.make(
-    DateTime.formatIsoDate(
-      DateTime.subtract(
-        DateTime.makeUnsafe(`${day.slice(0, 7)}-01T00:00:00Z`),
-        { days: 1 }
-      )
-    )
-  )
-})
 
 // The newest of the disclosures published from `from` to `through` that
 // aren't read yet, newest first: one more than a run reads at most. It holds
@@ -127,19 +111,14 @@ const plan = Effect.fnUntraced(function* (
       Effect.as(null)
     )
   )
-  const waiting: Array<DisclosureKey> = []
-  let day = yield* wibDateAt(DateTime.fromDateUnsafe(run.startedAt))
-  while (day >= FIRST_DAY && waiting.length <= MAX_REPORTS_PER_RUN) {
-    const { from, through } = yield* monthTo(day)
-    waiting.push(
-      ...(yield* steps.do(`plan:${day.slice(0, 7)}`, waitingOf(from, through)))
-    )
-    day = yield* beforeMonth(day)
-  }
-  return {
-    disclosures: waiting.slice(0, MAX_REPORTS_PER_RUN),
-    more: waiting.length > MAX_REPORTS_PER_RUN,
-  }
+  const { waiting, more } = yield* planByMonth(
+    steps,
+    run.startedAt,
+    FIRST_DAY,
+    MAX_REPORTS_PER_RUN,
+    waitingOf
+  )
+  return { disclosures: waiting, more }
 })
 
 const unreadable = (message: string, period: Month | null = null) =>

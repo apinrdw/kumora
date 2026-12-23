@@ -11,11 +11,13 @@ import type { DayLogRun } from "@/lib/day-log"
 import {
   ATTACHMENT_MIGRATION_RUN_NAME,
   DISCLOSURE_RUN_NAME,
+  OWNERSHIP_CHANGE_RUN_NAME,
   REGISTER_REPORT_RUN_NAME,
 } from "@/lib/disclosure-run-log"
 import { plain } from "@/lib/format"
 import type { OpenedAttachmentMigrationRun } from "@/server/admin/attachment-migration"
 import type { OpenedDisclosureRun } from "@/server/admin/disclosure-runs"
+import type { OpenedOwnershipChangeRun } from "@/server/admin/ownership-changes"
 import type { OpenedRegisterReportRun } from "@/server/admin/register-reports"
 import {
   type DisclosureRunResult,
@@ -26,6 +28,10 @@ import type {
   AttachmentMigrationResult,
   AttachmentMigrationSummary,
 } from "@/server/attachment-migration/run-result"
+import type {
+  OwnershipChangeResult,
+  OwnershipChangeSummary,
+} from "@/server/ownership-changes/run-result"
 import type {
   RegisterReportResult,
   RegisterReportSummary,
@@ -42,6 +48,11 @@ export type ReadDisclosureRun = (
 export type ReadRegisterReportRun = (
   run: Pick<DayLogRun, "id">
 ) => Effect.Effect<OpenedRegisterReportRun, LoaderError>
+
+/** Reads one ownership-change parse run's record. */
+export type ReadOwnershipChangeRun = (
+  run: Pick<DayLogRun, "id">
+) => Effect.Effect<OpenedOwnershipChangeRun, LoaderError>
 
 /** Reads one attachment migration run's record. */
 export type ReadAttachmentMigrationRun = (
@@ -213,6 +224,71 @@ export function RegisterReportRunDetail({
       {({ run, now }) => (
         <RunDetails run={run} now={now}>
           <ReportCounts result={run.result} />
+        </RunDetails>
+      )}
+    </OpenedRun>
+  )
+}
+
+// $0.0123, from xAI's ticks of 1e-10 USD.
+const dollars = (ticks: number) =>
+  Effect.succeed(`$${(ticks / 1e10).toFixed(4)}`)
+
+function ChangeCounts({ result }: { result: OwnershipChangeResult }) {
+  const { failures } = result
+  const troubled = result.changesFailed + result.changesWaiting
+  return (
+    <>
+      <Count label="Ownership changes parsed" n={result.changesParsed} />
+      <Count label="Not adding up" n={result.changesNotAddingUp} />
+      <Count label="Failed" n={result.changesFailed} />
+      <Named
+        label="Left waiting"
+        text={
+          failures.length < troubled
+            ? `${Effect.runSync(plain(result.changesWaiting))}, the first ${failures.length} failed or waiting here`
+            : Effect.runSync(plain(result.changesWaiting))
+        }
+        rows={failures.map(({ disclosure, stockCode, message }) => ({
+          key: disclosure,
+          row: `${stockCode ?? disclosure}: ${message}`,
+        }))}
+      />
+      <Detail label="xAI spent">
+        <Data>{Effect.runSync(dollars(result.costTicks))}</Data>
+      </Detail>
+      {result.more && (
+        <Detail label="Left">
+          More ownership changes wait for the next run: it read as many as one
+          run reads, the newest first.
+        </Detail>
+      )}
+    </>
+  )
+}
+
+/** `run`'s record, read with `load`, which is stable. */
+export function OwnershipChangeRunDetail({
+  run: { id, outcome },
+  load,
+}: {
+  run: OwnershipChangeSummary
+  load: ReadOwnershipChangeRun
+}) {
+  return (
+    <OpenedRun
+      run={{
+        kind: "parse-ownership-change",
+        id,
+        name: OWNERSHIP_CHANGE_RUN_NAME,
+        outcome,
+      }}
+      load={load}
+      inProgress={({ run: { inProgress } }) => inProgress}
+    >
+      {({ run, now }) => (
+        <RunDetails run={run} now={now}>
+          <ChangeCounts result={run.result} />
         </RunDetails>
       )}
     </OpenedRun>

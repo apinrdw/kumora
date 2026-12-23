@@ -41,6 +41,21 @@ vi.mock("@/server/admin/register-reports.functions", () => ({
   registerReportRunFn: () => undefined,
   registerReportsFn: () => Promise.resolve({ coverage: [] }),
 }))
+vi.mock("@/server/admin/ownership-changes.functions", () => ({
+  ownershipChangeRunFn: () => undefined,
+  ownershipChangesFn: () =>
+    Promise.resolve({
+      coverage: {
+        parserVersion: "grok-4.3/1",
+        parsed: 0,
+        notAddingUp: [],
+        failed: [],
+        failedCount: 0,
+        waiting: 0,
+      },
+    }),
+  parseOwnershipChangesNowFn: () => undefined,
+}))
 vi.mock("@/server/admin/attachment-migration.functions", () => ({
   attachmentMigrationRunFn: () => undefined,
   migrateAttachmentsNowFn: () => undefined,
@@ -97,6 +112,8 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
   unavailable: { total: 0, newly: 0, attachments: [] },
   registerReportRun: { lastRun: undefined, nextRun: null, parsing: true },
   recentRegisterReportRuns: [],
+  ownershipChangeRun: { lastRun: undefined, nextRun: null, parsing: false },
+  recentOwnershipChangeRuns: [],
   attachmentMigrationRun: { lastRun: undefined },
   recentAttachmentMigrationRuns: [],
 })

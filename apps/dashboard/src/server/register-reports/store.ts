@@ -6,10 +6,11 @@ import { Effect, Schema } from "effect"
 
 import type { Month } from "@/domain/holdings"
 
-import { decodeRows, jsonChunks, type SqlValue, type Statement } from "../d1.ts"
-import { DisclosureKey } from "../disclosures/key.ts"
+import { jsonChunks, type SqlValue, type Statement } from "../d1.ts"
+import type { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { holderKey } from "../holdings/holder-key.ts"
+import { readAtVersion } from "../holdings/read-at-version.ts"
 import { namesOnePerson } from "../holdings/names-one-person.ts"
 import type { OwnerRow } from "../holdings/register-report.ts"
 
@@ -29,23 +30,10 @@ type ReadOutcome = typeof ReadOutcome.Type
 
 // Those of `disclosures`, a page of candidates, a run at this parser version
 // has read.
-export const readCandidates = Effect.fnUntraced(function* (
-  disclosures: ReadonlyArray<DisclosureKey>
-) {
-  const [rows = []] = yield* (yield* HoldingsDb).batch([
-    {
-      sql:
-        "SELECT disclosure_key FROM register_report_read WHERE " +
-        "disclosure_key IN (SELECT value FROM json_each(?)) " +
-        "AND parser_version = ?",
-      params: [JSON.stringify(disclosures), REGISTER_REPORT_PARSER_VERSION],
-    },
-  ])
-  const keys = yield* decodeRows(
-    Schema.Struct({ disclosure_key: DisclosureKey })
-  )(rows)
-  return new Set(keys.map(({ disclosure_key }) => disclosure_key))
-})
+export const readCandidates = readAtVersion(
+  "register_report_read",
+  REGISTER_REPORT_PARSER_VERSION
+)
 
 // Whether a run at any parser version parsed `disclosure`, so it has rows to
 // keep.

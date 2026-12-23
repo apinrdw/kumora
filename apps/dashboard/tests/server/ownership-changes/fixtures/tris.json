@@ -1,0 +1,6 @@
+{
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"PT Inti Nusa Damai\",\n      \"stock_code\": \"TRIS\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 1635384048,\n      \"shares_after\": 635384048,\n      \"voting_pct_before\": 52.06,\n      \"voting_pct_after\": 20.23,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": \"direct\",\n          \"shares\": 1000000000,\n          \"price_rp\": 200,\n          \"date\": \"2025-11-06\",\n          \"purpose\": \"Penyelesaian atas hutang dividen dalam bentuk saham\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "cost_in_usd_ticks": 68643500
+ }
+}

@@ -1,5 +1,6 @@
 // What the Disclosures page's run log shows: the disclosure runs, the
-// register-report parse runs and the attachment migration runs by WIB day,
+// register-report and ownership-change parse runs and the attachment
+// migration runs by WIB day,
 // which of
 // them a closed day still shows, which an open day folds away, and how each
 // reads (spec apinrdw/kumora#854, "Run log").
@@ -15,6 +16,7 @@ import {
   MAX_NOT_STORED_SHOWN,
 } from "@/server/disclosures/run-result"
 import type { AttachmentMigrationSummary } from "@/server/attachment-migration/run-result"
+import type { OwnershipChangeSummary } from "@/server/ownership-changes/run-result"
 import type { RegisterReportSummary } from "@/server/register-reports/run-result"
 
 export const RunLogFilter = Schema.Literals(["all", "not-complete"])
@@ -31,6 +33,15 @@ export const REGISTER_REPORT_RUN_NAME = "Register-report parse run"
  * off (server/admin/register-reports.ts). */
 export const REGISTER_REPORTS_OFF = "Parsing register reports is off."
 
+/** The job that reads the ownership changes with Grok, and what its runs
+ * are called. */
+export const OWNERSHIP_CHANGE_JOB = "Ownership changes"
+export const OWNERSHIP_CHANGE_RUN_NAME = "Ownership-change parse run"
+
+/** Why Parse now is refused, and disabled, while parsing ownership changes
+ * is off (server/admin/ownership-changes.ts). */
+export const OWNERSHIP_CHANGES_OFF = "Parsing ownership changes is off."
+
 /** The job that moves attachments onto their files stored once, and what
  * its runs are called. */
 export const ATTACHMENT_MIGRATION_JOB = "Attachment migration"
@@ -40,12 +51,14 @@ export type RunLogRun =
   | (DisclosureRunSummary & { readonly kind: "archive" })
   | (RegisterReportSummary & { readonly kind: "parse-register-report" })
   | (AttachmentMigrationSummary & { readonly kind: "migrate-attachments" })
+  | (OwnershipChangeSummary & { readonly kind: "parse-ownership-change" })
 
 /** Every kind's runs as one list, newest first. */
 export const mergedRuns = Effect.fnUntraced(function* (
   disclosures: ReadonlyArray<DisclosureRunSummary>,
   registerReports: ReadonlyArray<RegisterReportSummary>,
-  migrations: ReadonlyArray<AttachmentMigrationSummary>
+  migrations: ReadonlyArray<AttachmentMigrationSummary>,
+  ownershipChanges: ReadonlyArray<OwnershipChangeSummary> = []
 ) {
   return [
     ...disclosures.map((run): RunLogRun => ({ ...run, kind: "archive" })),
@@ -56,6 +69,10 @@ export const mergedRuns = Effect.fnUntraced(function* (
     ...migrations.map((run): RunLogRun => ({
       ...run,
       kind: "migrate-attachments",
+    })),
+    ...ownershipChanges.map((run): RunLogRun => ({
+      ...run,
+      kind: "parse-ownership-change",
     })),
   ].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
 })
@@ -102,14 +119,18 @@ export interface RunLogDay {
   readonly problems: ReadonlyArray<LoggedRun>
 }
 
-const didSomething = (run: RunLogRun) =>
-  Effect.succeed(
-    run.kind === "archive"
-      ? run.versionsAdded > 0 || run.attachmentsStored > 0
-      : run.kind === "parse-register-report"
-        ? run.reportsParsed > 0
-        : run.attachmentsMoved > 0
-  )
+const didSomething = Effect.fnUntraced(function* (run: RunLogRun) {
+  switch (run.kind) {
+    case "archive":
+      return run.versionsAdded > 0 || run.attachmentsStored > 0
+    case "parse-register-report":
+      return run.reportsParsed > 0
+    case "parse-ownership-change":
+      return run.changesParsed > 0
+    case "migrate-attachments":
+      return run.attachmentsMoved > 0
+  }
+})
 
 // The versions and attachments stored, those above 0.
 const storedPhrases = Effect.fnUntraced(function* ({
@@ -166,6 +187,26 @@ const reportPhrases = Effect.fnUntraced(function* ({
   ]
 })
 
+const changePhrases = Effect.fnUntraced(function* ({
+  changesParsed,
+  changesFailed,
+  changesWaiting,
+}: OwnershipChangeSummary) {
+  const ownershipChanges = (n: number) =>
+    figure(n, "ownership change", "ownership changes")
+  return [
+    ...(changesParsed === 0
+      ? []
+      : [`${yield* ownershipChanges(changesParsed)} parsed`]),
+    ...(changesFailed === 0
+      ? []
+      : [`${yield* ownershipChanges(changesFailed)} not parsed`]),
+    ...(changesWaiting === 0
+      ? []
+      : [`${yield* ownershipChanges(changesWaiting)} left waiting`]),
+  ]
+})
+
 const movedPhrases = Effect.fnUntraced(function* ({
   attachmentsMoved,
   attachmentsFailed,
@@ -190,6 +231,8 @@ const phrasesOf = Effect.fnUntraced(function* (run: RunLogRun) {
       return [...(yield* storedPhrases(run)), ...(yield* missedPhrases(run))]
     case "parse-register-report":
       return yield* reportPhrases(run)
+    case "parse-ownership-change":
+      return yield* changePhrases(run)
     case "migrate-attachments":
       return yield* movedPhrases(run)
   }
@@ -198,6 +241,7 @@ const phrasesOf = Effect.fnUntraced(function* (run: RunLogRun) {
 const NOTHING_DONE: Record<RunLogRun["kind"], string> = {
   archive: "Nothing stored",
   "parse-register-report": "Nothing parsed",
+  "parse-ownership-change": "Nothing parsed",
   "migrate-attachments": "Nothing moved",
 }
 
@@ -250,6 +294,11 @@ const dayOf = Effect.fnUntraced(function* (
       sum + (run.kind === "parse-register-report" ? run.reportsParsed : 0),
     0
   )
+  const changes = runs.reduce(
+    (sum, { run }) =>
+      sum + (run.kind === "parse-ownership-change" ? run.changesParsed : 0),
+    0
+  )
   const moved = runs.reduce(
     (sum, { run }) =>
       sum + (run.kind === "migrate-attachments" ? run.attachmentsMoved : 0),
@@ -270,6 +319,11 @@ const dayOf = Effect.fnUntraced(function* (
       ? []
       : [
           `${yield* figure(parsed, "register report", "register reports")} parsed`,
+        ]),
+    ...(changes === 0
+      ? []
+      : [
+          `${yield* figure(changes, "ownership change", "ownership changes")} parsed`,
         ]),
     ...(moved === 0
       ? []
@@ -326,6 +380,7 @@ export const unfoldedRows = (
 export const RUN_NAMES: Record<RunLogRun["kind"], string> = {
   archive: DISCLOSURE_RUN_NAME,
   "parse-register-report": REGISTER_REPORT_RUN_NAME,
+  "parse-ownership-change": OWNERSHIP_CHANGE_RUN_NAME,
   "migrate-attachments": ATTACHMENT_MIGRATION_RUN_NAME,
 }
 

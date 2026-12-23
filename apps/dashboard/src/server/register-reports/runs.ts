@@ -5,7 +5,6 @@
 import { Context, type DateTime, Effect } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
-import type { PageRead, Rows } from "../archive/page-read.ts"
 import { type ArchiveSource, dailyRunIdAt, type RunId } from "../archive/run.ts"
 import { writeRunRow } from "../archive/run-rows.ts"
 import {
@@ -14,7 +13,11 @@ import {
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
-import { type ArchiveWorkflow, onWorkflow } from "../archive/workflow.ts"
+import {
+  type ArchiveWorkflow,
+  onWorkflow,
+  readOnWorkflow,
+} from "../archive/workflow.ts"
 import { isParsing } from "../disclosures/parsed-categories.ts"
 import {
   RegisterReportResult,
@@ -53,15 +56,8 @@ const REGISTER_REPORT_RUNS = {
 export const writeRegisterReportRun = (result: RegisterReportResult) =>
   writeRunRow(REGISTER_REPORT_RUNS, result)
 
-// `read` with the run's own Workflow as its ArchiveWorkflow.
-const onOwn = <Kinds, A, E>(
-  read: Omit<PageRead<A, E, ArchiveWorkflow>, "kinds"> & {
-    readonly kinds: Kinds
-  }
-) => ({
-  ...read,
-  read: (rows: ReadonlyArray<Rows>) => onParseWorkflow(read.read(rows)),
-})
+// A read with the run's own Workflow as its ArchiveWorkflow.
+const onOwn = readOnWorkflow(RegisterReportParseWorkflow)
 
 // The last run and the last finished one, for the admin page.
 export const lastRegisterReportRuns = onOwn(lastRunsRead(REGISTER_REPORT_RUNS))

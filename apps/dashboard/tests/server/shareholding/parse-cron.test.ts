@@ -1,11 +1,14 @@
 // What a parse cron firing starts: a classification parse run, an
-// investor-type parse run, an above-1% parse run, an above-5% parse run and a
-// register-report parse run, each apart from the others.
+// investor-type parse run, an above-1% parse run, an above-5% parse run, a
+// register-report parse run and, while it is on, an ownership-change parse
+// run, each apart from the others.
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
 import { ArchiveWorkflow } from "@/server/archive/workflow"
+import { setParsing } from "@/server/disclosures/parsed-categories"
+import { OwnershipChangeParseWorkflow } from "@/server/ownership-changes/runs"
 import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
 import { Above1ParseWorkflow } from "@/server/shareholding/above-1-parse"
 import { Above5ParseWorkflow } from "@/server/shareholding/above-5-parse"
@@ -24,6 +27,7 @@ const parseCron = () => {
   const above1 = fakeWorkflow()
   const above5 = fakeWorkflow()
   const registerReport = fakeWorkflow()
+  const ownershipChange = fakeWorkflow()
   return {
     bucket,
     classification,
@@ -31,6 +35,7 @@ const parseCron = () => {
     above1,
     above5,
     registerReport,
+    ownershipChange,
     // One ArchiveDb holds every kind's runs, as on a stage.
     layer: Layer.mergeAll(
       bucket.layer,
@@ -52,7 +57,11 @@ const parseCron = () => {
       Layer.effect(
         RegisterReportParseWorkflow,
         Effect.service(ArchiveWorkflow)
-      ).pipe(Layer.provide(registerReport.layer))
+      ).pipe(Layer.provide(registerReport.layer)),
+      Layer.effect(
+        OwnershipChangeParseWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(ownershipChange.layer))
     ),
   }
 }
@@ -81,6 +90,22 @@ describe("the parse cron", () => {
         registerReport,
       ])
         assert.deepStrictEqual([...kind.instances.keys()], ["cron-2026-11-14"])
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("starts an ownership-change parse run only while it is on", () => {
+    const { layer, ownershipChange } = parseCron()
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(firing)
+      yield* scheduledParseRuns(firing)
+      assert.deepStrictEqual([...ownershipChange.instances.keys()], [])
+
+      yield* setParsing({ category: "ownership-change", parsing: true })
+      yield* scheduledParseRuns(firing)
+      assert.deepStrictEqual(
+        [...ownershipChange.instances.keys()],
+        ["cron-2026-11-14"]
+      )
     }).pipe(Effect.provide(layer))
   })
 

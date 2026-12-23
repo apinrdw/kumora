@@ -19,6 +19,7 @@ import type { DisclosureCategory } from "./disclosure-category.ts"
 // admin chooses it. A new one is a line here, and no migration.
 const PARSED_CATEGORIES = {
   "register-report": true,
+  "ownership-change": false,
 } as const satisfies Partial<Record<DisclosureCategory, boolean>>
 
 export const ParsedCategory = Schema.Literals(

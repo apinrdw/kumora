@@ -15,11 +15,13 @@ import { DisclosureCategoriesCard } from "@/components/admin/disclosures/categor
 import { DisclosureColumns } from "@/components/admin/disclosures/columns"
 import { DisclosureNeedsAttention } from "@/components/admin/disclosures/needs-attention"
 import { DisclosureOtherJobs } from "@/components/admin/disclosures/other-jobs"
+import { OwnershipChangeCoverageCard } from "@/components/admin/disclosures/ownership-change-coverage-card"
 import { DisclosureRecentDaysCard } from "@/components/admin/disclosures/recent-days-card"
 import { RegisterReportCoverageCard } from "@/components/admin/disclosures/register-report-coverage-card"
 import type {
   ReadAttachmentMigrationRun,
   ReadDisclosureRun,
+  ReadOwnershipChangeRun,
   ReadRegisterReportRun,
 } from "@/components/admin/disclosures/run-detail"
 import {
@@ -44,6 +46,10 @@ import {
 import { disclosureArchiveFn } from "@/server/admin/disclosures.functions"
 import { retryUnavailableAttachmentFn } from "@/server/admin/disclosure-retry.functions"
 import {
+  ownershipChangeRunFn,
+  ownershipChangesFn,
+} from "@/server/admin/ownership-changes.functions"
+import {
   registerReportRunFn,
   registerReportsFn,
 } from "@/server/admin/register-reports.functions"
@@ -53,10 +59,15 @@ const loadPage = Effect.all(
   [
     loadServerFn(() => disclosureArchiveFn()),
     loadServerFn(() => registerReportsFn()),
+    loadServerFn(() => ownershipChangesFn()),
   ],
   { concurrency: "unbounded" }
 ).pipe(
-  Effect.map(([archive, registerReports]) => ({ ...archive, registerReports }))
+  Effect.map(([archive, registerReports, ownershipChanges]) => ({
+    ...archive,
+    registerReports,
+    ownershipChanges,
+  }))
 )
 
 export const Route = createFileRoute("/_app/admin/disclosures")({
@@ -85,6 +96,9 @@ const readRun: ReadDisclosureRun = ({ id }) =>
 const readRegisterReportRun: ReadRegisterReportRun = ({ id }) =>
   loadServerFn(() => registerReportRunFn({ data: { id } }))
 
+const readOwnershipChangeRun: ReadOwnershipChangeRun = ({ id }) =>
+  loadServerFn(() => ownershipChangeRunFn({ data: { id } }))
+
 const readAttachmentMigrationRun: ReadAttachmentMigrationRun = ({ id }) =>
   loadServerFn(() => attachmentMigrationRunFn({ data: { id } }))
 
@@ -97,9 +111,12 @@ function DisclosuresPage() {
     categories,
     coverage,
     now,
+    ownershipChangeRun,
+    ownershipChanges,
     parsing,
     recentAttachmentMigrationRuns,
     recentDays,
+    recentOwnershipChangeRuns,
     recentRegisterReportRuns,
     recentRuns,
     registerReportRun,
@@ -110,11 +127,13 @@ function DisclosuresPage() {
     inProgress: (page) =>
       page.status.runs.running !== null ||
       page.registerReportRun.lastRun?.inProgress === true ||
+      page.ownershipChangeRun.lastRun?.inProgress === true ||
       page.attachmentMigrationRun.lastRun?.inProgress === true,
     unrecorded: (page) =>
       [
         ...page.recentRuns,
         ...page.recentRegisterReportRuns,
+        ...page.recentOwnershipChangeRuns,
         ...page.recentAttachmentMigrationRuns,
       ].some(({ outcome }) => outcome === "running"),
     // Only Production has a schedule.
@@ -169,7 +188,14 @@ function DisclosuresPage() {
         log={
           <DisclosureRunLog
             runs={recentRuns}
-            registerReportRuns={recentRegisterReportRuns}
+            registerReports={{
+              runs: recentRegisterReportRuns,
+              read: readRegisterReportRun,
+            }}
+            ownershipChanges={{
+              runs: recentOwnershipChangeRuns,
+              read: readOwnershipChangeRun,
+            }}
             attachmentMigrations={{
               runs: recentAttachmentMigrationRuns,
               read: readAttachmentMigrationRun,
@@ -178,7 +204,6 @@ function DisclosuresPage() {
             recentFrom={coverage.recentFrom}
             readOlder={readOlderRuns}
             readRun={readRun}
-            readRegisterReportRun={readRegisterReportRun}
             filter={Effect.runSync(logFilterOf(search))}
             onFilter={(filter) =>
               void navigate({
@@ -202,10 +227,12 @@ function DisclosuresPage() {
             />
             <DisclosureOtherJobs
               registerReportRun={registerReportRun}
+              ownershipChangeRun={ownershipChangeRun}
               attachmentMigrationRun={attachmentMigrationRun}
               now={now}
             />
             <RegisterReportCoverageCard coverage={registerReports.coverage} />
+            <OwnershipChangeCoverageCard coverage={ownershipChanges.coverage} />
           </>
         }
       />

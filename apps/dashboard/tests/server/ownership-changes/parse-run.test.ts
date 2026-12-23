@@ -1,0 +1,384 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Effect } from "effect"
+
+import { pathOf } from "../disclosures/fake-idx.ts"
+import { recorded, TEST_KEY } from "./fake-xai.ts"
+import { changeOf, changesWorld } from "./world.ts"
+
+describe("the ownership-change parse run", () => {
+  it.effect("reads each ownership change into its holders' rows", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("JSMR"))
+      w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+      yield* w.archive()
+
+      const result = yield* w.parse
+
+      assert.deepInclude(result, {
+        outcome: "complete",
+        changesParsed: 1,
+        changesNotAddingUp: 0,
+        changesFailed: 0,
+        changesWaiting: 0,
+        costTicks: 91_418_500,
+        failures: [],
+        more: false,
+        error: null,
+      })
+      assert.deepStrictEqual(w.changes(), [
+        {
+          stock_code: "JSMR",
+          day: "2026-11-24",
+          published_at: "2026-11-24T03:15:00.000Z",
+          path: pathOf("jsmr.pdf"),
+          adds_up: 1,
+          parser_version: "grok-4.3/1",
+        },
+      ])
+      assert.deepStrictEqual(w.holders("JSMR"), [
+        {
+          number: 1,
+          holder: "Mohamad Agus Setiawan",
+          holder_key: "AGUS MOHAMAD SETIAWAN",
+          director_or_commissioner: 1,
+          shares_before: 161_300,
+          shares_after: 260_300,
+          percent_before: 0.00222,
+          percent_after: 0.003586,
+          adds_up: 1,
+        },
+      ])
+      assert.deepStrictEqual(
+        w.transactions("JSMR").map((row) => Object.values(row)),
+        [
+          [1, 1, "buy", "direct", 80_000, 4173.325, "2023-10-31", "Investasi"],
+          [1, 2, "buy", "direct", 10_000, 4190, "2023-11-01", "Investasi"],
+          [1, 3, "buy", "direct", 9000, 4180, "2023-11-02", "Investasi"],
+        ]
+      )
+      assert.deepStrictEqual(w.reads(), [
+        {
+          stock_code: "JSMR",
+          outcome: "parsed",
+          message: null,
+          parser_version: "grok-4.3/1",
+          cost_ticks: 91_418_500,
+        },
+      ])
+      assert.deepStrictEqual(w.spend(), [
+        {
+          day: "2026-12-01",
+          path: pathOf("jsmr.pdf"),
+          parser_version: "grok-4.3/1",
+          cost_ticks: 91_418_500,
+        },
+      ])
+    })
+  )
+
+  it.effect(
+    "sends xAI the PDF itself, with the approved model and schema",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+        yield* w.archive()
+
+        yield* w.parse
+
+        assert.deepStrictEqual(
+          w.xai.requests.map(({ method, path, fileName }) =>
+            [method, path, fileName ?? null].join(" ")
+          ),
+          [
+            "POST /v1/files jsmr.pdf",
+            "POST /v1/responses ",
+            "DELETE /v1/files/file-1 ",
+          ]
+        )
+        assert.isTrue(
+          w.xai.requests.every(
+            ({ authorization }) => authorization === `Bearer ${TEST_KEY}`
+          )
+        )
+        const body = w.xai.requests[1]?.body as Record<string, unknown>
+        assert.deepInclude(body, { model: "grok-4.3", store: false })
+        assert.deepInclude(
+          (body["text"] as { format: Record<string, unknown> }).format,
+          { type: "json_schema", name: "ownership_change", strict: true }
+        )
+        assert.deepStrictEqual(w.xai.held, new Set())
+      })
+  )
+
+  it.effect("reads an AKSes form, whose one file isn't listed as main", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publishAkses(changeOf("UVCR"))
+      w.xai.replies.set("uvcr.pdf", recorded("uvcr"))
+      yield* w.archive()
+
+      assert.deepInclude(yield* w.parse, {
+        outcome: "complete",
+        changesParsed: 1,
+      })
+      assert.deepInclude(w.holders("UVCR")[0], {
+        holder: "TRIMEGAH SUMBER MAS",
+        shares_before: 862_057_467,
+        shares_after: 824_557_467,
+        adds_up: 1,
+      })
+    })
+  )
+
+  it.effect("takes an other transaction either way", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("TRIS"))
+      w.xai.replies.set("tris.pdf", recorded("tris"))
+      yield* w.archive()
+
+      assert.deepInclude(yield* w.parse, {
+        changesParsed: 1,
+        changesNotAddingUp: 0,
+      })
+      assert.deepInclude(w.changes()[0], { adds_up: 1 })
+    })
+  )
+
+  it.effect("keeps the rows of an answer that doesn't add up, marked", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      // The filing shows 4,615 shares bought, where before and after differ
+      // by 461,500.
+      w.publish(changeOf("BJTM"))
+      w.xai.replies.set("bjtm.pdf", recorded("bjtm"))
+      yield* w.archive()
+
+      assert.deepInclude(yield* w.parse, {
+        outcome: "complete",
+        changesParsed: 1,
+        changesNotAddingUp: 1,
+        changesFailed: 0,
+      })
+      assert.deepInclude(w.changes()[0], { stock_code: "BJTM", adds_up: 0 })
+      assert.deepInclude(w.holders("BJTM")[0], {
+        shares_before: 1_397_100,
+        shares_after: 1_858_600,
+        adds_up: 0,
+      })
+      assert.deepInclude(w.transactions("BJTM")[0], { shares: 4615 })
+    })
+  )
+
+  it.effect("marks a date that isn't real, or is after the disclosure's", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      const { text, costTicks } = recorded("jsmr")
+      w.publish(changeOf("JSMR"))
+      w.publish(changeOf("JSMF", { number: "LK/JSMF" }))
+      w.xai.replies.set("jsmr.pdf", {
+        text: text.replace("2023-11-01", "2023-02-30"),
+        costTicks,
+      })
+      w.xai.replies.set("jsmf.pdf", {
+        text: text.replace("2023-11-01", "2026-11-25"),
+        costTicks,
+      })
+      yield* w.archive()
+
+      assert.deepInclude(yield* w.parse, { changesNotAddingUp: 2 })
+      assert.deepStrictEqual(
+        w.changes().map(({ adds_up }) => adds_up),
+        [0, 0]
+      )
+    })
+  )
+
+  it.effect("reads the other files when the main one holds no figures", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "hmsp-2.pdf"] }))
+      w.xai.replies.set("hmsp.pdf", recorded("hmsp"))
+      w.xai.replies.set("hmsp-2.pdf", recorded("hmsp-2"))
+      yield* w.archive()
+
+      assert.deepInclude(yield* w.parse, {
+        changesParsed: 1,
+        costTicks: 36_336_000 + 41_973_500,
+      })
+      assert.deepInclude(w.changes()[0], { path: pathOf("hmsp-2.pdf") })
+      assert.deepStrictEqual(
+        w
+          .transactions("HMSP")
+          .map(({ kind, shares, purpose }) => [kind, shares, purpose]),
+        [["other", 250, "waris"]]
+      )
+      assert.deepStrictEqual(
+        w.spend().map(({ path }) => path),
+        [pathOf("hmsp.pdf"), pathOf("hmsp-2.pdf")]
+      )
+    })
+  )
+
+  it.effect("fails one whose files hold no figures at all", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("HMSP"))
+      w.xai.replies.set("hmsp.pdf", recorded("hmsp"))
+      yield* w.archive()
+
+      const result = yield* w.parse
+
+      assert.deepInclude(result, {
+        outcome: "partial",
+        changesParsed: 0,
+        changesFailed: 1,
+      })
+      assert.deepStrictEqual(w.changes(), [])
+      assert.deepInclude(w.reads()[0], {
+        outcome: "failed",
+        message: "Grok found no figures in its files",
+        cost_ticks: 36_336_000,
+      })
+    })
+  )
+
+  it.effect("fails an answer that isn't the schema's, and stores no rows", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("JSMR"))
+      w.publish(changeOf("BJTM"))
+      w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+      w.xai.replies.set("bjtm.pdf", {
+        text: '{"reports":[{"holder":"R ARIEF WICAKSONO"}]}',
+        costTicks: 5_000_000,
+      })
+      yield* w.archive()
+
+      const result = yield* w.parse
+
+      assert.deepInclude(result, {
+        outcome: "partial",
+        changesParsed: 1,
+        changesFailed: 1,
+        changesWaiting: 0,
+      })
+      assert.deepStrictEqual(
+        result.failures.map(({ stockCode, message }) => [stockCode, message]),
+        [["BJTM", "Grok's answer for bjtm.pdf isn't the schema's"]]
+      )
+      assert.deepStrictEqual(
+        w.changes().map(({ stock_code }) => stock_code),
+        ["JSMR"]
+      )
+      assert.deepStrictEqual(
+        w
+          .reads()
+          .map(({ stock_code, outcome, cost_ticks }) => [
+            stock_code,
+            outcome,
+            cost_ticks,
+          ]),
+        [
+          ["BJTM", "failed", 5_000_000],
+          ["JSMR", "parsed", 91_418_500],
+        ]
+      )
+    })
+  )
+
+  it.effect("leaves one for the next run while xAI refuses", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("JSMR"))
+      w.xai.replies.set("jsmr.pdf", { status: 503 })
+      yield* w.archive()
+
+      const result = yield* w.parse
+
+      assert.deepInclude(result, {
+        outcome: "partial",
+        changesParsed: 0,
+        changesFailed: 0,
+        changesWaiting: 1,
+      })
+      assert.deepStrictEqual(
+        result.failures.map(({ message }) => message),
+        ["xAI's answer answered 503: refused"]
+      )
+      assert.deepStrictEqual(w.reads(), [])
+      assert.deepStrictEqual(w.xai.held, new Set())
+
+      w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+      assert.deepInclude(yield* w.parse, {
+        outcome: "complete",
+        changesParsed: 1,
+      })
+    })
+  )
+
+  it.effect("sends nothing where the stage binds no key", () =>
+    Effect.gen(function* () {
+      const w = changesWorld({ key: false })
+      w.publish(changeOf("JSMR"))
+      yield* w.archive()
+
+      const result = yield* w.parse
+
+      assert.deepInclude(result, { outcome: "partial", changesWaiting: 1 })
+      assert.deepStrictEqual(
+        result.failures.map(({ message }) => message),
+        ["Only Production reads with xAI"]
+      )
+      assert.deepStrictEqual(w.xai.requests, [])
+    })
+  )
+
+  it.effect("reads one once, newest first, and none still on older rules", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("JSMR"))
+      w.publish(changeOf("TRIS", { stamp: "20261125101500" }))
+      w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+      w.xai.replies.set("tris.pdf", recorded("tris"))
+      yield* w.archive()
+
+      yield* w.parse
+      assert.deepStrictEqual(
+        w.xai.requests
+          .filter(({ fileName }) => fileName !== undefined)
+          .map(({ fileName }) => fileName),
+        ["tris.pdf", "jsmr.pdf"]
+      )
+      w.xai.requests.length = 0
+      assert.deepInclude(yield* w.parse, {
+        outcome: "complete",
+        changesParsed: 0,
+      })
+      assert.deepStrictEqual(w.xai.requests, [])
+
+      const later = changesWorld()
+      later.publish(changeOf("JSMR"))
+      yield* later.archive()
+      later.olderRules()
+      assert.deepInclude(yield* later.parse, { changesParsed: 0 })
+      assert.deepStrictEqual(later.xai.requests, [])
+    })
+  )
+
+  it.effect("reads no disclosure of another category", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(
+        changeOf("BBCA", { title: "Laporan Bulanan Registrasi Pemegang Efek" })
+      )
+      yield* w.archive()
+
+      assert.deepInclude(yield* w.parse, { changesParsed: 0, changesFailed: 0 })
+      assert.deepStrictEqual(w.xai.requests, [])
+    })
+  )
+})

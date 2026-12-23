@@ -440,6 +440,71 @@ export const mainAttachmentsOf = (disclosures: ReadonlyArray<DisclosureKey>) =>
     undefined
   )
 
+// A stored ownership change: its Indonesian version, with a file stored.
+const OwnershipChangeRow = Schema.Struct({
+  disclosure: DisclosureKey,
+  day: WibDate,
+  stockCode: Schema.NullOr(Schema.String),
+})
+
+export interface OwnershipChange {
+  readonly disclosure: DisclosureKey
+  readonly day: WibDate
+  // Null when IDX names none, or no stock's.
+  readonly stockCode: StockCode | null
+}
+
+// A page of the ownership changes, decided under the current rules,
+// published from `from` to `through` with any attachment stored, in publish
+// order, after the disclosure `after`. Every attachment counts, not only a
+// main one: an AKSes form's is stored as is_main = 0.
+//
+// Decision: ownership changes are read by Grok and checked by rules
+// (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
+export const ownershipChanges = Effect.fnUntraced(function* (
+  from: WibDate,
+  through: WibDate,
+  after?: DisclosureKey
+) {
+  const rows = yield* queryRows(OwnershipChangeRow, {
+    sql:
+      "SELECT disclosure_key AS disclosure, day, stock_code AS stockCode " +
+      "FROM disclosure_version AS v WHERE language = 'id' " +
+      "AND category = 'ownership-change' AND category_rules = ? " +
+      "AND day BETWEEN ? AND ? AND disclosure_key > ? " +
+      "AND EXISTS (SELECT 1 FROM disclosure_attachment AS a " +
+      "WHERE a.disclosure_key = v.disclosure_key AND a.stored_at IS NOT NULL) " +
+      `ORDER BY disclosure_key LIMIT ${REPORTS_A_PAGE}`,
+    params: [CATEGORY_RULES, from, through, after ?? ""],
+  })
+  return rows.map((row): OwnershipChange => ({
+    ...row,
+    stockCode: isStockCode(row.stockCode) ? row.stockCode : null,
+  }))
+})
+
+// A stored attachment of a disclosure.
+const AttachmentRow = Schema.Struct({
+  disclosure: DisclosureKey,
+  path: Schema.String,
+  objectKey: Schema.String,
+})
+
+// The stored attachments of `disclosures`, each disclosure's main one first,
+// then by path.
+export const storedAttachmentsOf = (
+  disclosures: ReadonlyArray<DisclosureKey>
+) =>
+  queryRows(AttachmentRow, {
+    sql:
+      "SELECT disclosure_key AS disclosure, path, object_key AS objectKey " +
+      "FROM disclosure_attachment " +
+      "WHERE disclosure_key IN (SELECT value FROM json_each(?)) " +
+      "AND stored_at IS NOT NULL " +
+      "ORDER BY disclosure_key, is_main IS NOT 1, path",
+    params: [JSON.stringify(disclosures)],
+  })
+
 // How many versions of `day` `run` indexed, in either language: read from
 // the index, so a retried step counts what its first attempt indexed.
 export const versionsIndexedBy = Effect.fnUntraced(function* (

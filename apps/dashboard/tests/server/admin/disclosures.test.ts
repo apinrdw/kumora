@@ -33,6 +33,8 @@ import { DisclosureKey } from "@/server/disclosures/key"
 import { MAX_KEY_LENGTH, MAX_PATH_LENGTH } from "@/server/disclosures/listing"
 import type { DisclosureRunResult } from "@/server/disclosures/run-result"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
+import type { OwnershipChangeResult } from "@/server/ownership-changes/run-result"
+import { OwnershipChangeParseWorkflow } from "@/server/ownership-changes/runs"
 import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
 import type { AttachmentMigrationResult } from "@/server/attachment-migration/run-result"
 import { AttachmentMigrationWorkflow } from "@/server/attachment-migration/runs"
@@ -58,6 +60,7 @@ import {
 import { memoryBucket } from "../archive/memory-bucket.ts"
 import {
   ATTACHMENT_MIGRATION,
+  OWNERSHIP_CHANGE_PARSE,
   REGISTER_REPORT_PARSE,
   seedRun,
 } from "../archive/runs.ts"
@@ -146,6 +149,22 @@ const MIGRATED: AttachmentMigrationResult = {
   error: null,
 }
 
+const CHANGES_READ: OwnershipChangeResult = {
+  id: RunId.make("cron-2026-11-25"),
+  trigger: "cron",
+  startedAt: "2026-11-25T14:00:00.000Z",
+  finishedAt: "2026-11-25T14:10:00.000Z",
+  outcome: "complete",
+  changesParsed: 12,
+  changesNotAddingUp: 1,
+  changesFailed: 0,
+  changesWaiting: 0,
+  failures: [],
+  costTicks: 900_000_000,
+  more: false,
+  error: null,
+}
+
 const archive = (stageKind: "preview" | "production" = "preview") => {
   const auth = seam()
   const db = memoryArchiveDb()
@@ -170,6 +189,10 @@ const archive = (stageKind: "preview" | "production" = "preview") => {
         RegisterReportParseWorkflow,
         Effect.service(ArchiveWorkflow)
       ).pipe(Layer.provide(parseWorkflow.layer)),
+      Layer.effect(
+        OwnershipChangeParseWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(fakeWorkflow().layer)),
       Layer.effect(
         AttachmentMigrationWorkflow,
         Effect.service(ArchiveWorkflow)
@@ -499,6 +522,7 @@ describe("the Disclosures admin page", () => {
         seedRun(db, DISCLOSURE_RUN, PARTIAL, { latest: true })
         seedRun(db, REGISTER_REPORT_PARSE, PARSED, { latest: true })
         seedRun(db, ATTACHMENT_MIGRATION, MIGRATED, { latest: true })
+        seedRun(db, OWNERSHIP_CHANGE_PARSE, CHANGES_READ, { latest: true })
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const before = db.batches
         const sent = db.statements.length
@@ -693,6 +717,7 @@ describe("the Disclosures admin page", () => {
 
         assert.deepStrictEqual(yield* parsing, [
           { category: "register-report", parsing: true },
+          { category: "ownership-change", parsing: false },
         ])
         for (const on of [false, true, false]) {
           yield* setCategoryParsing(headers(cookie), {
@@ -701,6 +726,7 @@ describe("the Disclosures admin page", () => {
           })
           assert.deepStrictEqual(yield* parsing, [
             { category: "register-report", parsing: on },
+            { category: "ownership-change", parsing: false },
           ])
         }
       }).pipe(Effect.provide(layer))

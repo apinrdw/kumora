@@ -1,7 +1,11 @@
 // The Disclosures page's jobs beside the disclosure run: the register-report
-// parse run, with Parse now, and the attachment migration run, with Migrate
-// now.
-import { IconFileAnalytics, IconFiles } from "@tabler/icons-react"
+// and ownership-change parse runs, each with Parse now, and the attachment
+// migration run, with Migrate now.
+import {
+  IconFileAnalytics,
+  IconFiles,
+  IconUserDollar,
+} from "@tabler/icons-react"
 import { Effect } from "effect"
 
 import { ArchiveTable } from "@/components/admin/archive/archive-table"
@@ -10,13 +14,18 @@ import { RowRunAction } from "@/components/admin/archive/row-action"
 import { plain } from "@/lib/format"
 import {
   ATTACHMENT_MIGRATION_JOB,
+  OWNERSHIP_CHANGE_JOB,
+  OWNERSHIP_CHANGES_OFF,
   REGISTER_REPORT_JOB,
   REGISTER_REPORTS_OFF,
 } from "@/lib/disclosure-run-log"
 import { migrateAttachmentsNowFn } from "@/server/admin/attachment-migration.functions"
+import { parseOwnershipChangesNowFn } from "@/server/admin/ownership-changes.functions"
 import { parseRegisterReportsNowFn } from "@/server/admin/register-reports.functions"
+import type { RunBase } from "@/server/archive/run"
 import type { RunView } from "@/server/archive/run-view"
 import type { AttachmentMigrationResult } from "@/server/attachment-migration/run-result"
+import type { OwnershipChangeResult } from "@/server/ownership-changes/run-result"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
 
 import { MORE_WAIT } from "./register-report-notes"
@@ -35,6 +44,24 @@ const resultOf = Effect.fnUntraced(function* ({
   ].join(", ")
 })
 
+const MORE_CHANGES_WAIT =
+  "More ownership changes wait for the next run: it read as many as one run reads, the newest first."
+
+// "12 parsed, 1 not adding up, 0 failed, 2 waiting"
+const readOf = Effect.fnUntraced(function* ({
+  changesParsed,
+  changesNotAddingUp,
+  changesFailed,
+  changesWaiting,
+}: OwnershipChangeResult) {
+  return [
+    `${yield* plain(changesParsed)} parsed`,
+    `${yield* plain(changesNotAddingUp)} not adding up`,
+    `${yield* plain(changesFailed)} failed`,
+    `${yield* plain(changesWaiting)} waiting`,
+  ].join(", ")
+})
+
 // "99,999 moved, 1 failed"
 const movedOf = Effect.fnUntraced(function* ({
   attachmentsMoved,
@@ -43,21 +70,25 @@ const movedOf = Effect.fnUntraced(function* ({
   return `${yield* plain(attachmentsMoved)} moved, ${yield* plain(attachmentsFailed)} failed`
 })
 
-/** The last register-report parse run and Parse now, and the last
- * attachment migration run and Migrate now. */
+// A parse run's row: its last run, when the schedule next starts one (null
+// where none runs, or while its category's parsing is off), and whether
+// parsing is on: off, Parse now is disabled.
+interface ParseJob<Result extends RunBase> {
+  readonly lastRun: RunView<Result> | undefined
+  readonly nextRun: string | null
+  readonly parsing: boolean
+}
+
+/** The last register-report and ownership-change parse runs and their Parse
+ * now, and the last attachment migration run and Migrate now. */
 export function DisclosureOtherJobs({
   registerReportRun: { lastRun, nextRun, parsing },
+  ownershipChangeRun,
   attachmentMigrationRun,
   now,
 }: {
-  registerReportRun: {
-    readonly lastRun: RunView<RegisterReportResult> | undefined
-    // When the schedule next starts one, an ISO instant; null where none
-    // runs, or while parsing register reports is off.
-    readonly nextRun: string | null
-    // Whether parsing register reports is on: off, Parse now is disabled.
-    readonly parsing: boolean
-  }
+  registerReportRun: ParseJob<RegisterReportResult>
+  ownershipChangeRun: ParseJob<OwnershipChangeResult>
   // No schedule starts one.
   attachmentMigrationRun: {
     readonly lastRun: RunView<AttachmentMigrationResult> | undefined
@@ -87,6 +118,31 @@ export function DisclosureOtherJobs({
             inProgress={lastRun?.inProgress ?? false}
             off={parsing ? undefined : REGISTER_REPORTS_OFF}
             start={parseRegisterReportsNowFn}
+          />
+        }
+      />
+      <JobRow
+        name={OWNERSHIP_CHANGE_JOB}
+        description="Reads each holder's trades with xAI's Grok"
+        lastRun={ownershipChangeRun.lastRun}
+        nextRun={ownershipChangeRun.nextRun}
+        now={now}
+        result={(result) => (
+          <>
+            <span className="num">{Effect.runSync(readOf(result))}</span>
+            {result.more && (
+              <p className="text-secondary-text">{MORE_CHANGES_WAIT}</p>
+            )}
+          </>
+        )}
+        action={
+          <RowRunAction
+            label="Parse now"
+            job={OWNERSHIP_CHANGE_JOB}
+            icon={IconUserDollar}
+            inProgress={ownershipChangeRun.lastRun?.inProgress ?? false}
+            off={ownershipChangeRun.parsing ? undefined : OWNERSHIP_CHANGES_OFF}
+            start={parseOwnershipChangesNowFn}
           />
         }
       />

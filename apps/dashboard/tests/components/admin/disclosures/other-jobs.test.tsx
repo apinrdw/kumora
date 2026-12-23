@@ -39,6 +39,11 @@ const row = async (
           nextRun,
           parsing,
         }}
+        ownershipChangeRun={{
+          lastRun: undefined,
+          nextRun: null,
+          parsing: false,
+        }}
         attachmentMigrationRun={{
           lastRun:
             migration === undefined
@@ -114,6 +119,7 @@ test("disables Parse now while parsing register reports is off, and says so", as
         nextRun: null,
         parsing: false,
       }}
+      ownershipChangeRun={{ lastRun: undefined, nextRun: null, parsing: false }}
       attachmentMigrationRun={{ lastRun: undefined }}
       now="2026-12-01T14:00:48.000Z"
     />
@@ -123,4 +129,50 @@ test("disables Parse now while parsing register reports is off, and says so", as
     /<button[^>]*title="Parsing register reports is off\."[^>]*>[^<]*(<[^>]*>[^<]*)*?Parse now/
   )
   expect(html).toContain(">Parsing register reports is off.</p>")
+})
+
+test("shows the last ownership-change parse run, and its Parse now off until parsing is on", async () => {
+  const lastRun = {
+    result: {
+      id: RunId.make("cron-2026-12-01"),
+      trigger: "cron" as const,
+      startedAt: "2026-12-01T14:00:00.000Z",
+      finishedAt: "2026-12-01T14:20:00.000Z",
+      outcome: "partial" as const,
+      changesParsed: 398,
+      changesNotAddingUp: 12,
+      changesFailed: 1,
+      changesWaiting: 1,
+      failures: [],
+      costTicks: 29_850_000_000,
+      more: true,
+      error: null,
+    },
+    inProgress: false,
+    workflowStatus: null,
+  }
+  const render = (parsing: boolean) =>
+    renderAt("/", () => (
+      <DisclosureOtherJobs
+        registerReportRun={{
+          lastRun: {
+            result: COMPLETE,
+            inProgress: false,
+            workflowStatus: null,
+          },
+          nextRun: null,
+          parsing: true,
+        }}
+        ownershipChangeRun={{ lastRun, nextRun: null, parsing }}
+        attachmentMigrationRun={{ lastRun: undefined }}
+        now="2026-12-01T14:30:00.000Z"
+      />
+    ))
+  const off = await render(false)
+  const text = off.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
+  expect(text).toContain("Ownership changes")
+  expect(text).toContain("398 parsed, 12 not adding up, 1 failed, 1 waiting")
+  expect(text).toContain("More ownership changes wait for the next run")
+  expect(off).toContain(">Parsing ownership changes is off.</p>")
+  expect(await render(true)).not.toContain("Parsing ownership changes is off.")
 })

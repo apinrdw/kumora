@@ -23,6 +23,7 @@ import {
   type FileOutcome,
   storeAttachment,
 } from "@/server/disclosures/store-attachment"
+import { OwnershipChangeParseWorkflow } from "@/server/ownership-changes/runs"
 import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
 import { AttachmentMigrationWorkflow } from "@/server/attachment-migration/runs"
 
@@ -140,6 +141,10 @@ const archive = () => {
       workflow.layer,
       Layer.effect(
         RegisterReportParseWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(fakeWorkflow().layer)),
+      Layer.effect(
+        OwnershipChangeParseWorkflow,
         Effect.service(ArchiveWorkflow)
       ).pipe(Layer.provide(fakeWorkflow().layer)),
       Layer.effect(

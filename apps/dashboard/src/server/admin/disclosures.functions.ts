@@ -11,6 +11,7 @@ import {
   disclosureWorkflowBinding,
 } from "@/server/disclosures/bindings"
 import { ParsedCategory } from "@/server/disclosures/parsed-categories"
+import { ownershipChangeParseWorkflowBinding } from "@/server/ownership-changes/bindings"
 import { registerReportParseWorkflowBinding } from "@/server/register-reports/bindings"
 
 import {
@@ -25,6 +26,7 @@ const services = Layer.mergeAll(
   disclosureBucketR2,
   disclosureWorkflowBinding,
   registerReportParseWorkflowBinding,
+  ownershipChangeParseWorkflowBinding,
   attachmentMigrationWorkflowBinding
 )
 

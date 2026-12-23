@@ -25,6 +25,7 @@ import type {
   DisclosureRunSummary,
 } from "@/server/disclosures/run-result"
 import type { AttachmentMigrationSummary } from "@/server/attachment-migration/run-result"
+import type { OwnershipChangeSummary } from "@/server/ownership-changes/run-result"
 import type { RegisterReportSummary } from "@/server/register-reports/run-result"
 
 import {
@@ -102,6 +103,7 @@ const log = (
     readRegisterReportRun = unopened,
     migrationRuns = [],
     readAttachmentMigrationRun = unopened,
+    ownershipChangeRuns = [],
   }: {
     readonly now?: string
     readonly recentFrom?: string
@@ -111,16 +113,17 @@ const log = (
     readonly readRegisterReportRun?: ReadRegisterReportRun
     readonly migrationRuns?: ReadonlyArray<AttachmentMigrationSummary>
     readonly readAttachmentMigrationRun?: ReadAttachmentMigrationRun
+    readonly ownershipChangeRuns?: ReadonlyArray<OwnershipChangeSummary>
   } = {}
 ) => (
   <Log
     runs={runs}
-    registerReportRuns={registerReportRuns}
+    registerReports={{ runs: registerReportRuns, read: readRegisterReportRun }}
     now={now}
     recentFrom={WibDate.make(recentFrom)}
     readOlder={readOlder}
     readRun={readRun}
-    readRegisterReportRun={readRegisterReportRun}
+    ownershipChanges={{ runs: ownershipChangeRuns, read: unopened }}
     attachmentMigrations={{
       runs: migrationRuns,
       read: readAttachmentMigrationRun,
@@ -821,6 +824,32 @@ test("the server renders a bounded number of rows", async () => {
   )
   const html = await renderAt("/admin/disclosures", () => log(runs))
   expect(html.match(/<li/g)).toHaveLength(ROWS_SHOWN)
+})
+
+describe("an ownership-change parse run", () => {
+  test("is listed among the disclosure runs of its day, and in the day's counts", async () => {
+    await show(
+      log([run("2026-12-01T03:00:00.000Z", "complete", { versionsAdded: 4 })], {
+        ownershipChangeRuns: [
+          {
+            id: RunId.make("cron-2026-12-01"),
+            trigger: "cron",
+            startedAt: "2026-12-01T02:00:00.000Z",
+            finishedAt: "2026-12-01T02:30:00.000Z",
+            outcome: "partial",
+            changesParsed: 12,
+            changesFailed: 1,
+            changesWaiting: 2,
+          },
+        ],
+      })
+    )
+    expect(text()).toContain("2 runs. 4 versions, 12 ownership changes parsed")
+    expect(rows()).toEqual([
+      "10:00 Complete 4 versions",
+      "09:00 Partial Ownership-change parse run: 12 ownership changes parsed, 1 ownership change not parsed, 2 ownership changes left waiting",
+    ])
+  })
 })
 
 describe("a register-report parse run", () => {

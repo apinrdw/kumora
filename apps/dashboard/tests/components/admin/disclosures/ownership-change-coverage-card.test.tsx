@@ -1,0 +1,73 @@
+import { StockCode } from "@workspace/relay"
+import { describe, expect, test } from "vitest"
+
+import { OwnershipChangeCoverageCard } from "@/components/admin/disclosures/ownership-change-coverage-card"
+import { DisclosureKey } from "@/server/disclosures/key"
+import type { OwnershipChangeCoverage } from "@/server/ownership-changes/coverage"
+
+import { renderAt } from "../../../support/render-at.tsx"
+
+const text = (html: string) =>
+  html
+    .replace(/<!--.*?-->/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, " ")
+    .replace(/ (?=[:,.)])/g, "")
+
+const card = async (coverage: OwnershipChangeCoverage) =>
+  text(
+    await renderAt("/", () => (
+      <OwnershipChangeCoverageCard coverage={coverage} />
+    ))
+  )
+
+const COVERAGE: OwnershipChangeCoverage = {
+  parserVersion: "grok-4.3/1",
+  parsed: 1203,
+  notAddingUp: [
+    {
+      disclosure: DisclosureKey.make("20261124101500-LK/BJTM"),
+      stockCode: StockCode.make("BJTM"),
+    },
+    {
+      disclosure: DisclosureKey.make("20261123101500-LK/X"),
+      stockCode: null,
+    },
+  ],
+  failed: [
+    {
+      disclosure: DisclosureKey.make("20261124101500-LK/HMSP"),
+      stockCode: StockCode.make("HMSP"),
+      message: "Grok found no figures in its files",
+    },
+  ],
+  failedCount: 1,
+  waiting: 9260,
+}
+
+describe("the ownership-change coverage card", () => {
+  test("counts those parsed, failed and waiting, and names the troubled", async () => {
+    const html = await card(COVERAGE)
+    expect(html).toContain("Ownership changes")
+    expect(html).toContain("1,203 parsed")
+    expect(html).toContain("2 not adding up")
+    expect(html).toContain("1 failed")
+    expect(html).toContain("9,260 waiting")
+    expect(html).toContain("grok-4.3/1")
+    expect(html).toContain("BJTM")
+    expect(html).toContain("20261123101500-LK/X")
+    expect(html).toContain("HMSP: Grok found no figures in its files")
+  })
+
+  test("says none when nothing is troubled", async () => {
+    const html = await card({
+      ...COVERAGE,
+      notAddingUp: [],
+      failed: [],
+      failedCount: 0,
+    })
+    expect(html).toContain("0 failed")
+    expect(html).toContain("Not adding up (0) None.")
+  })
+})
