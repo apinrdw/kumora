@@ -3,17 +3,17 @@ import { IconPlayerPlay, type TablerIcon } from "@tabler/icons-react"
 import { useHydrated } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { loadServerFn } from "@workspace/server/loader"
-import { Effect, Exit } from "effect"
+import { Effect } from "effect"
 import { type ReactNode, useState } from "react"
 
 import {
   OutcomeLine,
   useAccountAction,
-  type Outcome,
 } from "@/components/account/account-section"
 import { KButton, type KButtonVariant, KDialog } from "@/components/k"
-import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import type { RunId } from "@/server/archive/run"
+
+import { callOutcome } from "./call-outcome"
 
 // The badge's words, and why the Disclosures page's Try again is disabled
 // (components/admin/disclosures/attachment.tsx). Run now's refusal, and Try
@@ -63,25 +63,12 @@ export function RunArchiveButton({
   const hydrated = useHydrated()
   const [asking, setAsking] = useState(false)
   const { pending, outcome, run } = useAccountAction()
-  const started: Effect.Effect<Outcome> = Effect.map(
-    Effect.exit(
-      Effect.tap(orSignInAgain(loadServerFn(start)), ({ id }) =>
-        Effect.sync(() => onStarted?.(id))
-      )
+  const started = callOutcome(
+    Effect.tap(loadServerFn(start), ({ id }) =>
+      Effect.sync(() => onStarted?.(id))
     ),
-    (exit) =>
-      Exit.match(exit, {
-        onSuccess: ({ id }) => ({ _tag: "Done", message: `Started ${id}.` }),
-        onFailure: (cause) => ({
-          _tag: "Failed",
-          message:
-            cause.reasons.flatMap((reason) =>
-              reason._tag === "Fail" && reason.error._tag === "Conflict"
-                ? [reason.error.message]
-                : []
-            )[0] ?? "Couldn't start a run. Try again.",
-        }),
-      })
+    ({ id }) => `Started ${id}.`,
+    "Couldn't start a run. Try again."
   )
   return (
     <div className="flex flex-col items-end gap-1">
