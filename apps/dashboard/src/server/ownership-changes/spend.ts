@@ -7,6 +7,7 @@
 import { wibDateAt } from "@workspace/relay"
 import { DateTime, Effect, Schema } from "effect"
 
+import { TICKS_PER_DOLLAR } from "../../lib/disclosure-run-log.ts"
 import { ArchiveDb } from "../archive/archive-db.ts"
 import type { PageRead } from "../archive/page-read.ts"
 import { decodeRows } from "../d1.ts"
@@ -14,9 +15,9 @@ import type { DisclosureKey } from "../disclosures/key.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The owner's cap on a WIB day's Workers AI spend, $3 (docs/research/
-// xai-ownership-changes/README.md, "The owner's decisions"), in ticks of
-// 1e-10 USD. A day past it asks Workers AI nothing more until the next.
-export const DAILY_SPEND_CAP_TICKS = 3 * 1e10
+// xai-ownership-changes/README.md, "The owner's decisions"), in ticks. A
+// day past it asks Workers AI nothing more until the next.
+export const DAILY_SPEND_CAP_TICKS = 3 * TICKS_PER_DOLLAR
 
 // Records what a Workers AI answer for the attachment `path` of `disclosure` cost,
 // as it comes: a read that then fails spent it too.
