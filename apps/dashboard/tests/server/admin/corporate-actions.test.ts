@@ -528,6 +528,67 @@ describe("the Corporate actions page", () => {
     }
   )
 
+  // The page stays open while a reply, a check or another admin changes the
+  // action it shows: the click names the row the admin saw, and none of
+  // these resolves one that is no longer that row.
+  for (const { name, seeded, resolve, change } of [
+    {
+      name: "Stockbit's factor to terms a reply corrected",
+      seeded: RMKE_SPLIT,
+      resolve: applyTermsFactor,
+      change: "new_shares = 10",
+    },
+    {
+      name: "the close-derived factor to an ex-date's terms a reply corrected",
+      seeded: RMKE_SPLIT,
+      resolve: applyCloseFactor,
+      change: "new_shares = 10",
+    },
+    {
+      name: "a dismissal to a held action a check applied",
+      seeded: RMKE_SPLIT,
+      resolve: dismissCorporateAction,
+      change: "status = 'applied', factor = 0.2, factor_basis = 'terms'",
+    },
+    {
+      name: "a dismissal to an applied action whose factor another admin changed",
+      seeded: { ...RMKE_SPLIT, status: "applied", factor: 0.2 },
+      resolve: dismissCorporateAction,
+      change: "factor = 0.25, factor_basis = 'close'",
+    },
+    {
+      name: "a restore to a dismissed action whose factor another admin changed",
+      seeded: { ...RMKE_SPLIT, status: "dismissed", factor: 0.2 },
+      resolve: restoreCorporateAction,
+      change: "factor = 0.25, factor_basis = 'close'",
+    },
+  ] as const)
+    it.effect(
+      `refuses ${name} after the page showed it, and changes nothing`,
+      () => {
+        const { layer, mails, archive } = corporateActions([seeded])
+        const stored = () =>
+          archive.database.prepare("SELECT * FROM corporate_action").all()
+        return Effect.gen(function* () {
+          const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+          yield* dayClose("2026-07-16", 2_480)
+          yield* dayClose("2026-07-17", 620, 620)
+          const [shown] = (yield* corporateActionsPage(headers(cookie))).actions
+          archive.database.exec(`UPDATE corporate_action SET ${change}`)
+          const changed = stored()
+          const refused = yield* Effect.flip(resolve(headers(cookie), shown!))
+          assert.deepStrictEqual(
+            [refused._tag, refused.message],
+            [
+              "Conflict",
+              "This corporate action changed meanwhile. Reload the page.",
+            ]
+          )
+          assert.deepStrictEqual(stored(), changed)
+        }).pipe(Effect.provide(layer))
+      }
+    )
+
   // Seam 2 into seam 3: the parse applies RMKE's split from its terms, so a
   // dismissed one restores to applied, not to held.
   it.effect(
