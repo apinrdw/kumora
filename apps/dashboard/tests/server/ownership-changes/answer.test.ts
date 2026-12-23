@@ -92,6 +92,26 @@ describe("an answer's shares adding up", () => {
       })
   )
 
+  it.effect(
+    "checks a report of no transactions: its shares before are those after, Codex's probe",
+    () =>
+      Effect.gen(function* () {
+        assert.isFalse(yield* addsUp(reportOf(100, 150, [])))
+        // Calibration: unchanged, or within the half share of slack.
+        assert.isTrue(yield* addsUp(reportOf(100, 100, [])))
+        assert.isTrue(yield* addsUp(reportOf(100, 100.5, [])))
+        assert.isFalse(yield* addsUp(reportOf(100, 101, [])))
+      })
+  )
+
+  it.effect("takes unstated shares before or after as adding up", () =>
+    Effect.gen(function* () {
+      const none = reportOf(100, 150, [])
+      assert.isTrue(yield* addsUp({ ...none, shares_before: null }))
+      assert.isTrue(yield* addsUp({ ...none, shares_after: null }))
+    })
+  )
+
   it.effect("takes a transaction of unstated shares as adding up", () =>
     Effect.gen(function* () {
       // A buy of 50 would make it.
