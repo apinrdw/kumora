@@ -234,6 +234,36 @@ const aksesDate = (
   )
 }
 
+// A piece of a date in AKSes's table: 16-Des-, 09-, Des- or 2025.
+const DATE_PIECE = /^(?:\d\d-[A-Z][a-z]{2}-|\d\d-|[A-Z][a-z]{2}-|20\d\d)$/
+
+// The purpose is the table's last column, after the date: the cells that
+// follow a line's piece of the date.
+const purposePieces = (cells: ReadonlyArray<string>) => {
+  const at = cells.findIndex((cell) => DATE_PIECE.test(cell))
+  return at === -1 ? [] : cells.slice(at + 1)
+}
+
+// A row's purpose: the cells past its price, a piece of the date aside,
+// joined with those wrapped onto the lines that hold the date's other
+// pieces. Null when the row holds none: a purpose wrapped only onto lines
+// without a piece of the date can't be told from the cells beside it.
+const aksesPurpose = (
+  pastPrice: ReadonlyArray<string>,
+  above: ReadonlyArray<string>,
+  below: ReadonlyArray<string>
+) => {
+  const own = DATE_PIECE.test(pastPrice[0] ?? "")
+    ? pastPrice.slice(1)
+    : pastPrice
+  if (own.length === 0 || own.join("") === "-") return null
+  return [
+    ...[...above].reverse().flatMap((line) => purposePieces(cellsOf(line))),
+    ...own,
+    ...below.flatMap((line) => purposePieces(cellsOf(line))),
+  ].join(" ")
+}
+
 // A row of AKSes's table opens with its kind, then Ya or Tidak for a
 // repurchase agreement. Its other cells wrap over the lines above and
 // below.
@@ -263,8 +293,7 @@ const aksesTransaction = (
     shares: numberOf(cells[amount]),
     price_rp: numberOf(cells[amount + 1]),
     date: aksesDate(row, above, below),
-    // The purpose wraps among the other cells' pieces, past telling apart.
-    purpose: null,
+    purpose: aksesPurpose(cells.slice(amount + 2), above, below),
   }
 }
 

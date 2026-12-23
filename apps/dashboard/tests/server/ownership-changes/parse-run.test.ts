@@ -142,6 +142,8 @@ describe("the ownership-change parse run, by rules", () => {
             adds_up: 1,
           },
         ])
+        // Its purpose wraps over lines that hold no piece of the date, past
+        // telling apart from the cells beside it.
         assert.deepStrictEqual(
           w.transactions("UVCR").map((row) => Object.values(row)),
           [[1, 1, "sell", "direct", 37_500_000, 113, "2025-12-02", null]]
@@ -151,7 +153,7 @@ describe("the ownership-change parse run, by rules", () => {
   )
 
   it.effect(
-    "reads an AKSes repo as other, its status wrapped off its row and no price",
+    "reads an AKSes repo as other, its status wrapped off its row, no price, and its purpose wrapped with its date",
     () =>
       Effect.gen(function* () {
         const w = changesWorld()
@@ -164,7 +166,18 @@ describe("the ownership-change parse run, by rules", () => {
         })
         assert.deepStrictEqual(
           w.transactions("ASRI").map((row) => Object.values(row)),
-          [[1, 1, "other", "indirect", 342_987_900, null, "2025-12-09", null]]
+          [
+            [
+              1,
+              1,
+              "other",
+              "indirect",
+              342_987_900,
+              null,
+              "2025-12-09",
+              "Penambahan Fasilitas Repo",
+            ],
+          ]
         )
       })
   )
@@ -211,6 +224,7 @@ describe("the ownership-change parse run, by rules", () => {
       assert.deepInclude(w.transactions("BJTM")[0], {
         shares: 4615,
         date: "2025-12-16",
+        purpose: "Investasi",
       })
     })
   )
