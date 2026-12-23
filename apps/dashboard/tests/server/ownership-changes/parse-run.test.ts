@@ -392,7 +392,7 @@ describe("the ownership-change parse run, by Workers AI", () => {
   it.effect("reads the other files when the main one holds no figures", () =>
     Effect.gen(function* () {
       const w = changesWorld()
-      // IDX's announcement of a holder's report, then the form itself.
+      // A company's cover letter for a holder's report, then the form itself.
       w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "jsmr.pdf"] }))
       w.ai.replies.set("hmsp", recorded("hmsp"))
       yield* w.archive()
@@ -412,7 +412,7 @@ describe("the ownership-change parse run, by Workers AI", () => {
   it.effect("fails one whose files hold no figures, naming a scan", () =>
     Effect.gen(function* () {
       const w = changesWorld()
-      // The announcement, then the holder's report as a scan.
+      // The cover letter, then the holder's report as a scan.
       w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "hmsp-2.pdf"] }))
       w.publish(changeOf("ASHA"))
       w.ai.replies.set("hmsp", recorded("hmsp"))
