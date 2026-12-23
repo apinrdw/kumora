@@ -25,7 +25,7 @@ import {
 import { planByMonth } from "../disclosures/plan-months.ts"
 import { type DisclosureKey, publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
-import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
+import { MAX_PDF_BYTES, PDF_TOO_LARGE } from "../holdings/pdf.ts"
 import {
   FIRST_PERIOD,
   readRegisterReport,
@@ -136,9 +136,7 @@ const BROKEN = "The reader broke on the register report"
 const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
   const file = yield* heldFile(objectKey)
   if (file !== undefined && file.bytes > MAX_PDF_BYTES)
-    return yield* unreadable(
-      `The PDF is over ${MAX_PDF_BYTES.toLocaleString("en-US")} bytes`
-    )
+    return yield* unreadable(PDF_TOO_LARGE)
   const bytes =
     file === undefined
       ? undefined

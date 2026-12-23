@@ -33,6 +33,8 @@ const unreadable = (message: string) => new PdfUnreadable({ message })
 // Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_PDF_BYTES = 2 * 1024 * 1024
+// Why a file over MAX_PDF_BYTES isn't read, wherever it is refused.
+export const PDF_TOO_LARGE = `The PDF is over ${MAX_PDF_BYTES.toLocaleString("en-US")} bytes`
 const MAX_OBJECTS = 20_000
 const MAX_PAGES = 100
 export const MAX_STREAM_BYTES = 1024 * 1024
@@ -224,10 +226,7 @@ const SIMPLE_FONTS: ReadonlySet<string> = new Set(["Type1", "TrueType"])
 
 // A PDF's pages, each read when asked for.
 export const openPdf = Effect.fnUntraced(function* (bytes: Uint8Array) {
-  if (bytes.length > MAX_PDF_BYTES)
-    return yield* unreadable(
-      `The PDF is over ${MAX_PDF_BYTES.toLocaleString("en-US")} bytes`
-    )
+  if (bytes.length > MAX_PDF_BYTES) return yield* unreadable(PDF_TOO_LARGE)
   const { offsets, trailer } = yield* crossReferences(bytes)
   let inflated = 0
 

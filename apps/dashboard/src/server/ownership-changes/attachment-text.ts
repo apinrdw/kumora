@@ -8,8 +8,8 @@ import { Effect, Schema } from "effect"
 import type { TextRun } from "../holdings/pdf-content.ts"
 import { openPdf } from "../holdings/pdf.ts"
 
-// Why our reader can't read an attachment: its own reason, or the text's
-// most past.
+// Why our reader can't read an attachment: its own reason, or that the
+// attachment holds more text than the most.
 class AttachmentUnreadable extends Schema.TaggedError<AttachmentUnreadable>()(
   "AttachmentUnreadable",
   { message: Schema.String }
@@ -24,9 +24,8 @@ const SAME_LINE = 1
 
 // The most text one attachment holds, over all its pages. Our reader bounds
 // a page alone (pdf-content.ts), and a file can repeat a page's worth 100
-// times. The largest of 150 real attachments, 62 AKSes forms, 50 e-reporting
-// forms and 38 files of the probe's disclosures, has 1,465 runs and 11,192
-// characters, on 10 pages: the most is ten times theirs.
+// times. The most is ten times the largest of 150 real attachments, 1,465
+// runs and 11,192 characters.
 // Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_ATTACHMENT_RUNS = 15_000

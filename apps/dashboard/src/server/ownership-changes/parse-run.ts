@@ -33,7 +33,7 @@ import { planByMonth } from "../disclosures/plan-months.ts"
 import { FIRST_DISCLOSURE_DAY } from "../disclosures/disclosure-day.ts"
 import { publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
-import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
+import { MAX_PDF_BYTES, PDF_TOO_LARGE } from "../holdings/pdf.ts"
 import { answerOf, checked, hasFigures, type Report } from "./answer.ts"
 import { attachmentText } from "./attachment-text.ts"
 import { formReports } from "./forms.ts"
@@ -154,7 +154,7 @@ const textOf = Effect.fnUntraced(function* (objectKey: string) {
   if (file === undefined) return null
   if (file.bytes > MAX_PDF_BYTES)
     return {
-      unreadable: `The PDF is over ${MAX_PDF_BYTES.toLocaleString("en-US")} bytes`,
+      unreadable: PDF_TOO_LARGE,
     }
   const bytes = yield* (yield* ArchiveBucket).getBytes(file.objectKey)
   if (bytes === undefined) return null
