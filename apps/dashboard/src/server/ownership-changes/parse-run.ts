@@ -44,7 +44,11 @@ import {
   runningOwnershipChangeResult,
 } from "./run-result.ts"
 import { writeOwnershipChangeRun } from "./runs.ts"
-import { DAILY_SPEND_CAP_TICKS, recordSpend, spentToday } from "./spend.ts"
+import {
+  DAILY_SPEND_CAP_TICKS,
+  recordSpend,
+  spentTodayBesides,
+} from "./spend.ts"
 import { readChanges, storeChange, storeFailed } from "./store.ts"
 import { WorkersAi } from "./workers-ai.ts"
 
@@ -163,7 +167,7 @@ const reportsOf = Effect.fnUntraced(function* (
   const form = yield* formReports(text)
   if (Option.isSome(form))
     return { outcome: "read" as const, reports: form, costTicks: 0 }
-  if ((yield* spentToday) >= DAILY_SPEND_CAP_TICKS)
+  if ((yield* spentTodayBesides(change.disclosure)) >= DAILY_SPEND_CAP_TICKS)
     return { outcome: "over-cap" as const, costTicks: 0 }
   const answer = yield* (yield* WorkersAi).read(text)
   yield* recordSpend(change.disclosure, path, answer.costTicks)

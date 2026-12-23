@@ -573,6 +573,34 @@ describe("the ownership-change parse run's plan and cap", () => {
   )
 
   it.effect(
+    "decides a retried read as its first attempt did, past its own spend",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("ASHA"))
+        // 272,728 neurons: $3.00, the cap, spent by this change alone.
+        w.ai.replies.set("asha", {
+          ...recorded("bbkp"),
+          usage: { neurons: 272_728 },
+        })
+        yield* w.archive()
+        // The first attempt's rows don't reach HoldingsDb: the step retries.
+        w.storeDown(1)
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          changesParsed: 1,
+          changesOverCap: 0,
+        })
+        assert.strictEqual(w.ai.requests.length, 2)
+        assert.deepStrictEqual(
+          w.changes().map(({ stock_code }) => stock_code),
+          ["ASHA"]
+        )
+      })
+  )
+
+  it.effect(
     "reads every change again under a new parser version, a run's bound at a time, new ones first",
     () =>
       Effect.gen(function* () {

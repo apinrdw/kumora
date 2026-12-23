@@ -8,6 +8,7 @@ import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
+import { HoldingsDb, HoldingsDbError } from "@/server/holdings/db"
 import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
 import { ownershipChangeRun } from "@/server/ownership-changes/parse-run"
 import { workersAiWith } from "@/server/ownership-changes/workers-ai"
@@ -50,11 +51,34 @@ export const changesWorld = ({ ai: bound = true } = {}) => {
   const holdings = memoryHoldingsDb()
   const ai = fakeWorkersAi()
   let runs = 0
+  // HoldingsDb writes still to refuse, as a store that can't be reached.
+  let storeOutage = 0
+  const holdingsLayer = Layer.succeed(
+    HoldingsDb,
+    HoldingsDb.of({
+      batch: (statements) =>
+        Effect.suspend(() => {
+          if (
+            storeOutage > 0 &&
+            statements.some(({ sql }) => !sql.startsWith("SELECT"))
+          ) {
+            storeOutage--
+            return Effect.fail(
+              new HoldingsDbError({ cause: new Error("D1_ERROR: unreachable") })
+            )
+          }
+          return holdings.batch(statements).pipe(
+            Effect.map(({ rows }) => rows),
+            Effect.mapError((cause) => new HoldingsDbError({ cause }))
+          )
+        }),
+    })
+  )
   const steps = localSteps(
     Layer.mergeAll(
       bucket.layer,
       db.layer,
-      holdings.layer,
+      holdingsLayer,
       bound ? ai.layer : workersAiWith(undefined)
     )
   )
@@ -98,6 +122,10 @@ export const changesWorld = ({ ai: bound = true } = {}) => {
     file,
     archive,
     parse: parseAt(PARSED_AT.toISOString()),
+    // Refuses HoldingsDb's next `writes` writes.
+    storeDown: (writes: number) => {
+      storeOutage = writes
+    },
     parseAt,
     // Lists `published` at IDX, in both languages.
     publish: (published: Published) => {

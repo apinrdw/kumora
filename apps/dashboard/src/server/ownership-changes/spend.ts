@@ -54,10 +54,19 @@ const spentOf = Effect.fnUntraced(function* (
   return (yield* decodeRows(Spent)(rows))[0]?.ticks ?? 0
 })
 
-// What Workers AI's answers cost on the WIB day of now, in ticks.
-export const spentToday = Effect.gen(function* () {
+// What Workers AI's answers cost on the WIB day of now, in ticks, but for
+// those of `disclosure`: a retried read step finds its own earlier
+// attempt's spend, and must decide as that attempt did (CODING_STANDARDS.md,
+// "Cloudflare Workflow steps"). A change so goes past the cap by at most its
+// own files.
+export const spentTodayBesides = Effect.fnUntraced(function* (
+  disclosure: DisclosureKey
+) {
   const [rows = []] = yield* (yield* ArchiveDb).batch([
-    { sql: SPENT_ON, params: [yield* wibDateAt(yield* DateTime.now)] },
+    {
+      sql: `${SPENT_ON} AND disclosure_key != ?`,
+      params: [yield* wibDateAt(yield* DateTime.now), disclosure],
+    },
   ])
   return yield* spentOf(rows)
 })
