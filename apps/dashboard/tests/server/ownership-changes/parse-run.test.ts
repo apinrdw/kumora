@@ -1,6 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
+import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
+import { MAX_CHANGES_PER_RUN } from "@/server/ownership-changes/parse-run"
+
 import { pathOf } from "../disclosures/fake-idx.ts"
 import { recorded, TEST_KEY } from "./fake-xai.ts"
 import { changeOf, changesWorld } from "./world.ts"
@@ -410,6 +413,89 @@ describe("the ownership-change parse run", () => {
         })
         assert.deepStrictEqual(read(), ["tris.pdf", "jsmr.pdf"])
       })
+  )
+
+  it.effect(
+    "reads every change again under a new parser version, a run's bound at a time, new ones first",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+        yield* w.archive()
+        // Read before, by an older parser version, on 20 November.
+        const older = Array.from(
+          { length: MAX_CHANGES_PER_RUN + 1 },
+          (_, n) => `20261120101500-LK/${String(n).padStart(4, "0")}`
+        )
+        for (const [n, key] of older.entries()) {
+          w.db.database
+            .prepare(
+              "INSERT INTO disclosure_version (disclosure_key, language, " +
+                "day, object_key, stored_at, run_id, stock_code, title, " +
+                "fields, category, category_rules) VALUES (?, 'id', " +
+                "'2026-11-20', 'x', '', 'r', 'BBCA', 't', 'read', " +
+                "'ownership-change', ?)"
+            )
+            .run(key, CATEGORY_RULES)
+          w.db.database
+            .prepare(
+              "INSERT INTO disclosure_attachment (disclosure_key, path, " +
+                "day, object_key, stored_at, is_main) VALUES (?, '/a.pdf', " +
+                "'2026-11-20', ?, '', 1)"
+            )
+            .run(key, `files/${n}`)
+          w.holdings.database
+            .prepare(
+              "INSERT INTO ownership_change_read (disclosure_key, day, " +
+                "stock_code, outcome, message, parser_version, cost_ticks, " +
+                "read_at) VALUES (?, '2026-11-20', 'BBCA', 'parsed', NULL, " +
+                "'grok-4.2/1', 0, '')"
+            )
+            .run(key)
+        }
+        const versions = () =>
+          new Map(
+            w.holdings.database
+              .prepare(
+                "SELECT disclosure_key AS key, parser_version AS version " +
+                  "FROM ownership_change_read"
+              )
+              .all()
+              .map((row) => {
+                const { key, version } = row as Record<string, string>
+                return [key, version]
+              })
+          )
+
+        assert.deepInclude(yield* w.parse, {
+          changesParsed: 1,
+          changesFailed: MAX_CHANGES_PER_RUN - 1,
+          more: true,
+        })
+        assert.deepStrictEqual(
+          w.xai.requests.flatMap(({ fileName }) => fileName ?? []),
+          ["jsmr.pdf"]
+        )
+        const first = versions()
+        assert.strictEqual(first.get("20261124101500-LK/JSMR"), "grok-4.3/1")
+        // The oldest two wait for the next run, on the older version.
+        assert.deepStrictEqual(older.map((key) => first.get(key)).slice(0, 3), [
+          "grok-4.2/1",
+          "grok-4.2/1",
+          "grok-4.3/1",
+        ])
+
+        assert.deepInclude(yield* w.parse, {
+          changesParsed: 0,
+          changesFailed: 2,
+          more: false,
+        })
+        assert.isTrue(
+          [...versions().values()].every((version) => version === "grok-4.3/1")
+        )
+      }),
+    { timeout: 30_000 }
   )
 
   it.effect("reads no disclosure of another category", () =>

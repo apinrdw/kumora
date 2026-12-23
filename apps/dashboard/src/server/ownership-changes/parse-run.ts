@@ -50,7 +50,7 @@ type StepServices = ArchiveBucket | ArchiveDb | HoldingsDb | Xai
 // Ownership changes one run reads, newest first; the rest wait for the next.
 // A usual day brings ~12, and history ~10,500: at ~$0.0075 each, a run
 // spends at most ~$3, and history takes about four weeks of daily runs.
-const MAX_CHANGES_PER_RUN = 400
+export const MAX_CHANGES_PER_RUN = 400
 
 // Files of one ownership change sent to Grok at most: its main file and two
 // more, as a company's cover letter, its form and a scan of it.
