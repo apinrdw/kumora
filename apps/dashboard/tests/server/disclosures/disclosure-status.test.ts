@@ -15,6 +15,10 @@ import type {
   DisclosureRunResult,
   DisclosureRunSummary,
 } from "@/server/disclosures/run-result"
+import type {
+  OwnershipChangeResult,
+  OwnershipChangeSummary,
+} from "@/server/ownership-changes/run-result"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
 import type { StuckDay } from "@/server/disclosures/stuck"
 
@@ -97,6 +101,10 @@ const CURRENT: DisclosureFacts = {
   unavailable: { total: 0, newly: 0, attachments: [] },
   registerReportRuns: { last: undefined, lastFinished: undefined },
   registerReportsParsing: true,
+  ownershipChangeRuns: { last: undefined, lastFinished: undefined },
+  recentOwnershipChangeRuns: [],
+  ownershipChangesParsing: true,
+  xaiAnsweredAt: null,
   now: DateTime.makeUnsafe(NOW),
   runsSchedule: true,
 }
@@ -468,6 +476,122 @@ const CASES: ReadonlyArray<Case> = [
     attention: ["Unread", "StuckDay", "Unavailable", "SkippedEntries"],
   },
 ]
+
+// An ownership-change parse run of `startedAgo` before NOW, a minute long,
+// that left `waiting` changes for the next run.
+const changeRun = (
+  startedAgo: number,
+  waiting: number,
+  outcome: RunOutcome = waiting > 0 ? "partial" : "complete"
+): OwnershipChangeResult => ({
+  id: RunId.make(`admin-${startedAgo}`),
+  trigger: "admin",
+  startedAt: ago(startedAgo),
+  finishedAt: outcome === "running" ? null : ago(startedAgo - MINUTE),
+  outcome,
+  changesParsed: 0,
+  changesNotAddingUp: 0,
+  changesFailed: 0,
+  changesWaiting: waiting,
+  changesOverCap: 0,
+  waitingError: waiting > 0 ? "xAI's answer answered 401: refused" : null,
+  failures: [],
+  costTicks: 0,
+  more: false,
+  error: null,
+})
+
+// The ownership-change parse runs, newest first.
+const changeRuns = (
+  ...results: ReadonlyArray<OwnershipChangeResult>
+): Partial<DisclosureFacts> => {
+  const view = (result: OwnershipChangeResult | undefined) =>
+    result && {
+      result,
+      inProgress: result.outcome === "running",
+      workflowStatus: null,
+    }
+  return {
+    ownershipChangeRuns: {
+      last: view(results[0]),
+      lastFinished: view(results.find(({ outcome }) => outcome !== "running")),
+    },
+    recentOwnershipChangeRuns: results.map(
+      (result): OwnershipChangeSummary => ({
+        id: result.id,
+        trigger: result.trigger,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        outcome: result.outcome,
+        changesParsed: result.changesParsed,
+        changesFailed: result.changesFailed,
+        changesWaiting: result.changesWaiting,
+        changesOverCap: result.changesOverCap,
+      })
+    ),
+  }
+}
+
+describe("xAI refusing the ownership-change parse runs", () => {
+  const refusing = (facts: Partial<DisclosureFacts>) =>
+    Effect.map(status(facts), (judged) =>
+      judged.attention.filter(({ _tag }) => _tag === "XaiRefusing")
+    )
+
+  it.effect(
+    "is judged from the runs that left changes waiting, back to one that didn't",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* refusing(
+            changeRuns(
+              changeRun(0, 0, "running"),
+              changeRun(30 * MINUTE, 3),
+              changeRun(2 * HOUR, 1),
+              changeRun(DAY, 0),
+              changeRun(2 * DAY, 5)
+            )
+          ),
+          [
+            {
+              _tag: "XaiRefusing",
+              since: ago(2 * HOUR),
+              runs: 2,
+              error: "xAI's answer answered 401: refused",
+            },
+          ]
+        )
+        // A run that failed before reading ends them too.
+        assert.deepStrictEqual(
+          yield* refusing(
+            changeRuns(
+              changeRun(30 * MINUTE, 3),
+              changeRun(2 * HOUR, 0, "failed"),
+              changeRun(3 * HOUR, 1)
+            )
+          ),
+          []
+        )
+      })
+  )
+
+  it.effect("counts from xAI's last answer when it came during them", () =>
+    Effect.gen(function* () {
+      const refused = changeRuns(
+        changeRun(30 * MINUTE, 3),
+        changeRun(2 * HOUR, 1)
+      )
+      assert.deepInclude(
+        (yield* refusing({ ...refused, xaiAnsweredAt: ago(90 * MINUTE) }))[0],
+        { since: ago(90 * MINUTE), runs: 2 }
+      )
+      assert.deepStrictEqual(
+        yield* refusing({ ...refused, xaiAnsweredAt: ago(80 * MINUTE) }),
+        []
+      )
+    })
+  )
+})
 
 describe("the Disclosure status", () => {
   for (const { name, facts, state, attention = [] } of CASES)

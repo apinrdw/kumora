@@ -1,7 +1,7 @@
 // The disclosure archive's problems, worded: ATTENTION has, of each kind of
 // DisclosureAttention (server/disclosures/disclosure-status.ts), its item, its
 // clause of the status's sentence and what else the page asks of it.
-import { IconFileAnalytics } from "@tabler/icons-react"
+import { IconFileAnalytics, IconUserDollar } from "@tabler/icons-react"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
@@ -14,11 +14,13 @@ import { NoteItem } from "@/components/admin/archive/notes"
 import { RowRunAction } from "@/components/admin/archive/row-action"
 import { disclosureDayName } from "@/lib/disclosure-days"
 import {
+  OWNERSHIP_CHANGE_JOB,
   REGISTER_REPORT_JOB,
   REGISTER_REPORT_RUN_NAME,
 } from "@/lib/disclosure-run-log"
 import { count, dateTime } from "@/lib/format"
 import { runDisclosuresNowFn } from "@/server/admin/disclosures.functions"
+import { parseOwnershipChangesNowFn } from "@/server/admin/ownership-changes.functions"
 import { parseRegisterReportsNowFn } from "@/server/admin/register-reports.functions"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 import type {
@@ -338,6 +340,32 @@ function MissedParseItem({ at, next }: Of<"MissedParse">) {
   )
 }
 
+const refusingTitle = Effect.fnUntraced(function* (since: string) {
+  return `xAI has refused the ownership-change parse runs since ${yield* dateTime(since)}`
+})
+
+function XaiRefusingItem({ since, runs, error }: Of<"XaiRefusing">) {
+  return (
+    <AttentionItem
+      failed
+      title={Effect.runSync(refusingTitle(since))}
+      meta={`${Effect.runSync(count(runs, "run", "runs"))} left ownership changes waiting, with no answer from xAI. A bad key or spent credits look like this.`}
+      action={
+        <RowRunAction
+          label="Parse now"
+          job={OWNERSHIP_CHANGE_JOB}
+          icon={IconUserDollar}
+          inProgress={false}
+          start={parseOwnershipChangesNowFn}
+          outlined
+        />
+      }
+    >
+      <AttentionError>{error ?? NO_ERROR}</AttentionError>
+    </AttentionItem>
+  )
+}
+
 const unreadClause = Effect.fnUntraced(function* (since: string | null) {
   return since === null
     ? `no run has read IDX's lists in the last ${RECENT_DAYS} days`
@@ -465,6 +493,13 @@ const ATTENTION: { readonly [T in Tag]: Kind<T> } = {
     item: (attention) => <MissedParseItem {...attention} />,
     clauses: () =>
       Effect.succeed(["the scheduled register-report parse run didn't start"]),
+  },
+  XaiRefusing: {
+    nameOf: () => ONLY,
+    runNow: false,
+    item: (attention) => <XaiRefusingItem {...attention} />,
+    clauses: () =>
+      Effect.succeed(["xAI refuses the ownership-change parse runs"]),
   },
 }
 

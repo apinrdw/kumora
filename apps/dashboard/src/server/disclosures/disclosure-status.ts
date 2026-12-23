@@ -8,6 +8,10 @@ import type { ArchiveState } from "../archive/archive-status.ts"
 import type { RunOutcome } from "../archive/run.ts"
 import type { LastRuns } from "../archive/runs.ts"
 import { missedRun, type MissedRunTimes } from "../archive/missed-runs.ts"
+import type {
+  OwnershipChangeResult,
+  OwnershipChangeSummary,
+} from "../ownership-changes/run-result.ts"
 import type { RegisterReportResult } from "../register-reports/run-result.ts"
 import { PARSE_CRON } from "../shareholding/schedule.ts"
 import {
@@ -25,6 +29,13 @@ import type { StuckAttachment, StuckDay } from "./stuck.ts"
 
 // How long Production goes without a run that read IDX's recent lists.
 const UNREAD_AFTER = Duration.hours(1)
+
+// How long ownership-change parse runs go on finding xAI refusing, with no
+// answer between, before an admin is asked: the hour UNREAD_AFTER gives IDX.
+// Runs are daily, so one run's outage, minutes long, never asks; a bad key
+// or spent credits ask at the next run that still finds it, the next day's
+// or an admin's an hour on.
+const REFUSING_AFTER = UNREAD_AFTER
 
 /** One problem. Its wording is the page's (needs-attention.tsx). */
 export type DisclosureAttention =
@@ -71,6 +82,19 @@ export type DisclosureAttention =
   // The schedule should have started a register-report parse run and didn't.
   // No recorded one is in progress.
   | ({ readonly _tag: "MissedParse" } & MissedRunTimes)
+  // Ownership-change parse runs have left changes waiting for REFUSING_AFTER
+  // or longer, with no xAI answer since: xAI refusing (a bad key, spent
+  // credits) or down.
+  | {
+      readonly _tag: "XaiRefusing"
+      // An ISO instant: the start of the first of those runs, or xAI's last
+      // answer when that came later.
+      readonly since: string
+      // How many runs finished so.
+      readonly runs: number
+      // Why the last of them left its last change waiting.
+      readonly error: string | null
+    }
 
 export interface DisclosureStatus {
   readonly state: ArchiveState
@@ -123,6 +147,12 @@ export interface DisclosureFacts {
   readonly registerReportRuns: LastRuns<RegisterReportResult>
   // Whether parsing register reports is on (parsed-categories.ts).
   readonly registerReportsParsing: boolean
+  readonly ownershipChangeRuns: LastRuns<OwnershipChangeResult>
+  // Newest first.
+  readonly recentOwnershipChangeRuns: ReadonlyArray<OwnershipChangeSummary>
+  readonly ownershipChangesParsing: boolean
+  // When xAI last answered, an ISO instant; null when it never did.
+  readonly xaiAnsweredAt: string | null
   readonly now: DateTime.Utc
   // Whether this stage runs the schedule (../stage.ts).
   readonly runsSchedule: boolean
@@ -242,6 +272,49 @@ const registerReportAttention = Effect.fnUntraced(function* ({
   ]
 })
 
+// Judged over the finished ownership-change runs that each left changes
+// waiting, from the last finished one back, and only while parsing them is
+// on: a run off can't refuse.
+//
+// Decision: ownership changes are read by Grok and checked by rules
+// (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
+const xaiRefusingAttention = Effect.fnUntraced(function* ({
+  ownershipChangeRuns: { lastFinished },
+  recentOwnershipChangeRuns,
+  ownershipChangesParsing,
+  xaiAnsweredAt,
+}: DisclosureFacts): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
+  const finished = recentOwnershipChangeRuns.filter(
+    ({ outcome }) => outcome !== "running"
+  )
+  const end = finished.findIndex(({ changesWaiting }) => changesWaiting === 0)
+  const refused = finished.slice(0, end === -1 ? undefined : end)
+  const [last] = refused
+  const first = refused.at(-1)
+  if (!ownershipChangesParsing || last?.finishedAt == null || !first) return []
+  const since =
+    xaiAnsweredAt !== null &&
+    Date.parse(xaiAnsweredAt) > Date.parse(first.startedAt)
+      ? xaiAnsweredAt
+      : first.startedAt
+  if (
+    Date.parse(last.finishedAt) - Date.parse(since) <
+    Duration.toMillis(REFUSING_AFTER)
+  )
+    return []
+  return [
+    {
+      _tag: "XaiRefusing",
+      since,
+      runs: refused.length,
+      error:
+        lastFinished?.result.id === last.id
+          ? lastFinished.result.waitingError
+          : null,
+    },
+  ]
+})
+
 const attentionOf = Effect.fnUntraced(function* (
   facts: DisclosureFacts
 ): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
@@ -262,6 +335,7 @@ const attentionOf = Effect.fnUntraced(function* (
     })),
     ...(yield* skippedAttention(runs.lastFinished?.result)),
     ...(yield* registerReportAttention(facts)),
+    ...(yield* xaiRefusingAttention(facts)),
   ]
 })
 

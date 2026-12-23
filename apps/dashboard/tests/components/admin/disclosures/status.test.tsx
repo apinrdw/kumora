@@ -22,6 +22,10 @@ vi.mock("@/server/admin/register-reports.functions", () => ({
   parseRegisterReportsNowFn: () => Promise.resolve({ id: "admin-2" }),
 }))
 
+vi.mock("@/server/admin/ownership-changes.functions", () => ({
+  parseOwnershipChangesNowFn: () => Promise.resolve({ id: "admin-3" }),
+}))
+
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 

@@ -1,19 +1,24 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Conflict } from "@workspace/server"
+import { Conflict, WorkerEnv } from "@workspace/server"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
-import { setCategoryParsing } from "@/server/admin/disclosures"
+import {
+  disclosureArchivePage,
+  setCategoryParsing,
+} from "@/server/admin/disclosures"
 import {
   ownershipChangesPage,
   parseOwnershipChangesNow,
 } from "@/server/admin/ownership-changes"
+import { AttachmentMigrationWorkflow } from "@/server/attachment-migration/runs"
 import { ArchiveWorkflow } from "@/server/archive/workflow"
 import type { Mail } from "@/server/auth/mailer"
 import {
   OwnershipChangeParseWorkflow,
   scheduledOwnershipChangeRun,
 } from "@/server/ownership-changes/runs"
+import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
 
 import { plain } from "../../plain.ts"
 import { fakeWorkflow } from "../archive/fake-workflow.ts"
@@ -58,10 +63,22 @@ const changes = () => {
       world.bucket.layer,
       world.db.layer,
       world.holdings.layer,
+      Layer.succeed(WorkerEnv)({
+        STAGE_KIND: "production",
+      } as unknown as WorkerEnv["Service"]),
       Layer.effect(
         OwnershipChangeParseWorkflow,
         Effect.service(ArchiveWorkflow)
-      ).pipe(Layer.provide(workflow.layer))
+      ).pipe(Layer.provide(workflow.layer)),
+      fakeWorkflow().layer,
+      Layer.effect(
+        RegisterReportParseWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(fakeWorkflow().layer)),
+      Layer.effect(
+        AttachmentMigrationWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(fakeWorkflow().layer))
     ),
   }
 }
@@ -167,6 +184,84 @@ describe("parsing ownership changes", () => {
         parseOwnershipChangesNow(headers(other))
       )
       assert.notInstanceOf(failure, Conflict)
+    }).pipe(Effect.provide(w.layer))
+  })
+})
+
+describe("xAI refusing", () => {
+  // Ownership changes parsing, JSMR's file refused by xAI with a 401, and
+  // the ownership-change attention items of the page's disclosure status.
+  const refusing = (w: ReturnType<typeof changes>) =>
+    Effect.gen(function* () {
+      const cookie = yield* verified(w.mails)(ADMIN_EMAIL, "Adi")
+      yield* setCategoryParsing(headers(cookie), {
+        category: "ownership-change",
+        parsing: true,
+      })
+      w.publish(changeOf("JSMR"))
+      w.xai.replies.set("jsmr.pdf", { status: 401 })
+      yield* w.archive()
+      return {
+        cookie,
+        refusals: Effect.map(
+          disclosureArchivePage(headers(cookie)),
+          ({ status: { attention } }) =>
+            plain(attention.filter(({ _tag }) => _tag === "XaiRefusing"))
+        ),
+      }
+    })
+
+  it.effect(
+    "makes the disclosure status Needs attention once it refused for an hour",
+    () => {
+      const w = changes()
+      return Effect.gen(function* () {
+        const { refusals } = yield* refusing(w)
+        // 1 December, 21:00 WIB, then a run started by an admin each later.
+        yield* w.parseAt("2026-12-01T14:00:00Z")
+        assert.deepStrictEqual(yield* refusals, [])
+        yield* w.parseAt("2026-12-01T14:59:00Z")
+        assert.deepStrictEqual(yield* refusals, [])
+        yield* w.parseAt("2026-12-01T15:00:00Z")
+        assert.deepStrictEqual(yield* refusals, [
+          {
+            _tag: "XaiRefusing",
+            since: "2026-12-01T14:00:00.000Z",
+            runs: 3,
+            error: "xAI's answer answered 401: refused",
+          },
+        ])
+
+        // Answered again: nothing asks.
+        w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+        yield* w.parseAt("2026-12-01T16:00:00Z")
+        assert.deepStrictEqual(yield* refusals, [])
+      }).pipe(Effect.provide(w.layer))
+    }
+  )
+
+  it.effect("asks nothing of a brief outage, or while parsing is off", () => {
+    const w = changes()
+    return Effect.gen(function* () {
+      const { cookie, refusals } = yield* refusing(w)
+      // JSMR answered on 1 December, 21:00 WIB; TRIS, published later, then
+      // refused for 59 minutes of runs the next day.
+      w.xai.replies.set("jsmr.pdf", recorded("jsmr"))
+      yield* w.parseAt("2026-12-01T14:00:00Z")
+      w.publish(changeOf("TRIS", { stamp: "20261125101500" }))
+      w.xai.replies.set("tris.pdf", { status: 401 })
+      yield* w.archive()
+      yield* w.parseAt("2026-12-02T13:00:00Z")
+      yield* w.parseAt("2026-12-02T13:59:00Z")
+      assert.deepStrictEqual(yield* refusals, [])
+
+      yield* w.parseAt("2026-12-02T14:00:00Z")
+      assert.lengthOf(yield* refusals, 1)
+      yield* setCategoryParsing(headers(cookie), {
+        category: "ownership-change",
+        parsing: false,
+      })
+      assert.deepStrictEqual(yield* refusals, [])
     }).pipe(Effect.provide(w.layer))
   })
 })

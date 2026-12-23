@@ -160,6 +160,7 @@ const CHANGES_READ: OwnershipChangeResult = {
   changesFailed: 0,
   changesWaiting: 0,
   changesOverCap: 0,
+  waitingError: null,
   failures: [],
   costTicks: 900_000_000,
   more: false,

@@ -10,6 +10,7 @@ Sites:
 
 - `apps/dashboard/alchemy.run.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
+- `apps/dashboard/src/server/disclosures/disclosure-status.ts`
 - `apps/dashboard/src/server/ownership-changes/answer.ts`
 - `apps/dashboard/src/server/ownership-changes/coverage.ts`
 - `apps/dashboard/src/server/ownership-changes/parse-run.ts`

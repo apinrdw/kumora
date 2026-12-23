@@ -253,6 +253,12 @@ const summary = Effect.fnUntraced(function* (
     changesFailed: count("failed"),
     changesWaiting: count("waiting"),
     changesOverCap: overCap,
+    waitingError:
+      reads
+        .flatMap((read) =>
+          read.outcome === "waiting" ? [read.failure.message] : []
+        )
+        .at(-1) ?? null,
     failures: failures.slice(0, MAX_FAILURES_SHOWN),
     costTicks: reads.reduce((sum, { costTicks }) => sum + costTicks, 0),
     more,

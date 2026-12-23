@@ -42,6 +42,20 @@ export const OWNERSHIP_CHANGE_RUN_NAME = "Ownership-change parse run"
  * is off (server/admin/ownership-changes.ts). */
 export const OWNERSHIP_CHANGES_OFF = "Parsing ownership changes is off."
 
+// "$0.0091" or "$2.99", from xAI's ticks of 1e-10 USD: one read costs under
+// a cent.
+export const xaiDollars = (ticks: number) =>
+  Effect.succeed(`$${(ticks / 1e10).toFixed(ticks >= 1e10 ? 2 : 4)}`)
+
+// Ownership changes a run left for the next WIB day at the spend cap.
+export const overCapOf = Effect.fnUntraced(function* (changesOverCap: number) {
+  return `${yield* count(
+    changesOverCap,
+    "ownership change waits",
+    "ownership changes wait"
+  )} for tomorrow: xAI spend reached the daily cap.`
+})
+
 /** The job that moves attachments onto their files stored once, and what
  * its runs are called. */
 export const ATTACHMENT_MIGRATION_JOB = "Attachment migration"
@@ -191,6 +205,7 @@ const changePhrases = Effect.fnUntraced(function* ({
   changesParsed,
   changesFailed,
   changesWaiting,
+  changesOverCap,
 }: OwnershipChangeSummary) {
   const ownershipChanges = (n: number) =>
     figure(n, "ownership change", "ownership changes")
@@ -204,6 +219,11 @@ const changePhrases = Effect.fnUntraced(function* ({
     ...(changesWaiting === 0
       ? []
       : [`${yield* ownershipChanges(changesWaiting)} left waiting`]),
+    ...(changesOverCap === 0
+      ? []
+      : [
+          `${yield* ownershipChanges(changesOverCap)} left for tomorrow at the xAI cap`,
+        ]),
   ]
 })
 

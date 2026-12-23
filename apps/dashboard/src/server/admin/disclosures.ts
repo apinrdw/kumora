@@ -44,6 +44,7 @@ import {
   lastOwnershipChangeRuns,
   recentOwnershipChangeRuns,
 } from "@/server/ownership-changes/runs"
+import { xaiSpendRead } from "@/server/ownership-changes/spend"
 import {
   lastRegisterReportRuns,
   recentRegisterReportRuns,
@@ -81,6 +82,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         recentRegisterReportRuns: recentRegisterReportRuns(now),
         lastOwnershipChangeRuns,
         recentOwnershipChangeRuns: recentOwnershipChangeRuns(now),
+        xaiSpend: yield* xaiSpendRead(now),
         lastAttachmentMigrationRuns,
         recentAttachmentMigrationRuns: recentAttachmentMigrationRuns(now),
       },
@@ -111,6 +113,10 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         unavailable: read.unavailable,
         registerReportRuns: read.lastRegisterReportRuns,
         registerReportsParsing,
+        ownershipChangeRuns: read.lastOwnershipChangeRuns,
+        recentOwnershipChangeRuns: read.recentOwnershipChangeRuns,
+        ownershipChangesParsing,
+        xaiAnsweredAt: read.xaiSpend.answeredAt,
         now,
         runsSchedule: scheduled,
       }),
@@ -133,6 +139,9 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         lastRun: read.lastOwnershipChangeRuns.last,
         nextRun: yield* nextParse(ownershipChangesParsing),
         parsing: ownershipChangesParsing,
+        // The WIB day's xAI spend, against the daily cap.
+        spentToday: read.xaiSpend.spentToday,
+        capTicks: read.xaiSpend.capTicks,
       },
       // Of the past 30 days.
       recentOwnershipChangeRuns: read.recentOwnershipChangeRuns,

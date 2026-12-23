@@ -43,6 +43,8 @@ const row = async (
           lastRun: undefined,
           nextRun: null,
           parsing: false,
+          spentToday: 0,
+          capTicks: 3e10,
         }}
         attachmentMigrationRun={{
           lastRun:
@@ -119,7 +121,13 @@ test("disables Parse now while parsing register reports is off, and says so", as
         nextRun: null,
         parsing: false,
       }}
-      ownershipChangeRun={{ lastRun: undefined, nextRun: null, parsing: false }}
+      ownershipChangeRun={{
+        lastRun: undefined,
+        nextRun: null,
+        parsing: false,
+        spentToday: 0,
+        capTicks: 3e10,
+      }}
       attachmentMigrationRun={{ lastRun: undefined }}
       now="2026-12-01T14:00:48.000Z"
     />
@@ -131,7 +139,7 @@ test("disables Parse now while parsing register reports is off, and says so", as
   expect(html).toContain(">Parsing register reports is off.</p>")
 })
 
-test("shows the last ownership-change parse run, and its Parse now off until parsing is on", async () => {
+test("shows the last ownership-change parse run, its spend against the daily cap, and its Parse now off until parsing is on", async () => {
   const lastRun = {
     result: {
       id: RunId.make("cron-2026-12-01"),
@@ -143,7 +151,8 @@ test("shows the last ownership-change parse run, and its Parse now off until par
       changesNotAddingUp: 12,
       changesFailed: 1,
       changesWaiting: 1,
-      changesOverCap: 0,
+      changesOverCap: 2,
+      waitingError: null,
       failures: [],
       costTicks: 29_850_000_000,
       more: true,
@@ -164,7 +173,13 @@ test("shows the last ownership-change parse run, and its Parse now off until par
           nextRun: null,
           parsing: true,
         }}
-        ownershipChangeRun={{ lastRun, nextRun: null, parsing }}
+        ownershipChangeRun={{
+          lastRun,
+          nextRun: null,
+          parsing,
+          spentToday: 30_120_000_000,
+          capTicks: 3e10,
+        }}
         attachmentMigrationRun={{ lastRun: undefined }}
         now="2026-12-01T14:30:00.000Z"
       />
@@ -174,6 +189,11 @@ test("shows the last ownership-change parse run, and its Parse now off until par
   expect(text).toContain("Ownership changes")
   expect(text).toContain("398 parsed, 12 not adding up, 1 failed, 1 waiting")
   expect(text).toContain("More ownership changes wait for the next run")
+  expect(text).toContain("at most $3.00 of xAI a day")
+  expect(text).toContain("xAI cost $2.98 this run, and $3.01 today")
+  expect(text).toContain(
+    "2 ownership changes wait for tomorrow: xAI spend reached the daily cap."
+  )
   expect(off).toContain(">Parsing ownership changes is off.</p>")
   expect(await render(true)).not.toContain("Parsing ownership changes is off.")
 })

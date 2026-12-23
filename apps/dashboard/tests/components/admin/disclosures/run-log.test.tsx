@@ -840,6 +840,7 @@ describe("an ownership-change parse run", () => {
             changesParsed: 12,
             changesFailed: 1,
             changesWaiting: 2,
+            changesOverCap: 3,
           },
         ],
       })
@@ -847,7 +848,7 @@ describe("an ownership-change parse run", () => {
     expect(text()).toContain("2 runs. 4 versions, 12 ownership changes parsed")
     expect(rows()).toEqual([
       "10:00 Complete 4 versions",
-      "09:00 Partial Ownership-change parse run: 12 ownership changes parsed, 1 ownership change not parsed, 2 ownership changes left waiting",
+      "09:00 Partial Ownership-change parse run: 12 ownership changes parsed, 1 ownership change not parsed, 2 ownership changes left waiting, 3 ownership changes left for tomorrow at the xAI cap",
     ])
   })
 })

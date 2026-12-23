@@ -50,6 +50,10 @@ export const changesWorld = ({ key = true } = {}) => {
       key ? xai.layer : xaiWith(undefined)
     )
   )
+  const rowsOf = (sql: string, ...params: ReadonlyArray<string>) =>
+    holdings.database.prepare(sql).all(...params) as ReadonlyArray<
+      Record<string, unknown>
+    >
   // A run started at the ISO instant `at`, which it runs through.
   const parseAt = (at: string) => {
     const startedAt = new Date(at)
@@ -65,10 +69,6 @@ export const changesWorld = ({ key = true } = {}) => {
       )
     )
   }
-  const rowsOf = (sql: string, ...params: ReadonlyArray<string>) =>
-    holdings.database.prepare(sql).all(...params) as ReadonlyArray<
-      Record<string, unknown>
-    >
   return {
     idx,
     bucket,

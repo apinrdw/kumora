@@ -16,8 +16,10 @@ import {
   ATTACHMENT_MIGRATION_JOB,
   OWNERSHIP_CHANGE_JOB,
   OWNERSHIP_CHANGES_OFF,
+  overCapOf,
   REGISTER_REPORT_JOB,
   REGISTER_REPORTS_OFF,
+  xaiDollars,
 } from "@/lib/disclosure-run-log"
 import { migrateAttachmentsNowFn } from "@/server/admin/attachment-migration.functions"
 import { parseOwnershipChangesNowFn } from "@/server/admin/ownership-changes.functions"
@@ -88,7 +90,11 @@ export function DisclosureOtherJobs({
   now,
 }: {
   registerReportRun: ParseJob<RegisterReportResult>
-  ownershipChangeRun: ParseJob<OwnershipChangeResult>
+  ownershipChangeRun: ParseJob<OwnershipChangeResult> & {
+    // xAI's spend on the WIB day, and the daily cap, in ticks of 1e-10 USD.
+    readonly spentToday: number
+    readonly capTicks: number
+  }
   // No schedule starts one.
   attachmentMigrationRun: {
     readonly lastRun: RunView<AttachmentMigrationResult> | undefined
@@ -123,13 +129,23 @@ export function DisclosureOtherJobs({
       />
       <JobRow
         name={OWNERSHIP_CHANGE_JOB}
-        description="Reads each holder's trades with xAI's Grok"
+        description={`Reads each holder's trades with xAI's Grok, at most ${Effect.runSync(xaiDollars(ownershipChangeRun.capTicks))} of xAI a day`}
         lastRun={ownershipChangeRun.lastRun}
         nextRun={ownershipChangeRun.nextRun}
         now={now}
         result={(result) => (
           <>
             <span className="num">{Effect.runSync(readOf(result))}</span>
+            <p className="text-secondary-text">
+              xAI cost {Effect.runSync(xaiDollars(result.costTicks))} this run,
+              and {Effect.runSync(xaiDollars(ownershipChangeRun.spentToday))}{" "}
+              today.
+            </p>
+            {result.changesOverCap > 0 && (
+              <p className="text-secondary-text">
+                {Effect.runSync(overCapOf(result.changesOverCap))}
+              </p>
+            )}
             {result.more && (
               <p className="text-secondary-text">{MORE_CHANGES_WAIT}</p>
             )}

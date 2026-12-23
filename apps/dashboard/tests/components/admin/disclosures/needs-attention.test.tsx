@@ -39,6 +39,14 @@ vi.mock("@/server/admin/register-reports.functions", () => ({
   },
 }))
 
+const { changesParsed } = vi.hoisted(() => ({ changesParsed: { runs: 0 } }))
+vi.mock("@/server/admin/ownership-changes.functions", () => ({
+  parseOwnershipChangesNowFn: () => {
+    changesParsed.runs += 1
+    return Promise.resolve({ id: "admin-3" })
+  },
+}))
+
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -533,5 +541,30 @@ describe("the register-report parse run's item", () => {
     )
     expect(textOf(items()[0])).toContain("Due Dec 01, 21:00 WIB")
     expect(buttons()[0]?.textContent).toBe("Parse now Register reports")
+  })
+})
+
+describe("xAI refusing's item", () => {
+  test("says since when, over how many runs, and why, with Parse now", async () => {
+    const { items, buttons } = await mount([
+      {
+        _tag: "XaiRefusing",
+        since: "2026-11-30T14:00:00.000Z",
+        runs: 2,
+        error: "xAI's answer answered 401: Incorrect API key",
+      },
+    ])
+    const item = items()[0]
+    expect(item?.querySelector("h3")?.textContent).toBe(
+      "xAI has refused the ownership-change parse runs since Nov 30, 21:00 WIB"
+    )
+    expect(textOf(item)).toContain(
+      "2 runs left ownership changes waiting, with no answer from xAI. A bad key or spent credits look like this."
+    )
+    expect(textOf(item)).toContain(
+      "xAI's answer answered 401: Incorrect API key"
+    )
+    await act(async () => buttons()[0]?.click())
+    expect(changesParsed.runs).toBe(1)
   })
 })

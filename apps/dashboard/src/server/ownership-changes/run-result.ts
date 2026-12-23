@@ -43,6 +43,9 @@ export const OwnershipChangeResult = Schema.Struct({
   // Ownership changes left for the next WIB day, as the day's xAI spend
   // reached DAILY_SPEND_CAP_TICKS (spend.ts); any makes the run partial.
   changesOverCap: Schema.Number,
+  // Why the last change left waiting was, null when none was: what the
+  // disclosure status shows of xAI refusing.
+  waitingError: Schema.NullOr(Schema.String),
   // The first MAX_FAILURES_SHOWN failed and waiting.
   failures: Schema.Array(OwnershipChangeFailure),
   // What the run's xAI answers cost, in ticks of 1e-10 USD.
@@ -66,6 +69,7 @@ export const OwnershipChangeSummary = OwnershipChangeResult.mapFields(
     "changesParsed",
     "changesFailed",
     "changesWaiting",
+    "changesOverCap",
   ])
 )
 export type OwnershipChangeSummary = typeof OwnershipChangeSummary.Type
@@ -84,6 +88,7 @@ export const runningOwnershipChangeResult = Effect.fnUntraced(function* (
     changesFailed: 0,
     changesWaiting: 0,
     changesOverCap: 0,
+    waitingError: null,
     failures: [],
     costTicks: 0,
     more: false,

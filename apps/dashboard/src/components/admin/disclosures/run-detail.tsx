@@ -12,7 +12,9 @@ import {
   ATTACHMENT_MIGRATION_RUN_NAME,
   DISCLOSURE_RUN_NAME,
   OWNERSHIP_CHANGE_RUN_NAME,
+  overCapOf,
   REGISTER_REPORT_RUN_NAME,
+  xaiDollars,
 } from "@/lib/disclosure-run-log"
 import { plain } from "@/lib/format"
 import type { OpenedAttachmentMigrationRun } from "@/server/admin/attachment-migration"
@@ -230,10 +232,6 @@ export function RegisterReportRunDetail({
   )
 }
 
-// $0.0123, from xAI's ticks of 1e-10 USD.
-const dollars = (ticks: number) =>
-  Effect.succeed(`$${(ticks / 1e10).toFixed(4)}`)
-
 function ChangeCounts({ result }: { result: OwnershipChangeResult }) {
   const { failures } = result
   const troubled = result.changesFailed + result.changesWaiting
@@ -255,8 +253,13 @@ function ChangeCounts({ result }: { result: OwnershipChangeResult }) {
         }))}
       />
       <Detail label="xAI spent">
-        <Data>{Effect.runSync(dollars(result.costTicks))}</Data>
+        <Data>{Effect.runSync(xaiDollars(result.costTicks))}</Data>
       </Detail>
+      {result.changesOverCap > 0 && (
+        <Detail label="Over the cap">
+          {Effect.runSync(overCapOf(result.changesOverCap))}
+        </Detail>
+      )}
       {result.more && (
         <Detail label="Left">
           More ownership changes wait for the next run: it read as many as one
