@@ -761,6 +761,10 @@ _Avoid_: Daily parse run; archive run
 One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its ultimate beneficial owners: the disclosures its category puts there, and those of other categories under a title that may be one's, kept only when the file is headed as one; a disclosure still categorized under older rules waits. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress, both only while the register report is a parsed category. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
 _Avoid_: Disclosure run, which stores disclosures; LBRE run
 
+**Ownership-change coverage**:
+How many ownership changes the current parser version, its model and prompt, has **parsed** (of which some don't add up), **failed**, or not read yet, **waiting**, with the disclosures that don't add up or failed listed. Waiting counts every ownership change whatever its rules, so one still categorized under older rules waits too.
+_Avoid_: Parse coverage, which is of a kind's archived months
+
 **Register-report coverage**:
 For each period, the companies whose register report is **parsed**, **failed** or **missing**. Of a company's several reports of a period, the last published counts. Missing is a stock in the period's investor-classification report with no register report read, whether it wasn't filed, isn't archived or waits for a run, and isn't known until that report is parsed. A failed report whose period couldn't be read counts in the month before its publish day's.
 _Avoid_: Parse coverage, which is of a kind's archived months

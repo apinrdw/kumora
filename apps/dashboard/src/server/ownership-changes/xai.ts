@@ -304,8 +304,6 @@ export const xaiWith = (key: Redacted.Redacted<string> | undefined) =>
     : Layer.effect(Xai, over(key)).pipe(Layer.provide(FetchHttpClient.layer))
 
 // Grok with the stage's XAI_API_KEY, bound on Production only.
-// Decision: crons that read outside sources run on Production only
-// (apps/dashboard/docs/adr/0007-crons-that-read-outside-sources-run-on-production-only.md)
 export const xaiLive = Layer.unwrap(
   Effect.map(WorkerEnv, ({ XAI_API_KEY }) =>
     xaiWith(XAI_API_KEY === undefined ? undefined : Redacted.make(XAI_API_KEY))

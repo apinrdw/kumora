@@ -7,11 +7,14 @@ A run picks its candidates by category, decided under the current rules (ADR 019
 Sites:
 
 - `apps/dashboard/src/components/admin/disclosures/categories-card.tsx`
+- `apps/dashboard/src/server/admin/ownership-changes.ts`
 - `apps/dashboard/src/server/admin/register-reports.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-status.ts`
 - `apps/dashboard/src/server/disclosures/parsed-categories.ts`
+- `apps/dashboard/src/server/ownership-changes/parse-run.ts`
+- `apps/dashboard/src/server/ownership-changes/runs.ts`
 - `apps/dashboard/src/server/register-reports/parse-run.ts`
 - `apps/dashboard/src/server/register-reports/runs.ts`
 
-Source: apinrdw/kumora#1099, apinrdw/kumora#1104
+Source: apinrdw/kumora#1099, apinrdw/kumora#1104, apinrdw/kumora#1105

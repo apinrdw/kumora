@@ -76,8 +76,9 @@ export const nameWords = (name: string) =>
 // and dropping it merges that with BNY Mellon's own holding in the same
 // month (apinrdw/kumora#478).
 // Every parser stores it, so a change here bumps ABOVE_1_PARSER_VERSION,
-// ABOVE_5_PARSER_VERSION and REGISTER_REPORT_PARSER_VERSION
-// (../register-reports/store.ts).
+// ABOVE_5_PARSER_VERSION, REGISTER_REPORT_PARSER_VERSION
+// (../register-reports/store.ts) and the ownership-change parser's prompt
+// version (../ownership-changes/xai.ts).
 //
 // Decision: Investor Harbor matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-investor-harbor-matches-holders-across-stocks-and-reports-by-holder-key.md)
