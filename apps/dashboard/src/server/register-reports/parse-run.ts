@@ -15,7 +15,6 @@ import { failingRun } from "../archive/failing-run.ts"
 import { sha256Hex } from "../archive/hash.ts"
 import { type Run, runError } from "../archive/run.ts"
 import { heldFile } from "../disclosures/attachment-file.ts"
-import { FIELDS_FROM_DAY } from "../disclosures/disclosure-day.ts"
 import {
   mainAttachmentsOf,
   otherTitledReports,
@@ -28,6 +27,7 @@ import { isRegisterReportTitle } from "../disclosures/register-report-title.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
 import {
+  FIRST_PERIOD,
   readRegisterReport,
   RegisterReportUnreadable,
 } from "../holdings/register-report.ts"
@@ -109,8 +109,12 @@ const waitingOf = Effect.fnUntraced(function* (
   return waiting
 })
 
+// The first day the plan walks back to: a report published before it reports
+// a period before FIRST_PERIOD, which holds no table.
+const FIRST_DAY = WibDate.make(`${FIRST_PERIOD}-01`)
+
 // The disclosures to read, newest first, and whether more wait. It walks a
-// month at a time back to FIELDS_FROM_DAY, each in a step of its own: a month
+// month at a time back to FIRST_DAY, each in a step of its own: a month
 // takes ~16 seconds of a step's 10 minutes, and there is one more each month.
 const plan = Effect.fnUntraced(function* (
   steps: WorkflowSteps<StepServices>,
@@ -126,7 +130,7 @@ const plan = Effect.fnUntraced(function* (
   )
   const waiting: Array<DisclosureKey> = []
   let day = yield* wibDateAt(DateTime.fromDateUnsafe(run.startedAt))
-  while (day >= FIELDS_FROM_DAY && waiting.length <= MAX_REPORTS_PER_RUN) {
+  while (day >= FIRST_DAY && waiting.length <= MAX_REPORTS_PER_RUN) {
     const { from, through } = yield* monthTo(day)
     waiting.push(
       ...(yield* steps.do(`plan:${day.slice(0, 7)}`, waitingOf(from, through)))

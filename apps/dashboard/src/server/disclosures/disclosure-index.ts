@@ -18,7 +18,7 @@ import {
   type DisclosureLanguage,
   versionKey,
 } from "./key.ts"
-import { FIELDS_FROM_DAY, UNAVAILABLE_AFTER } from "./disclosure-day.ts"
+import { UNAVAILABLE_AFTER } from "./disclosure-day.ts"
 import type { VersionContent, VersionFields } from "./listing.ts"
 import { REGISTER_REPORT_TITLE } from "./register-report-title.ts"
 
@@ -162,13 +162,13 @@ export const indexVersions = Effect.fnUntraced(function* (
   ])
 })
 
-// A version the backfill fills: an Indonesian one stored without its fields.
-// The index disclosure_version_fields_pending has the same terms
-// (archive-migrations/0010_disclosure_fields.sql).
+// A version the backfill fills: an Indonesian one stored without its fields,
+// of any day. The index disclosure_version_fields_pending has the same terms
+// (archive-migrations/0015_disclosure_fields_all_days.sql).
 //
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
 // (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
-const FIELDS_PENDING = `language = 'id' AND fields IS NULL AND day >= '${FIELDS_FROM_DAY}'`
+const FIELDS_PENDING = "language = 'id' AND fields IS NULL"
 
 // The disclosure keys of up to `limit` versions the backfill fills, the
 // newest day's first.
