@@ -21,7 +21,7 @@ import type { ArchiveDb } from "../archive/archive-db.ts"
 import { ArchiveBucket } from "../archive/bucket.ts"
 import { failingRun } from "../archive/failing-run.ts"
 import { sha256Hex } from "../archive/hash.ts"
-import { type Run, runError } from "../archive/run.ts"
+import { type Run, type RunId, runError } from "../archive/run.ts"
 import { heldFile } from "../disclosures/attachment-file.ts"
 import {
   type OwnershipChange,
@@ -46,6 +46,7 @@ import {
 import { writeOwnershipChangeRun } from "./runs.ts"
 import {
   DAILY_SPEND_CAP_TICKS,
+  type ReadStep,
   recordSpend,
   spentTodayBesides,
 } from "./spend.ts"
@@ -175,17 +176,17 @@ const noFigures = Effect.fnUntraced(function* (
 // The reports of a file's `text`: the forms' rules', or Workers AI's when
 // they can't read it, unless the day's spend has reached the cap.
 const reportsOf = Effect.fnUntraced(function* (
-  change: OwnershipChange,
+  step: ReadStep,
   path: string,
   text: string
 ) {
   const form = yield* formReports(text)
   if (Option.isSome(form))
     return { outcome: "read" as const, reports: form, costTicks: 0 }
-  if ((yield* spentTodayBesides(change.disclosure)) >= DAILY_SPEND_CAP_TICKS)
+  if ((yield* spentTodayBesides(step)) >= DAILY_SPEND_CAP_TICKS)
     return { outcome: "over-cap" as const, costTicks: 0 }
   const answer = yield* (yield* WorkersAi).read(text)
-  yield* recordSpend(change.disclosure, path, answer.costTicks)
+  yield* recordSpend(step, path, answer.costTicks)
   return {
     outcome: "read" as const,
     reports: Option.map(yield* answerOf(answer.text), ({ reports }) => reports),
@@ -198,7 +199,10 @@ const reportsOf = Effect.fnUntraced(function* (
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
-const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
+const readChange = Effect.fnUntraced(function* (
+  run: RunId,
+  change: OwnershipChange
+) {
   const now = DateTime.formatIso(yield* DateTime.now)
   const files = (yield* storedAttachmentsOf([change.disclosure])).slice(
     0,
@@ -226,7 +230,11 @@ const readChange = Effect.fnUntraced(function* (change: OwnershipChange) {
       scans.push(yield* fileName(path))
       continue
     }
-    const read = yield* reportsOf(change, path, file.text)
+    const read = yield* reportsOf(
+      { run, disclosure: change.disclosure },
+      path,
+      file.text
+    )
     costTicks += read.costTicks
     if (read.outcome === "over-cap")
       return { outcome: "over-cap", costTicks } satisfies StepRead
@@ -348,7 +356,7 @@ export const ownershipChangeRun = Effect.fn("Ownership-change parse run")(
       const step = yield* Effect.result(
         steps.do(
           `read:${index + 1}`,
-          readChange(change).pipe(
+          readChange(run.id, change).pipe(
             Effect.catchTags({
               WorkersAiUnavailable: ({ message }) =>
                 waitingRead(change, message, true),

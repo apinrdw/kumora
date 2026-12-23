@@ -1,6 +1,7 @@
 // What Workers AI's answers cost, in ArchiveDb's ai_spend
-// (archive-migrations/0027_ai_spend.sql): one row an answer, counted across
-// runs by WIB day against the daily cap. The forms' rules cost nothing.
+// (archive-migrations/0027_ai_spend.sql, its run from 0028): one row an
+// answer, counted across runs by WIB day against the daily cap. The forms'
+// rules cost nothing.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -10,6 +11,7 @@ import { DateTime, Effect, Schema } from "effect"
 import { TICKS_PER_DOLLAR } from "../../lib/disclosure-run-log.ts"
 import { ArchiveDb } from "../archive/archive-db.ts"
 import type { PageRead } from "../archive/page-read.ts"
+import type { RunId } from "../archive/run.ts"
 import { decodeRows } from "../d1.ts"
 import type { DisclosureKey } from "../disclosures/key.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
@@ -19,10 +21,16 @@ import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 // day past it asks Workers AI nothing more until the next.
 export const DAILY_SPEND_CAP_TICKS = 3 * TICKS_PER_DOLLAR
 
-// Records what a Workers AI answer for the attachment `path` of `disclosure` cost,
-// as it comes: a read that then fails spent it too.
+// A read step's identity: the run, and the disclosure it reads, once a run.
+export interface ReadStep {
+  readonly run: RunId
+  readonly disclosure: DisclosureKey
+}
+
+// Records what a Workers AI answer for the attachment `path` of the read
+// `step` cost, as it comes: a read that then fails spent it too.
 export const recordSpend = Effect.fnUntraced(function* (
-  disclosure: DisclosureKey,
+  step: ReadStep,
   path: string,
   costTicks: number
 ) {
@@ -31,14 +39,15 @@ export const recordSpend = Effect.fnUntraced(function* (
     {
       sql:
         "INSERT INTO ai_spend (day, spent_at, disclosure_key, path, " +
-        "parser_version, cost_ticks) VALUES (?, ?, ?, ?, ?, ?)",
+        "parser_version, cost_ticks, run_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
       params: [
         yield* wibDateAt(now),
         DateTime.formatIso(now),
-        disclosure,
+        step.disclosure,
         path,
         OWNERSHIP_PARSER_VERSION,
         Math.round(costTicks),
+        step.run,
       ],
     },
   ])
@@ -56,17 +65,20 @@ const spentOf = Effect.fnUntraced(function* (
 })
 
 // What Workers AI's answers cost on the WIB day of now, in ticks, but for
-// those of `disclosure`: a retried read step finds its own earlier
-// attempt's spend, and must decide as that attempt did (CODING_STANDARDS.md,
-// "Cloudflare Workflow steps"). A change so goes past the cap by at most its
-// own files.
-export const spentTodayBesides = Effect.fnUntraced(function* (
-  disclosure: DisclosureKey
-) {
+// the read `step`'s own: a retried step finds its earlier attempts' spend,
+// and must decide as its first attempt did (CODING_STANDARDS.md,
+// "Cloudflare Workflow steps"). A step so goes past the cap by at most its
+// own files; its spend counts for every other step, and for the same
+// disclosure in another run.
+export const spentTodayBesides = Effect.fnUntraced(function* (step: ReadStep) {
   const [rows = []] = yield* (yield* ArchiveDb).batch([
     {
-      sql: `${SPENT_ON} AND disclosure_key != ?`,
-      params: [yield* wibDateAt(yield* DateTime.now), disclosure],
+      sql: `${SPENT_ON} AND NOT (run_id IS ? AND disclosure_key = ?)`,
+      params: [
+        yield* wibDateAt(yield* DateTime.now),
+        step.run,
+        step.disclosure,
+      ],
     },
   ])
   return yield* spentOf(rows)
