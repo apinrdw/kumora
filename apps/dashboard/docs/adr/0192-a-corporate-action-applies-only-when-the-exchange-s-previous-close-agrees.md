@@ -4,6 +4,7 @@ Stockbit's terms for a split, reverse split or rights issue can be wrong, and an
 
 Sites:
 
+- `apps/dashboard/src/server/corporate-actions/closes.ts`
 - `apps/dashboard/src/server/corporate-actions/parse.ts`
 - `apps/dashboard/src/server/market-live/trading-day.ts`
 

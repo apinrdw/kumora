@@ -457,8 +457,12 @@ _Avoid_: Corporate-action response, payload
 A corporate action whose adjustment factor disagrees with its day close beyond the rounding to a tick: the exchange's previous close on the ex-date over the cum close, which the exchange sets from the action's terms. It applies nothing until an admin applies the factor from Stockbit's terms or the day close's, or dismisses it.
 _Avoid_: Pending, unverified
 
+**Waiting corporate action**:
+A corporate action that can't be checked against its day close yet: its ex-date comes after the newest sealed day, or its code hasn't traded since. It applies nothing, and each sealed day checks it again, so it becomes applied or held without an admin.
+_Avoid_: Pending, unchecked
+
 **Corporate actions status**:
-What the corporate actions as a whole ask of an admin, on their admin page. **Current**: every one is applied or dismissed. **Waiting**: one still waits on the parse, such as an ex-date whose Day close isn't sealed yet. **Needs attention**: one is held. Needs attention outranks waiting. With none stored, **Nothing archived** stands in its place. An admin applies a held one's factor from Stockbit's terms or its close-derived factor, or dismisses it; dismisses an applied one; and restores a dismissed one, to applied with the factor it had, or else to held. Each records the factor's basis and the admin who resolved it.
+What the corporate actions as a whole ask of an admin, on their admin page. **Current**: every one is applied or dismissed. **Waiting**: one is a waiting corporate action. **Needs attention**: one is held. Needs attention outranks waiting. With none stored, **Nothing archived** stands in its place. An admin applies a held one's factor from Stockbit's terms or its close-derived factor, or dismisses it; dismisses an applied one; and restores a dismissed one, to applied with the factor it had, or else to held. Each records the factor's basis and the admin who resolved it.
 
 ### Freshness
 

@@ -17,12 +17,8 @@ import { decide, type Action } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
 import { CorporateActionKind } from "@/server/corporate-actions/store"
-import {
-  closeFactor,
-  termsFactor,
-  type FactorTerms,
-} from "@/server/corporate-actions/factor"
-import { DayCloseDb } from "@/server/day-close/db"
+import { readCloses } from "@/server/corporate-actions/closes"
+import { closeFactor, termsFactor } from "@/server/corporate-actions/factor"
 
 const PATH = "/admin/corporate-actions" satisfies keyof FileRoutesByFullPath
 
@@ -37,8 +33,8 @@ const CorporateActionRow = Schema.Struct({
   oldShares: Schema.Number,
   newShares: Schema.Number,
   exercisePrice: Schema.NullOr(Schema.Number),
-  // applied, held or dismissed, or a word the parse adds later
-  // (apinrdw/kumora#1116), which the page shows as it is.
+  // applied, held, waiting or dismissed; the page shows any other word as
+  // it is.
   status: Schema.String,
   factor: Schema.NullOr(Schema.Number),
   factorBasis: Schema.NullOr(FactorBasis),
@@ -163,43 +159,16 @@ const requireStatus = Effect.fnUntraced(function* (
     })
 })
 
-const firstNumber = (
-  rows: ReadonlyArray<Record<string, unknown>> | undefined
-) =>
-  Option.fromNullishOr(rows?.[0]?.figure).pipe(
-    Option.filter((figure): figure is number => typeof figure === "number")
-  )
-
 // The code's cum close, its last Day close before the ex-date, and the
-// exchange's previous close on the ex-date itself.
-const closesAround = Effect.fnUntraced(function* ({
-  code,
-  exDate,
-}: CorporateActionKey) {
-  const [cum, previous] = yield* (yield* DayCloseDb)
-    .batch([
-      {
-        sql: "SELECT last AS figure FROM day_close WHERE code = ? AND day < ? ORDER BY day DESC LIMIT 1",
-        params: [code, exDate],
-      },
-      {
-        sql: "SELECT previous_close AS figure FROM day_close WHERE code = ? AND day = ?",
-        params: [code, exDate],
-      },
-    ])
-    .pipe(Effect.map(({ rows }) => rows))
-  return { cumClose: firstNumber(cum), previousClose: firstNumber(previous) }
+// exchange's previous close on the ex-date, carried to the code's next trade
+// when it didn't trade that day.
+const closesAround = Effect.fnUntraced(function* (key: CorporateActionKey) {
+  const closes = (yield* readCloses([key])).of(key)
+  return {
+    cumClose: Option.fromNullishOr(closes?.cumClose),
+    previousClose: Option.fromNullishOr(closes?.previousClose),
+  }
 })
-
-const termsOf = (row: CorporateActionRow): FactorTerms =>
-  row.kind === "rights_issue"
-    ? {
-        kind: row.kind,
-        oldShares: row.oldShares,
-        newShares: row.newShares,
-        exercisePrice: row.exercisePrice ?? 0,
-      }
-    : { kind: row.kind, oldShares: row.oldShares, newShares: row.newShares }
 
 const HELD_ONLY = "Only a held corporate action takes a factor."
 
@@ -214,14 +183,14 @@ const apply = Effect.fnUntraced(function* (
   const { cumClose, previousClose } = yield* closesAround(key)
   const factor =
     basis === "terms"
-      ? termsFactor(termsOf(row), cumClose)
+      ? termsFactor(row, cumClose)
       : closeFactor(previousClose, cumClose)
   if (Option.isNone(factor))
     return yield* new Conflict({
       message:
         basis === "terms"
           ? "No Day close before the ex-date gives this rights issue a cum close."
-          : "The Day close has no previous close on the ex-date, or no close before it.",
+          : "The Day close has no previous close on or after the ex-date, or no close before it.",
     })
   return yield* update(key, ["held"], {
     sql: "status = 'applied', factor = ?, factor_basis = ?, resolved_by = ?",

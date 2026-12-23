@@ -31,12 +31,19 @@ import {
   restoreCorporateActionFn,
 } from "@/server/admin/corporate-actions.functions"
 
-export const STATUS_FILTERS = ["all", "held", "applied", "dismissed"] as const
+export const STATUS_FILTERS = [
+  "all",
+  "held",
+  "waiting",
+  "applied",
+  "dismissed",
+] as const
 export type StatusFilter = (typeof STATUS_FILTERS)[number]
 
 const FILTER_OPTIONS = [
   { value: "all", label: "All" },
   { value: "held", label: "Held" },
+  { value: "waiting", label: "Waiting" },
   { value: "applied", label: "Applied" },
   { value: "dismissed", label: "Dismissed" },
 ] as const satisfies ReadonlyArray<{ value: StatusFilter; label: string }>
@@ -49,11 +56,12 @@ const KIND = {
 
 const STATUS: Record<string, { label: string; tone: KBadgeTone }> = {
   held: { label: "Held", tone: "warning" },
+  waiting: { label: "Waiting", tone: "info" },
   applied: { label: "Applied", tone: "up" },
   dismissed: { label: "Dismissed", tone: "neutral" },
 }
 
-// A status the parse adds later (apinrdw/kumora#1116) shows as its word.
+// Any other status shows as its word.
 const statusOf = (status: string) =>
   STATUS[status] ?? { label: status, tone: "info" as const }
 
