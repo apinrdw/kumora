@@ -27,11 +27,20 @@ const StockFilter = Schema.String.pipe(
   Schema.check(Schema.isMinLength(1), Schema.isMaxLength(40))
 )
 
+// Any part of an Indonesian title, case ignored. Trigram search needs 3
+// characters or more.
+const TITLE_MIN = 3
+const TitleFilter = Schema.String.pipe(
+  Schema.decode(SchemaTransformation.trim()),
+  Schema.check(Schema.isMinLength(TITLE_MIN), Schema.isMaxLength(200))
+)
+
 // Each is absent when unset; `older` and `newer` are the page of the
 // disclosures older than that key, or newer, and at most one is set.
 export const DisclosureListSearch = Schema.Struct({
   category: Schema.optional(ListCategory),
   stockCode: Schema.optional(StockFilter),
+  title: Schema.optional(TitleFilter),
   // WIB days, each taken whole.
   from: Schema.optional(WibDate),
   through: Schema.optional(WibDate),
@@ -54,6 +63,7 @@ export const parseDisclosureListSearch = Effect.fnUntraced(function* (
   return {
     category: yield* field(ListCategory, raw.category),
     stockCode: yield* field(StockFilter, raw.stockCode),
+    title: yield* field(TitleFilter, raw.title),
     from: yield* field(WibDate, raw.from),
     through: yield* field(WibDate, raw.through),
     older,

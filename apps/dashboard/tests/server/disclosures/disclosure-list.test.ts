@@ -579,3 +579,30 @@ describe("the unfiltered and Uncategorized reads", () => {
         })
     )
 })
+
+describe("a title search", () => {
+  it.effect("matches any part of a word, case ignored", () =>
+    Effect.gen(function* () {
+      const { seed, list } = listWorld()
+      seed(
+        { key: nth(1), title: "Laporan Kepemilikan Saham" },
+        { key: nth(2), title: "Penyampaian Bukti Iklan" },
+        { key: nth(3), title: "PERUBAHAN KEPEMILIKAN" },
+        { key: nth(4), fields: null },
+        { key: nth(5), languages: ["en"] }
+      )
+
+      assert.deepStrictEqual(keysOf(yield* list({ title: "pemilik" })), [
+        nth(3),
+        nth(1),
+      ])
+      assert.deepStrictEqual(keysOf(yield* list({ title: "IKLAN" })), [nth(2)])
+      // Across words, spaces and all.
+      assert.deepStrictEqual(keysOf(yield* list({ title: "n kep" })), [
+        nth(3),
+        nth(1),
+      ])
+      assert.deepStrictEqual(keysOf(yield* list({ title: "dividen" })), [])
+    })
+  )
+})
