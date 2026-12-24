@@ -1844,6 +1844,61 @@ test.describe("the Disclosure list", () => {
     await expect(page.getByLabel("From")).toHaveValue("2024-02-06")
   })
 
+  test("searches titles by any part of a word, 3 characters or more", async ({
+    page,
+  }) => {
+    const [owned = "", other = "", shouted = ""] = keysOf("2024-02-26", "LT", 3)
+    seedListedDisclosures([
+      {
+        key: owned,
+        stockCode: "E2LT",
+        title: "Laporan Kepemilikan Saham E2LT",
+        category: "public-expose",
+      },
+      {
+        key: other,
+        stockCode: "E2LT",
+        title: "Penyampaian Bukti Iklan E2LT",
+        category: "company-info-and-press",
+      },
+      {
+        key: shouted,
+        stockCode: "E2LT",
+        title: "PERUBAHAN KEPEMILIKAN E2LT",
+        category: "public-expose",
+      },
+    ])
+    await page.goto(LIST)
+    const stock = page.getByRole("textbox", { name: "Stock code" })
+    // Typed before the page hydrates, a code is lost: typed until it holds.
+    await expect(async () => {
+      await stock.fill("E2LT")
+      await stock.press("Enter")
+      await expect(page).toHaveURL(/stockCode=E2LT/, { timeout: 1000 })
+    }).toPass()
+    await expect(opener(page)).toHaveCount(3)
+
+    const title = page.getByRole("textbox", { name: "Title" })
+    await title.fill("pemilik")
+    await title.press("Enter")
+    await expect(page).toHaveURL(/title=pemilik/)
+    await expect(page).toHaveURL(/stockCode=E2LT/)
+    await expect(opener(page)).toHaveCount(2)
+    const table = page.getByRole("table", { name: "Disclosures" })
+    await expect(table).toContainText("Laporan Kepemilikan Saham E2LT")
+    await expect(table).toContainText("PERUBAHAN KEPEMILIKAN E2LT")
+
+    await title.fill("ik")
+    await title.press("Enter")
+    await expect(title).toHaveAccessibleDescription("Type 3 characters or more")
+    await expect(page).toHaveURL(/title=pemilik/)
+
+    await title.fill("")
+    await title.press("Enter")
+    await expect(page).not.toHaveURL(/title=/)
+    await expect(opener(page)).toHaveCount(3)
+  })
+
   test("pages Older and Newer, 50 a page", async ({ page }) => {
     seedListedDisclosures(
       keysOf("2024-02-12", "LC", 53).map((key) => ({

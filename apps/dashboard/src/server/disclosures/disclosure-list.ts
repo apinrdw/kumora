@@ -1,6 +1,7 @@
 // The Disclosure list (GLOSSARY.md) as the disclosure index answers it
 // (spec apinrdw/kumora#1132, ticket #1133): a page of disclosures, newest
-// first, filtered by one category, a stock code and a WIB day range.
+// first, filtered by one category, a stock code, a WIB day range and any
+// part of its title.
 //
 // A disclosure is its Indonesian version, or, while that isn't stored, its
 // English one: Uncategorized, with no title or stock code. Its key starts
@@ -175,22 +176,51 @@ const indexOf = ({ stockCode, category }: DisclosureListSearch) =>
       ? " INDEXED BY disclosure_version_category_key"
       : ""
 
+// The term as one FTS5 phrase, each character of it literal: a trigram
+// phrase matches wherever its characters run together, case ignored.
+const phraseOf = (title: string) => `"${title.replaceAll('"', '""')}"`
+
+// Where a search's Indonesian versions come from. A title search starts at
+// its matches in the trigram index, then each one's version by its key:
+// SQLite would otherwise run the MATCH again for every version a category,
+// a stock or the key range leaves. It reads and sorts every match, so a
+// term most titles hold costs about as many rows as there are titles.
+// Decision: disclosure title search is a rebuildable FTS5 table in ArchiveDb
+// (apps/dashboard/docs/adr/0197-disclosure-title-search-is-a-rebuildable-fts5-table-in-archivedb.md)
+const sourceOf = (search: DisclosureListSearch): Terms =>
+  search.title === undefined
+    ? term(`disclosure_version AS v${indexOf(search)}`)
+    : term(
+        "disclosure_title_search CROSS JOIN disclosure_title AS t " +
+          "ON t.id = disclosure_title_search.rowid " +
+          "CROSS JOIN disclosure_version AS v " +
+          "ON v.disclosure_key = t.disclosure_key " +
+          "AND disclosure_title_search MATCH ?",
+        phraseOf(search.title)
+      )
+
 const indonesianStatement = (search: DisclosureListSearch): Statement => {
+  const source = sourceOf(search)
   const terms = indonesianTerms(search)
   return {
     sql:
       "SELECT v.disclosure_key AS key, v.stock_code AS stockCode, v.title, " +
       "v.fields, v.category, v.category_rules AS rules " +
-      `FROM disclosure_version AS v${indexOf(search)} ${whereOf(terms)} ` +
+      `FROM ${source.sql.join("")} ${whereOf(terms)} ` +
       `ORDER BY v.disclosure_key ${directionOf(search)} LIMIT ${READ}`,
-    params: terms.params,
+    params: [...source.params, ...terms.params],
   }
 }
 
 // Whether the search may take an English-only disclosure: one with no
-// category or stock code.
-const takesEnglishOnly = ({ category, stockCode }: DisclosureListSearch) =>
+// category, stock code or title.
+const takesEnglishOnly = ({
+  category,
+  stockCode,
+  title,
+}: DisclosureListSearch) =>
   stockCode === undefined &&
+  title === undefined &&
   (category === undefined || category === "uncategorized")
 
 // The English-only disclosures a page may hold. A page past the last
@@ -235,11 +265,13 @@ const isCurrent = Schema.is(DisclosureCategory)
 const totalled = ({
   category,
   stockCode,
+  title,
   from,
   through,
 }: DisclosureListSearch) =>
   category !== undefined &&
   stockCode === undefined &&
+  title === undefined &&
   from === undefined &&
   through === undefined
 
