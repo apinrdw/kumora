@@ -5,7 +5,7 @@
 import { Effect, Schema } from "effect"
 
 import { decodeRows } from "../d1.ts"
-import { DisclosureKey } from "../disclosures/key.ts"
+import { DisclosureKey, type Revision } from "../disclosures/key.ts"
 import { HoldingsDb } from "./db.ts"
 
 // The file each of a page's disclosures was read from, by its key, for
@@ -39,17 +39,28 @@ export const readAtVersion = (
     )
   })
 
-// Whether `disclosure`, whose current main file is `file`, is read: it has
-// a read, and that read's file and `file` aren't both known and apart. A
-// re-list over the same bytes names the same file, and a read recorded
-// before reads named theirs is never read again for it.
+// A candidate a parse run plans over: its disclosure, the SHA-256 of its
+// current main file, null when that isn't known, and the revision of its
+// Indonesian version.
+export interface ReadCandidate {
+  readonly disclosure: DisclosureKey
+  readonly file: string | null
+  readonly revision: Revision
+}
+
+// Whether `candidate` is read: it has a read, and that read's file is its
+// current main file, or either isn't known. A re-list over the same bytes
+// names the same file. A read recorded before reads named their file counts
+// as read until its disclosure is revised and the revision's main file is
+// known, so one revised since is read once more and one never revised never.
 // Decision: a disclosure version keeps every revision IDX lists
 // (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
 export const isRead = Effect.fnUntraced(function* (
   reads: ReadonlyMap<DisclosureKey, string | null>,
-  disclosure: DisclosureKey,
-  file: string | null
+  { disclosure, file, revision }: ReadCandidate
 ) {
   const read = reads.get(disclosure)
-  return read !== undefined && (read === null || file === null || read === file)
+  if (read === undefined) return false
+  if (file === null || read === file) return true
+  return read === null && revision === 1
 })

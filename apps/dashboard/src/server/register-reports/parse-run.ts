@@ -26,7 +26,7 @@ import {
 import { planByMonth } from "../disclosures/plan-months.ts"
 import { type DisclosureKey, publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
-import { isRead } from "../holdings/read-at-version.ts"
+import { isRead, type ReadCandidate } from "../holdings/read-at-version.ts"
 import { MAX_PDF_BYTES, PDF_TOO_LARGE } from "../holdings/pdf.ts"
 import {
   FIRST_PERIOD,
@@ -66,15 +66,19 @@ export const REPORTS_PER_STEP = 10
 // Failures a run's record keeps, of those it counts.
 const MAX_FAILURES_SHOWN = 100
 
-// The SHA-256 of each disclosure's main file on `page`: its first main
-// attachment's, as a read takes it.
+// Each disclosure on `page` with the SHA-256 of its main file: its first
+// main attachment's, as a read takes it.
 const mainFiles = Effect.fnUntraced(function* (
   page: ReadonlyArray<RegisterReport>
 ) {
-  const files = new Map<DisclosureKey, string | null>()
-  for (const { disclosure, objectKey } of page)
+  const files = new Map<DisclosureKey, ReadCandidate>()
+  for (const { disclosure, objectKey, revision } of page)
     if (!files.has(disclosure))
-      files.set(disclosure, yield* blobSha256(objectKey))
+      files.set(disclosure, {
+        disclosure,
+        file: yield* blobSha256(objectKey),
+        revision,
+      })
   return files
 })
 
@@ -96,8 +100,8 @@ const waitingOf = Effect.fnUntraced(function* (
       const files = yield* mainFiles(page)
       const reads = yield* readCandidates([...files.keys()])
       const unread: Array<DisclosureKey> = []
-      for (const [key, file] of files)
-        if (!(yield* isRead(reads, key, file))) unread.push(key)
+      for (const [key, candidate] of files)
+        if (!(yield* isRead(reads, candidate))) unread.push(key)
       waiting = [...new Set([...waiting, ...unread])]
         .sort((a, b) => (a < b ? 1 : -1))
         .slice(0, MAX_REPORTS_PER_RUN + 1)

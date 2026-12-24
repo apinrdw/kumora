@@ -521,6 +521,8 @@ const RegisterReportRow = Schema.Struct({
   title: Schema.String,
   // Its Disclosure category, null until one is decided.
   category: Schema.NullOr(StoredCategory),
+  // Its Indonesian version's current revision.
+  revision: Revision,
   path: Schema.String,
   objectKey: Schema.String,
 })
@@ -561,7 +563,8 @@ const mainAttachments = Effect.fnUntraced(function* (
   const rows = yield* queryRows(RegisterReportRow, {
     sql:
       "SELECT v.disclosure_key AS disclosure, v.day AS day, " +
-      "stock_code AS stockCode, title, category, path, " +
+      "stock_code AS stockCode, title, category, v.revision AS revision, " +
+      "path, " +
       "a.object_key AS objectKey " +
       "FROM disclosure_version AS v JOIN disclosure_attachment AS a " +
       "ON a.disclosure_key = v.disclosure_key " +
@@ -622,6 +625,7 @@ const OwnershipChangeRow = Schema.Struct({
   disclosure: DisclosureKey,
   day: WibDate,
   stockCode: Schema.NullOr(Schema.String),
+  revision: Revision,
   mainKey: Schema.String,
 })
 
@@ -632,6 +636,8 @@ export interface OwnershipChange {
   readonly stockCode: StockCode | null
   // Its main file's SHA-256; null for a whole copy stored before pointers.
   readonly file: string | null
+  // Its Indonesian version's current revision.
+  readonly revision: Revision
 }
 
 // The stored attachments of `v`'s current revisions.
@@ -657,7 +663,7 @@ export const ownershipChanges = Effect.fnUntraced(function* (
   const rows = yield* queryRows(OwnershipChangeRow, {
     sql:
       "SELECT disclosure_key AS disclosure, day, stock_code AS stockCode, " +
-      `(SELECT a.object_key FROM ${STORED_CURRENT} ` +
+      `revision, (SELECT a.object_key FROM ${STORED_CURRENT} ` +
       "ORDER BY a.is_main IS NOT 1, a.path LIMIT 1) AS mainKey " +
       "FROM disclosure_version AS v WHERE language = 'id' " +
       "AND category = 'ownership-change' AND category_rules = ? " +

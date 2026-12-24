@@ -1714,4 +1714,25 @@ describe("an ownership change IDX lists again", () => {
       assert.deepInclude(w.changes()[0], { path: pathOf("jsmr.pdf") })
     })
   )
+
+  it.effect(
+    "read before reads named their file is read again once its revision's main file is stored, and one never revised is not",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        yield* w.archive()
+        yield* w.parse
+        w.holdings.database.exec(
+          "UPDATE ownership_change_read SET file_sha256 = NULL"
+        )
+        assert.deepInclude(yield* w.parse, { changesParsed: 0 })
+        yield* revise(w, "jsmr_r.pdf", fixtureText("tris"))
+
+        assert.deepInclude(yield* w.parse, { changesParsed: 1 })
+
+        assert.deepInclude(w.changes()[0], { path: pathOf("jsmr_r.pdf") })
+        assert.deepInclude(yield* w.parse, { changesParsed: 0 })
+      })
+  )
 })

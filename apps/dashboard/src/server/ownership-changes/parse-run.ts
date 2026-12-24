@@ -92,8 +92,7 @@ const waitingOf = Effect.fnUntraced(function* (
     const reads = yield* readChanges(page.map(({ disclosure }) => disclosure))
     const unread: Array<OwnershipChange> = []
     for (const change of page)
-      if (!(yield* isRead(reads, change.disclosure, change.file)))
-        unread.push(change)
+      if (!(yield* isRead(reads, change))) unread.push(change)
     waiting = [...waiting, ...unread]
       .sort((a, b) => (a.disclosure < b.disclosure ? 1 : -1))
       .slice(0, MAX_CHANGES_PER_RUN + 1)

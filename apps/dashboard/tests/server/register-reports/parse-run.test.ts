@@ -1218,20 +1218,43 @@ describe("a register report IDX lists again", () => {
     })
   )
 
-  it.effect("read before revisions is not read again", () =>
-    Effect.gen(function* () {
-      const w = reportsWorld()
-      const report = reportOf("BBCA")
-      w.publish(report, fixture("bbca-2026-04"))
-      yield* parsedOnce(w)
-      w.holdings.database.exec(
-        "UPDATE register_report_read SET file_sha256 = NULL"
-      )
-      relist(w, report, "bbca_r.pdf", fixture("byan-2026-10"))
-      yield* revise(w)
+  // A read recorded before reads named their file.
+  const readUnnamed = (w: ReturnType<typeof reportsWorld>) =>
+    w.holdings.database.exec(
+      "UPDATE register_report_read SET file_sha256 = NULL"
+    )
 
-      assert.deepInclude(yield* w.parse, { reportsParsed: 0 })
-      assert.deepInclude(w.reports()[0], { path: pathOf("bbca.pdf") })
-    })
+  it.effect(
+    "read before reads named their file is read again once, from its revision's stored main file",
+    () =>
+      Effect.gen(function* () {
+        const w = reportsWorld()
+        const report = reportOf("BBCA")
+        w.publish(report, fixture("bbca-2026-04"))
+        yield* parsedOnce(w)
+        readUnnamed(w)
+        relist(w, report, "bbca_r.pdf", fixture("byan-2026-10"))
+        yield* revise(w)
+
+        assert.deepInclude(yield* w.parse, { reportsParsed: 1 })
+
+        assert.deepInclude(w.reports()[0], { path: pathOf("bbca_r.pdf") })
+        assert.deepInclude(yield* w.parse, { reportsParsed: 0 })
+      })
+  )
+
+  it.effect(
+    "read before reads named their file, and never revised, is not read again",
+    () =>
+      Effect.gen(function* () {
+        const w = reportsWorld()
+        w.publish(reportOf("BBCA"), fixture("bbca-2026-04"))
+        yield* parsedOnce(w)
+        readUnnamed(w)
+        w.bucket.gets.length = 0
+
+        assert.deepInclude(yield* w.parse, { reportsParsed: 0 })
+        assert.deepStrictEqual(w.bucket.gets, [])
+      })
   )
 })
