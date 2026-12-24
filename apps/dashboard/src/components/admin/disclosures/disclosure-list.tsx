@@ -25,13 +25,13 @@ import {
 import {
   type DisclosureListFilter,
   type DisclosureListSearch,
-  type ListCategory,
   TITLE_MIN,
 } from "@/lib/disclosure-list-search"
 import { attachmentFileHref } from "@/lib/attachment-file-href"
 import { datedTime, plain } from "@/lib/format"
 import { field } from "@/lib/search-field"
 import {
+  type CountedCategory,
   DisclosureCategory,
   NOT_CATEGORIZED_YET,
   type StoredCategory,
@@ -42,7 +42,11 @@ import type {
   DisclosureListRow,
   ListedAttachment,
 } from "@/server/disclosures/disclosure-list"
-import { attachmentUrl } from "@/server/disclosures/key"
+import {
+  attachmentFileName,
+  attachmentUrl,
+  type DisclosureKey,
+} from "@/server/disclosures/key"
 
 const ALL = "all" as const
 
@@ -56,23 +60,22 @@ const NOT_STORED: Record<
   "not-found": { label: "Not found", tone: "neutral" },
 }
 
-// The path's file name, which its row shows; the whole path is its title.
-const fileOf = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path
-
 /** One attachment of the disclosure `disclosureKey`: once stored, its
- * file from the archive, with IDX's copy beside it; else why it isn't. */
+ * file from the archive, with IDX's copy beside it; else why it isn't. Its
+ * file name shows, and its whole path is its title. */
 function AttachmentEntry({
   disclosureKey,
   attachment: { path, state },
 }: {
-  disclosureKey: string
+  disclosureKey: DisclosureKey
   attachment: ListedAttachment
 }) {
+  const file = Effect.runSync(attachmentFileName(path))
   if (state !== "stored")
     return (
       <span className="inline-flex max-w-full min-w-0 items-center gap-2">
         <span className="font-data truncate text-xs" title={path}>
-          {fileOf(path)}
+          {file}
         </span>
         <KBadge tone={NOT_STORED[state].tone} icon={false}>
           {NOT_STORED[state].label}
@@ -82,7 +85,7 @@ function AttachmentEntry({
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
       <a
-        href={attachmentFileHref(disclosureKey, path)}
+        href={Effect.runSync(attachmentFileHref(disclosureKey, path))}
         target="_blank"
         rel="noreferrer"
         title={path}
@@ -91,7 +94,7 @@ function AttachmentEntry({
           kFocus
         )}
       >
-        <span className="truncate">{fileOf(path)}</span>
+        <span className="truncate">{file}</span>
         <IconExternalLink
           aria-hidden
           className="size-3.5 shrink-0"
@@ -108,7 +111,7 @@ function AttachmentEntry({
           kFocus
         )}
       >
-        <span className="sr-only">{fileOf(path)} on </span>IDX
+        <span className="sr-only">{file} on </span>IDX
         <span className="sr-only"> (opens in a new tab)</span>
       </a>
     </span>
@@ -121,7 +124,7 @@ function CategoryCell({ row }: { row: DisclosureListRow }) {
   if (row.category === null)
     return (
       <KBadge tone="warning" icon={false}>
-        Not categorized yet
+        {Effect.runSync(nameOf(NOT_CATEGORIZED_YET))}
       </KBadge>
     )
   return (
@@ -222,9 +225,7 @@ function DisclosureRow({
           data-label="Published"
           className={cn(CELL, "num whitespace-nowrap")}
         >
-          {row.publishedAt === ""
-            ? "—"
-            : Effect.runSync(datedTime(row.publishedAt))}
+          {Effect.runSync(datedTime(row.publishedAt))}
         </td>
         <td data-label="Stock" className={cn(CELL, "num font-[650]")}>
           {row.stockCode ?? "—"}
@@ -361,16 +362,21 @@ export function DisclosureTable({
   )
 }
 
-const categoryOptions = (
+const categoryOptions = Effect.fnUntraced(function* (
   retired: ReadonlyArray<StoredCategory>
-): ReadonlyArray<KSelectOption<ListCategory | typeof ALL>> => [
-  { value: ALL, label: "All categories" },
-  ...[...DisclosureCategory.literals, ...retired].map((category) => ({
-    value: category,
-    label: Effect.runSync(nameOf(category)),
-  })),
-  { value: NOT_CATEGORIZED_YET, label: "Not categorized yet" },
-]
+) {
+  const categories: ReadonlyArray<CountedCategory> = [
+    ...DisclosureCategory.literals,
+    ...retired,
+    NOT_CATEGORIZED_YET,
+  ]
+  const options: Array<KSelectOption<CountedCategory | typeof ALL>> = [
+    { value: ALL, label: "All categories" },
+  ]
+  for (const category of categories)
+    options.push({ value: category, label: yield* nameOf(category) })
+  return options
+})
 
 type OnFilter = (change: Partial<DisclosureListFilter>) => void
 
@@ -452,7 +458,7 @@ export function DisclosureFilters({
     <div className="flex flex-wrap items-end gap-3">
       <KSelect
         label="Category"
-        options={categoryOptions(retired)}
+        options={Effect.runSync(categoryOptions(retired))}
         value={search.category ?? ALL}
         onValueChange={(category) =>
           onFilter({ category: category === ALL ? undefined : category })

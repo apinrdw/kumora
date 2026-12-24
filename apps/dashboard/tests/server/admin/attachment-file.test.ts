@@ -48,13 +48,14 @@ const signedIn = Effect.fnUntraced(function* (
 })
 
 // The file at the address the list links `path` of `key` by, as `cookie`
-// asks for it.
+// asks for it; with `key` a string, the same address naming it instead.
 const opened = Effect.fnUntraced(function* (
   cookie: string | undefined,
   key: string = KEY,
   path: string = PATH
 ) {
-  const url = new URL(attachmentFileHref(key, path), BASE_URL)
+  const url = new URL(yield* attachmentFileHref(KEY, path), BASE_URL)
+  url.searchParams.set("key", key)
   return yield* attachmentFileResponse(
     new Headers(cookie === undefined ? {} : { cookie }),
     url
@@ -174,7 +175,7 @@ describe("the stored file route", () => {
     const { layer } = fileWorld()
     return Effect.gen(function* () {
       const error = yield* Effect.flip(opened(undefined))
-      const href = attachmentFileHref(KEY, PATH)
+      const href = yield* attachmentFileHref(KEY, PATH)
       assert.deepStrictEqual(
         error,
         new Unauthorized({

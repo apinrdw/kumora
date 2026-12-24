@@ -114,9 +114,10 @@ const indexHoldsItsTitles = (db: ReturnType<typeof listWorld>["db"]) =>
 
 const keysOf = (page: DisclosureListPage) => page.rows.map((row) => row.key)
 
-// The nth disclosure of 10 November 2026, the later the newer.
+// The nth disclosure of 10 November 2026, a second apart from 08:00 WIB,
+// the later the newer.
 const nth = (n: number) =>
-  `20261110${String(80000 + n).padStart(6, "0")}-D/${n}`
+  `2026111008${String(Math.floor(n / 60)).padStart(2, "0")}${String(n % 60).padStart(2, "0")}-D/${n}`
 
 // Every page from the newest, going older, then back newer from the oldest.
 const walk = Effect.fnUntraced(function* (

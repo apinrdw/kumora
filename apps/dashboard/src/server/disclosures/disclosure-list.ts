@@ -14,7 +14,7 @@
 //
 // Decision: a disclosure is keyed by IDX's Id2 without its language
 // (apps/dashboard/docs/adr/0136-a-disclosure-is-keyed-by-id2-without-its-language.md)
-import { type DateTime, Effect, Option, Schema } from "effect"
+import { type DateTime, Effect, Schema } from "effect"
 
 import type { DisclosureListSearch } from "@/lib/disclosure-list-search"
 
@@ -23,11 +23,12 @@ import { decodeRows, type SqlValue, type Statement } from "../d1.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import {
   CATEGORY_RULES,
+  type CountedCategory,
   DisclosureCategory,
   NOT_CATEGORIZED_YET,
   StoredCategory,
 } from "./disclosure-category.ts"
-import { NOT_FOUND } from "./disclosure-index.ts"
+import { decodeCategoryCounts, NOT_FOUND } from "./disclosure-index.ts"
 import { DisclosureKey, publishedAt } from "./key.ts"
 import { parsingRead } from "./parsed-categories.ts"
 import { Parse, parseReadsStatement, parsesOf } from "./parsed-rows.ts"
@@ -64,7 +65,7 @@ const Fields = Schema.NullOr(Schema.Literals(["read", "unreadable"]))
 
 const DisclosureListRow = Schema.Struct({
   key: DisclosureKey,
-  // An ISO instant, from the key.
+  // An ISO instant, from the key (publishedAt, key.ts).
   publishedAt: Schema.String,
   // Only the English version is stored: no title, stock code or category.
   englishOnly: Schema.Boolean,
@@ -104,57 +105,69 @@ interface Terms {
   readonly params: ReadonlyArray<SqlValue>
 }
 
-const and = (...terms: ReadonlyArray<Terms>): Terms => ({
-  sql: terms.flatMap((each) => each.sql),
-  params: terms.flatMap((each) => each.params),
-})
-
-const term = (sql: string, ...params: ReadonlyArray<SqlValue>): Terms => ({
-  sql: [sql],
-  params,
-})
-
 const NONE: Terms = { sql: [], params: [] }
 
-const whereOf = ({ sql }: Terms) =>
-  sql.length === 0 ? "" : `WHERE ${sql.join(" AND ")}`
+const and = Effect.fnUntraced(function* (...terms: ReadonlyArray<Terms>) {
+  return {
+    sql: terms.flatMap((each) => each.sql),
+    params: terms.flatMap((each) => each.params),
+  } satisfies Terms
+})
 
-// A key's first eight digits are its WIB day. A key of `through` ends past
-// them in digits, and ':' follows '9'.
-const compact = (day: string) => day.replaceAll("-", "")
+const term = Effect.fnUntraced(function* (
+  sql: string,
+  ...params: ReadonlyArray<SqlValue>
+) {
+  return { sql: [sql], params } satisfies Terms
+})
 
-// The keys a search's days and cursor leave, of `column`.
-const keyRange = (search: DisclosureListSearch, column: string) =>
-  and(
-    search.from === undefined
+const whereOf = Effect.fnUntraced(function* ({ sql }: Terms) {
+  return sql.length === 0 ? "" : `WHERE ${sql.join(" AND ")}`
+})
+
+// The keys a search's days and cursor leave, of `column`. A key's first
+// eight digits are its WIB day; a key of `through` ends past them in
+// digits, and ':' follows '9'.
+const keyRange = Effect.fnUntraced(function* (
+  { from, through, older, newer }: DisclosureListSearch,
+  column: string
+) {
+  return yield* and(
+    from === undefined
       ? NONE
-      : term(`${column} >= ?`, compact(search.from)),
-    search.through === undefined
+      : yield* term(`${column} >= ?`, from.replaceAll("-", "")),
+    through === undefined
       ? NONE
-      : term(`${column} < ?`, `${compact(search.through)}:`),
-    search.older === undefined ? NONE : term(`${column} < ?`, search.older),
-    search.newer === undefined ? NONE : term(`${column} > ?`, search.newer)
+      : yield* term(`${column} < ?`, `${through.replaceAll("-", "")}:`),
+    older === undefined ? NONE : yield* term(`${column} < ?`, older),
+    newer === undefined ? NONE : yield* term(`${column} > ?`, newer)
   )
+})
 
 // The Indonesian versions a search's category and stock code leave.
-const indonesianTerms = (search: DisclosureListSearch) =>
-  and(
-    term("v.language = 'id'"),
-    search.category === undefined
+const indonesianTerms = Effect.fnUntraced(function* (
+  search: DisclosureListSearch
+) {
+  const { category, stockCode } = search
+  return yield* and(
+    yield* term("v.language = 'id'"),
+    category === undefined
       ? NONE
-      : search.category === NOT_CATEGORIZED_YET
-        ? term("v.category IS NULL")
-        : term("v.category = ?", search.category),
-    search.stockCode === undefined
-      ? NONE
-      : term("v.stock_code = ?", search.stockCode),
-    keyRange(search, "v.disclosure_key")
+      : category === NOT_CATEGORIZED_YET
+        ? yield* term("v.category IS NULL")
+        : yield* term("v.category = ?", category),
+    stockCode === undefined ? NONE : yield* term("v.stock_code = ?", stockCode),
+    yield* keyRange(search, "v.disclosure_key")
   )
+})
 
 // Newest first, but for a page newer than its cursor, read from the cursor
 // up and turned round.
-const directionOf = (search: DisclosureListSearch) =>
-  search.newer === undefined ? "DESC" : "ASC"
+const directionOf = Effect.fnUntraced(function* ({
+  newer,
+}: DisclosureListSearch) {
+  return newer === undefined ? "DESC" : "ASC"
+})
 
 const IndonesianRow = Schema.Struct({
   key: DisclosureKey,
@@ -169,111 +182,127 @@ const IndonesianRow = Schema.Struct({
 // rows it matches within the key range, but SQLite may prefer the primary
 // key's range of a few days on its statistics; with both, a stock's
 // disclosures are fewer than a category's.
-const indexOf = ({ stockCode, category }: DisclosureListSearch) =>
-  stockCode !== undefined
+const indexOf = Effect.fnUntraced(function* ({
+  stockCode,
+  category,
+}: DisclosureListSearch) {
+  return stockCode !== undefined
     ? " INDEXED BY disclosure_version_stock_key"
     : category !== undefined
       ? " INDEXED BY disclosure_version_category_key"
       : ""
-
-// The term as one FTS5 phrase, each character of it literal: a trigram
-// phrase matches wherever its characters run together, case ignored.
-const phraseOf = (title: string) => `"${title.replaceAll('"', '""')}"`
+})
 
 // Where a search's Indonesian versions come from. A title search starts at
 // its matches in the trigram index, then each one's version by its key:
 // SQLite would otherwise run the MATCH again for every version a category,
 // a stock or the key range leaves. It reads and sorts every match, so a
-// term most titles hold costs about as many rows as there are titles.
+// term most titles hold costs about as many rows as there are titles. The
+// term goes in as one FTS5 phrase, each character of it literal: a trigram
+// phrase matches wherever its characters run together, case ignored.
 // Decision: disclosure title search is a rebuildable FTS5 table in ArchiveDb
 // (apps/dashboard/docs/adr/0197-disclosure-title-search-is-a-rebuildable-fts5-table-in-archivedb.md)
-const sourceOf = (search: DisclosureListSearch): Terms =>
-  search.title === undefined
-    ? term(`disclosure_version AS v${indexOf(search)}`)
-    : term(
+const sourceOf = Effect.fnUntraced(function* (search: DisclosureListSearch) {
+  return search.title === undefined
+    ? yield* term(`disclosure_version AS v${yield* indexOf(search)}`)
+    : yield* term(
         "disclosure_title_search CROSS JOIN disclosure_title AS t " +
           "ON t.id = disclosure_title_search.rowid " +
           "CROSS JOIN disclosure_version AS v " +
           "ON v.disclosure_key = t.disclosure_key " +
           "AND disclosure_title_search MATCH ?",
-        phraseOf(search.title)
+        `"${search.title.replaceAll('"', '""')}"`
       )
+})
 
-const indonesianStatement = (search: DisclosureListSearch): Statement => {
-  const source = sourceOf(search)
-  const terms = indonesianTerms(search)
+const indonesianStatement = Effect.fnUntraced(function* (
+  search: DisclosureListSearch
+) {
+  const source = yield* sourceOf(search)
+  const terms = yield* indonesianTerms(search)
   return {
     sql:
       "SELECT v.disclosure_key AS key, v.stock_code AS stockCode, v.title, " +
       "v.fields, v.category, v.category_rules AS rules " +
-      `FROM ${source.sql.join("")} ${whereOf(terms)} ` +
-      `ORDER BY v.disclosure_key ${directionOf(search)} LIMIT ${READ}`,
+      `FROM ${source.sql.join("")} ${yield* whereOf(terms)} ` +
+      `ORDER BY v.disclosure_key ${yield* directionOf(search)} LIMIT ${READ}`,
     params: [...source.params, ...terms.params],
-  }
-}
+  } satisfies Statement
+})
 
 // Whether the search may take an English-only disclosure: one with no
 // category, stock code or title.
-const takesEnglishOnly = ({
+const takesEnglishOnly = Effect.fnUntraced(function* ({
   category,
   stockCode,
   title,
-}: DisclosureListSearch) =>
-  stockCode === undefined &&
-  title === undefined &&
-  (category === undefined || category === "uncategorized")
+}: DisclosureListSearch) {
+  return (
+    stockCode === undefined &&
+    title === undefined &&
+    (category === undefined || category === "uncategorized")
+  )
+})
 
 // The English-only disclosures a page may hold. A page past the last
 // Indonesian version READ reads never holds one, so the scan of the English
 // versions ends there; only a page with fewer left reads on to the range's
 // end.
-const englishOnlyStatement = (search: DisclosureListSearch): Statement => {
-  const direction = directionOf(search)
-  const indonesian = indonesianTerms(search)
-  const range = keyRange(search, "e.disclosure_key")
+//
+// It walks the primary key down from the page's place, English and
+// Indonesian versions alike, to find the few English-only ones: 2,808 of
+// about 264,000 disclosures in Production on 2026-12-24. A page reads about
+// 5,000 rows, and up to about 520,000 when few Indonesian versions bound it,
+// as Uncategorized's deep pages are; the owner accepted that for an admin
+// page (spec apinrdw/kumora#1132), so no index keeps them apart.
+const englishOnlyStatement = Effect.fnUntraced(function* (
+  search: DisclosureListSearch
+) {
+  const direction = yield* directionOf(search)
+  const indonesian = yield* indonesianTerms(search)
+  const range = yield* keyRange(search, "e.disclosure_key")
   return {
     sql:
       "SELECT e.disclosure_key AS key FROM disclosure_version AS e " +
-      `${whereOf(and(term("e.language = 'en'"), range))} ` +
+      `${yield* whereOf(yield* and(yield* term("e.language = 'en'"), range))} ` +
       `AND e.disclosure_key ${direction === "DESC" ? ">" : "<"} COALESCE(` +
-      `(SELECT v.disclosure_key FROM disclosure_version AS v ${whereOf(indonesian)} ` +
+      `(SELECT v.disclosure_key FROM disclosure_version AS v ${yield* whereOf(indonesian)} ` +
       `ORDER BY v.disclosure_key ${direction} LIMIT 1 OFFSET ${LIST_PAGE}), ` +
       `${direction === "DESC" ? "''" : "'~'"}) ` +
       "AND NOT EXISTS (SELECT 1 FROM disclosure_version AS i " +
       "WHERE i.disclosure_key = e.disclosure_key AND i.language = 'id') " +
       `ORDER BY e.disclosure_key ${direction} LIMIT ${READ}`,
     params: [...range.params, ...indonesian.params],
-  }
-}
+  } satisfies Statement
+})
 
-const decodeIndonesian = decodeRows(IndonesianRow)
-const decodeKeys = decodeRows(Schema.Struct({ key: DisclosureKey }))
-// How many disclosures each category holds, Not categorized yet's apart, as
-// the triggers keep them (archive-migrations/0032_not_categorized_yet_count.sql).
+// How many disclosures each category holds, Not categorized yet's apart.
 const COUNTS: Statement = {
   sql:
     "SELECT category, disclosures FROM disclosure_category_count " +
     "WHERE disclosures > 0",
   params: [],
 }
-const decodeCounts = decodeRows(
-  Schema.Struct({ category: Schema.String, disclosures: Schema.Number })
-)
+const decodeIndonesian = decodeRows(IndonesianRow)
+const decodeKeys = decodeRows(Schema.Struct({ key: DisclosureKey }))
 const isCurrent = Schema.is(DisclosureCategory)
 
 // Whether the search filters by its category alone, which its count totals.
-const totalled = ({
+const totalled = Effect.fnUntraced(function* ({
   category,
   stockCode,
   title,
   from,
   through,
-}: DisclosureListSearch) =>
-  category !== undefined &&
-  stockCode === undefined &&
-  title === undefined &&
-  from === undefined &&
-  through === undefined
+}: DisclosureListSearch) {
+  return (
+    category !== undefined &&
+    stockCode === undefined &&
+    title === undefined &&
+    from === undefined &&
+    through === undefined
+  )
+})
 
 const AttachmentRow = Schema.Struct({
   key: DisclosureKey,
@@ -284,19 +313,21 @@ const AttachmentRow = Schema.Struct({
 const decodeAttachments = decodeRows(AttachmentRow)
 
 // The attachments of `keys` at `now`, in no order.
-const attachmentsStatement = (
+const attachmentsStatement = Effect.fnUntraced(function* (
   keys: ReadonlyArray<DisclosureKey>,
   now: DateTime.Utc
-): Statement => ({
-  sql:
-    "SELECT disclosure_key AS key, path, COALESCE(is_main, 0) AS main, " +
-    "CASE WHEN stored_at IS NOT NULL THEN 'stored' " +
-    `WHEN last_status IS ${NOT_FOUND} THEN 'not-found' ` +
-    "WHEN unavailable_at IS NOT NULL THEN 'unavailable' " +
-    `WHEN ${STUCK} THEN 'stuck' ELSE 'waiting' END AS state ` +
-    "FROM disclosure_attachment " +
-    "WHERE disclosure_key IN (SELECT value FROM json_each(?2))",
-  params: [stuckBefore(now), JSON.stringify(keys)],
+) {
+  return {
+    sql:
+      "SELECT disclosure_key AS key, path, COALESCE(is_main, 0) AS main, " +
+      "CASE WHEN stored_at IS NOT NULL THEN 'stored' " +
+      `WHEN last_status IS ${NOT_FOUND} THEN 'not-found' ` +
+      "WHEN unavailable_at IS NOT NULL THEN 'unavailable' " +
+      `WHEN ${STUCK} THEN 'stuck' ELSE 'waiting' END AS state ` +
+      "FROM disclosure_attachment " +
+      "WHERE disclosure_key IN (SELECT value FROM json_each(?2))",
+    params: [stuckBefore(now), JSON.stringify(keys)],
+  } satisfies Statement
 })
 
 type Listed = Omit<DisclosureListRow, "attachments" | "publishedAt" | "parse">
@@ -353,9 +384,11 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
 ) {
   const db = yield* ArchiveDb
   const [indonesian = [], counted = [], englishOnly = []] = yield* db.batch([
-    indonesianStatement(search),
+    yield* indonesianStatement(search),
     COUNTS,
-    ...(takesEnglishOnly(search) ? [englishOnlyStatement(search)] : []),
+    ...((yield* takesEnglishOnly(search))
+      ? [yield* englishOnlyStatement(search)]
+      : []),
   ])
   const newer = search.newer !== undefined
   const listed = yield* listedOf(indonesian, englishOnly, newer)
@@ -369,25 +402,20 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
       : yield* Effect.all(
           [
             db.batch([
-              attachmentsStatement(keys, now),
+              yield* attachmentsStatement(keys, now),
               ...parsingRead.statements,
             ]),
-            Effect.gen(function* () {
-              return yield* (yield* HoldingsDb).batch([
-                parseReadsStatement(keys),
-              ])
-            }),
+            Effect.flatMap(HoldingsDb, (holdings) =>
+              holdings.batch([parseReadsStatement(keys)])
+            ),
           ],
           { concurrency: "unbounded" }
         )
   const attachments = yield* attachmentsOf(attached)
   const parseOf = yield* parsesOf(reads, yield* parsingRead.read([parsingRows]))
-  const counts = new Map(
-    (yield* decodeCounts(counted)).map(({ category, disclosures }) => [
-      category,
-      disclosures,
-    ])
-  )
+  const counts = yield* decodeCategoryCounts(counted)
+  const countOf = (category: CountedCategory) =>
+    counts.find((each) => each.category === category)?.disclosures ?? 0
   const first = page.at(0)?.key ?? null
   const last = page.at(-1)?.key ?? null
   return {
@@ -396,7 +424,7 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
         Effect.all([publishedAt(row.key), parseOf(row.key, row.category)]),
         ([at, parse]) => ({
           ...row,
-          publishedAt: Option.getOrElse(at, () => ""),
+          publishedAt: at,
           attachments: attachments.get(row.key) ?? [],
           parse,
         })
@@ -405,11 +433,16 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
     // Older than a page read newer, there is always the cursor's own page.
     older: newer || more ? last : null,
     newer: search.older !== undefined || (newer && more) ? first : null,
-    total: totalled(search) ? (counts.get(search.category ?? "") ?? 0) : null,
-    notCategorizedYet: counts.get(NOT_CATEGORIZED_YET) ?? 0,
-    retired: [...counts.keys()].filter(
-      (category): category is StoredCategory =>
-        !isCurrent(category) && category !== NOT_CATEGORIZED_YET
-    ),
+    total:
+      search.category !== undefined && (yield* totalled(search))
+        ? countOf(search.category)
+        : null,
+    notCategorizedYet: countOf(NOT_CATEGORIZED_YET),
+    retired: counts
+      .map(({ category }) => category)
+      .filter(
+        (category): category is StoredCategory =>
+          category !== NOT_CATEGORIZED_YET && !isCurrent(category)
+      ),
   } satisfies DisclosureListPage
 })

@@ -21,7 +21,7 @@
 // Decision: a disclosure attachment points to its file, stored once by SHA-256
 // (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
 import { WibDate } from "@workspace/relay"
-import { DateTime, Effect, Option, Schema } from "effect"
+import { DateTime, Effect, Schema } from "effect"
 
 // The language of a disclosure version, as IDX's `lang` parameter takes it.
 export const DisclosureLanguage = Schema.Literals(["id", "en"])
@@ -40,21 +40,24 @@ export const publishDateOf = (key: string) =>
   `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`
 
 // IDX's `Id2` without its language suffix: when the disclosure was
-// published (YYYYMMDDHHmmss, in WIB, on a day the calendar has), a dash, and
-// its number, such as `20261124230949-02894/FMS/OPS-BTIM/XI/26`.
+// published (YYYYMMDDHHmmss, in WIB, at a time of a day the calendar has), a
+// dash, and its number, such as `20261124230949-02894/FMS/OPS-BTIM/XI/26`.
+// Every one of Production's 511,410 versions had such a time on 2026-12-24.
 export const DisclosureKey = Schema.String.check(
-  Schema.isPattern(/^\d{14}-.+$/),
+  Schema.isPattern(/^\d{8}([01]\d|2[0-3])[0-5]\d[0-5]\d-.+$/),
   Schema.makeFilter((key) => Schema.is(WibDate)(publishDateOf(key)))
 ).pipe(Schema.brand("DisclosureKey"))
 export type DisclosureKey = typeof DisclosureKey.Type
 
-// When a disclosure was published, by its key's first 14 digits, in WIB.
+// When a disclosure was published, by its key's first 14 digits, in WIB, as
+// an ISO instant: a time DisclosureKey's check has made sure of.
 export const publishedAt = Effect.fnUntraced(function* (key: DisclosureKey) {
   const [, year, month, day, hour, minute, second] =
     /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)/.exec(key) ?? []
-  return Option.map(
-    DateTime.make(`${year}-${month}-${day}T${hour}:${minute}:${second}+07:00`),
-    DateTime.formatIso
+  return DateTime.formatIso(
+    DateTime.makeUnsafe(
+      `${year}-${month}-${day}T${hour}:${minute}:${second}+07:00`
+    )
   )
 })
 
@@ -99,4 +102,11 @@ export const attachmentKey = Effect.fnUntraced(function* (
 // without its leading slash would otherwise run on into the host name.
 export const attachmentUrl = Effect.fnUntraced(function* (path: string) {
   return `https://www.idx.id${path.startsWith("/") ? "" : "/"}${path}`
+})
+
+// The file name of the attachment at `path`, its last part, which the
+// Disclosure list shows and the stored file route names its download by;
+// the whole path when it ends in a slash.
+export const attachmentFileName = Effect.fnUntraced(function* (path: string) {
+  return path.slice(path.lastIndexOf("/") + 1) || path
 })

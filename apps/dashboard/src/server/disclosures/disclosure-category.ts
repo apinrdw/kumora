@@ -263,6 +263,15 @@ export type StoredCategory = typeof StoredCategory.Type
 // from Uncategorized (archive-migrations/0032_not_categorized_yet_count.sql).
 export const NOT_CATEGORIZED_YET = "not-categorized-yet"
 
+// What a disclosure is counted and listed under: a stored category, a
+// retired one among them, or Not categorized yet. The literal comes first: a
+// stored category takes any other string as a retired one.
+export const CountedCategory = Schema.Union([
+  Schema.Literal(NOT_CATEGORIZED_YET),
+  StoredCategory,
+])
+export type CountedCategory = typeof CountedCategory.Type
+
 // The titles in other categories that a parsed category's parse run reads
 // too, keeping one only when its file proves it is the category's, as SQL
 // LIKE patterns (ASCII case ignored): a disclosure keeps the category its

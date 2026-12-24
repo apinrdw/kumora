@@ -15,9 +15,10 @@ import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
 const NOW = DateTime.makeUnsafe("2026-11-26T03:00:00Z")
 
-// The nth disclosure of 10 November 2026, the later the newer.
+// The nth disclosure of 10 November 2026, a second apart from 08:00 WIB,
+// the later the newer.
 const nth = (n: number) =>
-  `20261110${String(80000 + n).padStart(6, "0")}-P/${n}`
+  `2026111008${String(Math.floor(n / 60)).padStart(2, "0")}${String(n % 60).padStart(2, "0")}-P/${n}`
 
 interface Holder {
   readonly holder: string

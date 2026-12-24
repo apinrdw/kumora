@@ -5,7 +5,7 @@
 // reads it again only under a new parser version, as its bytes never change.
 import { WibDate } from "@workspace/relay"
 import type { StepFailed, WorkflowSteps } from "@workspace/server"
-import { DateTime, Effect, Option, Result } from "effect"
+import { DateTime, Effect, Result } from "effect"
 
 import type { Month } from "@/domain/holdings"
 
@@ -190,18 +190,13 @@ const parseCandidate = Effect.fnUntraced(function* (
       read.period
     )
   const published = yield* publishedAt(candidate.disclosure)
-  if (Option.isNone(published))
-    return yield* unreadable(
-      "The disclosure key has no publish time",
-      read.period
-    )
   yield* storeReport(
     {
       disclosure: candidate.disclosure,
       day: candidate.day,
       stockCode,
       period: read.period,
-      publishedAt: published.value,
+      publishedAt: published,
       path: candidate.path,
       sha256: yield* sha256Hex(new Uint8Array(bytes)),
       rows: read.rows,
