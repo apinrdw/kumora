@@ -469,9 +469,9 @@ describe("a listed version whose fields can't be read", () => {
       for (const published of [untitled, long, odd, REPORT])
         publish(idx, published)
       idx.versions.id.forEach((reply) => {
-        if (reply.pengumuman.Id2.includes("U/1"))
+        if (reply.pengumuman.Id2?.includes("U/1"))
           delete reply.pengumuman["JudulPengumuman"]
-        if (reply.pengumuman.Id2.includes("U/3"))
+        if (reply.pengumuman.Id2?.includes("U/3"))
           reply.attachments.forEach((attachment) => {
             attachment["IsAttachment"] = "yes"
           })

@@ -50,8 +50,13 @@ export const MAX_PATH_LENGTH = 400
 // characters.
 export const MAX_KEY_LENGTH = 200
 
+// IDX may list an entry before it has filled in its Id2, as it seems to have
+// on 2026-12-23: that entry alone is skipped. One without the field is
+// another shape, and fails the page.
+// Decision: a malformed disclosure entry is skipped, not failed
+// (apps/dashboard/docs/adr/0140-a-malformed-disclosure-entry-is-skipped-not-failed.md)
 const Reply = Schema.Struct({
-  pengumuman: Schema.Struct({ Id2: Schema.String }),
+  pengumuman: Schema.Struct({ Id2: Schema.NullOr(Schema.String) }),
   attachments: Schema.Array(Schema.Struct({ FullSavePath: Schema.String })),
 })
 
@@ -260,12 +265,13 @@ const versionOf = Effect.fnUntraced(function* (
   raw: unknown,
   reply: typeof Reply.Type
 ) {
-  const key = yield* disclosureKeyOf(reply.pengumuman.Id2, language)
+  const { Id2 } = reply.pengumuman
+  const key = Id2 === null ? undefined : yield* disclosureKeyOf(Id2, language)
   if (key === undefined || key.length > MAX_KEY_LENGTH)
     return {
       version: undefined,
       skipped: [
-        `IDX listed a disclosure on ${day} (${language}) whose Id2 isn't a publish time and number: ${reply.pengumuman.Id2.slice(0, 200)}`,
+        `IDX listed a disclosure on ${day} (${language}) whose Id2 isn't a publish time and number: ${Id2 === null ? "null" : Id2.slice(0, 200)}`,
       ],
     }
   const { paths, skipped } = yield* attachmentsOf(key, language, reply)
