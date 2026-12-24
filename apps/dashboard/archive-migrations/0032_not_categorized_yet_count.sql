@@ -4,9 +4,7 @@
 -- stored with its category still null. 'uncategorized' keeps those decided
 -- as no category and those whose English version alone is stored. The
 -- triggers of 0024_disclosure_category.sql that read an Indonesian version's
--- category are rewritten, and the counts recounted once. The key is
--- NOT_CATEGORIZED_YET in src/server/disclosures/disclosure-category.ts, which
--- the dashboard reads the count by: change both together.
+-- category are rewritten, and the counts recounted once.
 -- Decision: a disclosure category is decided from its listing alone
 -- (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
 

@@ -32,15 +32,14 @@ WHERE language = 'id' AND title IS NOT NULL;
 -- An INSERT OR REPLACE of a version (the e2e seeds) fires no delete trigger
 -- for the row it replaces, and lends its REPLACE to this INSERT, which would
 -- then drop the old title's row without taking it out of the index. So the
--- old row goes first, through its own trigger, even when the new version has
--- no title.
+-- old row goes first, through its own trigger.
 CREATE TRIGGER disclosure_title_added
 AFTER INSERT ON disclosure_version
-WHEN NEW.language = 'id'
+WHEN NEW.language = 'id' AND NEW.title IS NOT NULL
 BEGIN
   DELETE FROM disclosure_title WHERE disclosure_key = NEW.disclosure_key;
   INSERT INTO disclosure_title (disclosure_key, title)
-  SELECT NEW.disclosure_key, NEW.title WHERE NEW.title IS NOT NULL;
+  VALUES (NEW.disclosure_key, NEW.title);
 END;
 
 CREATE TRIGGER disclosure_title_changed
