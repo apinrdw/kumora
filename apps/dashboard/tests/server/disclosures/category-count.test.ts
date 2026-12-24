@@ -12,8 +12,8 @@ type Language = "id" | "en"
 
 // What a full recount of `database`'s stored versions gives: a disclosure
 // counts once, under its Indonesian version's category, Not categorized yet
-// while that is undecided, and Uncategorized while only its English version
-// is stored.
+// while that version has none, and Uncategorized while only its English
+// version is stored.
 const recount = (database: DatabaseSync) => {
   const byKey = new Map<string, string>()
   for (const { disclosure_key, language, category } of database

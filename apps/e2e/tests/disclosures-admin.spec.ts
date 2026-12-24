@@ -1928,13 +1928,13 @@ test.describe("the Disclosure list", () => {
   test("a row opens to its attachments, and says what isn't decided or read", async ({
     page,
   }) => {
-    const [undecided = "", older = "", english = ""] = keysOf(
+    const [notCategorizedYet = "", older = "", english = ""] = keysOf(
       "2024-02-19",
       "LD",
       3
     )
     seedListedDisclosures([
-      { key: undecided, stockCode: "E2LD", category: null },
+      { key: notCategorizedYet, stockCode: "E2LD", category: null },
       {
         key: older,
         stockCode: "E2LD",

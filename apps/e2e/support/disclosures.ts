@@ -165,12 +165,12 @@ export function seedCategorizedDisclosures(day: string, count: number) {
     )
     // An Indonesian version stored before its title is read: Not
     // categorized yet, apart from Uncategorized.
-    const undecided = `${stamp}-E2E/NC/0`
+    const notCategorizedYet = `${stamp}-E2E/NC/0`
     version.run(
-      undecided,
+      notCategorizedYet,
       "id",
       day,
-      versionObject(undecided),
+      versionObject(notCategorizedYet),
       at,
       null,
       null,

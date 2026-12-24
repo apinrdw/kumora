@@ -305,7 +305,7 @@ describe("a category filter", () => {
   )
 
   it.effect(
-    "Not categorized yet holds the undecided ones alone, counted in the banner",
+    "Not categorized yet holds those never given a category alone, counted in the banner",
     () =>
       Effect.gen(function* () {
         const { seed, list } = listWorld()
