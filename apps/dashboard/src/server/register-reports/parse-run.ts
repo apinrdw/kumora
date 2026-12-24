@@ -14,8 +14,7 @@ import type { ArchiveBucket } from "../archive/bucket.ts"
 import { failingRun } from "../archive/failing-run.ts"
 import { sha256Hex } from "../archive/hash.ts"
 import { type Run, runError } from "../archive/run.ts"
-import { collectCapped } from "../archive/capped-body.ts"
-import { openFile } from "../disclosures/attachment-file.ts"
+import { readFile } from "../disclosures/attachment-file.ts"
 import {
   mainAttachmentsOf,
   otherTitledReports,
@@ -131,19 +130,18 @@ const unreadable = (message: string, period: Month | null = null) =>
 const BROKEN = "The reader broke on the register report"
 
 // The candidate's file, through the pointer its object may be, found in the
-// same read as its bytes: an attachment migration run may move a whole copy
-// at any moment (openFile). Its size is checked before it is read, and again
-// as it streams: a main attachment may be a scan of any size.
+// same read as its bytes, since an attachment migration run may move a whole
+// copy at any moment (readFile). Its size is checked before it is read: a
+// main attachment may be a scan of any size.
 // Decision: a disclosure attachment points to its file, stored once by SHA-256
 // (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
 const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
-  const file = yield* openFile(objectKey)
-  if (file === undefined)
-    return yield* unreadable("The disclosure archive has no such file")
-  if (file.size > MAX_PDF_BYTES) return yield* unreadable(PDF_TOO_LARGE)
-  return yield* collectCapped(file.body, MAX_PDF_BYTES, () =>
+  const bytes = yield* readFile(objectKey, MAX_PDF_BYTES, () =>
     unreadable(PDF_TOO_LARGE)
   )
+  if (bytes === undefined)
+    return yield* unreadable("The disclosure archive has no such file")
+  return bytes
 })
 
 // Whether a candidate's listing makes it a register report: its category's,
