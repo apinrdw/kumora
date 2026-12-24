@@ -1,5 +1,6 @@
 // Seeds disclosure runs and the disclosure index into the Test stage's
 // ArchiveDb, as a start and its run's steps would write them.
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 
 import { WibDate } from "@workspace/relay"
@@ -16,6 +17,7 @@ import {
   DisclosureKey,
   versionKey,
 } from "../../dashboard/src/server/disclosures/key.ts"
+import { BLOBS_PREFIX } from "../../dashboard/src/server/archive/bucket.ts"
 import { CATEGORY_RULES } from "../../dashboard/src/server/disclosures/disclosure-category.ts"
 import { REGISTER_REPORT_TITLE } from "../../dashboard/src/server/disclosures/register-report-title.ts"
 import type { DisclosureRunResult } from "../../dashboard/src/server/disclosures/run-result.ts"
@@ -341,6 +343,33 @@ export async function seedAttachmentObject(disclosure: string, path: string) {
     attachmentObject(disclosure, path),
     "%PDF-1.4 e2e",
     "application/pdf"
+  )
+}
+
+/**
+ * The attachment's file as a run stores it (ADR 0187): `body` once at its
+ * blob key, and an empty pointer to it at the attachment's own key.
+ */
+export async function seedAttachmentFile(
+  disclosure: string,
+  path: string,
+  body: string,
+  contentType: string
+) {
+  const bytes = new TextEncoder().encode(body)
+  const sha256 = createHash("sha256").update(bytes).digest("hex")
+  await putObject(
+    "DisclosureArchiveBucket",
+    `${BLOBS_PREFIX}${sha256}`,
+    bytes,
+    contentType
+  )
+  await putObject(
+    "DisclosureArchiveBucket",
+    attachmentObject(disclosure, path),
+    new Uint8Array(0),
+    contentType,
+    { sha256, bytes: String(bytes.length) }
   )
 }
 

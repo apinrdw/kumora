@@ -37,6 +37,7 @@ import { Route as AppAdminShareholdingRouteImport } from './routes/_app/admin/sh
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppStocksIndexRouteImport } from './routes/_app/stocks.index'
 import { Route as AppStocksCodeRouteImport } from './routes/_app/stocks.$code'
+import { Route as AdminDisclosuresFileRouteImport } from './routes/admin/disclosures/file'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as AppAdminDisclosuresListRouteImport } from './routes/_app/admin/disclosures_.list'
 
@@ -180,6 +181,11 @@ const AppStocksCodeRoute = AppStocksCodeRouteImport.update({
   path: '/stocks/$code',
   getParentRoute: () => AppRoute,
 } as any)
+const AdminDisclosuresFileRoute = AdminDisclosuresFileRouteImport.update({
+  id: '/admin/disclosures/file',
+  path: '/admin/disclosures/file',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -218,6 +224,7 @@ export interface FileRoutesByFullPath {
   '/admin/shareholding': typeof AppAdminShareholdingRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/stocks/$code': typeof AppStocksCodeRoute
+  '/admin/disclosures/file': typeof AdminDisclosuresFileRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/stocks/': typeof AppStocksIndexRoute
   '/admin/disclosures/list': typeof AppAdminDisclosuresListRoute
@@ -249,6 +256,7 @@ export interface FileRoutesByTo {
   '/admin/shareholding': typeof AppAdminShareholdingRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/stocks/$code': typeof AppStocksCodeRoute
+  '/admin/disclosures/file': typeof AdminDisclosuresFileRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/stocks': typeof AppStocksIndexRoute
   '/admin/disclosures/list': typeof AppAdminDisclosuresListRoute
@@ -282,6 +290,7 @@ export interface FileRoutesById {
   '/_app/admin/shareholding': typeof AppAdminShareholdingRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/stocks/$code': typeof AppStocksCodeRoute
+  '/admin/disclosures/file': typeof AdminDisclosuresFileRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/_app/stocks/': typeof AppStocksIndexRoute
   '/_app/admin/disclosures_/list': typeof AppAdminDisclosuresListRoute
@@ -315,6 +324,7 @@ export interface FileRouteTypes {
     | '/admin/shareholding'
     | '/admin/users'
     | '/stocks/$code'
+    | '/admin/disclosures/file'
     | '/api/auth/$'
     | '/stocks/'
     | '/admin/disclosures/list'
@@ -346,6 +356,7 @@ export interface FileRouteTypes {
     | '/admin/shareholding'
     | '/admin/users'
     | '/stocks/$code'
+    | '/admin/disclosures/file'
     | '/api/auth/$'
     | '/stocks'
     | '/admin/disclosures/list'
@@ -378,6 +389,7 @@ export interface FileRouteTypes {
     | '/_app/admin/shareholding'
     | '/_app/admin/users'
     | '/_app/stocks/$code'
+    | '/admin/disclosures/file'
     | '/api/auth/$'
     | '/_app/stocks/'
     | '/_app/admin/disclosures_/list'
@@ -397,6 +409,7 @@ export interface RootRouteChildren {
   SignUpRoute: typeof SignUpRoute
   VerifyRoute: typeof VerifyRoute
   LogosCodeRoute: typeof LogosCodeRoute
+  AdminDisclosuresFileRoute: typeof AdminDisclosuresFileRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -598,6 +611,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppStocksCodeRouteImport
       parentRoute: typeof AppRoute
     }
+    '/admin/disclosures/file': {
+      id: '/admin/disclosures/file'
+      path: '/admin/disclosures/file'
+      fullPath: '/admin/disclosures/file'
+      preLoaderRoute: typeof AdminDisclosuresFileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -669,6 +689,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignUpRoute: SignUpRoute,
   VerifyRoute: VerifyRoute,
   LogosCodeRoute: LogosCodeRoute,
+  AdminDisclosuresFileRoute: AdminDisclosuresFileRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

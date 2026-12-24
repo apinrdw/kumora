@@ -5,6 +5,7 @@ import { expect, test } from "../support/test"
 import { ADMIN, DASHBOARD, MEMBER } from "../support/accounts"
 import {
   emptyDisclosures,
+  seedAttachmentFile,
   seedAttachmentObject,
   seedDisclosureDay,
   seedDisclosureHistory,
@@ -1898,7 +1899,7 @@ test.describe("the Disclosure list", () => {
     await expect(table).toContainText("Title not read yet")
     await expect(table).toContainText("older rules")
     await expect(table).toContainText(
-      /main\.pdf \(opens on IDX in a new tab\)\+2 more/
+      /main\.pdf \(opens in a new tab\)main\.pdf on IDX \(opens in a new tab\)\+2 more/
     )
     await expect(page.getByRole("status")).toContainText(
       /[\d,]+ disclosures? (is|are) not categorized yet/
@@ -1922,7 +1923,9 @@ test.describe("the Disclosure list", () => {
       "main.pdf"
     )
     await expect(
-      attachments.getByRole("link", { name: /^main\.pdf/ })
+      attachments.getByRole("link", {
+        name: "main.pdf on IDX (opens in a new tab)",
+      })
     ).toHaveAttribute("href", "https://www.idx.id/StaticData/e2e/LD/main.pdf")
     await expect(
       attachments.getByRole("listitem").filter({ hasText: "late.pdf" })
@@ -2054,6 +2057,42 @@ test.describe("the Disclosure list", () => {
     await expect(
       read.getByRole("link", { name: "Investor Harbor of E2LF" })
     ).toHaveAttribute("href", "/investor-harbor?stock=E2LF")
+  })
+
+  test("opens a stored attachment from the archive, IDX's copy beside it", async ({
+    page,
+  }) => {
+    const key = keysOf("2024-02-21", "LF", 1)[0] ?? ""
+    const path = "/StaticData/e2e/LF/Laporan 1 (final).txt"
+    const body = "Laporan e2e LF, served from the archive"
+    seedListedDisclosures([
+      {
+        key,
+        stockCode: "E2LF",
+        title: "Laporan Keterbukaan Informasi",
+        category: "company-info-and-press",
+        attachments: [{ path, main: true, stored: true }],
+      },
+    ])
+    await seedAttachmentFile(key, path, body, "text/plain")
+    await page.goto(`${LIST}?stockCode=E2LF`)
+    const table = page.getByRole("table", { name: "Disclosures" })
+    await expect(
+      table.getByRole("link", {
+        name: "Laporan 1 (final).txt on IDX (opens in a new tab)",
+      })
+    ).toHaveAttribute(
+      "href",
+      "https://www.idx.id/StaticData/e2e/LF/Laporan 1 (final).txt"
+    )
+
+    const opened = page.waitForEvent("popup")
+    await table
+      .getByRole("link", { name: "Laporan 1 (final).txt (opens in a new tab)" })
+      .click()
+    const file = await opened
+    await expect(file).toHaveURL(/\/admin\/disclosures\/file\?key=/)
+    await expect(file.locator("body")).toHaveText(body)
   })
 
   for (const { width, height } of [
