@@ -1105,7 +1105,7 @@ describe("a register report IDX lists again", () => {
     for (const language of ["id", "en"] as const)
       w.idx.versions[language].splice(
         w.idx.versions[language].findIndex(({ pengumuman }) =>
-          pengumuman.Id2.startsWith(keyOf(published))
+          pengumuman.Id2?.startsWith(keyOf(published))
         ),
         1,
         replyOf(again, language)

@@ -54,7 +54,7 @@ const relist = (
 ) => {
   for (const language of languages) {
     const at = idx.versions[language].findIndex(({ pengumuman }) =>
-      pengumuman.Id2.startsWith(keyOf(published))
+      pengumuman.Id2?.startsWith(keyOf(published))
     )
     idx.versions[language].splice(at, 1, replyOf(published, language))
   }
