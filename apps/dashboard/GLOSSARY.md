@@ -568,12 +568,16 @@ _Avoid_: Health, parse status, outcome (which is one run's)
 ### Disclosures
 
 **Disclosure**:
-One announcement IDX publishes on its Keterbukaan Informasi page, for a listed company, fund, bond, broker or IDX itself, identified by when it was published and its number. It is kept exactly as published and never changes once stored; a correction is a disclosure of its own.
+One announcement IDX publishes on its Keterbukaan Informasi page, for a listed company, fund, bond, broker or IDX itself, identified by when it was published and its number. Each listing of it that differs is kept as a revision, and nothing stored is ever changed; a correction is a disclosure of its own.
 _Avoid_: Announcement, pengumuman, filing, news
 
 **Disclosure version**:
 The Indonesian or the English text of a disclosure, with the attachments IDX lists for that language. A disclosure may have only one of the two for a while.
 _Avoid_: Translation, listing, edition
+
+**Revision**:
+One listing of a disclosure version as IDX gave it: the first stored, or a later one whose title or attachments differ from the current revision's. The newest is the version's **current** revision; it decides the disclosure category and what is parsed. An earlier revision stays stored with its attachments.
+_Avoid_: Version (which is a language's), edition, amendment, correction (which is a disclosure of its own), re-listing
 
 **Disclosure category**:
 Which one of the dashboard's own fixed list a disclosure belongs to, such as a register report, an ownership change or a financial statement; **Uncategorized** when none fits, or while only its English version is stored. It is decided from the title IDX lists for the disclosure's Indonesian version, never from its form (which marks the kind of security) or its files, and decided again for every stored disclosure whenever the list's rules change; until then, one whose category the new rules no longer have keeps it under its stored name. A correction is categorized as what it corrects.
@@ -596,7 +600,7 @@ A disclosure in which a holder, or a company's director or commissioner, reports
 _Avoid_: Insider trade, transaction report, LK; holder move, which Investor Harbor draws
 
 **Disclosure archive**:
-Every disclosure the dashboard has kept, both versions and every attachment of each. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
+Every disclosure the dashboard has kept, both versions, every revision of each and every attachment of each revision. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
 _Avoid_: Announcement archive, IDX archive
 
 **Disclosure run**:
