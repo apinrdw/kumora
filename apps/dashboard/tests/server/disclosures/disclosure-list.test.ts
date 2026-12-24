@@ -9,10 +9,15 @@ import {
   disclosureList,
   LIST_PAGE,
 } from "@/server/disclosures/disclosure-list"
-import { publishDateOf } from "@/server/disclosures/key"
-import { DisclosureListSearch } from "@/lib/disclosure-list-search"
+import { fillFields } from "@/server/disclosures/disclosure-index"
+import { DisclosureKey, publishDateOf } from "@/server/disclosures/key"
+import {
+  DisclosureListSearch,
+  parseDisclosureListSearch,
+} from "@/lib/disclosure-list-search"
 
-import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import { MIGRATIONS, memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import { memoryD1 } from "../memory-d1.ts"
 
 const NOW = DateTime.makeUnsafe("2026-11-26T03:00:00Z")
 
@@ -551,6 +556,53 @@ describe("the list's reads", () => {
     )
 })
 
+describe("a title search's read", () => {
+  for (const search of [
+    { title: "title" },
+    { title: "title", stockCode: "BBCA", category: "public-expose" },
+    { title: "title", from: "2026-11-10", older: nth(15) },
+  ] as const)
+    it.effect(
+      `${JSON.stringify(search)} starts at the trigram index's matches, scanning no version`,
+      () =>
+        Effect.gen(function* () {
+          const { db, seed, list } = listWorld()
+          seed(
+            ...Array.from({ length: 20 }, (_, n): Seeded => ({
+              key: nth(n),
+              stockCode: n % 2 === 0 ? "BBCA" : "ASII",
+              category: "public-expose",
+            }))
+          )
+          db.database.exec("ANALYZE")
+          const sent = db.statements.length
+
+          yield* list(search)
+
+          const [rows, ...others] = db.statements
+            .slice(sent)
+            .filter(({ sql }) => sql.includes("MATCH"))
+          assert.isDefined(rows)
+          assert.lengthOf(others, 0)
+          const plan = db.database
+            .prepare(`EXPLAIN QUERY PLAN ${rows.sql}`)
+            .all(...(rows.params as Array<string | number>))
+            .map(({ detail }) => String(detail))
+          assert.match(
+            plan[0] ?? "",
+            /^SCAN disclosure_title_search VIRTUAL TABLE/,
+            plan.join("\n")
+          )
+          for (const step of plan.slice(1))
+            assert.match(
+              step,
+              /^(SEARCH|USE TEMP B-TREE FOR ORDER BY)/,
+              plan.join("\n")
+            )
+        })
+    )
+})
+
 describe("the unfiltered and Uncategorized reads", () => {
   for (const search of [{}, { category: "uncategorized" }] as const)
     it.effect(
@@ -605,4 +657,223 @@ describe("a title search", () => {
       assert.deepStrictEqual(keysOf(yield* list({ title: "dividen" })), [])
     })
   )
+
+  it.effect("takes each character as typed, FTS5's syntax included", () =>
+    Effect.gen(function* () {
+      const { seed, list } = listWorld()
+      seed(
+        { key: nth(1), title: 'Ralat "Laporan" Tahunan' },
+        { key: nth(2), title: "Saham AND Obligasi" },
+        { key: nth(3), title: "Saham dan Obligasi" },
+        { key: nth(4), title: "Dividen* Tunai: 50%" }
+      )
+
+      assert.deepStrictEqual(keysOf(yield* list({ title: '"Laporan"' })), [
+        nth(1),
+      ])
+      assert.deepStrictEqual(keysOf(yield* list({ title: "and obl" })), [
+        nth(2),
+      ])
+      assert.deepStrictEqual(keysOf(yield* list({ title: "n* tunai:" })), [
+        nth(4),
+      ])
+      assert.deepStrictEqual(keysOf(yield* list({ title: "NEAR(" })), [])
+    })
+  )
+
+  it.effect(
+    "combines with a category, a stock and a day range, with no total",
+    () =>
+      Effect.gen(function* () {
+        const { seed, list } = listWorld()
+        const seeded = (
+          key: string,
+          stockCode: string,
+          category: string,
+          title: string
+        ): Seeded => ({ key, stockCode, category, title })
+        seed(
+          seeded(
+            "20261109090000-T/1",
+            "BBCA",
+            "public-expose",
+            "Paparan Publik"
+          ),
+          seeded(
+            "20261110090000-T/2",
+            "BBCA",
+            "public-expose",
+            "Paparan Publik"
+          ),
+          seeded(
+            "20261110100000-T/3",
+            "ASII",
+            "public-expose",
+            "Paparan Publik"
+          ),
+          seeded(
+            "20261110110000-T/4",
+            "BBCA",
+            "periodic-report",
+            "Paparan Publik"
+          ),
+          seeded(
+            "20261110120000-T/5",
+            "BBCA",
+            "public-expose",
+            "Laporan Bulanan"
+          ),
+          seeded(
+            "20261111090000-T/6",
+            "BBCA",
+            "public-expose",
+            "Paparan Publik"
+          )
+        )
+
+        const page = yield* list({
+          title: "paparan",
+          category: "public-expose",
+          stockCode: "BBCA",
+          from: "2026-11-10",
+          through: "2026-11-10",
+        })
+
+        assert.deepStrictEqual(keysOf(page), ["20261110090000-T/2"])
+        assert.isNull(page.total)
+        assert.isNull(
+          (yield* list({ title: "paparan", category: "public-expose" })).total
+        )
+        // An English-only disclosure has no title to match.
+        assert.deepStrictEqual(
+          keysOf(yield* list({ title: "paparan", category: "uncategorized" })),
+          []
+        )
+      })
+  )
+
+  it.effect("pages over its matches both ways", () =>
+    Effect.gen(function* () {
+      const { seed, list } = listWorld()
+      // 53 match: every third.
+      const all = Array.from({ length: 3 * LIST_PAGE + 9 }, (_, n) => nth(n))
+      seed(
+        ...all.map((key, n): Seeded =>
+          n % 3 === 2
+            ? { key, languages: ["en"] }
+            : {
+                key,
+                title: n % 3 === 0 ? `Laporan Bulanan ${n}` : `Iklan ${n}`,
+              }
+        )
+      )
+
+      const { older, newer } = yield* walk(list, { title: "BULANAN" })
+
+      assert.deepStrictEqual(
+        older.flat(),
+        all.filter((_, n) => n % 3 === 0).reverse()
+      )
+      assert.deepStrictEqual(
+        older.map((keys) => keys.length),
+        [LIST_PAGE, 3]
+      )
+      assert.deepStrictEqual(newer, older)
+    })
+  )
+
+  it.effect(
+    "finds a title once its fields are read, and by its new title only",
+    () =>
+      Effect.gen(function* () {
+        const { db, seed, list } = listWorld()
+        const key = DisclosureKey.make(nth(1))
+        seed({ key, fields: null, category: null })
+        const fill = (title: string) =>
+          fillFields(key, {
+            read: true,
+            stockCode: "BBCA",
+            title,
+            formId: null,
+            attachments: new Map(),
+          }).pipe(Effect.provide(db.layer))
+
+        assert.deepStrictEqual(keysOf(yield* list({ title: "rapat" })), [])
+        yield* fill("Panggilan Rapat Umum")
+        assert.deepStrictEqual(keysOf(yield* list({ title: "rapat" })), [key])
+        yield* fill("Hasil Rapat Umum")
+        assert.deepStrictEqual(keysOf(yield* list({ title: "panggil" })), [])
+        assert.deepStrictEqual(keysOf(yield* list({ title: "hasil rap" })), [
+          key,
+        ])
+      })
+  )
+
+  it.effect("needs 3 characters or more, spaces either side left out", () =>
+    Effect.gen(function* () {
+      const { seed, list } = listWorld()
+      seed({ key: nth(1), title: "Laporan" })
+
+      assert.isTrue(
+        (yield* Effect.exit(list({ title: " la " }))).pipe(
+          (exit) => exit._tag === "Failure"
+        )
+      )
+      assert.deepStrictEqual(keysOf(yield* list({ title: " lap " })), [nth(1)])
+      // A link with a shorter one still opens the list, unsearched.
+      assert.deepStrictEqual(
+        yield* parseDisclosureListSearch({ title: "la", stockCode: "bbca" }),
+        {
+          category: undefined,
+          stockCode: "BBCA",
+          title: undefined,
+          from: undefined,
+          through: undefined,
+          older: undefined,
+          newer: undefined,
+        }
+      )
+    })
+  )
+})
+
+describe("the title search's index", () => {
+  const SEARCH = "0033_disclosure_title_search.sql"
+
+  it("is filled from every title stored before its migration", () => {
+    const { database } = memoryD1(
+      Object.fromEntries(
+        Object.entries(MIGRATIONS).filter(
+          ([name]) => name.split("/").at(-1)! < SEARCH
+        )
+      )
+    )
+    const version = database.prepare(
+      "INSERT INTO disclosure_version " +
+        "(disclosure_key, language, day, object_key, stored_at, title, fields) " +
+        "VALUES (?, ?, '2026-11-24', 'x', 'y', ?, ?)"
+    )
+    version.run("20261124090000-A/1", "id", "Laporan Kepemilikan", "read")
+    version.run("20261124090000-A/1", "en", null, null)
+    version.run("20261124090000-B/2", "id", null, null)
+    version.run("20261124090000-C/3", "id", "Iklan Kepemilikan", "read")
+    const migration = Object.entries(MIGRATIONS).find(([name]) =>
+      name.endsWith(`/${SEARCH}`)
+    )?.[1]
+    assert.isDefined(migration)
+
+    database.exec(migration ?? "")
+
+    assert.deepStrictEqual(
+      database
+        .prepare(
+          "SELECT t.disclosure_key AS key FROM disclosure_title_search " +
+            "JOIN disclosure_title AS t ON t.id = disclosure_title_search.rowid " +
+            "WHERE disclosure_title_search MATCH '\"pemilik\"' ORDER BY key"
+        )
+        .all()
+        .map(({ key }) => key),
+      ["20261124090000-A/1", "20261124090000-C/3"]
+    )
+  })
 })
