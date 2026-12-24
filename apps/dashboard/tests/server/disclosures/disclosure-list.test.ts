@@ -573,6 +573,44 @@ describe("a revised disclosure", () => {
   )
 })
 
+describe("a revised disclosure whose English version's paths are unread", () => {
+  it.effect("shows none of an earlier revision's files as current", () =>
+    Effect.gen(function* () {
+      const { db, seed, seedAttachment, list } = listWorld()
+      const key = nth(1)
+      seed({ key, title: "Pengumuman (A)" })
+      const lately = "2026-11-26T02:00:00.000Z"
+      seedAttachment(key, "/old.pdf", { storedAt: lately, main: false })
+      seedAttachment(key, "/new.pdf", { storedAt: lately, main: true })
+      db.database
+        .prepare(
+          "UPDATE disclosure_version SET revision = 2, paths = ? " +
+            "WHERE disclosure_key = ? AND language = 'id'"
+        )
+        .run(JSON.stringify(["/new.pdf"]), key)
+      db.database
+        .prepare(
+          "UPDATE disclosure_version SET paths = NULL " +
+            "WHERE disclosure_key = ? AND language = 'en'"
+        )
+        .run(key)
+      db.database
+        .prepare(
+          "INSERT INTO disclosure_revision (disclosure_key, language, " +
+            "revision, object_key, stored_at, run_id, title, paths, " +
+            "superseded_at) VALUES (?, 'id', 1, 'x', 'y', 'r', ?, ?, 'z')"
+        )
+        .run(key, "Pengumuman", JSON.stringify(["/old.pdf"]))
+
+      const [row] = (yield* list()).rows
+
+      assert.deepStrictEqual(row?.attachments, [
+        { path: "/new.pdf", main: true, state: "stored" },
+      ])
+    })
+  )
+})
+
 describe("the list's reads", () => {
   // Each statement's plan as SQLite would run it on the index.
   const plansOf = (db: ReturnType<typeof listWorld>["db"], sent: number) =>

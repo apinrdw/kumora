@@ -8,6 +8,11 @@ import { Effect } from "effect"
 
 import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
 import { MAX_RECHECK_DAYS } from "@/server/disclosures/archive-run"
+import {
+  mainAttachmentsOf,
+  storedAttachmentsOf,
+} from "@/server/disclosures/disclosure-index"
+import { DisclosureKey } from "@/server/disclosures/key"
 
 import type { MemoryArchiveDb } from "../archive/memory-archive-db.ts"
 import type { MemoryBucket } from "../archive/memory-bucket.ts"
@@ -381,6 +386,80 @@ describe("a held disclosure version IDX lists again", () => {
         assert.notStrictEqual(completeAt(), first)
       }),
     { timeout: 30_000 }
+  )
+})
+
+// The main file and the stored files of PENG's current revisions, as the
+// parse runs read them.
+const currentFiles = (db: MemoryArchiveDb) =>
+  Effect.gen(function* () {
+    const key = DisclosureKey.make(keyOf(PENG))
+    const main = yield* mainAttachmentsOf([key])
+    const stored = yield* storedAttachmentsOf([key])
+    return {
+      main: main.map(({ path }) => path),
+      stored: stored.map(({ path }) => path),
+    }
+  }).pipe(Effect.provide(db.layer))
+
+const isMainOf = (db: MemoryArchiveDb, file: string) =>
+  db.database
+    .prepare(
+      "SELECT is_main FROM disclosure_attachment " +
+        "WHERE disclosure_key = ? AND path = ?"
+    )
+    .get(keyOf(PENG), pathOf(file))
+
+describe("a revised disclosure's current files", () => {
+  it.effect(
+    "are the Indonesian revision's while its English version's paths are unread, and the superseded main file is no longer main",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        publish(idx, PENG)
+        yield* run()
+        // An English version stored before revisions, which IDX no longer
+        // lists: its paths stay unread.
+        db.database
+          .prepare(
+            "UPDATE disclosure_version SET paths = NULL, digest = NULL " +
+              "WHERE language = 'en'"
+          )
+          .run()
+        idx.versions.en.length = 0
+        relist(idx, RELISTED, ["id"])
+
+        yield* run(LATER)
+
+        assert.deepStrictEqual(yield* currentFiles(db), {
+          main: [pathOf("peng_r.pdf")],
+          stored: [pathOf("peng_r.pdf"), pathOf("peng_lamp1_r.pdf")],
+        })
+        assert.deepStrictEqual(isMainOf(db, "peng.pdf"), { is_main: 0 })
+      })
+  )
+
+  it.effect(
+    "keep a superseded main file its English version still lists, but not as the main one",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        publish(idx, PENG)
+        yield* run()
+        relist(idx, RELISTED, ["id"])
+
+        yield* run(LATER)
+
+        assert.deepStrictEqual(yield* currentFiles(db), {
+          main: [pathOf("peng_r.pdf")],
+          stored: [
+            pathOf("peng_r.pdf"),
+            pathOf("peng.pdf"),
+            pathOf("peng_lamp1.pdf"),
+            pathOf("peng_lamp1_r.pdf"),
+          ],
+        })
+      })
   )
 })
 

@@ -256,8 +256,10 @@ export interface RevisedVersion extends StoredVersion {
 // Indexes `version` as its version's current revision, `run`'s, in one
 // batch: the revision before it kept in disclosure_revision, its
 // attachments the index lacks indexed to be stored, reopening their day
-// when it is complete, and an Indonesian one's fields written and its
-// category left to be decided again, as one decided under older rules is.
+// when it is complete, and an Indonesian one's fields written, its
+// category left to be decided again, as one decided under older rules is,
+// and an attachment it doesn't list no longer main: the main attachment is
+// the current Indonesian revision's to say.
 // Each statement holds only while the index's current revision is the one
 // before `version`, so a retry, or a version listed twice, indexes it once.
 // Decision: a disclosure version keeps every revision IDX lists
@@ -270,16 +272,17 @@ export const indexRevision = Effect.fnUntraced(function* (
   storedAt: string,
   run: RunId
 ) {
-  const which = [version.key, version.language, version.revision - 1]
-  const fields =
-    version.language === "id"
-      ? {
-          sql:
-            ", stock_code = ?, title = ?, form_id = ?, fields = ?, " +
-            "fields_error = ?, category_rules = 0",
-          params: yield* fieldColumns(version.fields),
-        }
-      : { sql: "", params: [] }
+  const previous = [version.key, version.language, version.revision - 1]
+  const paths = JSON.stringify(version.paths)
+  const indonesian = version.language === "id"
+  const fields = indonesian
+    ? {
+        sql:
+          ", stock_code = ?, title = ?, form_id = ?, fields = ?, " +
+          "fields_error = ?, category_rules = 0",
+        params: yield* fieldColumns(version.fields),
+      }
+    : { sql: "", params: [] }
   yield* (yield* ArchiveDb).batch([
     {
       sql:
@@ -289,11 +292,24 @@ export const indexRevision = Effect.fnUntraced(function* (
         "object_key, stored_at, run_id, title, paths, ? " +
         "FROM disclosure_version " +
         "WHERE disclosure_key = ? AND language = ? AND revision = ?",
-      params: [storedAt, ...which],
+      params: [storedAt, ...previous],
     },
     ...(yield* attachmentStatements(yield* attachmentRowsOf(version), [
       version.day,
     ])),
+    ...(indonesian
+      ? [
+          {
+            sql:
+              "UPDATE disclosure_attachment SET is_main = 0 " +
+              "WHERE disclosure_key = ?1 AND is_main = 1 " +
+              "AND path NOT IN (SELECT value FROM json_each(?2)) " +
+              "AND EXISTS (SELECT 1 FROM disclosure_version " +
+              "WHERE disclosure_key = ?1 AND language = 'id' AND revision = ?3)",
+            params: [version.key, paths, version.revision - 1],
+          },
+        ]
+      : []),
     {
       sql:
         "UPDATE disclosure_version SET revision = ?, object_key = ?, " +
@@ -305,9 +321,9 @@ export const indexRevision = Effect.fnUntraced(function* (
         storedAt,
         run,
         version.digest,
-        JSON.stringify(version.paths),
+        paths,
         ...fields.params,
-        ...which,
+        ...previous,
       ],
     },
   ])
@@ -474,16 +490,21 @@ export const disclosureCategoriesRead = {
 const IS_REGISTER_REPORT =
   "language = 'id' AND category = 'register-report' AND category_rules = ?"
 
-// Whether the attachment `a` is a current revision's: either language's
-// current revision lists it, or that version's paths aren't read yet, as
-// none were before revisions. A superseded revision's attachment stays
-// indexed, and waits as any does, but is no longer the disclosure's.
+// Whether the attachment `a` is a current revision's: no superseded
+// revision lists it, or a current one whose paths are read does. A version
+// whose paths aren't read yet vouches for none, so an unread English
+// version keeps no file the Indonesian revision dropped. A superseded
+// revision's attachment stays indexed, and waits as any does, but is no
+// longer the disclosure's.
 // Decision: a disclosure version keeps every revision IDX lists
 // (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
 export const CURRENT_ATTACHMENT =
-  "EXISTS (SELECT 1 FROM disclosure_version AS c " +
-  "WHERE c.disclosure_key = a.disclosure_key AND (c.paths IS NULL " +
-  "OR a.path IN (SELECT value FROM json_each(c.paths))))"
+  "(NOT EXISTS (SELECT 1 FROM disclosure_revision AS r " +
+  "WHERE r.disclosure_key = a.disclosure_key " +
+  "AND a.path IN (SELECT value FROM json_each(r.paths))) " +
+  "OR EXISTS (SELECT 1 FROM disclosure_version AS c " +
+  "WHERE c.disclosure_key = a.disclosure_key " +
+  "AND a.path IN (SELECT value FROM json_each(c.paths))))"
 
 // A stored register report's main attachment.
 const RegisterReportRow = Schema.Struct({
