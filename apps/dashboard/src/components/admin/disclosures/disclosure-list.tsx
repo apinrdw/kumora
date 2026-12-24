@@ -22,6 +22,7 @@ import {
   type DisclosureListSearch,
   type ListCategory,
 } from "@/lib/disclosure-list-search"
+import { attachmentFileHref } from "@/lib/attachment-file-href"
 import { datedTime, plain } from "@/lib/format"
 import { field } from "@/lib/search-field"
 import {
@@ -52,10 +53,13 @@ const NOT_STORED: Record<
 // The path's file name, which its row shows; the whole path is its title.
 const fileOf = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path
 
-/** One attachment: its file on IDX once stored, or why it isn't. */
+/** One attachment of the disclosure `disclosureKey`: once stored, its
+ * file from the archive, with IDX's copy beside it; else why it isn't. */
 function AttachmentEntry({
+  disclosureKey,
   attachment: { path, state },
 }: {
+  disclosureKey: string
   attachment: ListedAttachment
 }) {
   if (state !== "stored")
@@ -70,24 +74,38 @@ function AttachmentEntry({
       </span>
     )
   return (
-    <a
-      href={Effect.runSync(attachmentUrl(path))}
-      target="_blank"
-      rel="noreferrer"
-      title={path}
-      className={cn(
-        "font-data inline-flex max-w-full min-w-0 items-center gap-1 rounded-xs text-xs leading-6 text-primary",
-        kFocus
-      )}
-    >
-      <span className="truncate">{fileOf(path)}</span>
-      <IconExternalLink
-        aria-hidden
-        className="size-3.5 shrink-0"
-        stroke={1.75}
-      />
-      <span className="sr-only"> (opens on IDX in a new tab)</span>
-    </a>
+    <span className="inline-flex max-w-full min-w-0 items-center gap-2">
+      <a
+        href={attachmentFileHref(disclosureKey, path)}
+        target="_blank"
+        rel="noreferrer"
+        title={path}
+        className={cn(
+          "font-data inline-flex min-w-0 items-center gap-1 rounded-xs text-xs leading-6 text-primary",
+          kFocus
+        )}
+      >
+        <span className="truncate">{fileOf(path)}</span>
+        <IconExternalLink
+          aria-hidden
+          className="size-3.5 shrink-0"
+          stroke={1.75}
+        />
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+      <a
+        href={Effect.runSync(attachmentUrl(path))}
+        target="_blank"
+        rel="noreferrer"
+        className={cn(
+          "text-secondary-text shrink-0 rounded-xs text-xs leading-6 hover:text-foreground",
+          kFocus
+        )}
+      >
+        <span className="sr-only">{fileOf(path)} on </span>IDX
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    </span>
   )
 }
 
@@ -136,7 +154,7 @@ function MainAttachment({ row }: { row: DisclosureListRow }) {
     return <span className="text-secondary-text">No attachment</span>
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <AttachmentEntry attachment={main} />
+      <AttachmentEntry disclosureKey={row.key} attachment={main} />
       {others.length > 0 && (
         <span className="text-secondary-text shrink-0 text-xs whitespace-nowrap">
           +{others.length} more
@@ -240,7 +258,10 @@ function DisclosureRow({
                   key={attachment.path}
                   className="flex min-w-0 items-center gap-2"
                 >
-                  <AttachmentEntry attachment={attachment} />
+                  <AttachmentEntry
+                    disclosureKey={row.key}
+                    attachment={attachment}
+                  />
                   {attachment.main && (
                     <span className="text-secondary-text text-xs">main</span>
                   )}
