@@ -10,7 +10,7 @@ import { DateTime, Duration, Effect, Schema } from "effect"
 import { ArchiveDb } from "../archive/archive-db.ts"
 import type { PageRead } from "../archive/page-read.ts"
 import type { RunId } from "../archive/run.ts"
-import type { AttachmentFile } from "./attachment-file.ts"
+import { type AttachmentFile, blobSha256 } from "./attachment-file.ts"
 import {
   CATEGORY_RULES,
   categoryOf,
@@ -472,6 +472,17 @@ export const disclosureCategoriesRead = {
 const IS_REGISTER_REPORT =
   "language = 'id' AND category = 'register-report' AND category_rules = ?"
 
+// Whether the attachment `a` is a current revision's: either language's
+// current revision lists it, or that version's paths aren't read yet, as
+// none were before revisions. A superseded revision's attachment stays
+// indexed, and waits as any does, but is no longer the disclosure's.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+const CURRENT_ATTACHMENT =
+  "EXISTS (SELECT 1 FROM disclosure_version AS c " +
+  "WHERE c.disclosure_key = a.disclosure_key AND (c.paths IS NULL " +
+  "OR a.path IN (SELECT value FROM json_each(c.paths))))"
+
 // A stored register report's main attachment.
 const RegisterReportRow = Schema.Struct({
   disclosure: DisclosureKey,
@@ -528,6 +539,7 @@ const mainAttachments = Effect.fnUntraced(function* (
       "ON a.disclosure_key = v.disclosure_key " +
       `WHERE ${where} ` +
       "AND a.is_main = 1 AND a.stored_at IS NOT NULL " +
+      `AND ${CURRENT_ATTACHMENT} ` +
       "AND (v.disclosure_key, path) > (?, ?) " +
       `ORDER BY v.disclosure_key, path LIMIT ${REPORTS_A_PAGE}`,
     params: [...params, after?.disclosure ?? "", after?.path ?? ""],
@@ -575,11 +587,14 @@ export const mainAttachmentsOf = (disclosures: ReadonlyArray<DisclosureKey>) =>
     undefined
   )
 
-// A stored ownership change: its Indonesian version, with a file stored.
+// A stored ownership change: its Indonesian version, with a file stored,
+// and where its main file is: its current revision's first stored
+// attachment, the main one first, then by path, as a read takes them.
 const OwnershipChangeRow = Schema.Struct({
   disclosure: DisclosureKey,
   day: WibDate,
   stockCode: Schema.NullOr(Schema.String),
+  mainKey: Schema.String,
 })
 
 export interface OwnershipChange {
@@ -587,14 +602,22 @@ export interface OwnershipChange {
   readonly day: WibDate
   // Null when IDX names none, or no stock's.
   readonly stockCode: StockCode | null
+  // Its main file's SHA-256; null for a whole copy stored before pointers.
+  readonly file: string | null
 }
 
+// The stored attachments of `v`'s current revisions.
+const STORED_CURRENT =
+  "disclosure_attachment AS a WHERE a.disclosure_key = v.disclosure_key " +
+  `AND a.stored_at IS NOT NULL AND ${CURRENT_ATTACHMENT}`
+
 // A page of the ownership changes, decided under the current rules,
-// published from `from` to `through` with any attachment stored and none
-// still waiting to be (each stored or unavailable), in publish order, after
-// the disclosure `after`. Read while its form still downloads, one would
-// fail on its cover letter and never be read again. Every attachment counts,
-// not only a main one: an AKSes form's is stored as is_main = 0.
+// published from `from` to `through` with any attachment of its current
+// revisions stored and none still waiting to be (each stored or
+// unavailable), in publish order, after the disclosure `after`. Read while
+// its form still downloads, one would fail on its cover letter and never be
+// read again. Every attachment counts, not only a main one: an AKSes form's
+// is stored as is_main = 0. A superseded revision's attachment waits apart.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -605,22 +628,27 @@ export const ownershipChanges = Effect.fnUntraced(function* (
 ) {
   const rows = yield* queryRows(OwnershipChangeRow, {
     sql:
-      "SELECT disclosure_key AS disclosure, day, stock_code AS stockCode " +
+      "SELECT disclosure_key AS disclosure, day, stock_code AS stockCode, " +
+      `(SELECT a.object_key FROM ${STORED_CURRENT} ` +
+      "ORDER BY a.is_main IS NOT 1, a.path LIMIT 1) AS mainKey " +
       "FROM disclosure_version AS v WHERE language = 'id' " +
       "AND category = 'ownership-change' AND category_rules = ? " +
       "AND day BETWEEN ? AND ? AND disclosure_key > ? " +
-      "AND EXISTS (SELECT 1 FROM disclosure_attachment AS a " +
-      "WHERE a.disclosure_key = v.disclosure_key AND a.stored_at IS NOT NULL) " +
+      `AND EXISTS (SELECT 1 FROM ${STORED_CURRENT}) ` +
       "AND NOT EXISTS (SELECT 1 FROM disclosure_attachment AS a " +
       "WHERE a.disclosure_key = v.disclosure_key " +
-      "AND a.stored_at IS NULL AND a.unavailable_at IS NULL) " +
+      "AND a.stored_at IS NULL AND a.unavailable_at IS NULL " +
+      `AND ${CURRENT_ATTACHMENT}) ` +
       `ORDER BY disclosure_key LIMIT ${REPORTS_A_PAGE}`,
     params: [CATEGORY_RULES, from, through, after ?? ""],
   })
-  return rows.map((row): OwnershipChange => ({
-    ...row,
-    stockCode: isStockCode(row.stockCode) ? row.stockCode : null,
-  }))
+  return yield* Effect.forEach(rows, ({ mainKey, ...row }) =>
+    Effect.map(blobSha256(mainKey), (file): OwnershipChange => ({
+      ...row,
+      stockCode: isStockCode(row.stockCode) ? row.stockCode : null,
+      file,
+    }))
+  )
 })
 
 // A stored attachment of a disclosure.
@@ -630,17 +658,17 @@ const AttachmentRow = Schema.Struct({
   objectKey: Schema.String,
 })
 
-// The stored attachments of `disclosures`, each disclosure's main one first,
-// then by path.
+// The stored attachments of `disclosures`' current revisions, each
+// disclosure's main one first, then by path.
 export const storedAttachmentsOf = (
   disclosures: ReadonlyArray<DisclosureKey>
 ) =>
   queryRows(AttachmentRow, {
     sql:
       "SELECT disclosure_key AS disclosure, path, object_key AS objectKey " +
-      "FROM disclosure_attachment " +
+      "FROM disclosure_attachment AS a " +
       "WHERE disclosure_key IN (SELECT value FROM json_each(?)) " +
-      "AND stored_at IS NOT NULL " +
+      `AND stored_at IS NOT NULL AND ${CURRENT_ATTACHMENT} ` +
       "ORDER BY disclosure_key, is_main IS NOT 1, path",
     params: [JSON.stringify(disclosures)],
   })

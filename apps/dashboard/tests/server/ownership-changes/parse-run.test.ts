@@ -5,7 +5,7 @@ import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
 import { MAX_ATTACHMENT_RUNS } from "@/server/ownership-changes/attachment-text"
 import { MAX_CHANGES_PER_RUN } from "@/server/ownership-changes/parse-run"
 
-import { pathOf } from "../disclosures/fake-idx.ts"
+import { pathOf, replyOf } from "../disclosures/fake-idx.ts"
 import { movedAsRead } from "../disclosures/moved-copy.ts"
 import { pdfOf } from "../holdings/pdf-of.ts"
 import { recorded } from "./fake-workers-ai.ts"
@@ -1657,6 +1657,61 @@ describe("the ownership-change parse run's plan and cap", () => {
 
       assert.deepInclude(yield* w.parse, { changesParsed: 0, changesFailed: 0 })
       assert.deepStrictEqual(w.ai.requests, [])
+    })
+  )
+})
+
+describe("an ownership change IDX lists again", () => {
+  // 10:15 and 10:30 WIB on 26 November 2026, after the world's first run.
+  const AGAIN = new Date("2026-11-26T03:15:00Z")
+  const RECATEGORIZED = new Date("2026-11-26T03:30:00Z")
+
+  // Lists JSMR's change again in both languages with its file at `file`,
+  // a PDF of `text`, stores that revision, and decides its category again,
+  // which a parse run waits for.
+  const revise = Effect.fnUntraced(function* (
+    w: ReturnType<typeof changesWorld>,
+    file: string,
+    text: string
+  ) {
+    const again = changeOf("JSMR", { files: [file] })
+    for (const language of ["id", "en"] as const)
+      w.idx.versions[language].splice(0, 1, replyOf(again, language))
+    w.file(file, text)
+    const revised = yield* w.archive(AGAIN)
+    yield* w.archive(RECATEGORIZED)
+    return revised
+  })
+
+  it.effect("is read again from its current revision's other file", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("JSMR"))
+      yield* w.archive()
+      assert.deepInclude(yield* w.parse, { changesParsed: 1 })
+      yield* revise(w, "jsmr_r.pdf", fixtureText("tris"))
+
+      assert.deepInclude(yield* w.parse, { changesParsed: 1 })
+
+      assert.deepInclude(w.changes()[0], { path: pathOf("jsmr_r.pdf") })
+      assert.deepInclude(yield* w.parse, { changesParsed: 0 })
+    })
+  )
+
+  it.effect("is not read again when its new path holds the same bytes", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("JSMR"))
+      yield* w.archive()
+      yield* w.parse
+      const revised = yield* revise(w, "jsmr_r.pdf", fixtureText("jsmr"))
+      assert.strictEqual(revised.revisionsAdded, 2)
+
+      assert.deepInclude(yield* w.parse, {
+        changesParsed: 0,
+        changesFailed: 0,
+      })
+      assert.deepInclude(w.changes()[0], { path: pathOf("jsmr.pdf") })
     })
   )
 })

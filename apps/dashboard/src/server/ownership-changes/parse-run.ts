@@ -34,6 +34,7 @@ import { planByMonth } from "../disclosures/plan-months.ts"
 import { FIRST_DISCLOSURE_DAY } from "../disclosures/disclosure-day.ts"
 import { publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
+import { isRead } from "../holdings/read-at-version.ts"
 import { MAX_PDF_BYTES, PDF_TOO_LARGE } from "../holdings/pdf.ts"
 import { answerOf, checked, hasFigures, type Report } from "./answer.ts"
 import { AttachmentUnreadable, attachmentText } from "./attachment-text.ts"
@@ -76,8 +77,11 @@ const READ_STEP_TIMEOUT = "15 minutes"
 // Failures and waits a run's record keeps, of those it counts.
 const MAX_FAILURES_SHOWN = 100
 
-// The newest of the month's ownership changes not read yet, newest first:
-// one more than a run reads at most.
+// The newest of the month's ownership changes not read yet, or whose current
+// main file is another than the one read, newest first: one more than a run
+// reads at most.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
 const waitingOf = Effect.fnUntraced(function* (
   from: WibDate,
   through: WibDate
@@ -85,11 +89,12 @@ const waitingOf = Effect.fnUntraced(function* (
   let waiting: Array<OwnershipChange> = []
   let page = yield* ownershipChanges(from, through)
   while (page.length > 0) {
-    const read = yield* readChanges(page.map(({ disclosure }) => disclosure))
-    waiting = [
-      ...waiting,
-      ...page.filter(({ disclosure }) => !read.has(disclosure)),
-    ]
+    const reads = yield* readChanges(page.map(({ disclosure }) => disclosure))
+    const unread: Array<OwnershipChange> = []
+    for (const change of page)
+      if (!(yield* isRead(reads, change.disclosure, change.file)))
+        unread.push(change)
+    waiting = [...waiting, ...unread]
       .sort((a, b) => (a.disclosure < b.disclosure ? 1 : -1))
       .slice(0, MAX_CHANGES_PER_RUN + 1)
     page =

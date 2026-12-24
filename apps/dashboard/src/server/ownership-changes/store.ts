@@ -14,14 +14,15 @@ import { holderKey } from "../holdings/holder-key.ts"
 import type { CheckedReport } from "./answer.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
-// Those of `disclosures` a read at this parser version has read.
+// The files those of `disclosures` a read at this parser version has read
+// were read from (read-at-version.ts).
 export const readChanges = readAtVersion(
   "ownership_change_read",
   OWNERSHIP_PARSER_VERSION
 )
 
 const readStatement = Effect.fnUntraced(function* (
-  { disclosure, day, stockCode }: OwnershipChange,
+  { disclosure, day, stockCode, file }: OwnershipChange,
   outcome: "parsed" | "failed",
   message: string | null,
   costTicks: number,
@@ -30,8 +31,8 @@ const readStatement = Effect.fnUntraced(function* (
   return {
     sql:
       "INSERT OR REPLACE INTO ownership_change_read (disclosure_key, day, " +
-      "stock_code, outcome, message, parser_version, cost_ticks, read_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "stock_code, outcome, message, parser_version, cost_ticks, read_at, " +
+      "file_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     params: [
       disclosure,
       day,
@@ -41,6 +42,7 @@ const readStatement = Effect.fnUntraced(function* (
       OWNERSHIP_PARSER_VERSION,
       Math.round(costTicks),
       readAt,
+      file,
     ],
   } satisfies Statement
 })

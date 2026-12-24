@@ -25,6 +25,18 @@ export interface AttachmentFile {
 
 const SHA256 = /^[0-9a-f]{64}$/
 
+// The SHA-256 of the file at `objectKey`, an attachment's in the index:
+// its blob's, or null for a whole copy stored before pointers, which names
+// none.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+export const blobSha256 = Effect.fnUntraced(function* (objectKey: string) {
+  const sha256 = objectKey.startsWith(BLOBS_PREFIX)
+    ? objectKey.slice(BLOBS_PREFIX.length)
+    : ""
+  return SHA256.test(sha256) ? sha256 : null
+})
+
 // The file `head`, the object at `key`, holds: the blob its pointer names,
 // or, with no SHA-256 in its metadata, itself. A pointer's metadata is the
 // archive's own writing; one that doesn't read as a hash and a size fails

@@ -15,7 +15,12 @@ import {
 } from "@/server/register-reports/parse-run"
 
 import { plain } from "../../plain.ts"
-import { keyOf, pathOf } from "../disclosures/fake-idx.ts"
+import {
+  keyOf,
+  pathOf,
+  type Published,
+  replyOf,
+} from "../disclosures/fake-idx.ts"
 import { movedAsRead } from "../disclosures/moved-copy.ts"
 import { editPdf } from "../holdings/pdf-of.ts"
 import { ADDRESS, fixture, reportOf, reportsWorld, TITLE } from "./world.ts"
@@ -1078,6 +1083,146 @@ describe("a register report's file", () => {
         outcome: "complete",
         reportsParsed: 1,
       })
+    })
+  )
+})
+
+describe("a register report IDX lists again", () => {
+  // 10:00 WIB on 12 November 2026, then an hour later: the report's day,
+  // 10 November, is a recent day of both runs.
+  const FIRST = new Date("2026-11-12T03:00:00Z")
+  const AGAIN = new Date("2026-11-12T04:00:00Z")
+
+  // Lists `published` again in both languages with its main attachment
+  // at `file`, holding `body`.
+  const relist = (
+    w: ReturnType<typeof reportsWorld>,
+    published: Published,
+    file: string,
+    body: Uint8Array<ArrayBuffer> | string
+  ) => {
+    const again = { ...published, files: [file] }
+    for (const language of ["id", "en"] as const)
+      w.idx.versions[language].splice(
+        w.idx.versions[language].findIndex(({ pengumuman }) =>
+          pengumuman.Id2.startsWith(keyOf(published))
+        ),
+        1,
+        replyOf(again, language)
+      )
+    w.idx.files.set(pathOf(file), { body })
+  }
+
+  // A disclosure run that stores the revision, then one whose categories
+  // step decides its category again, which a parse run waits for.
+  const revise = Effect.fnUntraced(function* (
+    w: ReturnType<typeof reportsWorld>
+  ) {
+    const revised = yield* w.archive(AGAIN)
+    yield* w.archive(new Date(AGAIN.getTime() + 15 * 60_000))
+    return revised
+  })
+
+  const parsedOnce = Effect.fnUntraced(function* (
+    w: ReturnType<typeof reportsWorld>
+  ) {
+    yield* w.archive(FIRST)
+    assert.deepInclude(yield* w.parse, { reportsParsed: 1 })
+  })
+
+  it.effect(
+    "is read again when its current revision's main file is another",
+    () =>
+      Effect.gen(function* () {
+        const w = reportsWorld()
+        const report = reportOf("BBCA")
+        w.publish(report, fixture("bbca-2026-04"))
+        yield* parsedOnce(w)
+        relist(w, report, "bbca_r.pdf", fixture("byan-2026-10"))
+        yield* revise(w)
+
+        assert.deepInclude(yield* w.parse, { reportsParsed: 1 })
+
+        assert.deepInclude(w.reports()[0], {
+          path: pathOf("bbca_r.pdf"),
+        })
+        assert.deepStrictEqual(
+          w.owners("BBCA").map(({ name }) => name),
+          ["Dato' DR. Low Tuck Kwong"]
+        )
+        assert.deepInclude(yield* w.parse, { reportsParsed: 0 })
+      })
+  )
+
+  it.effect("is not read again when its new path holds the same bytes", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      const report = reportOf("BBCA")
+      w.publish(report, fixture("bbca-2026-04"))
+      yield* parsedOnce(w)
+      relist(w, report, "bbca_r.pdf", fixture("bbca-2026-04"))
+      assert.strictEqual((yield* revise(w)).revisionsAdded, 2)
+      w.bucket.gets.length = 0
+
+      assert.deepInclude(yield* w.parse, {
+        reportsParsed: 0,
+        reportsFailed: 0,
+      })
+      assert.deepStrictEqual(w.bucket.gets, [])
+    })
+  )
+
+  it.effect("waits until its new main file is stored", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      const report = reportOf("BBCA")
+      w.publish(report, fixture("bbca-2026-04"))
+      yield* parsedOnce(w)
+      relist(w, report, "bbca_r.pdf", "")
+      w.idx.files.set(pathOf("bbca_r.pdf"), { body: "", status: 503 })
+      yield* revise(w)
+
+      assert.deepInclude(yield* w.parse, { reportsParsed: 0 })
+
+      w.idx.files.set(pathOf("bbca_r.pdf"), { body: fixture("byan-2026-10") })
+      yield* w.archive(new Date("2026-11-12T05:00:00Z"))
+      assert.deepInclude(yield* w.parse, { reportsParsed: 1 })
+      assert.deepInclude(w.reports()[0], { path: pathOf("bbca_r.pdf") })
+    })
+  )
+
+  it.effect("keeps its earlier rows when the new file can't be read", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      const report = reportOf("BBCA")
+      w.publish(report, fixture("bbca-2026-04"))
+      yield* parsedOnce(w)
+      const held = w.owners("BBCA")
+      relist(w, report, "bbca_r.pdf", "%PDF-1.4 not a report")
+      yield* revise(w)
+
+      assert.deepInclude(yield* w.parse, { reportsFailed: 1 })
+
+      assert.deepStrictEqual(w.owners("BBCA"), held)
+      assert.deepInclude(w.reads()[0], { outcome: "failed" })
+      assert.deepInclude(yield* w.parse, { reportsFailed: 0 })
+    })
+  )
+
+  it.effect("read before revisions is not read again", () =>
+    Effect.gen(function* () {
+      const w = reportsWorld()
+      const report = reportOf("BBCA")
+      w.publish(report, fixture("bbca-2026-04"))
+      yield* parsedOnce(w)
+      w.holdings.database.exec(
+        "UPDATE register_report_read SET file_sha256 = NULL"
+      )
+      relist(w, report, "bbca_r.pdf", fixture("byan-2026-10"))
+      yield* revise(w)
+
+      assert.deepInclude(yield* w.parse, { reportsParsed: 0 })
+      assert.deepInclude(w.reports()[0], { path: pathOf("bbca.pdf") })
     })
   )
 })
