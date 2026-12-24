@@ -10,11 +10,12 @@ import { DateTime, Effect, Result } from "effect"
 import type { Month } from "@/domain/holdings"
 
 import type { ArchiveDb } from "../archive/archive-db.ts"
-import { ArchiveBucket } from "../archive/bucket.ts"
+import type { ArchiveBucket } from "../archive/bucket.ts"
 import { failingRun } from "../archive/failing-run.ts"
 import { sha256Hex } from "../archive/hash.ts"
 import { type Run, runError } from "../archive/run.ts"
-import { heldFile } from "../disclosures/attachment-file.ts"
+import { collectCapped } from "../archive/capped-body.ts"
+import { openFile } from "../disclosures/attachment-file.ts"
 import {
   mainAttachmentsOf,
   otherTitledReports,
@@ -129,21 +130,20 @@ const unreadable = (message: string, period: Month | null = null) =>
 // (apps/dashboard/docs/adr/0154-a-register-reports-addresses-are-cut-as-its-table-is-read.md)
 const BROKEN = "The reader broke on the register report"
 
-// The candidate's file, through the pointer its object may be. Its size is
-// checked before it is read: a main attachment may be a scan of any size.
+// The candidate's file, through the pointer its object may be, found in the
+// same read as its bytes: an attachment migration run may move a whole copy
+// at any moment (openFile). Its size is checked before it is read, and again
+// as it streams: a main attachment may be a scan of any size.
 // Decision: a disclosure attachment points to its file, stored once by SHA-256
 // (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
 const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
-  const file = yield* heldFile(objectKey)
-  if (file !== undefined && file.bytes > MAX_PDF_BYTES)
-    return yield* unreadable(PDF_TOO_LARGE)
-  const bytes =
-    file === undefined
-      ? undefined
-      : yield* (yield* ArchiveBucket).getBytes(file.objectKey)
-  if (bytes === undefined)
+  const file = yield* openFile(objectKey)
+  if (file === undefined)
     return yield* unreadable("The disclosure archive has no such file")
-  return bytes
+  if (file.size > MAX_PDF_BYTES) return yield* unreadable(PDF_TOO_LARGE)
+  return yield* collectCapped(file.body, MAX_PDF_BYTES, () =>
+    unreadable(PDF_TOO_LARGE)
+  )
 })
 
 // Whether a candidate's listing makes it a register report: its category's,

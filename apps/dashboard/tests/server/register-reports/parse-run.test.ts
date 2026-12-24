@@ -16,6 +16,7 @@ import {
 
 import { plain } from "../../plain.ts"
 import { keyOf, pathOf } from "../disclosures/fake-idx.ts"
+import { movedAsRead } from "../disclosures/moved-copy.ts"
 import { editPdf } from "../holdings/pdf-of.ts"
 import { ADDRESS, fixture, reportOf, reportsWorld, TITLE } from "./world.ts"
 
@@ -678,6 +679,26 @@ const MISPLACED: ReadonlyArray<{
     message: SPACED,
   },
 ]
+
+describe("a report stored before pointers", () => {
+  it.effect(
+    "is read whole when the migration moves it as the run reads it",
+    () =>
+      Effect.gen(function* () {
+        const w = reportsWorld()
+        w.publish(reportOf("BBCA"), fixture("bbca-2026-04"))
+        yield* w.archive()
+        movedAsRead(w.bucket, w.db, "bbca.pdf")
+
+        yield* w.parse
+
+        assert.deepStrictEqual(
+          w.reads().map(({ outcome }) => outcome),
+          ["parsed"]
+        )
+      })
+  )
+})
 
 describe("a report the run can't parse", () => {
   for (const { what, edit, message } of BROKEN)

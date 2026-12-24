@@ -6,6 +6,7 @@ import { MAX_ATTACHMENT_RUNS } from "@/server/ownership-changes/attachment-text"
 import { MAX_CHANGES_PER_RUN } from "@/server/ownership-changes/parse-run"
 
 import { pathOf } from "../disclosures/fake-idx.ts"
+import { movedAsRead } from "../disclosures/moved-copy.ts"
 import { pdfOf } from "../holdings/pdf-of.ts"
 import { recorded } from "./fake-workers-ai.ts"
 import { fixtureText } from "./attachment-pdf.ts"
@@ -596,6 +597,28 @@ const UNREADABLE_VALUES: ReadonlyArray<{
     to,
   })),
 ]
+
+describe("an ownership change stored before pointers", () => {
+  it.effect(
+    "is read whole when the migration moves it as the run reads it",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("BBKP"))
+        yield* w.archive()
+        movedAsRead(w.bucket, w.db, "bbkp.pdf")
+
+        assert.deepInclude(yield* w.parse, {
+          changesParsed: 1,
+          changesFailed: 0,
+        })
+        assert.deepInclude(w.holders("BBKP")[0], {
+          holder: "Widodo Suryadi",
+          shares_after: 1_000_000,
+        })
+      })
+  )
+})
 
 describe("the ownership-change parse run, by every stated value", () => {
   for (const { reader, stock, akses, from, to } of UNREADABLE_VALUES)

@@ -17,6 +17,7 @@ Sites:
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
 - `apps/dashboard/src/server/disclosures/key.ts`
 - `apps/dashboard/src/server/disclosures/store-attachment.ts`
+- `apps/dashboard/src/server/ownership-changes/parse-run.ts`
 - `apps/dashboard/src/server/register-reports/parse-run.ts`
 
 Source: apinrdw/kumora#1088
