@@ -4,20 +4,10 @@
 import { WibDate } from "@workspace/relay"
 import { Effect, Schema, SchemaTransformation } from "effect"
 
-import {
-  NOT_CATEGORIZED_YET,
-  StoredCategory,
-} from "@/server/disclosures/disclosure-category"
+import { CountedCategory } from "@/server/disclosures/disclosure-category"
 import { DisclosureKey } from "@/server/disclosures/key"
 
 import { field } from "./search-field"
-
-// One disclosure category, a retired one among them, or Not categorized yet.
-const ListCategory = Schema.Union([
-  Schema.Literal(NOT_CATEGORIZED_YET),
-  StoredCategory,
-])
-export type ListCategory = typeof ListCategory.Type
 
 // Any code IDX names, a stock's, fund's, bond's or broker's, as IDX's
 // Kode_Emiten has it: uppercase, so a typed `bbca` is BBCA.
@@ -38,7 +28,7 @@ const TitleFilter = Schema.String.pipe(
 // Each is absent when unset; `older` and `newer` are the page of the
 // disclosures older than that key, or newer, and at most one is set.
 export const DisclosureListSearch = Schema.Struct({
-  category: Schema.optional(ListCategory),
+  category: Schema.optional(CountedCategory),
   stockCode: Schema.optional(StockFilter),
   title: Schema.optional(TitleFilter),
   // WIB days, each taken whole.
@@ -61,7 +51,7 @@ export const parseDisclosureListSearch = Effect.fnUntraced(function* (
 ): Effect.fn.Return<DisclosureListSearch> {
   const older = yield* field(DisclosureKey, raw.older)
   return {
-    category: yield* field(ListCategory, raw.category),
+    category: yield* field(CountedCategory, raw.category),
     stockCode: yield* field(StockFilter, raw.stockCode),
     title: yield* field(TitleFilter, raw.title),
     from: yield* field(WibDate, raw.from),

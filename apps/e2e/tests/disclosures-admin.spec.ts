@@ -840,9 +840,10 @@ test.describe("an admin's disclosure days", () => {
     await expect(
       card.getByRole("listitem").filter({ hasText: "Uncategorized" })
     ).toContainText(/Uncategorized\s*[\d,]+\s*\d+\.\d%/)
+    // Its count alone: a share is of the decided disclosures.
     await expect(
       card.getByRole("listitem").filter({ hasText: "Not categorized yet" })
-    ).toContainText(/Not categorized yet\s*[\d,]+\s*\d+\.\d%/)
+    ).toHaveText(/^\s*Not categorized yet\s*[\d,]+\s*$/)
   })
 
   test("the backfill shows while older days are left", async ({ page }) => {
@@ -1997,8 +1998,25 @@ test.describe("the Disclosure list", () => {
   test("a parsed row shows its badge and opens to the rows read", async ({
     page,
   }) => {
-    const [change = "", report = ""] = keysOf("2024-03-04", "LF", 2)
+    const [change = "", report = "", early = "", other = ""] = keysOf(
+      "2024-03-04",
+      "LF",
+      4
+    )
     seedListedDisclosures([
+      {
+        key: early,
+        stockCode: "E2LF",
+        title: "Laporan Bulanan Registrasi Pemegang Efek",
+        category: "register-report",
+      },
+      // Filed under another title, and its file proved no register report.
+      {
+        key: other,
+        stockCode: "E2LF",
+        title: "Penyampaian Laporan Bulanan Lainnya",
+        category: "periodic-report",
+      },
       {
         key: change,
         stockCode: "E2LF",
@@ -2014,6 +2032,8 @@ test.describe("the Disclosure list", () => {
       },
     ])
     seedParsedDisclosures([
+      { key: early, stock: "E2LF", outcome: "early", period: "2024-02" },
+      { key: other, stock: "E2LF", outcome: "other", period: null },
       {
         key: change,
         stock: "E2LF",
@@ -2060,6 +2080,9 @@ test.describe("the Disclosure list", () => {
       })
     await expect(rowOf(change)).toContainText("Not adding up")
     await expect(rowOf(report)).toContainText("Parsed")
+    await expect(rowOf(early)).toContainText("No owner table")
+    await expect(table).not.toContainText("Parse failed")
+    await expect(rowOf(other)).not.toContainText(/Parse|Parsed|No owner table/)
 
     const open = async (key: string) => {
       const toggle = page.getByRole("button", { name: `Attachments of ${key}` })
@@ -2112,6 +2135,12 @@ test.describe("the Disclosure list", () => {
     await expect(
       read.getByRole("link", { name: "Investor Harbor of E2LF" })
     ).toHaveAttribute("href", "/investor-harbor?stock=E2LF")
+
+    // No badge, but opened it says the run read it.
+    await open(other)
+    await expect(
+      page.getByRole("list", { name: `Parse reads of ${other}` })
+    ).toContainText("Register report read: Other")
   })
 
   test("opens a stored attachment from the archive, IDX's copy beside it", async ({

@@ -27,7 +27,7 @@ export type ReadParsedRows = (
 
 // In the coverage cards' words: "not adding up", "failed", "waiting".
 const BADGE: Record<
-  Parse["badge"],
+  NonNullable<Parse["badge"]>,
   { label: string; tone: KBadgeTone; title: string }
 > = {
   parsed: { label: "Parsed", tone: "up", title: "A parse run read its rows" },
@@ -41,6 +41,11 @@ const BADGE: Record<
     tone: "down",
     title: "A parse run read it and stored no rows of this read",
   },
+  "no-owner-table": {
+    label: "No owner table",
+    tone: "neutral",
+    title: "A register report of a period before April 2026, which has none",
+  },
   waiting: {
     label: "Parse waiting",
     tone: "neutral",
@@ -48,9 +53,10 @@ const BADGE: Record<
   },
 }
 
-/** The parse badge beside a row's title. */
+/** The parse badge beside a row's title; none for a file a run found isn't
+ * a register report. */
 export function ParseBadge({ parse }: { parse: Parse | null }) {
-  if (parse === null) return null
+  if (parse === null || parse.badge === null) return null
   const { label, tone, title } = BADGE[parse.badge]
   return (
     <KBadge tone={tone} icon={false} title={title}>
@@ -77,9 +83,8 @@ function ReadLine({ read }: { read: ParseRead }) {
       <span className="font-semibold">{RUN[read.category]} read:</span>{" "}
       <span
         className={cn(
-          read.outcome === "parsed"
-            ? !read.addsUp && "text-warning"
-            : "text-down"
+          read.outcome === "parsed" && !read.addsUp && "text-warning",
+          read.outcome === "failed" && "text-down"
         )}
       >
         {OUTCOME[read.outcome]}
@@ -96,11 +101,18 @@ function ReadLine({ read }: { read: ParseRead }) {
 
 const percent = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 })
 
-const figure = (value: number | null, format: (n: number) => string) =>
-  value === null ? "—" : format(value)
+type Format = (n: number) => Effect.Effect<string>
 
-const shares = (n: number) => Effect.runSync(plain(n))
-const percentOf = (n: number) => `${percent.format(n)}%`
+const figure = Effect.fnUntraced(function* (
+  value: number | null,
+  format: Format
+) {
+  return value === null ? "—" : yield* format(value)
+})
+
+const percentOf = Effect.fnUntraced(function* (n: number) {
+  return `${percent.format(n)}%`
+})
 
 // before → after
 function Change({
@@ -110,11 +122,12 @@ function Change({
 }: {
   before: number | null
   after: number | null
-  format: (n: number) => string
+  format: Format
 }) {
   return (
     <span className="num whitespace-nowrap">
-      {figure(before, format)} → {figure(after, format)}
+      {Effect.runSync(figure(before, format))} →{" "}
+      {Effect.runSync(figure(after, format))}
     </span>
   )
 }
@@ -143,7 +156,7 @@ function Holder({ holder }: { holder: ParsedHolder }) {
           <Change
             before={holder.sharesBefore}
             after={holder.sharesAfter}
-            format={shares}
+            format={plain}
           />
         </span>
         <span>
@@ -167,7 +180,7 @@ function Holder({ holder }: { holder: ParsedHolder }) {
                 transaction.ownership,
                 transaction.shares === null
                   ? null
-                  : `${shares(transaction.shares)} shares`,
+                  : `${Effect.runSync(plain(transaction.shares))} shares`,
                 transaction.price === null
                   ? null
                   : `at Rp${Effect.runSync(price(transaction.price))}`,
@@ -193,10 +206,11 @@ const MONTH = DateTime.formatIntl(
 )
 
 // October 2026, or the period as stored when it isn't a month.
-const monthName = (period: string) =>
-  /^\d{4}-\d\d$/.test(period)
+const monthName = Effect.fnUntraced(function* (period: string) {
+  return /^\d{4}-\d\d$/.test(period)
     ? MONTH(DateTime.makeUnsafe(`${period}-01T00:00:00Z`))
     : period
+})
 
 function Rows({
   disclosure,
@@ -228,7 +242,7 @@ function Rows({
             <span>
               Period{" "}
               <span className="font-semibold">
-                {monthName(registerReport.period)}
+                {Effect.runSync(monthName(registerReport.period))}
               </span>
             </span>
             <OpenInvestorHarborLink

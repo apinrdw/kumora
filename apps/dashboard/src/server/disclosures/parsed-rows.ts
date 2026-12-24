@@ -17,12 +17,13 @@ import { DisclosureKey } from "./key.ts"
 import { ParsedCategory, type Parsing } from "./parsed-categories.ts"
 
 // A row's badge: every read parsed and adding up; one parsed whose shares or
-// dates don't add up; one that didn't parse; or none yet of a parsed
-// category.
+// dates don't add up; one that didn't parse; a register report of a period
+// with no owner table; or none yet of a parsed category.
 const ParseBadge = Schema.Literals([
   "parsed",
   "not-adding-up",
   "failed",
+  "no-owner-table",
   "waiting",
 ])
 
@@ -42,25 +43,28 @@ const ParseRead = Schema.Struct({
 export type ParseRead = typeof ParseRead.Type
 
 export const Parse = Schema.Struct({
-  badge: ParseBadge,
+  // Null when a read found the file isn't a register report.
+  badge: Schema.NullOr(ParseBadge),
   reads: Schema.Array(ParseRead),
 })
 export type Parse = typeof Parse.Type
 
 // The reads of `keys`, both runs', in one statement.
-export const parseReadsStatement = (
+export const parseReadsStatement = Effect.fnUntraced(function* (
   keys: ReadonlyArray<DisclosureKey>
-): Statement => ({
-  sql:
-    "SELECT r.disclosure_key AS key, 'ownership-change' AS category, " +
-    "r.outcome, COALESCE(c.adds_up, 1) AS addsUp, r.message, " +
-    "r.parser_version AS parserVersion FROM ownership_change_read AS r " +
-    "LEFT JOIN ownership_change AS c ON c.disclosure_key = r.disclosure_key " +
-    "WHERE r.disclosure_key IN (SELECT value FROM json_each(?1)) " +
-    "UNION ALL SELECT disclosure_key, 'register-report', outcome, 1, " +
-    "message, CAST(parser_version AS TEXT) FROM register_report_read " +
-    "WHERE disclosure_key IN (SELECT value FROM json_each(?1))",
-  params: [JSON.stringify(keys)],
+) {
+  return {
+    sql:
+      "SELECT r.disclosure_key AS key, 'ownership-change' AS category, " +
+      "r.outcome, COALESCE(c.adds_up, 1) AS addsUp, r.message, " +
+      "r.parser_version AS parserVersion FROM ownership_change_read AS r " +
+      "LEFT JOIN ownership_change AS c ON c.disclosure_key = r.disclosure_key " +
+      "WHERE r.disclosure_key IN (SELECT value FROM json_each(?1)) " +
+      "UNION ALL SELECT disclosure_key, 'register-report', outcome, 1, " +
+      "message, CAST(parser_version AS TEXT) FROM register_report_read " +
+      "WHERE disclosure_key IN (SELECT value FROM json_each(?1))",
+    params: [JSON.stringify(keys)],
+  } satisfies Statement
 })
 
 const decodeReads = decodeRows(
@@ -71,12 +75,19 @@ const decodeReads = decodeRows(
   })
 )
 
-const badgeOf = (reads: ReadonlyArray<ParseRead>) =>
-  reads.some(({ outcome }) => outcome !== "parsed")
-    ? "failed"
-    : reads.some(({ addsUp }) => !addsUp)
-      ? "not-adding-up"
-      : "parsed"
+// The worst of the reads: a failed one, then a parsed one not adding up, a
+// parsed one, and an early one. A read of a file that isn't a register
+// report (`other`) gives none.
+const badgeOf = Effect.fnUntraced(function* (
+  reads: ReadonlyArray<ParseRead>
+): Effect.fn.Return<typeof ParseBadge.Type | null> {
+  const parsed = reads.filter(({ outcome }) => outcome === "parsed")
+  if (reads.some(({ outcome }) => outcome === "failed")) return "failed"
+  if (parsed.some(({ addsUp }) => !addsUp)) return "not-adding-up"
+  if (parsed.length > 0) return "parsed"
+  if (reads.some(({ outcome }) => outcome === "early")) return "no-owner-table"
+  return null
+})
 
 // Each disclosure's parse, from its reads and, with none, its category and
 // the parsed categories' switches.
@@ -90,19 +101,23 @@ export const parsesOf = Effect.fnUntraced(function* (
       ...(reads.get(key) ?? []),
       { ...read, addsUp: addsUp === 1 },
     ])
+  const badges = new Map<DisclosureKey, Parse>()
+  for (const [key, read] of reads)
+    badges.set(key, { badge: yield* badgeOf(read), reads: read })
   const parsed = new Set<StoredCategory>(
     parsing.filter((each) => each.parsing).map(({ category }) => category)
   )
-  return (
+  return Effect.fnUntraced(function* (
     key: DisclosureKey,
     category: StoredCategory | null
-  ): Parse | null => {
-    const read = reads.get(key)
-    if (read !== undefined) return { badge: badgeOf(read), reads: read }
-    return category !== null && parsed.has(category)
-      ? { badge: "waiting", reads: [] }
-      : null
-  }
+  ): Effect.fn.Return<Parse | null> {
+    return (
+      badges.get(key) ??
+      (category !== null && parsed.has(category)
+        ? { badge: "waiting", reads: [] }
+        : null)
+    )
+  })
 })
 
 const Transaction = Schema.Struct({

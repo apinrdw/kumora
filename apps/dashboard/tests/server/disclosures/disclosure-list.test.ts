@@ -114,9 +114,10 @@ const indexHoldsItsTitles = (db: ReturnType<typeof listWorld>["db"]) =>
 
 const keysOf = (page: DisclosureListPage) => page.rows.map((row) => row.key)
 
-// The nth disclosure of 10 November 2026, the later the newer.
+// The nth disclosure of 10 November 2026, a second apart from 08:00 WIB,
+// the later the newer.
 const nth = (n: number) =>
-  `20261110${String(80000 + n).padStart(6, "0")}-D/${n}`
+  `2026111008${String(Math.floor(n / 60)).padStart(2, "0")}${String(n % 60).padStart(2, "0")}-D/${n}`
 
 // Every page from the newest, going older, then back newer from the oldest.
 const walk = Effect.fnUntraced(function* (
@@ -882,6 +883,27 @@ describe("the title search's index", () => {
 
       assert.deepStrictEqual(keysOf(yield* list({ title: "panggil" })), [])
       assert.deepStrictEqual(keysOf(yield* list({ title: "hasil" })), [nth(1)])
+      indexHoldsItsTitles(db)
+    })
+  )
+
+  it.effect("forgets a title replaced whole by a version with none", () =>
+    Effect.gen(function* () {
+      const { db, list } = listWorld()
+      const replace = db.database.prepare(
+        "INSERT OR REPLACE INTO disclosure_version (disclosure_key, language, " +
+          "day, object_key, stored_at, title, fields) " +
+          "VALUES (?, 'id', '2026-11-10', 'x', 'y', ?, ?)"
+      )
+      replace.run(nth(1), "Panggilan Rapat", "read")
+      replace.run(nth(1), null, null)
+
+      assert.deepStrictEqual(keysOf(yield* list({ title: "panggil" })), [])
+      assert.strictEqual(
+        db.database.prepare("SELECT count(*) AS n FROM disclosure_title").get()
+          ?.n,
+        0
+      )
       indexHoldsItsTitles(db)
     })
   )

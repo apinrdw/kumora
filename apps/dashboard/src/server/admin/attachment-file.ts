@@ -9,7 +9,11 @@ import { Effect, Schema, Stream } from "effect"
 import { authorizeArchive } from "@/server/admin/archive-access"
 import { ArchiveBucket, BucketError } from "@/server/archive/bucket"
 import { heldFile } from "@/server/disclosures/attachment-file"
-import { attachmentKey, DisclosureKey } from "@/server/disclosures/key"
+import {
+  attachmentFileName,
+  attachmentKey,
+  DisclosureKey,
+} from "@/server/disclosures/key"
 
 // The files a browser shows inline without running anything of the file's
 // on the dashboard's origin. Any other, such as an HTML page or an SVG,
@@ -21,11 +25,12 @@ const notFound = new NotFound({ message: "" })
 
 // `name` as RFC 5987 writes a header parameter, which leaves fewer
 // characters bare than encodeURIComponent does.
-const rfc5987 = (name: string) =>
-  encodeURIComponent(name).replace(
+const rfc5987 = Effect.fnUntraced(function* (name: string) {
+  return encodeURIComponent(name).replace(
     /['()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
   )
+})
 
 const isDisclosureKey = Schema.is(DisclosureKey)
 
@@ -52,7 +57,7 @@ export const attachmentFileResponse = Effect.fn("attachmentFileResponse")(
         key: file.objectKey,
         cause: new Error("A pointer's blob is missing"),
       })
-    const name = path.slice(path.lastIndexOf("/") + 1)
+    const filename = yield* rfc5987(yield* attachmentFileName(path))
     const disposition = SHOWN_INLINE.test(object.contentType)
       ? "inline"
       : "attachment"
@@ -60,7 +65,7 @@ export const attachmentFileResponse = Effect.fn("attachmentFileResponse")(
       headers: {
         "content-type": object.contentType,
         "content-length": String(object.size),
-        "content-disposition": `${disposition}; filename*=UTF-8''${rfc5987(name)}`,
+        "content-disposition": `${disposition}; filename*=UTF-8''${filename}`,
         "x-content-type-options": "nosniff",
         // A stored file never changes (ADR 0137), and only an admin reads it.
         "cache-control": "private, max-age=31536000, immutable",

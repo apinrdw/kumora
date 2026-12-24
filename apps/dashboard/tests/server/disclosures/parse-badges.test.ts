@@ -15,9 +15,10 @@ import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
 const NOW = DateTime.makeUnsafe("2026-11-26T03:00:00Z")
 
-// The nth disclosure of 10 November 2026, the later the newer.
+// The nth disclosure of 10 November 2026, a second apart from 08:00 WIB,
+// the later the newer.
 const nth = (n: number) =>
-  `20261110${String(80000 + n).padStart(6, "0")}-P/${n}`
+  `2026111008${String(Math.floor(n / 60)).padStart(2, "0")}${String(n % 60).padStart(2, "0")}-P/${n}`
 
 interface Holder {
   readonly holder: string
@@ -234,39 +235,71 @@ const HOLDER: Holder = {
 }
 
 describe("a row's parse badge", () => {
-  it.effect("is each read's: parsed, not adding up or failed", () =>
+  it.effect(
+    "is each read's: parsed, not adding up, failed, no owner table, or none for a file that isn't a register report",
+    () =>
+      Effect.gen(function* () {
+        const world = parseWorld()
+        world.setParsing("ownership-change", true)
+        world.seed("ownership-change", nth(1), nth(2), nth(3))
+        world.seed("register-report", nth(4), nth(5), nth(6), nth(7))
+        world.ownershipChange(nth(1), { outcome: "parsed", holders: [HOLDER] })
+        world.ownershipChange(nth(2), {
+          outcome: "parsed",
+          holders: [HOLDER, { ...HOLDER, holder: "Budi", addsUp: false }],
+        })
+        world.ownershipChange(nth(3), {
+          outcome: "failed",
+          message: "No figures",
+        })
+        world.registerReport(nth(4), {
+          outcome: "parsed",
+          period: "2026-10",
+          owners: [],
+        })
+        world.registerReport(nth(5), {
+          outcome: "failed",
+          period: "2026-10",
+          message: "No owner table",
+        })
+        world.registerReport(nth(6), { outcome: "early", period: "2026-02" })
+        world.registerReport(nth(7), { outcome: "other" })
+
+        assert.deepStrictEqual(yield* world.badges(), {
+          [nth(7)]: null,
+          [nth(6)]: "no-owner-table",
+          [nth(5)]: "failed",
+          [nth(4)]: "parsed",
+          [nth(3)]: "failed",
+          [nth(2)]: "not-adding-up",
+          [nth(1)]: "parsed",
+        })
+        // No badge, but the opened row still shows the run read it.
+        const other = (yield* world.list()).rows.find(
+          ({ key }) => key === nth(7)
+        )
+        assert.deepStrictEqual(
+          other?.parse?.reads.map(({ outcome }) => outcome),
+          ["other"]
+        )
+      })
+  )
+
+  it.effect("of a disclosure both runs read is the worse read's", () =>
     Effect.gen(function* () {
       const world = parseWorld()
-      world.setParsing("ownership-change", true)
       world.seed("ownership-change", nth(1), nth(2), nth(3))
-      world.seed("register-report", nth(4), nth(5), nth(6), nth(7))
       world.ownershipChange(nth(1), { outcome: "parsed", holders: [HOLDER] })
+      world.registerReport(nth(1), { outcome: "early", period: "2026-02" })
       world.ownershipChange(nth(2), {
         outcome: "parsed",
-        holders: [HOLDER, { ...HOLDER, holder: "Budi", addsUp: false }],
+        holders: [{ ...HOLDER, addsUp: false }],
       })
-      world.ownershipChange(nth(3), {
-        outcome: "failed",
-        message: "No figures",
-      })
-      world.registerReport(nth(4), {
-        outcome: "parsed",
-        period: "2026-10",
-        owners: [],
-      })
-      world.registerReport(nth(5), {
-        outcome: "failed",
-        period: "2026-10",
-        message: "No owner table",
-      })
-      world.registerReport(nth(6), { outcome: "early", period: "2026-02" })
-      world.registerReport(nth(7), { outcome: "other" })
+      world.registerReport(nth(2), { outcome: "other" })
+      world.ownershipChange(nth(3), { outcome: "failed", message: "x" })
+      world.registerReport(nth(3), { outcome: "early", period: "2026-02" })
 
       assert.deepStrictEqual(yield* world.badges(), {
-        [nth(7)]: "failed",
-        [nth(6)]: "failed",
-        [nth(5)]: "failed",
-        [nth(4)]: "parsed",
         [nth(3)]: "failed",
         [nth(2)]: "not-adding-up",
         [nth(1)]: "parsed",
@@ -363,7 +396,7 @@ describe("a row's parse badge", () => {
         page.rows.map(({ parse }) => parse),
         [
           {
-            badge: "failed",
+            badge: "no-owner-table",
             reads: [
               {
                 category: "register-report",
