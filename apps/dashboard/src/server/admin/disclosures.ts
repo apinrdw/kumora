@@ -1,8 +1,9 @@
 // The disclosure archive's admin page, /admin/disclosures: the Disclosure
 // status and what needs an admin, Run now, the recent days and runs, the
 // coverage by disclosure day, the unavailable attachments (specs
-// apinrdw/kumora#715 and #854), the register-report parse runs (#849), whose
-// Parse now and coverage are register-reports.ts's, and the attachment
+// apinrdw/kumora#715 and #854), the disclosure categories' counts and parsing switches (#1099), the register-report parse runs (#849), whose
+// Parse now and coverage are register-reports.ts's, the ownership-change
+// parse runs (#1105), whose are ownership-changes.ts's, and the attachment
 // migration runs (#1088), whose Migrate now is attachment-migration.ts's.
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
@@ -20,7 +21,16 @@ import {
   recentAttachmentMigrationRuns,
 } from "@/server/attachment-migration/runs"
 import { disclosureCoverage } from "@/server/disclosures/coverage"
-import { unavailableAttachmentsRead } from "@/server/disclosures/disclosure-index"
+import {
+  disclosureCategoriesRead,
+  unavailableAttachmentsRead,
+} from "@/server/disclosures/disclosure-index"
+import {
+  type ParsedCategory,
+  type Parsing,
+  parsingRead,
+  setParsing,
+} from "@/server/disclosures/parsed-categories"
 import { recentDisclosureDays } from "@/server/disclosures/recent-days"
 import { disclosureStatus } from "@/server/disclosures/disclosure-status"
 import { disclosureRunIdAt } from "@/server/disclosures/run-result"
@@ -30,6 +40,11 @@ import {
   startDisclosureRun,
 } from "@/server/disclosures/runs"
 import { stuckDays, stuckPaths } from "@/server/disclosures/stuck"
+import {
+  lastOwnershipChangeRuns,
+  recentOwnershipChangeRuns,
+} from "@/server/ownership-changes/runs"
+import { workersAiSpendRead } from "@/server/ownership-changes/spend"
 import {
   lastRegisterReportRuns,
   recentRegisterReportRuns,
@@ -61,14 +76,30 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         stuck,
         stuckPaths: stuckPaths(now),
         unavailable: unavailableAttachmentsRead(now),
+        categories: disclosureCategoriesRead,
+        parsing: parsingRead,
         lastRegisterReportRuns,
         recentRegisterReportRuns: recentRegisterReportRuns(now),
+        lastOwnershipChangeRuns,
+        recentOwnershipChangeRuns: recentOwnershipChangeRuns(now),
+        workersAiSpend: yield* workersAiSpendRead(now),
         lastAttachmentMigrationRuns,
         recentAttachmentMigrationRuns: recentAttachmentMigrationRuns(now),
       },
       timed
     ).pipe(timed("reads"), importingAsConflict)
     const { earliestDay, recentWaiting, backfillLeft } = read.coverage
+    const parsingOn = (on: ParsedCategory) =>
+      read.parsing.some(({ category, parsing }) => category === on && parsing)
+    const registerReportsParsing = parsingOn("register-report")
+    const ownershipChangesParsing = parsingOn("ownership-change")
+    // An ISO instant, null where no schedule runs or parsing is off.
+    const nextParse = (on: boolean) =>
+      scheduled && on
+        ? nextParseRun(DateTime.toDateUtc(now)).pipe(
+            Effect.map((next) => next.toISOString())
+          )
+        : Effect.succeed(null)
     return {
       status: yield* disclosureStatus({
         runs: read.lastRuns,
@@ -76,27 +107,44 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         earliestDay,
         recentWaiting,
         backfillLeft,
+        olderRules: read.categories.olderRules,
         stuck: read.stuck,
         stuckPaths: read.stuckPaths,
         unavailable: read.unavailable,
         registerReportRuns: read.lastRegisterReportRuns,
+        registerReportsParsing,
+        ownershipChangeRuns: read.lastOwnershipChangeRuns,
+        recentOwnershipChangeRuns: read.recentOwnershipChangeRuns,
+        ownershipChangesParsing,
+        workersAiAnsweredAt: read.workersAiSpend.answeredAt,
         now,
         runsSchedule: scheduled,
       }),
       coverage: read.coverage,
+      categories: read.categories,
+      // Each parsed category, and whether parsing is on for it.
+      parsing: read.parsing,
       now: DateTime.formatIso(now),
       recentDays: read.recentDays,
       recentRuns: read.recentRuns,
       unavailable: read.unavailable,
       registerReportRun: {
         lastRun: read.lastRegisterReportRuns.last,
-        // An ISO instant, null where no schedule runs.
-        nextRun: scheduled
-          ? (yield* nextParseRun(DateTime.toDateUtc(now))).toISOString()
-          : null,
+        nextRun: yield* nextParse(registerReportsParsing),
+        parsing: registerReportsParsing,
       },
       // Of the past 30 days.
       recentRegisterReportRuns: read.recentRegisterReportRuns,
+      ownershipChangeRun: {
+        lastRun: read.lastOwnershipChangeRuns.last,
+        nextRun: yield* nextParse(ownershipChangesParsing),
+        parsing: ownershipChangesParsing,
+        // The WIB day's Workers AI spend, against the daily cap.
+        spentToday: read.workersAiSpend.spentToday,
+        capTicks: read.workersAiSpend.capTicks,
+      },
+      // Of the past 30 days.
+      recentOwnershipChangeRuns: read.recentOwnershipChangeRuns,
       attachmentMigrationRun: {
         lastRun: read.lastAttachmentMigrationRuns.last,
       },
@@ -114,6 +162,19 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
 export const runInProgress = Effect.fail(
   new Conflict({ message: RUN_IN_PROGRESS })
 )
+
+// Turns parsing on or off for a parsed category.
+export const setCategoryParsing = Effect.fn("setCategoryParsing")(function* (
+  headers: Headers,
+  parsing: Parsing
+) {
+  yield* authorizeArchive(
+    headers,
+    "admin.set-category-parsing",
+    DISCLOSURES_PATH
+  )
+  yield* setParsing(parsing)
+})
 
 // Starts a run now, refused while one is in progress.
 export const runDisclosuresNow = Effect.fn("runDisclosuresNow")(function* (

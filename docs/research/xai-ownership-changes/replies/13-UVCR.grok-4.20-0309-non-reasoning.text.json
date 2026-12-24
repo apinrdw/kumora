@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\"reports\":[{\"holder\":\"TRIMEGAH SUMBER MAS\",\"stock_code\":\"UVCR\",\"is_director_or_commissioner\":false,\"shares_before\":862057467,\"shares_after\":824557467,\"voting_pct_before\":43.1,\"voting_pct_after\":41.22,\"transactions\":[{\"kind\":\"sell\",\"ownership\":\"indirect\",\"shares\":37500000,\"price_rp\":113,\"date\":\"2025-12-02\",\"purpose\":\"Investasi dan Internal Perusahaan\"}]}]}",
+ "usage": {
+  "input_tokens": 1816,
+  "output_tokens": 98,
+  "cost_in_usd_ticks": 19774000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 1.2
+}

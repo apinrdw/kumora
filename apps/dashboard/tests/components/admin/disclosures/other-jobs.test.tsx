@@ -25,7 +25,8 @@ const row = async (
   result: RegisterReportResult | undefined,
   nextRun: string | null = null,
   inProgress = false,
-  migration?: AttachmentMigrationResult
+  migration?: AttachmentMigrationResult,
+  parsing = true
 ) =>
   (
     await renderAt("/", () => (
@@ -36,6 +37,14 @@ const row = async (
               ? undefined
               : { result, inProgress, workflowStatus: null },
           nextRun,
+          parsing,
+        }}
+        ownershipChangeRun={{
+          lastRun: undefined,
+          nextRun: null,
+          parsing: false,
+          spentToday: 0,
+          capTicks: 3e10,
         }}
         attachmentMigrationRun={{
           lastRun:
@@ -102,4 +111,90 @@ test("has the attachment migration run, with Migrate now and no schedule", async
   expect(text).toContain("Partial Dec 01, 20:00 WIB")
   expect(text).toContain("100,000 moved, 2 failed")
   expect(text).toContain("More attachments wait for the next run")
+})
+
+test("disables Parse now while parsing register reports is off, and says so", async () => {
+  const html = await renderAt("/", () => (
+    <DisclosureOtherJobs
+      registerReportRun={{
+        lastRun: { result: COMPLETE, inProgress: false, workflowStatus: null },
+        nextRun: null,
+        parsing: false,
+      }}
+      ownershipChangeRun={{
+        lastRun: undefined,
+        nextRun: null,
+        parsing: false,
+        spentToday: 0,
+        capTicks: 3e10,
+      }}
+      attachmentMigrationRun={{ lastRun: undefined }}
+      now="2026-12-01T14:00:48.000Z"
+    />
+  ))
+  // Before hydration every button is disabled: the title says why this one is.
+  expect(html).toMatch(
+    /<button[^>]*title="Parsing register reports is off\."[^>]*>[^<]*(<[^>]*>[^<]*)*?Parse now/
+  )
+  expect(html).toContain(">Parsing register reports is off.</p>")
+})
+
+test("shows the last ownership-change parse run, its spend against the daily cap, and its Parse now off until parsing is on", async () => {
+  const lastRun = {
+    result: {
+      id: RunId.make("cron-2026-12-01"),
+      trigger: "cron" as const,
+      startedAt: "2026-12-01T14:00:00.000Z",
+      finishedAt: "2026-12-01T14:20:00.000Z",
+      outcome: "partial" as const,
+      changesParsed: 398,
+      changesNotAddingUp: 12,
+      changesFailed: 1,
+      changesWaiting: 1,
+      changesRefused: 0,
+      changesOverCap: 2,
+      refusalError: null,
+      failures: [],
+      costTicks: 29_850_000_000,
+      more: true,
+      error: null,
+    },
+    inProgress: false,
+    workflowStatus: null,
+  }
+  const render = (parsing: boolean) =>
+    renderAt("/", () => (
+      <DisclosureOtherJobs
+        registerReportRun={{
+          lastRun: {
+            result: COMPLETE,
+            inProgress: false,
+            workflowStatus: null,
+          },
+          nextRun: null,
+          parsing: true,
+        }}
+        ownershipChangeRun={{
+          lastRun,
+          nextRun: null,
+          parsing,
+          spentToday: 30_120_000_000,
+          capTicks: 3e10,
+        }}
+        attachmentMigrationRun={{ lastRun: undefined }}
+        now="2026-12-01T14:30:00.000Z"
+      />
+    ))
+  const off = await render(false)
+  const text = off.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
+  expect(text).toContain("Ownership changes")
+  expect(text).toContain("398 parsed, 12 not adding up, 1 failed, 1 waiting")
+  expect(text).toContain("More ownership changes wait for the next run")
+  expect(text).toContain("at most $3.00 of Workers AI a day")
+  expect(text).toContain("Workers AI cost $2.98 this run, and $3.01 today")
+  expect(text).toContain(
+    "2 ownership changes wait for tomorrow: Workers AI spend reached the daily cap."
+  )
+  expect(off).toContain(">Parsing ownership changes is off.</p>")
+  expect(await render(true)).not.toContain("Parsing ownership changes is off.")
 })

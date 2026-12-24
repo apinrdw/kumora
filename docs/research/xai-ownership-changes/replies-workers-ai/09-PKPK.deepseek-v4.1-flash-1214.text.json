@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"HARYANTO SOFIAN\",\n      \"stock_code\": \"PKPK\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 1689000,\n      \"shares_after\": 1849000,\n      \"voting_pct_before\": 0.14,\n      \"voting_pct_after\": 0.15,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 50000,\n          \"price_rp\": 750,\n          \"date\": \"2025-03-13\"\n       ,\n          \"purpose\": \"investment\"\n        },\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 50000,\n          \"price_rp\": 755,\n          \"date\": \"2025-03-13\",\n          \"purpose\": \"investment\"\n        },\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 60000,\n          \"price_rp\": 765,\n          \"date\": \"2025-03-13\",\n          \"purpose\": \"investment\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1414,
+  "output_tokens": 1900,
+  "neurons": 245.83636474609375,
+  "cost_in_usd_ticks": 27042000
+ },
+ "_seconds": 16.6
+}

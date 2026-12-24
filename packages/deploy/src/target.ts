@@ -172,6 +172,18 @@ export const isReleaseStage = Effect.fnUntraced(function* (
   return kind === "production" || kind === "staging"
 })
 
+// Production alone: the Stage that calls a service billed by use, such as
+// Workers AI, and binds it. Every other Stage calls none, so a Preview or a
+// dev server never spends.
+//
+// Decision: only Production calls a service billed by use
+// (packages/deploy/docs/adr/0005-only-production-calls-a-service-billed-by-use.md)
+export const paysForOutsideCalls = Effect.fnUntraced(function* (
+  stage: Stage
+): Effect.fn.Return<boolean> {
+  return (yield* stageKind(stage)) === "production"
+})
+
 export const stageTarget = Effect.fnUntraced(function* (
   app: App,
   stage: Stage

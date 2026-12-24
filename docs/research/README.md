@@ -28,6 +28,7 @@ Findings from research tickets, one file per question. Each records what was tru
 
 - [Where company logos can come from, and whether Kumora may show them](idx-company-logos.md)
 - [Where the IDX trading schedule and holiday list come from](idx-trading-schedule.md)
+- [Which disclosure categories IDX's titles support, and how much of each there is](idx-disclosure-categories/README.md)
 - [Where the Special Monitoring Board list, tick sizes and price limits come from](idx-board-ticks-limits.md)
 - [How IDX serves the Data Kepemilikan Saham listing and its files](idx-kepemilikan-listing.md)
 - [Cloudflare Workflows for a shareholding archive run](cloudflare-workflows-shareholding-archive.md)
@@ -37,6 +38,7 @@ Findings from research tickets, one file per question. Each records what was tru
 - [Where the IDX-IC sector of every stock code comes from](idx-sector-classification.md)
 - [What IDX's above-1% report holds, and how stable its holder names are](idx-above-1-report.md)
 - [Where directors, subsidiaries and beneficial owners of listed companies are published](idx-company-people-and-groups/README.md)
+- [How well xAI's Grok reads ownership changes, at what cost](xai-ownership-changes/README.md)
 
 ## KSEI
 

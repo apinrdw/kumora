@@ -22,6 +22,10 @@ vi.mock("@/server/admin/register-reports.functions", () => ({
   parseRegisterReportsNowFn: () => Promise.resolve({ id: "admin-2" }),
 }))
 
+vi.mock("@/server/admin/ownership-changes.functions", () => ({
+  parseOwnershipChangesNowFn: () => Promise.resolve({ id: "admin-3" }),
+}))
+
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -31,7 +35,7 @@ const CURRENT: DisclosureStatus = {
   state: "current",
   attention: [],
   newlyUnavailable: 0,
-  waiting: { attachments: 0, backfillLeft: 0, failed: false },
+  waiting: { attachments: 0, backfillLeft: 0, olderRules: 0, failed: false },
   runs: {
     running: null,
     last: {
@@ -126,18 +130,28 @@ describe("the Disclosure status", () => {
   test.each<[string, DisclosureStatus["waiting"], string]>([
     [
       "attachments and the backfill",
-      { attachments: 12, backfillLeft: 900, failed: false },
+      { attachments: 12, backfillLeft: 900, olderRules: 0, failed: false },
       "12 attachments wait in the last 7 days and the backfill has 900 days left.",
     ],
     [
       "one day of the backfill",
-      { attachments: 0, backfillLeft: 1, failed: false },
+      { attachments: 0, backfillLeft: 1, olderRules: 0, failed: false },
       "Nothing waits in the last 7 days and the backfill has 1 day left.",
     ],
     [
       "a failure younger than its limit",
-      { attachments: 1, backfillLeft: 0, failed: true },
+      { attachments: 1, backfillLeft: 0, olderRules: 0, failed: true },
       "1 attachment waits in the last 7 days and the last run failed.",
+    ],
+    [
+      "disclosures on older category rules",
+      { attachments: 0, backfillLeft: 0, olderRules: 3000, failed: false },
+      "Nothing waits in the last 7 days and 3,000 disclosures are to be categorized again.",
+    ],
+    [
+      "one disclosure on older category rules",
+      { attachments: 0, backfillLeft: 0, olderRules: 1, failed: false },
+      "Nothing waits in the last 7 days and 1 disclosure is to be categorized again.",
     ],
   ])("says what it waits for: %s", async (_, waiting, expected) => {
     const { text, sentence } = await render({ state: "waiting", waiting })

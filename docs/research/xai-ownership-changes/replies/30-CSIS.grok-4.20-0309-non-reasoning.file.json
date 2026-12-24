@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"TJOEA AUBINTORO\",\n      \"stock_code\": \"CSIS\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 4832700,\n      \"shares_after\": 4994000,\n      \"voting_pct_before\": 0.26,\n      \"voting_pct_after\": 0.27,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 161300,\n          \"price_rp\": 150,\n          \"date\": \"2026-07-08\",\n          \"purpose\": \"Investasi\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 22060,
+  "output_tokens": 239,
+  "cost_in_usd_ticks": 302701000,
+  "num_server_side_tools_used": 3
+ },
+ "seconds": 6.6
+}

@@ -56,6 +56,8 @@ type Resources = {
   readonly "admin.view-disclosure-archive": { readonly feature: "admin" }
   readonly "admin.run-disclosure-archive": { readonly feature: "admin" }
   readonly "admin.run-register-report-parse": { readonly feature: "admin" }
+  readonly "admin.run-ownership-change-parse": { readonly feature: "admin" }
+  readonly "admin.set-category-parsing": { readonly feature: "admin" }
   readonly "admin.run-sector-sync": { readonly feature: "admin" }
   readonly "admin.run-profile-snapshot": { readonly feature: "admin" }
   readonly "admin.read-order-numbers": { readonly feature: "admin" }
@@ -192,6 +194,10 @@ const rules: Rules = {
   "admin.run-sector-sync": (account, { feature }) =>
     featureAccess(account, feature),
   "admin.run-register-report-parse": (account, { feature }) =>
+    featureAccess(account, feature),
+  "admin.run-ownership-change-parse": (account, { feature }) =>
+    featureAccess(account, feature),
+  "admin.set-category-parsing": (account, { feature }) =>
     featureAccess(account, feature),
   "admin.run-profile-snapshot": (account, { feature }) =>
     featureAccess(account, feature),

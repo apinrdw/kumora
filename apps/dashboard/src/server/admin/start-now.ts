@@ -4,9 +4,14 @@
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
+import { PARSING_OFF } from "@/lib/disclosure-run-log"
 import { importingAsConflict } from "@/server/admin/archive-access"
 import { dailyRunIdAt, type RunId } from "@/server/archive/run"
 import type { startRunOf } from "@/server/archive/runs"
+import {
+  isParsing,
+  type ParsedCategory,
+} from "@/server/disclosures/parsed-categories"
 import type { ParseRuns } from "@/server/holdings/parse-runs"
 
 // The badge of components/admin/archive/run-archive-button.tsx says the same.
@@ -49,3 +54,16 @@ export const parseNow = <Self>(runs: Pick<ParseRuns<Self>, "start">) =>
     "admin",
     PARSE_RUN_IN_PROGRESS
   )
+
+// A parsed category's Parse now, refused too while parsing it is off.
+//
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
+export const parseCategoryNow = Effect.fnUntraced(function* <Self>(
+  category: ParsedCategory,
+  runs: Pick<ParseRuns<Self>, "start">
+) {
+  if (!(yield* isParsing(category)))
+    return yield* new Conflict({ message: PARSING_OFF[category] })
+  return yield* parseNow(runs)
+})

@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"TJOEA AUBINTORO\",\"stock_code\":\"CSIS\",\"is_director_or_commissioner\":true,\"shares_before\":4832700,\"shares_after\":4994000,\"voting_pct_before\":0.26,\"voting_pct_after\":0.27,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":161300,\"price_rp\":150,\"date\":\"2026-07-08\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 6636,
+  "output_tokens": 498,
+  "cost_in_usd_ticks": 133800000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 6.6
+}

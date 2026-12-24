@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\"reports\":[{\"holder\":\"INV Management Pte. Ltd.\",\"stock_code\":\"CYBR\",\"is_director_or_commissioner\":null,\"shares_before\":2802120697,\"shares_after\":2798286797,\"voting_pct_before\":42.523,\"voting_pct_after\":42.465,\"transactions\":[{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":528000,\"price_rp\":1.09,\"date\":\"2025-05-26\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":840000,\"price_rp\":1.095,\"date\":\"2025-05-26\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":414600,\"price_rp\":1.1,\"date\":\"2025-05-26\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":199400,\"price_rp\":1.105,\"date\":\"2025-05-26\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":15000,\"price_rp\":1.11,\"date\":\"2025-05-26\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":35000,\"price_rp\":1.115,\"date\":\"2025-05-26\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":4300,\"price_rp\":1.08,\"date\":\"2025-05-27\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":503800,\"price_rp\":1.095,\"date\":\"2025-05-27\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":747500,\"price_rp\":1.1,\"date\":\"2025-05-27\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":103500,\"price_rp\":1.105,\"date\":\"2025-05-27\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":221400,\"price_rp\":1.11,\"date\":\"2025-05-27\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":191400,\"price_rp\":1.115,\"date\":\"2025-05-27\",\"purpose\":null},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":30000,\"price_rp\":1.12,\"date\":\"2025-05-27\",\"purpose\":null}]}]}",
+ "usage": {
+  "input_tokens": 28935,
+  "output_tokens": 619,
+  "cost_in_usd_ticks": 473946500,
+  "num_server_side_tools_used": 5
+ },
+ "seconds": 7.6
+}

@@ -12,6 +12,7 @@ import { TestClock } from "effect/testing"
 
 import {
   disclosureArchivePage,
+  setCategoryParsing,
   runDisclosuresNow,
 } from "@/server/admin/disclosures"
 import { disclosureDayPage } from "@/server/admin/disclosure-days"
@@ -25,6 +26,7 @@ import { ArchiveWorkflow } from "@/server/archive/workflow"
 import { MAX_COVERAGE_BYTES } from "@/server/disclosures/coverage"
 import { MAX_DAY_BYTES, MAX_DAY_PATHS } from "@/server/disclosures/day-detail"
 import {
+  type DisclosureCategories,
   MAX_UNAVAILABLE_BYTES,
   MAX_UNAVAILABLE_SHOWN,
 } from "@/server/disclosures/disclosure-index"
@@ -32,6 +34,8 @@ import { DisclosureKey } from "@/server/disclosures/key"
 import { MAX_KEY_LENGTH, MAX_PATH_LENGTH } from "@/server/disclosures/listing"
 import type { DisclosureRunResult } from "@/server/disclosures/run-result"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
+import type { OwnershipChangeResult } from "@/server/ownership-changes/run-result"
+import { OwnershipChangeParseWorkflow } from "@/server/ownership-changes/runs"
 import { RegisterReportParseWorkflow } from "@/server/register-reports/runs"
 import type { AttachmentMigrationResult } from "@/server/attachment-migration/run-result"
 import { AttachmentMigrationWorkflow } from "@/server/attachment-migration/runs"
@@ -57,6 +61,7 @@ import {
 import { memoryBucket } from "../archive/memory-bucket.ts"
 import {
   ATTACHMENT_MIGRATION,
+  OWNERSHIP_CHANGE_PARSE,
   REGISTER_REPORT_PARSE,
   seedRun,
 } from "../archive/runs.ts"
@@ -145,6 +150,25 @@ const MIGRATED: AttachmentMigrationResult = {
   error: null,
 }
 
+const CHANGES_READ: OwnershipChangeResult = {
+  id: RunId.make("cron-2026-11-25"),
+  trigger: "cron",
+  startedAt: "2026-11-25T14:00:00.000Z",
+  finishedAt: "2026-11-25T14:10:00.000Z",
+  outcome: "complete",
+  changesParsed: 12,
+  changesNotAddingUp: 1,
+  changesFailed: 0,
+  changesWaiting: 0,
+  changesRefused: 0,
+  changesOverCap: 0,
+  refusalError: null,
+  failures: [],
+  costTicks: 900_000_000,
+  more: false,
+  error: null,
+}
+
 const archive = (stageKind: "preview" | "production" = "preview") => {
   const auth = seam()
   const db = memoryArchiveDb()
@@ -169,6 +193,10 @@ const archive = (stageKind: "preview" | "production" = "preview") => {
         RegisterReportParseWorkflow,
         Effect.service(ArchiveWorkflow)
       ).pipe(Layer.provide(parseWorkflow.layer)),
+      Layer.effect(
+        OwnershipChangeParseWorkflow,
+        Effect.service(ArchiveWorkflow)
+      ).pipe(Layer.provide(fakeWorkflow().layer)),
       Layer.effect(
         AttachmentMigrationWorkflow,
         Effect.service(ArchiveWorkflow)
@@ -498,6 +526,7 @@ describe("the Disclosures admin page", () => {
         seedRun(db, DISCLOSURE_RUN, PARTIAL, { latest: true })
         seedRun(db, REGISTER_REPORT_PARSE, PARSED, { latest: true })
         seedRun(db, ATTACHMENT_MIGRATION, MIGRATED, { latest: true })
+        seedRun(db, OWNERSHIP_CHANGE_PARSE, CHANGES_READ, { latest: true })
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const before = db.batches
         const sent = db.statements.length
@@ -649,6 +678,92 @@ describe("the Disclosures admin page", () => {
       assert.deepInclude(coverage, { complete: 1, recent: 1 })
     }).pipe(Effect.provide(layer))
   })
+
+  it.effect(
+    "counts each category, and waits on the disclosures on older rules",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
+        seedDay(db, "2026-11-19", { complete: true })
+        seedAttachment(db, "20261119090000-A/1", "/a.pdf", { stored: true })
+        seedAttachment(db, "20261119090000-B/2", "/b.pdf", { stored: true })
+        // As runs before categories stored them, their fields read.
+        db.database.exec(
+          "UPDATE disclosure_version SET title = 'Lain-lain', fields = 'read'"
+        )
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+        const { categories, status } = yield* disclosureArchivePage(
+          headers(cookie)
+        )
+
+        assert.deepStrictEqual(categories, {
+          categories: [{ category: "uncategorized", disclosures: 2 }],
+          olderRules: 2,
+        })
+        assert.strictEqual(status.state, "waiting")
+        assert.strictEqual(status.waiting.olderRules, 2)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "reads each stored category as a category, and one the rules no longer have as retired",
+    () => {
+      const { layer, mails, db } = archive()
+      return Effect.gen(function* () {
+        db.database.exec(
+          "INSERT INTO disclosure_category_count (category, disclosures) " +
+            "VALUES ('fund-report', 3), ('old-kind', 2)"
+        )
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+
+        const { categories } = yield* disclosureArchivePage(headers(cookie))
+
+        assert.deepStrictEqual(
+          categories.categories.map((each) => Object.values(each)),
+          [
+            ["fund-report", 3],
+            ["old-kind", 2],
+          ]
+        )
+        // @ts-expect-error a stored category is parsed, never a bare string
+        const bare: DisclosureCategories["categories"][number]["category"] =
+          "old-kind"
+        assert.isDefined(bare)
+      }).pipe(Effect.provide(layer))
+    }
+  )
+
+  it.effect(
+    "shows whether each parsed category is parsing, register reports on until an admin turns them off",
+    () => {
+      const { layer, mails } = archive()
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        const parsing = Effect.map(
+          disclosureArchivePage(headers(cookie)),
+          (page) => page.parsing
+        )
+
+        assert.deepStrictEqual(yield* parsing, [
+          { category: "register-report", parsing: true },
+          { category: "ownership-change", parsing: false },
+        ])
+        for (const on of [false, true, false]) {
+          yield* setCategoryParsing(headers(cookie), {
+            category: "register-report",
+            parsing: on,
+          })
+          assert.deepStrictEqual(yield* parsing, [
+            { category: "register-report", parsing: on },
+            { category: "ownership-change", parsing: false },
+          ])
+        }
+      }).pipe(Effect.provide(layer))
+    }
+  )
 
   it.effect(
     "keeps the whole history's coverage within its stated size",
@@ -1859,6 +1974,7 @@ describe("the register-report parse runs, for the admin page", () => {
         assert.deepStrictEqual(preview.registerReportRun, {
           lastRun: undefined,
           nextRun: null,
+          parsing: true,
         })
         assert.deepStrictEqual(preview.recentRegisterReportRuns, [])
         const production = yield* pageOf(archive("production"), at)
@@ -1869,6 +1985,29 @@ describe("the register-report parse runs, for the admin page", () => {
         // None ever ran, so none was missed.
         assert.deepStrictEqual(production.status.attention, [])
       })
+  )
+
+  it.effect(
+    "shows no next run on Production while parsing register reports is off",
+    () => {
+      const { layer, mails } = archive("production")
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-01T13:00:00.000Z"))
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        yield* setCategoryParsing(headers(cookie), {
+          category: "register-report",
+          parsing: false,
+        })
+
+        const page = yield* disclosureArchivePage(headers(cookie))
+
+        assert.deepStrictEqual(page.registerReportRun, {
+          lastRun: undefined,
+          nextRun: null,
+          parsing: false,
+        })
+      }).pipe(Effect.provide(layer))
+    }
   )
 
   it.effect(

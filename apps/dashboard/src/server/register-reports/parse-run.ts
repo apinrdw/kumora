@@ -3,7 +3,7 @@
 // disclosure archive's register reports not yet read, one `parse:<n>` step per REPORTS_PER_STEP of them, then `summary`. It reads the
 // archive alone, never IDX. A report it can't parse fails alone; a later run
 // reads it again only under a new parser version, as its bytes never change.
-import { WibDate, wibDateAt } from "@workspace/relay"
+import { WibDate } from "@workspace/relay"
 import type { StepFailed, WorkflowSteps } from "@workspace/server"
 import { DateTime, Effect, Option, Result } from "effect"
 
@@ -15,7 +15,6 @@ import { failingRun } from "../archive/failing-run.ts"
 import { sha256Hex } from "../archive/hash.ts"
 import { type Run, runError } from "../archive/run.ts"
 import { heldFile } from "../disclosures/attachment-file.ts"
-import { FIELDS_FROM_DAY } from "../disclosures/disclosure-day.ts"
 import {
   mainAttachmentsOf,
   otherTitledReports,
@@ -23,11 +22,12 @@ import {
   registerReports,
   REPORTS_A_PAGE,
 } from "../disclosures/disclosure-index.ts"
+import { planByMonth } from "../disclosures/plan-months.ts"
 import { type DisclosureKey, publishedAt } from "../disclosures/key.ts"
-import { isRegisterReportTitle } from "../disclosures/register-report-title.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
-import { MAX_PDF_BYTES } from "../holdings/pdf.ts"
+import { MAX_PDF_BYTES, PDF_TOO_LARGE } from "../holdings/pdf.ts"
 import {
+  FIRST_PERIOD,
   readRegisterReport,
   RegisterReportUnreadable,
 } from "../holdings/register-report.ts"
@@ -64,23 +64,6 @@ export const REPORTS_PER_STEP = 10
 // Failures a run's record keeps, of those it counts.
 const MAX_FAILURES_SHOWN = 100
 
-// The first and last day of `day`'s month, and no later than `day`.
-const monthTo = Effect.fnUntraced(function* (day: WibDate) {
-  return { from: WibDate.make(`${day.slice(0, 7)}-01`), through: day }
-})
-
-// The day before the month `day` is in.
-const beforeMonth = Effect.fnUntraced(function* (day: WibDate) {
-  return WibDate.make(
-    DateTime.formatIsoDate(
-      DateTime.subtract(
-        DateTime.makeUnsafe(`${day.slice(0, 7)}-01T00:00:00Z`),
-        { days: 1 }
-      )
-    )
-  )
-})
-
 // The newest of the disclosures published from `from` to `through` that
 // aren't read yet, newest first: one more than a run reads at most. It holds
 // that many, and a page of each kind.
@@ -109,8 +92,12 @@ const waitingOf = Effect.fnUntraced(function* (
   return waiting
 })
 
+// The first day the plan walks back to: a report published before it reports
+// a period before FIRST_PERIOD, which holds no table.
+const FIRST_DAY = WibDate.make(`${FIRST_PERIOD}-01`)
+
 // The disclosures to read, newest first, and whether more wait. It walks a
-// month at a time back to FIELDS_FROM_DAY, each in a step of its own: a month
+// month at a time back to FIRST_DAY, each in a step of its own: a month
 // takes ~16 seconds of a step's 10 minutes, and there is one more each month.
 const plan = Effect.fnUntraced(function* (
   steps: WorkflowSteps<StepServices>,
@@ -124,19 +111,14 @@ const plan = Effect.fnUntraced(function* (
       Effect.as(null)
     )
   )
-  const waiting: Array<DisclosureKey> = []
-  let day = yield* wibDateAt(DateTime.fromDateUnsafe(run.startedAt))
-  while (day >= FIELDS_FROM_DAY && waiting.length <= MAX_REPORTS_PER_RUN) {
-    const { from, through } = yield* monthTo(day)
-    waiting.push(
-      ...(yield* steps.do(`plan:${day.slice(0, 7)}`, waitingOf(from, through)))
-    )
-    day = yield* beforeMonth(day)
-  }
-  return {
-    disclosures: waiting.slice(0, MAX_REPORTS_PER_RUN),
-    more: waiting.length > MAX_REPORTS_PER_RUN,
-  }
+  const { waiting, more } = yield* planByMonth(
+    steps,
+    run.startedAt,
+    FIRST_DAY,
+    MAX_REPORTS_PER_RUN,
+    waitingOf
+  )
+  return { disclosures: waiting, more }
 })
 
 const unreadable = (message: string, period: Month | null = null) =>
@@ -154,9 +136,7 @@ const BROKEN = "The reader broke on the register report"
 const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
   const file = yield* heldFile(objectKey)
   if (file !== undefined && file.bytes > MAX_PDF_BYTES)
-    return yield* unreadable(
-      `The PDF is over ${MAX_PDF_BYTES.toLocaleString("en-US")} bytes`
-    )
+    return yield* unreadable(PDF_TOO_LARGE)
   const bytes =
     file === undefined
       ? undefined
@@ -164,6 +144,17 @@ const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
   if (bytes === undefined)
     return yield* unreadable("The disclosure archive has no such file")
   return bytes
+})
+
+// Whether a candidate's listing makes it a register report: its category's,
+// not one of the possible titles of another, whose file alone says.
+//
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
+const isListedAsReport = Effect.fnUntraced(function* ({
+  category,
+}: RegisterReport) {
+  return category === "register-report"
 })
 
 // Reads one candidate and stores what it holds: whether it was parsed, or
@@ -177,7 +168,7 @@ const parseCandidate = Effect.fnUntraced(function* (
     Effect.catchDefect(() => Effect.fail(unreadable(BROKEN)))
   )
   if (read._tag === "Other") {
-    if (yield* isRegisterReportTitle(candidate.title))
+    if (yield* isListedAsReport(candidate))
       return yield* unreadable("The file isn't headed as a register report")
     yield* storePassedOver(candidate, "other", null, now)
     return "passed over" as const
@@ -221,19 +212,19 @@ const parseCandidate = Effect.fnUntraced(function* (
 })
 
 // Whether a candidate that failed to be read, at `period`, is known to be a
-// register report: by its title, by the sentence that names its period, or by
-// an earlier read that parsed it.
+// register report: by its category, by the sentence that names its period,
+// or by an earlier read that parsed it.
 //
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
 // (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const isKnownReport = Effect.fnUntraced(function* (
-  { title, disclosure }: RegisterReport,
+  candidate: RegisterReport,
   period: Month | null
 ) {
   return (
     period !== null ||
-    (yield* isRegisterReportTitle(title)) ||
-    (yield* wasParsed(disclosure))
+    (yield* isListedAsReport(candidate)) ||
+    (yield* wasParsed(candidate.disclosure))
   )
 })
 

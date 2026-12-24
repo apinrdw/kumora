@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"PT HM Sampoerna Tbk\",\n      \"is_director_or_commissioner\": null,\n      \"shares_after\": null,\n      \"shares_before\": null,\n      \"stock_code\": \"HMSP\",\n      \"transactions\": []\n    ,\n    \"voting_pct_after\": null,\n    \"voting_pct_before\": null\n    }\n  ,\n  {\n    \"holder\": \"Alliance One International, Inc.\",\n    \"is_director_or_commissioner\": null,\n    \"shares_after\": 5846093000,\n    \"shares_before\": 5846093000,\n    \"stock_code\": \"HMSP\",\n    \"transactions\": []\n  ,\n    \"voting_pct_after\": 40.21,\n    \"voting_pct_before\": 40.21\n  }\n  ,\n  {\n    \"holder\": \"Public\",\n    \"is_director_or_commissioner\": null,\n    \"shares_after\": 3486918000,\n    \"shares_before\": 3486918000,\n    \"stock_code\": \"HMSP\",\n    \"transactions\": []\n  ,\n    \"voting_pct_after\": 23.97,\n    \"voting_pct_before\": 23.97\n  }\n  ,\n  {\n    \"holder\": \"PT Indotama Sekuritas\",\n    \"is_director_or_commissioner\": null,\n    \"shares_after\": null,\n    \"shares_before\": null,\n    \"stock_code\": \"HMSP\",\n    \"transactions\": []\n    ,\n    \"voting_pct_after\": null,\n    \"voting_pct_before\": null\n  }\n  ,\n  {\n    \"holder\": \"PT HM Sampoerna Tbk\",\n    \"is_director_or_commissioner\": null,\n    \"shares_after\": null,\n    \"shares_before\": null,\n    \"stock_code\": \"HMSP\",\n    \"transactions\": []\n    ,\n    \"voting_pct_after\": null,\n    \"voting_pct_before\": null\n  }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 679,
+  "output_tokens": 436,
+  "neurons": 50.357276916503906,
+  "cost_in_usd_ticks": 5539300
+ },
+ "_seconds": 91.3
+}

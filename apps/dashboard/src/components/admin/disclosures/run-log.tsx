@@ -41,12 +41,15 @@ import { RETENTION_DAYS } from "@/server/archive/retention"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"
 import type { DisclosureRunSummary } from "@/server/disclosures/run-result"
 import type { AttachmentMigrationSummary } from "@/server/attachment-migration/run-result"
+import type { OwnershipChangeSummary } from "@/server/ownership-changes/run-result"
 import type { RegisterReportSummary } from "@/server/register-reports/run-result"
 
 import {
   AttachmentMigrationRunDetail,
   DisclosureRunDetail,
+  OwnershipChangeRunDetail,
   type ReadAttachmentMigrationRun,
+  type ReadOwnershipChangeRun,
   type ReadDisclosureRun,
   type ReadRegisterReportRun,
   RegisterReportRunDetail,
@@ -182,6 +185,7 @@ interface OpenRuns {
   readonly read: ReadDisclosureRun
   readonly readRegisterReport: ReadRegisterReportRun
   readonly readAttachmentMigration: ReadAttachmentMigrationRun
+  readonly readOwnershipChange: ReadOwnershipChangeRun
 }
 
 function RunRow({
@@ -231,6 +235,12 @@ function RunRow({
           <RegisterReportRunDetail
             run={run}
             load={openRuns.readRegisterReport}
+          />
+        )}
+        {run.kind === "parse-ownership-change" && (
+          <OwnershipChangeRunDetail
+            run={run}
+            load={openRuns.readOwnershipChange}
           />
         )}
         {run.kind === "migrate-attachments" && (
@@ -493,24 +503,31 @@ function useLogDays({
   runs,
   registerReportRuns,
   migrationRuns,
+  ownershipChangeRuns,
   recentFrom,
   readOlder,
 }: Pick<
   ComponentProps<typeof DisclosureRunLog>,
-  "runs" | "registerReportRuns" | "recentFrom" | "readOlder"
-> & { migrationRuns: ReadonlyArray<AttachmentMigrationSummary> }) {
+  "runs" | "recentFrom" | "readOlder"
+> & {
+  registerReportRuns: ReadonlyArray<RegisterReportSummary>
+  migrationRuns: ReadonlyArray<AttachmentMigrationSummary>
+  ownershipChangeRuns: ReadonlyArray<OwnershipChangeSummary>
+}) {
   const older = useOlderRuns(recentFrom, readOlder)
   const reports = Effect.runSync(sinceDay(registerReportRuns, recentFrom))
   const migrations = Effect.runSync(sinceDay(migrationRuns, recentFrom))
+  const changes = Effect.runSync(sinceDay(ownershipChangeRuns, recentFrom))
   const recentRuns = Effect.runSync(
-    mergedRuns(runs, reports.since, migrations.since)
+    mergedRuns(runs, reports.since, migrations.since, changes.since)
   )
   const thirty = older.days !== RECENT_DAYS
   const olderRuns = Effect.runSync(
     mergedRuns(
       older.runs,
       thirty ? reports.before : [],
-      thirty ? migrations.before : []
+      thirty ? migrations.before : [],
+      thirty ? changes.before : []
     )
   )
   const daysOf = (kept: RunLogFilter, holds: ReadonlySet<string>) => [
@@ -531,29 +548,39 @@ function useLogDays({
 /**
  * The disclosure runs by WIB day, newest first: `runs`, those of the recent
  * days from `recentFrom`, and the 30 days' others once a reader asks, read
- * with `readOlder`. The register-report parse runs and attachment migration
+ * with `readOlder`. The register-report parse runs (`registerReports`),
+ * ownership-change parse runs (`ownershipChanges`) and attachment migration
  * runs (`attachmentMigrations`) of the same days are among them. An opened
- * run's record is read with `readRun`, `readRegisterReportRun` or
- * `attachmentMigrations.read`. `now` is
+ * run's record is read with `readRun`, or its kind's `read`. `now` is
  * when the page read the runs; its day starts open. What is open stays open
  * when the page is read again. The page holds the `filter`, in its URL.
  */
 export function DisclosureRunLog({
   runs,
-  registerReportRuns,
+  registerReports,
+  ownershipChanges,
   attachmentMigrations,
   now,
   recentFrom,
   readOlder,
   readRun,
-  readRegisterReportRun,
   filter,
   onFilter,
 }: {
   // Newest first, as readOlder's.
   runs: ReadonlyArray<DisclosureRunSummary>
-  // Of the 30 days, newest first.
-  registerReportRuns: ReadonlyArray<RegisterReportSummary>
+  // The register-report parse runs of the 30 days, newest first, and how
+  // an opened one's record is read.
+  registerReports: {
+    readonly runs: ReadonlyArray<RegisterReportSummary>
+    readonly read: ReadRegisterReportRun
+  }
+  // The ownership-change parse runs of the 30 days, newest first, and how
+  // an opened one's record is read.
+  ownershipChanges: {
+    readonly runs: ReadonlyArray<OwnershipChangeSummary>
+    readonly read: ReadOwnershipChangeRun
+  }
   // The attachment migration runs of the 30 days, newest first, and how
   // an opened one's record is read.
   attachmentMigrations: {
@@ -565,7 +592,6 @@ export function DisclosureRunLog({
   readOlder: ReadOlderRuns
   // Stable: a new one reads the open runs again.
   readRun: ReadDisclosureRun
-  readRegisterReportRun: ReadRegisterReportRun
   filter: RunLogFilter
   onFilter: (filter: RunLogFilter) => void
 }) {
@@ -583,8 +609,9 @@ export function DisclosureRunLog({
   const [heldUnder, setHeldUnder] = useState(filter)
   const { older, recentRuns, empty, daysOf } = useLogDays({
     runs,
-    registerReportRuns,
+    registerReportRuns: registerReports.runs,
     migrationRuns: attachmentMigrations.runs,
+    ownershipChangeRuns: ownershipChanges.runs,
     recentFrom,
     readOlder,
   })
@@ -613,8 +640,9 @@ export function DisclosureRunLog({
       if (open) setHeld(new Set([...held, ...showed]))
     },
     read: readRun,
-    readRegisterReport: readRegisterReportRun,
+    readRegisterReport: registerReports.read,
     readAttachmentMigration: attachmentMigrations.read,
+    readOwnershipChange: ownershipChanges.read,
   }
   // A day's fold holds what is open as if it had just opened.
   const onDayOpen = ({ date, runs: all }: RunLogDay, open: boolean) => {

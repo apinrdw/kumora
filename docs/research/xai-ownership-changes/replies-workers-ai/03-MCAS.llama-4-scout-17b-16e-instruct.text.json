@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"Suryandy Jahja\",\n      \"is_director_or_commissioner\": true,\n      \"shares_after\": 10630000,\n      \"shares_before\": 10554000,\n      \"stock_code\": \"MCAS\",\n      \"transactions\": [\n        {\n          \"date\": \"2023-12-08\",\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 3602,\n          \"purpose\": \"Investasi\",\n          \"shares\": 76000\n        }\n      ],\n      \"voting_pct_after\": 1.22,\n      \"voting_pct_before\": 1.22\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1145,
+  "output_tokens": 160,
+  "neurons": 40.46818161010742,
+  "cost_in_usd_ticks": 4451500
+ },
+ "_seconds": 57.6
+}

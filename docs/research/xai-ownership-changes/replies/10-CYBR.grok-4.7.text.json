@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"INV Management Pte. Ltd.\",\"stock_code\":\"CYBR\",\"is_director_or_commissioner\":null,\"shares_before\":2802120697,\"shares_after\":2798286797,\"voting_pct_before\":42.523,\"voting_pct_after\":42.465,\"transactions\":[{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":528000,\"price_rp\":1090,\"date\":\"2025-05-26\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":840000,\"price_rp\":1095,\"date\":\"2025-05-26\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":414600,\"price_rp\":1100,\"date\":\"2025-05-26\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":199400,\"price_rp\":1105,\"date\":\"2025-05-26\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":15000,\"price_rp\":1110,\"date\":\"2025-05-26\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":35000,\"price_rp\":1115,\"date\":\"2025-05-26\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":4300,\"price_rp\":1080,\"date\":\"2025-05-27\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":503800,\"price_rp\":1095,\"date\":\"2025-05-27\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":747500,\"price_rp\":1100,\"date\":\"2025-05-27\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":103500,\"price_rp\":1105,\"date\":\"2025-05-27\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":221400,\"price_rp\":1110,\"date\":\"2025-05-27\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":191400,\"price_rp\":1115,\"date\":\"2025-05-27\",\"purpose\":\"Investasi lainnya\"},{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":30000,\"price_rp\":1120,\"date\":\"2025-05-27\",\"purpose\":\"Investasi lainnya\"}]}]}",
+ "usage": {
+  "input_tokens": 3284,
+  "output_tokens": 1679,
+  "cost_in_usd_ticks": 149140000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 21.7
+}

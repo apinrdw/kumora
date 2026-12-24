@@ -6,6 +6,8 @@ An entry is inflated by `node:zlib` with `maxOutputLength`, not by `Decompressio
 
 A register report's PDF is read under the same bound by a reader of its own (`pdf.ts`), checked by `tests/server/holdings/register-report-heap.test.ts`: a file takes at most 2 MiB and 100 pages, and 20,000 objects; a stream inflates to at most 1 MiB and a file's to 8 MiB, each refused before more is held; a value nests 32 deep, has 5,000 values and a word of 256 characters; a page draws at most 10,000 runs of text, 20,000 lines and 200,000 characters; a file has 16 fonts of 4,096 codes; and a table has at most 500 rows (10× AADI's 49) of texts of 512 characters. PDF.js (unpdf 2.2.3) was the alternative. In workerd 1.20261026.1 it read the real reports with 8 MiB of old space, but it takes no cap on what a stream inflates to: a 25 KB file took it past 24 MiB and a 196 KB one past 128 MiB. This reader reads them with 5 MiB, and the largest table it takes with 8. It inflates with `node:zlib`'s `maxOutputLength`, as workerd's `DecompressionStream` inflates off the heap, uncounted, whatever it is handed: a 2 MB stream took the process to 2 GB.
 
+An ownership change's attachment is read by the same reader under the same bound (`src/server/ownership-changes/attachment-text.ts`), checked by `tests/server/ownership-changes/attachment-text-heap.test.ts`: over all its pages a file draws at most 15,000 runs and 120,000 characters of text, ten times the largest of 150 real attachments (1,465 runs and 11,192 characters), and is unreadable past either. A page's caps alone don't bound a file, which can draw a page's worth 100 times: 100 pages sharing one stream of 2,500 runs, an 18 KB file, took the reader to ~151 MB of heap.
+
 Sites:
 
 - `apps/dashboard/tests/server/holdings/bounded-heap.ts`
@@ -20,5 +22,6 @@ Sites:
 - `apps/dashboard/src/server/holdings/pdf-content.ts`
 - `apps/dashboard/src/server/holdings/pdf-lexer.ts`
 - `apps/dashboard/src/server/holdings/register-report.ts`
+- `apps/dashboard/src/server/ownership-changes/attachment-text.ts`
 
 Source: none

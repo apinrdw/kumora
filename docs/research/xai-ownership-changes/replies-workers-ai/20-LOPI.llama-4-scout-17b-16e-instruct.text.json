@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"WAHYU DWI JATMIKO\",\n      \"is_director_or_commissioner\": true,\n      \"shares_after\": 358800,\n      \"shares_before\": 3897560,\n      \"stock_code\": \"LOPI\",\n      \"transactions\": [\n        {\n          \"date\": \"2025-12-30\",\n          \"kind\": \"sell\",\n          \"ownership\": \"indirect\",\n          \"price_rp\": 158,\n          \"purpose\": \"Strategi Investasi\",\n          \"shares\": 3538760\n        }\n      ]\n   \t\t,\"voting_pct_after\": 0\n\t\t,\"voting_pct_before\": 0\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1268,
+  "output_tokens": 163,
+  "neurons": 43.719093322753906,
+  "cost_in_usd_ticks": 4809100
+ },
+ "_seconds": 24.4
+}

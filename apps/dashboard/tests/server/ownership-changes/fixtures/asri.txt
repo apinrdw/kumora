@@ -1,0 +1,88 @@
+LAPORAN KEPEMILIKAN ATAU SETIAP PERUBAHAN
+KEPEMILIKAN SAHAM PERUSAHAAN TERBUKA
+Nomor  : LK/16122025/0003/1  16 Desember 2025
+Lampiran  : -
+Perihal  : Laporan Kepemilikan Saham
+Yth. Kepala Eksekutif Pengawas Pasar Modal,
+Keuangan Derivatif dan Bursa
+Karbon Otoritas Jasa Keuangan di
+Jakarta
+Saya yang bertanda tangan di bawah ini :
+Nama (sesuai SID)  : MAYBANK SEKURITAS INDONESIA
+Anggota Direksi/Dewan Komisaris  : Tidak
+Jabatan  :
+Kewarganegaraan  : WNI
+Sesuai dengan Pasal Pasal 3 Ayat 3 Peraturan Otoritas Jasa Keuangan Nomor POJK POJK 4/2024 tentang Laporan Kepemilikan atau Perubahan
+Kepemilikan Saham Perusahaan Terbuka dan Aktivitas Menjaminkan Saham Perusahaan Terbuka, melaporkan bahwa saya telah memiliki saham
+Perusahaan Terbuka dengan rincian sebagai berikut:
+Nama Perusahaan Tbk  : ASRI - ALAM SUTERA REALTY Tbk, PT
+Jumlah Saham Sebelum Transaksi  : 893.056.400,00 Unit
+Hak Suara Sebelum Transaksi  : 4,54%
+Jumlah Saham Setelah Transaksi  : 1.236.044.300,00 Unit
+Hak Suara Setelah Transaksi  : 6,27%
+
+--- page ---
+
+@737.8 240.1:Jumlah EBE
+@731.8 293.6:Batas Akhir
+@725.8 40.7:Jenis  83.5:Repurchase  130.4:Status  180.6:Nama Pemilik  240.1:yang belum  343.6:Jumlah Saham  408.8:Klasifikasi  451.3:Harga  478.5:Tanggal  518.8:Tujuan
+@719.8 293.6:Periode
+@713.8 40.7:Transaksi  83.5:Agreement  130.4:Kepemilikan  180.6:Langsung  240.1:dilaksanakan  343.6:(Unit)  408.8:Saham  451.3:(Rp)  478.5:Transaksi  518.8:Transaksi
+@707.8 293.6:Pelaksanaan
+@701.8 240.1:(Unit)
+@674.2 187.4:PT.
+@669 485.3:09-  525.6:Penambahan
+@663.7 137.1:Tidak  187.4:Manunggal  415.5:Saham
+@658.5 47.4:Lainnya  90.3:Ya  246.8:-  300.3:-  350.4:342.987.900,00  458:-  485.3:Des-  525.6:Fasilitas
+@653.2 137.1:Langsung  187.4:Prime  415.5:Biasa
+@648 485.3:2025  525.6:Repo
+@642.7 187.4:Development
+@565.8 62.4:Keterangan Pengendali  339.9:: Tidak
+Jika ya, apakah akan mempertahankan pengendalian?  : Tidak
+Nama pemegang saham yang memberikan kuasa untuk melaporkan, jika  : -
+laporan kepemilikan saham dikuasakan
+Informasi mengenai rincian anggota kelompok yang terorganisasi, jika  : -
+merupakan laporan kepemilikan saham oleh kelompok yang terorganisasi
+Saya bertanggung jawab penuh terhadap seluruh akibat hukum yang timbul dan menjamin kebenaran atas seluruh data, informasi, keterangan
+dan/atau dokumen yang dilaporkan.
+
+--- page ---
+
+REPORT OF OWNERSHIP OR ANY CHANGES
+IN SHARE OWNERSHIP OF PUBLIC COMPANIES
+Number  : LK/16122025/0003/1  16 Desember 2025
+Attachments  : -
+Subject  : Share Ownership Report
+To: Chief Executive of Capital Market, Derivatives Finance,
+and Carbon Exchange Supervision
+Financial Services Authority (OJK)
+Jakarta
+I, the undersigned:
+Name (SID)  : MAYBANK SEKURITAS INDONESIA
+Board of Director/Board of Commisioner  : No
+Position  :
+Citizenship  : WNI
+E-mail  : Hide
+According to Article Article 3 Paragraph 3 of OJK Regulation POJK 4/2024 concerning the Reporting on Share Ownership or Changes in Share
+Ownership of Public Companies and the Pledging of Public Company Shares, I hereby report that I own shares of a Public Company with the
+following details:
+Issuer  : ASRI - ALAM SUTERA REALTY Tbk, PT
+Number of shares owned before the transaction*  : 893.056.400,00 Unit
+Voting rights before the transaction  : 4,54%
+Number of shares owned after the transaction*  : 1.236.044.300,00 Unit
+Voting rights after the transaction  : 6,27%
+
+--- page ---
+
+Number of  Exercise
+Transaction  Repurchase  Ownership  unexercised  Period  Number of  Classification  Transaction  Transaction  Purpose of
+Direct Investor
+Type  Agreement  Status  shares*  End  Shares (Unit)  of Shares  Price  Date  Transaction
+(Unit)  Date
+PT.
+Penambahan
+Indirect  Manunggal  Common  09-Des-
+Others  Yes  -  -  342.987.900,00  -  Fasilitas
+Ownership  Prime  Shares  2025
+Repo
+Development

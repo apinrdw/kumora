@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"Yentoro\",\"stock_code\":\"JAST\",\"is_director_or_commissioner\":true,\"shares_before\":32501000,\"shares_after\":32641000,\"voting_pct_before\":3,\"voting_pct_after\":3,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":140000,\"price_rp\":32,\"date\":\"2024-06-25\",\"purpose\":\"investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 5259,
+  "output_tokens": 699,
+  "cost_in_usd_ticks": 118320000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 10.4
+}

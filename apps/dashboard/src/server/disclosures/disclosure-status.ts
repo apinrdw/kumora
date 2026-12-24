@@ -8,6 +8,10 @@ import type { ArchiveState } from "../archive/archive-status.ts"
 import type { RunOutcome } from "../archive/run.ts"
 import type { LastRuns } from "../archive/runs.ts"
 import { missedRun, type MissedRunTimes } from "../archive/missed-runs.ts"
+import type {
+  OwnershipChangeResult,
+  OwnershipChangeSummary,
+} from "../ownership-changes/run-result.ts"
 import type { RegisterReportResult } from "../register-reports/run-result.ts"
 import { PARSE_CRON } from "../shareholding/schedule.ts"
 import {
@@ -25,6 +29,13 @@ import type { StuckAttachment, StuckDay } from "./stuck.ts"
 
 // How long Production goes without a run that read IDX's recent lists.
 const UNREAD_AFTER = Duration.hours(1)
+
+// How long ownership-change parse runs go on finding Workers AI refusing,
+// with no answer between, before an admin is asked: the hour UNREAD_AFTER
+// gives IDX. Runs are daily, so one run's outage, minutes long, never asks;
+// a missing binding or a lasting outage asks at the next run that still
+// finds it, the next day's or an admin's an hour on.
+const REFUSING_AFTER = UNREAD_AFTER
 
 /** One problem. Its wording is the page's (needs-attention.tsx). */
 export type DisclosureAttention =
@@ -71,6 +82,20 @@ export type DisclosureAttention =
   // The schedule should have started a register-report parse run and didn't.
   // No recorded one is in progress.
   | ({ readonly _tag: "MissedParse" } & MissedRunTimes)
+  // Ownership-change parse runs have left changes waiting for REFUSING_AFTER
+  // or longer as Workers AI refused, with no Workers AI answer since: Workers
+  // AI down or refusing. A stage without the binding, or a store down, never
+  // counts.
+  | {
+      readonly _tag: "WorkersAiRefusing"
+      // An ISO instant: the start of the first of those runs, or Workers AI's
+      // last answer when that came later.
+      readonly since: string
+      // How many runs finished so.
+      readonly runs: number
+      // Why Workers AI last refused the last of them.
+      readonly error: string | null
+    }
 
 export interface DisclosureStatus {
   readonly state: ArchiveState
@@ -84,6 +109,8 @@ export interface DisclosureStatus {
     readonly attachments: number
     // Older days not complete.
     readonly backfillLeft: number
+    // Disclosures categorized by older rules than the current ones.
+    readonly olderRules: number
     // Whether the last finished run failed.
     readonly failed: boolean
   }
@@ -113,10 +140,20 @@ export interface DisclosureFacts {
   // The recent days' attachments waiting.
   readonly recentWaiting: number
   readonly backfillLeft: number
+  // The disclosures on older category rules, which runs decide again.
+  readonly olderRules: number
   readonly stuck: ReadonlyArray<StuckDay>
   readonly stuckPaths: ReadonlyArray<StuckAttachment>
   readonly unavailable: UnavailableAttachments
   readonly registerReportRuns: LastRuns<RegisterReportResult>
+  // Whether parsing register reports is on (parsed-categories.ts).
+  readonly registerReportsParsing: boolean
+  readonly ownershipChangeRuns: LastRuns<OwnershipChangeResult>
+  // Newest first.
+  readonly recentOwnershipChangeRuns: ReadonlyArray<OwnershipChangeSummary>
+  readonly ownershipChangesParsing: boolean
+  // When Workers AI last answered, an ISO instant; null when it never did.
+  readonly workersAiAnsweredAt: string | null
   readonly now: DateTime.Utc
   // Whether this stage runs the schedule (../stage.ts).
   readonly runsSchedule: boolean
@@ -196,11 +233,18 @@ const skippedAttention = Effect.fnUntraced(function* (
       ]
 })
 
+// Nothing while parsing register reports is off: no run is due, and Parse now
+// is refused.
+//
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
 const registerReportAttention = Effect.fnUntraced(function* ({
   registerReportRuns: { last, lastFinished },
+  registerReportsParsing,
   now,
   runsSchedule,
 }: DisclosureFacts): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
+  if (!registerReportsParsing) return []
   const run = lastFinished?.result
   // Where none ever started, none was missed, as unreadAttention judges.
   const missed =
@@ -229,6 +273,61 @@ const registerReportAttention = Effect.fnUntraced(function* ({
   ]
 })
 
+// The finished ownership-change runs that each left changes waiting as
+// Workers AI refused, from the last finished one back.
+const refusedRuns = Effect.fnUntraced(function* (
+  recent: DisclosureFacts["recentOwnershipChangeRuns"]
+) {
+  const finished = recent.filter(({ outcome }) => outcome !== "running")
+  const end = finished.findIndex(({ changesRefused }) => changesRefused === 0)
+  return finished.slice(0, end === -1 ? undefined : end)
+})
+
+// Since the first refused run started, or Workers AI last answered after it.
+const refusingSince = Effect.fnUntraced(function* (
+  firstStartedAt: string,
+  answeredAt: string | null
+) {
+  return answeredAt !== null &&
+    Date.parse(answeredAt) > Date.parse(firstStartedAt)
+    ? answeredAt
+    : firstStartedAt
+})
+
+// Judged over the refused runs, and only while parsing ownership changes is
+// on: a run off can't refuse.
+//
+// Decision: ownership changes are read by rules, other layouts by Workers AI
+// (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
+const workersAiRefusingAttention = Effect.fnUntraced(function* ({
+  ownershipChangeRuns: { lastFinished },
+  recentOwnershipChangeRuns,
+  ownershipChangesParsing,
+  workersAiAnsweredAt,
+}: DisclosureFacts): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
+  const refused = yield* refusedRuns(recentOwnershipChangeRuns)
+  const [last] = refused
+  const first = refused.at(-1)
+  if (!ownershipChangesParsing || last?.finishedAt == null || !first) return []
+  const since = yield* refusingSince(first.startedAt, workersAiAnsweredAt)
+  if (
+    Date.parse(last.finishedAt) - Date.parse(since) <
+    Duration.toMillis(REFUSING_AFTER)
+  )
+    return []
+  return [
+    {
+      _tag: "WorkersAiRefusing",
+      since,
+      runs: refused.length,
+      error:
+        lastFinished?.result.id === last.id
+          ? lastFinished.result.refusalError
+          : null,
+    },
+  ]
+})
+
 const attentionOf = Effect.fnUntraced(function* (
   facts: DisclosureFacts
 ): Effect.fn.Return<ReadonlyArray<DisclosureAttention>> {
@@ -249,6 +348,7 @@ const attentionOf = Effect.fnUntraced(function* (
     })),
     ...(yield* skippedAttention(runs.lastFinished?.result)),
     ...(yield* registerReportAttention(facts)),
+    ...(yield* workersAiRefusingAttention(facts)),
   ]
 })
 
@@ -281,7 +381,7 @@ const runsOf = Effect.fnUntraced(function* ({
 export const disclosureStatus = Effect.fnUntraced(function* (
   facts: DisclosureFacts
 ): Effect.fn.Return<DisclosureStatus> {
-  const { runs, recentWaiting, backfillLeft, now } = facts
+  const { runs, recentWaiting, backfillLeft, olderRules, now } = facts
   const attention = yield* attentionOf(facts)
   const failed = runs.lastFinished?.result.outcome === "failed"
   return {
@@ -290,12 +390,19 @@ export const disclosureStatus = Effect.fnUntraced(function* (
         ? "nothing-archived"
         : attention.length > 0
           ? "needs-attention"
-          : recentWaiting > 0 || backfillLeft > 0 || failed
+          : recentWaiting > 0 || backfillLeft > 0 || olderRules > 0 || failed
             ? "waiting"
             : "current",
     attention,
     newlyUnavailable: facts.unavailable.newly,
-    waiting: { attachments: recentWaiting, backfillLeft, failed },
+    // Decision: a disclosure category is decided from its listing alone
+    // (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
+    waiting: {
+      attachments: recentWaiting,
+      backfillLeft,
+      olderRules,
+      failed,
+    },
     runs: yield* runsOf(runs),
     schedule: facts.runsSchedule
       ? {

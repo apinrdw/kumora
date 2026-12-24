@@ -1,0 +1,20 @@
+{
+ "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \"reports\": [\n    {\n      \"holder\": \"DICKY YORDAN\",\n      \"stock_code\": \"TOBA - TBS ENERGI UTAMA Tbk, PT\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 125651321,\n      \"shares_after\": 125801321,\n      \"voting_pct_before\": 1.521,\n      \"voting_pct_after\": 1.523,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"shares\": 150000,\n          \"price_rp\": 615,\n          \"date\": \"2026-02-02\",\n          \"purpose\": \"Diversifikasi Portfolio Investasi Pribadi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1494,
+  "output_tokens": 210,
+  "neurons": 58.22522735595703,
+  "cost_in_usd_ticks": 6404775
+ },
+ "_seconds": 4.1
+}

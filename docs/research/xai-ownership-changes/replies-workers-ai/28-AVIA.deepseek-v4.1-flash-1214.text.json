@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"HERMANTO TANOKO\",\n      \"stock_code\": \"AVIA\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 0,\n      \"shares_after\": 114380800,\n      \"voting_pct_before\": 0.0,\n      \"voting_pct_after\": 0.1846,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 114380800,\n          \"price_rp\": 310.0,\n          \"date\": \"2026-06-24\"\n       \n       \n       \n       \n      ,\n          \"purpose\": \"investment\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1381,
+  "output_tokens": 5904,
+  "neurons": 676.604736328125,
+  "cost_in_usd_ticks": 74426521
+ },
+ "_seconds": 46.3
+}

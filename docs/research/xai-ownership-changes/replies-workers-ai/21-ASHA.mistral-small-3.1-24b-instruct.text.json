@@ -1,0 +1,20 @@
+{
+ "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \"reports\": [\n    {\n        \"holder\": \"PT MESTIKA ARTA DIRGA\",\n        \"stock_code\": \"ASHA\",\n        \"is_director_or_commissioner\": null,\n        \"shares_before\": null,\n        \"shares_after\": null,\n        \"voting_pct_before\": null,\n        \"voting_pct_after\": null,\n        \"transactions\": [\n            {\n                \"kind\": \"other\",\n                \"ownership\": \"direct\",\n                \"shares\": null,\n                \"price_rp\": null,\n                \"date\": \"2026-01-04\"\n             ,\n            \"purpose\": \"Penjualan Saham\"\n            }\n        ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1348,
+  "output_tokens": 165,
+  "neurons": 51.29936981201172,
+  "cost_in_usd_ticks": 5642931
+ },
+ "_seconds": 3.1
+}

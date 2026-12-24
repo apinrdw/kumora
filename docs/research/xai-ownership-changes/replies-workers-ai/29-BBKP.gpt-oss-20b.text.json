@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-20b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Widodo Suryadi\",\n      \"stock_code\": \"1\",\n      \"is_director_or_commissioner\": false,\n      \"shares_before\": 0,\n      \"shares_after\": 1000000,\n      \"voting_pct_before\": 0,\n      \"voting_pct_after\": 0.000538,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 1000000,\n          \"price_rp\": 50,\n          \"date\": \"2026-06-30\",\n          \"purpose\": \"Investasi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1562,
+  "output_tokens": 580,
+  "neurons": 44.2181396484375,
+  "cost_in_usd_ticks": 4863995
+ },
+ "_seconds": 2.7
+}

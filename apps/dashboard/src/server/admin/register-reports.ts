@@ -7,7 +7,7 @@ import { DateTime, Effect } from "effect"
 import { authorizeArchive } from "@/server/admin/archive-access"
 import { DISCLOSURES_PATH } from "@/server/admin/disclosures"
 import { type OpenedRun, openedRun } from "@/server/admin/opened-run"
-import { parseNow } from "@/server/admin/start-now"
+import { parseCategoryNow } from "@/server/admin/start-now"
 import { timePart } from "@/server/admin/part-timing"
 import type { RunId } from "@/server/archive/run"
 import { readPage } from "@/server/archive/page-read"
@@ -44,7 +44,11 @@ export const openedRegisterReportRun = Effect.fn("openedRegisterReportRun")(
     )
 )
 
-// Starts a run now, refused while one is in progress.
+// Starts a run now, refused while one is in progress or while parsing
+// register reports is off.
+//
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
 export const parseRegisterReportsNow = Effect.fn("parseRegisterReportsNow")(
   function* (headers: Headers) {
     yield* authorizeArchive(
@@ -52,6 +56,8 @@ export const parseRegisterReportsNow = Effect.fn("parseRegisterReportsNow")(
       "admin.run-register-report-parse",
       DISCLOSURES_PATH
     )
-    return yield* parseNow({ start: startRegisterReportRun })
+    return yield* parseCategoryNow("register-report", {
+      start: startRegisterReportRun,
+    })
   }
 )

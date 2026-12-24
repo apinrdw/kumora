@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"PT MESTIKA ARTA DIRGA\",\n      \"is_director_or_commissioner\": null,\n      \"shares_after\": null,\n      \"shares_before\": null,\n      \"stock_code\": \"ASHA\",\n      \"transactions\": [\n        {\n          \"date\": \"2026-01-04\",\n          \"kind\": \"sell\",\n          \"ownership\": \"indirect\",\n          \"price_rp\": null,\n          \"purpose\": null,\n          \"shares\": null\n        }\n      ],\n      \"voting_pct_after\": null,\n      \"voting_pct_before\": null\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1100,
+  "output_tokens": 146,
+  "neurons": 38.28181838989258,
+  "cost_in_usd_ticks": 4211000
+ },
+ "_seconds": 18.6
+}

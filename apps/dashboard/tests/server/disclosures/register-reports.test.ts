@@ -55,7 +55,8 @@ const reportsWorld = () => {
   const forgetFields = () => {
     db.database.exec(
       "UPDATE disclosure_version SET stock_code = NULL, title = NULL, " +
-        "form_id = NULL, fields = NULL, fields_error = NULL; " +
+        "form_id = NULL, fields = NULL, fields_error = NULL, category = NULL, " +
+        "category_rules = 0; " +
         "UPDATE disclosure_attachment SET is_main = NULL"
     )
   }
@@ -102,6 +103,7 @@ const listed = (published: Published, body?: string) => ({
   ),
   stockCode: published.stock ?? "BBCA",
   title: published.title ?? "",
+  category: "register-report",
   path: pathOf(published.files[0] ?? ""),
   // The blob of the file IDX served, by its SHA-256.
   objectKey: `blobs/${createHash("sha256")
@@ -229,12 +231,16 @@ const many = (count: number): ReadonlyArray<Published> =>
 
 describe("the backfill of versions stored without fields", () => {
   it.effect(
-    "fills versions from 1 April 2026 on from the stored versions, never from IDX",
+    "fills versions of every day back to the first from the stored versions, never from IDX",
     () =>
       Effect.gen(function* () {
         const { idx, run, reports, mains, version, forgetFields } =
           reportsWorld()
-        // 31 March and 1 April 2026, as days a run of 8 April lists.
+        // IDX's first disclosure day, as a run of 5 July 2023 lists it.
+        const first = { ...REPORT, stamp: "20230703090000", number: "F/1" }
+        publish(idx, first)
+        yield* run(new Date("2023-07-05T03:00:00Z"))
+        // 31 March and 1 April 2026, as days a run of 5 April lists.
         const march = { ...REPORT, stamp: "20260331235959", number: "M/1" }
         const april = { ...REPORT, stamp: "20260401000000", number: "A/1" }
         for (const published of [march, april]) publish(idx, published)
@@ -250,7 +256,7 @@ describe("the backfill of versions stored without fields", () => {
         idx.versions.id.splice(
           0,
           idx.versions.id.length,
-          ...[april, REPORT, CORRECTION].map((published) =>
+          ...[first, march, april, REPORT, CORRECTION].map((published) =>
             replyOf({ ...published, title: "Lain" }, "id")
           )
         )
@@ -261,6 +267,7 @@ describe("the backfill of versions stored without fields", () => {
         // IDX is down, so the run itself fails: the backfill doesn't ask it.
         assert.strictEqual(result._tag, "Failure")
         assert.deepStrictEqual(yield* reports("2026-01-01"), [
+          listed(march),
           listed(april),
           listed(REPORT),
           listed(CORRECTION),
@@ -270,7 +277,12 @@ describe("the backfill of versions stored without fields", () => {
           [pathOf("lbre.pdf")]: 1,
           [pathOf("lbre_lamp1.pdf")]: 0,
         })
-        assert.deepInclude(version(march), { title: null, fields: null })
+        for (const published of [first, march])
+          assert.deepInclude(version(published), {
+            title: TITLE,
+            form_id: "10000",
+            fields: "read",
+          })
       })
   )
 
@@ -297,6 +309,29 @@ describe("the backfill of versions stored without fields", () => {
         bucket.gets.length = 0
         yield* run()
         assert.deepStrictEqual(bucket.gets, [])
+      }),
+    { timeout: 30_000 }
+  )
+
+  it.effect(
+    "fills the newest day first, ticket #1101",
+    () =>
+      Effect.gen(function* () {
+        const { idx, run, version, forgetFields } = reportsWorld()
+        // 23 November, a day older than the run's FIELDS_PER_RUN of 24th.
+        const older = { ...REPORT, stamp: "20261123101500", number: "O/1" }
+        publish(idx, older, ["id"])
+        const newer = many(FIELDS_PER_RUN)
+        for (const published of newer) publish(idx, published, ["id"])
+        yield* run()
+        forgetFields()
+
+        yield* run()
+        assert.deepInclude(version(newer[0] ?? REPORT), { fields: "read" })
+        assert.isNull(version(older)["fields"])
+
+        yield* run()
+        assert.deepInclude(version(older), { fields: "read" })
       }),
     { timeout: 30_000 }
   )

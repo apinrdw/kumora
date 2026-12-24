@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Hendra Kurniawan\",\n      \"stock_code\": \"MDIY\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 0,\n      \"shares_after\": 180600,\n      \"voting_pct_before\": 0,\n      \"voting_pct_after\": 0,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 180600,\n          \"price_rp\": 1750,\n          \"date\": \"2024-12-19\"\n        ,\"purpose\": \"Investasi\" }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1187,
+  "output_tokens": 2597,
+  "neurons": 315.68182373046875,
+  "cost_in_usd_ticks": 34725001
+ },
+ "_seconds": 21.8
+}

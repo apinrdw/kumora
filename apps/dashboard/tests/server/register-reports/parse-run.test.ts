@@ -7,6 +7,7 @@ import {
   registerReports,
   REPORTS_A_PAGE,
 } from "@/server/disclosures/disclosure-index"
+import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
 import { MAX_PDF_BYTES } from "@/server/holdings/pdf"
 import {
   MAX_REPORTS_PER_RUN,
@@ -471,6 +472,49 @@ describe("the register-report parse run", () => {
     })
   )
 
+  it.effect(
+    "reads one that names it LBRE by its heading, which keeps its listed category",
+    () =>
+      Effect.gen(function* () {
+        const w = reportsWorld()
+        const report = reportOf("BYAN", {
+          title: "Penyampaian lbre Oktober 2026",
+        })
+        w.publish(report, fixture("byan-2026-10"))
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          reportsParsed: 1,
+        })
+        assert.deepStrictEqual(w.category(keyOf(report)), "uncategorized")
+      })
+  )
+
+  it.effect(
+    "reads no disclosure still categorized under older rules, until a disclosure run decides it again",
+    () =>
+      Effect.gen(function* () {
+        const w = reportsWorld()
+        w.publish(reportOf("BBCA"), fixture("bbca-2026-04"))
+        w.publish(
+          reportOf("BYAN", { title: "Perubahan Struktur Pemegang Saham" }),
+          fixture("byan-2026-10")
+        )
+        yield* w.archive()
+        w.olderRules()
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          reportsParsed: 0,
+          reportsPassedOver: 0,
+        })
+
+        yield* w.archive()
+        assert.deepInclude(yield* w.parse, { reportsParsed: 2 })
+      })
+  )
+
   it.effect("stores no address of any report", () =>
     Effect.gen(function* () {
       const w = reportsWorld()
@@ -862,8 +906,9 @@ describe("a report the run can't parse", () => {
 const seedCandidates = (w: ReturnType<typeof reportsWorld>, count: number) => {
   const version = w.db.database.prepare(
     "INSERT INTO disclosure_version (disclosure_key, language, day, " +
-      "object_key, stored_at, run_id, stock_code, title, fields) " +
-      "VALUES (?, 'id', '2026-11-24', 'x', '', 'r', 'BBCA', ?, 'read')"
+      "object_key, stored_at, run_id, stock_code, title, fields, category, " +
+      "category_rules) VALUES (?, 'id', '2026-11-24', 'x', '', 'r', 'BBCA', " +
+      "?, 'read', 'register-report', ?)"
   )
   const attachment = w.db.database.prepare(
     "INSERT INTO disclosure_attachment (disclosure_key, path, day, " +
@@ -871,7 +916,7 @@ const seedCandidates = (w: ReturnType<typeof reportsWorld>, count: number) => {
   )
   for (let n = 0; n < count; n++) {
     const key = `20261124101500-${String(n).padStart(5, "0")}`.padEnd(200, "x")
-    version.run(key, TITLE)
+    version.run(key, TITLE, CATEGORY_RULES)
     attachment.run(key, `files/${n}`)
   }
 }

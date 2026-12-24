@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"TJOEA AUBINTORO\",\n      \"is_director_or_commissioner\": true,\n      \"shares_after\": 4994000,\n      \"shares_before\": 4832700,\n      \"stock_code\": \"CSIS\",\n      \"transactions\": [\n        {\n          \"date\": \"2026-07-08\",\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"price_rp\": 150,\n          \"purpose\": \"Investasi\",\n          \"shares\": 161300\n        }\n      ],\n      \"voting_pct_after\": 0.27,\n      \"voting_pct_before\": 0.26\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1247,
+  "output_tokens": 160,
+  "neurons": 42.97181701660156,
+  "cost_in_usd_ticks": 4726900
+ },
+ "_seconds": 19.4
+}

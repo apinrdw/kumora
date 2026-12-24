@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"Badan Pengaturan Badan Usaha Milik Negara (BP BUMN)\",\n      \"stock_code\": \"SMGR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": \"direct\",\n          \"shares\": null,\n          \"price_rp\": null,\n          \"date\": \"2026-01-06\",\n          \"purpose\": \"pengalihan saham dari PT DAM kepada BP BUMN\"\n        }\n      ]\n    },\n    {\n      \"holder\": \"PT Danantara Asset Management\",\n      \"stock_code\": \"SMGR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": [\n        {\n          \"kind\": \"other\",\n          \"ownership\": \"direct\",\n          \"shares\": null,\n          \"price_rp\": null,\n          \"date\": \"2026-01-06\",\n          \"purpose\": \"pengalihan saham dari PT DAM kepada BP BUMN\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1972,
+  "output_tokens": 3538,
+  "neurons": 439.7454528808594,
+  "cost_in_usd_ticks": 48372000
+ },
+ "_seconds": 28.9
+}

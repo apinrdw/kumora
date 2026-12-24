@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-20b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"CHRISTIAN EMANUEL DAVID SOMPIE\",\n      \"stock_code\": \"ARCI - ARCHI INDONESIA Tbk, PT\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 0,\n      \"shares_after\": 20000000,\n      \"voting_pct_before\": 0,\n      \"voting_pct_after\": 0.079,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"shares\": 20000000,\n          \"price_rp\": 750.00,\n          \"date\": \"2025-12-09\",\n          \"purpose\": \"Investasi Biasa\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1362,
+  "output_tokens": 1154,
+  "neurons": 56.236305236816406,
+  "cost_in_usd_ticks": 6185994
+ },
+ "_seconds": 5.1
+}

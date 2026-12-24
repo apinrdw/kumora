@@ -2,6 +2,7 @@
 // few classification and KSEI months, as the parse runs would leave
 // them.
 // The stock page only reads these rows.
+import { OWNERSHIP_PARSER_VERSION } from "../../dashboard/src/server/ownership-changes/version.ts"
 import {
   replaceTables as replaceDbTables,
   type SeedStatement,
@@ -452,5 +453,48 @@ export function seedRegisterReportReads(
         period,
         failure
       )
+  })
+}
+
+// Reads of ownership changes under the dashboard's parser version, each
+// parsed one with its change row, for the ownership-change coverage card.
+export function seedOwnershipChangeReads(
+  reads: ReadonlyArray<{
+    readonly stock: string
+    readonly addsUp: boolean
+    readonly failure: string | null
+  }>
+) {
+  writeTo("HoldingsDb", (db) => {
+    const read = db.prepare(
+      "INSERT OR REPLACE INTO ownership_change_read (disclosure_key, day, " +
+        "stock_code, outcome, message, parser_version, cost_ticks, read_at) " +
+        "VALUES (?, '2026-11-10', ?, ?, ?, ?, 120000000, " +
+        "'2026-11-10T14:00:00.000Z')"
+    )
+    const change = db.prepare(
+      "INSERT OR REPLACE INTO ownership_change (disclosure_key, stock_code, " +
+        "day, published_at, path, sha256, adds_up, parser_version, " +
+        "parsed_at) VALUES (?, ?, '2026-11-10', '2026-11-10T09:00:00.000Z', " +
+        "?, 'e2e', ?, ?, '2026-11-10T14:00:00.000Z')"
+    )
+    for (const { stock, addsUp, failure } of reads) {
+      const key = `20261110090000-E2E/OWNERSHIP/${stock}`
+      read.run(
+        key,
+        stock,
+        failure === null ? "parsed" : "failed",
+        failure,
+        OWNERSHIP_PARSER_VERSION
+      )
+      if (failure === null)
+        change.run(
+          key,
+          stock,
+          `/StaticData/e2e/${stock}.pdf`,
+          addsUp ? 1 : 0,
+          OWNERSHIP_PARSER_VERSION
+        )
+    }
   })
 }

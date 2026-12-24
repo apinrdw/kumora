@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"Poedji Harixon\",\n      \"is_director_or_commissioner\": true,\n      \"shares_after\": 87200000,\n      \"shares_before\": 85200000,\n      \"stock_code\": \"UFOE\",\n      \"transactions\": [\n        {\n          \"date\": \"2024-05-29\",\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 198,\n          \"purpose\": \"Investasi\",\n          \"shares\": 2000000\n        }\n      ],\n      \"voting_pct_after\": 3.81,\n      \"voting_pct_before\": 3.73\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1143,
+  "output_tokens": 159,
+  "neurons": 40.341819763183594,
+  "cost_in_usd_ticks": 4437600
+ },
+ "_seconds": 46.0
+}

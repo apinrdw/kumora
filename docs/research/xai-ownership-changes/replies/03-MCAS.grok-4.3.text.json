@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.3",
+ "output_text": "{\"reports\":[{\"holder\":\"Suryandy Jahja\",\"stock_code\":\"MCAS\",\"is_director_or_commissioner\":true,\"shares_before\":10554000,\"shares_after\":10630000,\"voting_pct_before\":1.22,\"voting_pct_after\":1.22,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":76000,\"price_rp\":3602,\"date\":\"2023-12-08\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 1655,
+  "output_tokens": 726,
+  "cost_in_usd_ticks": 22709500,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 7.5
+}

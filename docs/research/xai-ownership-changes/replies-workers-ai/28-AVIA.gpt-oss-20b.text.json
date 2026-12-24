@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-20b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"HERMANTO TANOKO\",\n      \"stock_code\": \"AVIA - AVIA AVIAN Tbk, PT\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 0,\n      \"shares_after\": 114380800,\n      \"voting_pct_before\": 0,\n      \"voting_pct_after\": 0.1846,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"shares\": 114380800,\n          \"price_rp\": 310,\n          \"date\": \"2026-06-24\",\n          \"purpose\": \"Investasi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1345,
+  "output_tokens": 995,
+  "neurons": 51.590858459472656,
+  "cost_in_usd_ticks": 5674994
+ },
+ "_seconds": 4.2
+}

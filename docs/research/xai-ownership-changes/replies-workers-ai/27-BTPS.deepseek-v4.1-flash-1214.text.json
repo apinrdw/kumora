@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Direksi PT Bank BTPN Syariah Tbk (individual names not stated)\",\n      \"stock_code\": \"BTPS\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": null,\n      \"shares_after\": null,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": []\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1283,
+  "output_tokens": 635,
+  "neurons": 104.26364135742188,
+  "cost_in_usd_ticks": 11469001
+ },
+ "_seconds": 6.4
+}

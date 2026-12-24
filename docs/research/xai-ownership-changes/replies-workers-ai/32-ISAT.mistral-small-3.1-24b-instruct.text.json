@@ -1,0 +1,20 @@
+{
+ "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \"reports\": [\n    {\n      \"holder\": \"VIKRAM SINHA\",\n      \"stock_code\": \"ISAT\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 14256900,\n      \"shares_after\": 17913300,\n      \"voting_pct_before\": 0.0442,\n      \"voting_pct_after\": 0.0555,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"shares\": 3656400,\n          \"price_rp\": 1365,\n          \"date\": \"2026-10-30\",\n          \"purpose\": \"Investasi Biasa\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1974,
+  "output_tokens": 197,
+  "neurons": 72.8693618774414,
+  "cost_in_usd_ticks": 8015630
+ },
+ "_seconds": 3.6
+}

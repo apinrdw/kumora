@@ -29,7 +29,7 @@ export interface RunConfirm {
 
 /**
  * A button that starts a run with `start`, a server function, disabled while
- * a run is in progress. A Conflict from the server reads as the server
+ * a run is in progress, or while `off` says why no run may start. A Conflict from the server reads as the server
  * words it: a run is in progress, or the archive's runs are still being
  * copied into ArchiveDb. A start after the session ended signs in again.
  * With `confirm`, it asks first. `note` says beside it that a run is in
@@ -38,6 +38,7 @@ export interface RunConfirm {
  */
 export function RunArchiveButton({
   inProgress,
+  off,
   start,
   onStarted,
   icon = IconPlayerPlay,
@@ -49,6 +50,8 @@ export function RunArchiveButton({
   children,
 }: {
   inProgress: boolean
+  // Why no run may start, as the server's refusal says it.
+  off?: string
   start: () => Promise<{ readonly id: RunId }>
   // Told the run's id before the page's data reloads.
   onStarted?: (id: RunId) => void
@@ -82,10 +85,10 @@ export function RunArchiveButton({
           icon={icon}
           variant={variant}
           className={className}
-          disabled={!hydrated || inProgress}
+          disabled={!hydrated || inProgress || off !== undefined}
           focusableWhenDisabled={keepsFocus && hydrated}
           loading={pending}
-          title={inProgress ? RUN_IN_PROGRESS : undefined}
+          title={inProgress ? RUN_IN_PROGRESS : off}
           onClick={() =>
             confirm === undefined
               ? clientRuntime.runFork(run(started))

@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.3",
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"PT Danantara Asset Management (Persero)\",\n      \"stock_code\": \"SMGR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 3457023004,\n      \"shares_after\": 3422452775,\n      \"voting_pct_before\": 51.203,\n      \"voting_pct_after\": 50.69144,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 34570229,\n          \"price_rp\": null,\n          \"date\": \"2026-01-05\",\n          \"purpose\": \"implementation of Law 16/2025\"\n        }\n      ]\n    },\n    {\n      \"holder\": \"Badan Pengaturan Badan Usaha Milik Negara (BP BUMN)\",\n      \"stock_code\": \"SMGR\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 0,\n      \"shares_after\": 34570229,\n      \"voting_pct_before\": 0,\n      \"voting_pct_after\": 0.51203,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 34570229,\n          \"price_rp\": null,\n          \"date\": \"2026-01-05\",\n          \"purpose\": \"implementation of Law 16/2025\"\n        }\n      ]\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 14647,
+  "output_tokens": 1058,
+  "cost_in_usd_ticks": 204161500,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 20.6
+}

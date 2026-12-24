@@ -4,6 +4,7 @@
 // one.
 import { Context, Effect, Schema } from "effect"
 
+import type { PageRead, Rows } from "./page-read.ts"
 import type { RETENTION } from "./retention.ts"
 import { RunId, type RunParams } from "./run.ts"
 
@@ -71,3 +72,18 @@ export const onWorkflow =
       ArchiveWorkflow,
       Effect.service(service)
     )
+
+// `read`, a part of a page's read on ArchiveWorkflow, on `service`'s
+// Workflow instead, as onWorkflow runs an Effect.
+export const readOnWorkflow =
+  <Self>(
+    service: Context.Key<Self, Context.Service.Shape<typeof ArchiveWorkflow>>
+  ) =>
+  <Kinds, A, E>(
+    read: Omit<PageRead<A, E, ArchiveWorkflow>, "kinds"> & {
+      readonly kinds: Kinds
+    }
+  ) => ({
+    ...read,
+    read: (rows: ReadonlyArray<Rows>) => onWorkflow(service)(read.read(rows)),
+  })

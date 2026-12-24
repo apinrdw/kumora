@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"MB INVESTMENT MANAGEMENT PTE.LTD.\",\n      \"is_director_or_commissioner\": false,\n      \"shares_after\": 1710500057,\n      \"shares_before\": 1710200057,\n      \"stock_code\": \"CYBR\",\n      \"transactions\": [\n        {\n          \"date\": \"2026-03-06\",\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"price_rp\": 1315,\n          \"purpose\": \"Investasi\",\n          \"shares\": 200000\n        },\n        {\n          \"date\": \"2026-03-06\",\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"price_rp\": 1310,\n          \"purpose\": \"Investasi\",\n          \"shares\": 100000\n        }\n      ],\n      \"voting_pct_after\": 25.525,\n      \"voting_pct_before\": 25.7\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1328,
+  "output_tokens": 220,
+  "neurons": 49.59636306762695,
+  "cost_in_usd_ticks": 5455600
+ },
+ "_seconds": 60.8
+}

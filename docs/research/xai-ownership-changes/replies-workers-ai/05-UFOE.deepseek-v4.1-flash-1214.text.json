@@ -1,0 +1,20 @@
+{
+ "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Poedji Harixon\",\n      \"stock_code\": \"UFOE\",\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 85200000,\n      \"shares_after\": 87200000,\n      \"voting_pct_before\": 3.73,\n      \"voting_pct_after\": 3.81,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"shares\": 2000000,\n          \"price_rp\": 198,\n          \"date\": \"2024-05-29\",\n          \"purpose\": \"Investment\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1244,
+  "output_tokens": 2152,
+  "neurons": 268.69091796875,
+  "cost_in_usd_ticks": 29556001
+ },
+ "_seconds": 19.3
+}

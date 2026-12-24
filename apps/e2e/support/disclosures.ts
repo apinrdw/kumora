@@ -16,8 +16,10 @@ import {
   DisclosureKey,
   versionKey,
 } from "../../dashboard/src/server/disclosures/key.ts"
+import { CATEGORY_RULES } from "../../dashboard/src/server/disclosures/disclosure-category.ts"
 import { REGISTER_REPORT_TITLE } from "../../dashboard/src/server/disclosures/register-report-title.ts"
 import type { DisclosureRunResult } from "../../dashboard/src/server/disclosures/run-result.ts"
+import { OWNERSHIP_PARSER_VERSION } from "../../dashboard/src/server/ownership-changes/version.ts"
 import { putObject } from "./archive-bucket"
 import { replaceTables, writeTo } from "./local-d1"
 import { seedRunRow } from "./runs"
@@ -116,6 +118,69 @@ export function seedDisclosureHistory(today: string) {
       "INSERT OR REPLACE INTO disclosure_version " +
         "(disclosure_key, language, day, object_key, stored_at) VALUES (?, 'id', ?, ?, ?)"
     ).run(key, first, versionObject(key), `${first}T20:00:00.000Z`)
+  })
+}
+
+/**
+ * Stores `count` ownership changes of `day` as a disclosure run decides them,
+ * and a disclosure of it whose English version alone is stored.
+ */
+export function seedCategorizedDisclosures(day: string, count: number) {
+  const stamp = `${day.replaceAll("-", "")}100000`
+  const at = `${day}T20:00:00.000Z`
+  writeTo("ArchiveDb", (db) => {
+    const version = db.prepare(
+      "INSERT OR IGNORE INTO disclosure_version (disclosure_key, language, " +
+        "day, object_key, stored_at, title, fields, category, category_rules) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    for (let n = 0; n < count; n++) {
+      const key = `${stamp}-E2E/OC/${n}`
+      version.run(
+        key,
+        "id",
+        day,
+        versionObject(key),
+        at,
+        "Laporan Kepemilikan Saham",
+        "read",
+        "ownership-change",
+        CATEGORY_RULES
+      )
+    }
+    const english = `${stamp}-E2E/EN/0`
+    version.run(
+      english,
+      "en",
+      day,
+      versionObject(english),
+      at,
+      null,
+      null,
+      null,
+      0
+    )
+  })
+}
+
+/** Makes `costTicks` (1e-10 USD each) Workers AI's whole spend, all of it on the WIB
+ * day of now, in one answer. */
+export function replaceWorkersAiSpend(costTicks: number) {
+  const now = new Date()
+  writeTo("ArchiveDb", (db) => {
+    db.prepare("DELETE FROM ai_spend").run()
+    db.prepare(
+      "INSERT INTO ai_spend (day, spent_at, disclosure_key, path, " +
+        "parser_version, cost_ticks) VALUES (?, ?, ?, ?, ?, ?)"
+    ).run(
+      // The WIB date: UTC+7.
+      new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10),
+      now.toISOString(),
+      "20261124101500-E2E/AI",
+      "/StaticData/e2e.pdf",
+      OWNERSHIP_PARSER_VERSION,
+      costTicks
+    )
   })
 }
 
@@ -220,9 +285,18 @@ export async function seedRegisterReport(
   writeTo("ArchiveDb", (db) => {
     db.prepare(
       "INSERT OR REPLACE INTO disclosure_version (disclosure_key, language, " +
-        "day, object_key, stored_at, stock_code, title, form_id, fields) " +
-        "VALUES (?, 'id', ?, ?, ?, ?, ?, '10000', 'read')"
-    ).run(key, day, versionObject(key), at, stock, REGISTER_REPORT_TITLE)
+        "day, object_key, stored_at, stock_code, title, form_id, fields, " +
+        "category, category_rules) " +
+        "VALUES (?, 'id', ?, ?, ?, ?, ?, '10000', 'read', 'register-report', ?)"
+    ).run(
+      key,
+      day,
+      versionObject(key),
+      at,
+      stock,
+      REGISTER_REPORT_TITLE,
+      CATEGORY_RULES
+    )
     db.prepare(
       "INSERT OR REPLACE INTO disclosure_attachment (disclosure_key, path, " +
         "day, object_key, stored_at, bytes, is_main) " +

@@ -8,13 +8,18 @@ import {
   seedAttachmentObject,
   seedDisclosureDay,
   seedDisclosureHistory,
+  seedCategorizedDisclosures,
   seedDisclosureRun,
   seedFailedDownloads,
   seedLatestDisclosureRun,
   type SeededDisclosureRun,
   seedUnavailableAttachment,
+  replaceWorkersAiSpend,
 } from "../support/disclosures"
-import { seedRegisterReportReads } from "../support/holdings"
+import {
+  seedOwnershipChangeReads,
+  seedRegisterReportReads,
+} from "../support/holdings"
 import { seedRunRow } from "../support/runs"
 
 // In order, on one worker: the status is of the whole archive, which the other
@@ -818,6 +823,22 @@ test.describe("an admin's disclosure days", () => {
       expect(bar?.width).toBeGreaterThanOrEqual(1)
     })
 
+  test("the categories show each one's count and the Uncategorized share", async ({
+    page,
+  }) => {
+    seedCategorizedDisclosures(wibDate(400), 3)
+    await page.goto(DISCLOSURES)
+    const card = page.getByRole("region", { name: "Categories", exact: true })
+    await expect(card).toContainText(/\d+\.\d% uncategorized/)
+    // Its count's item, not its parsing switch's.
+    await expect(
+      card.getByRole("listitem").filter({ hasText: /Ownership change\s*\d/ })
+    ).toContainText(/Ownership change\s*[\d,]+\s*\d+\.\d%/)
+    await expect(
+      card.getByRole("listitem").filter({ hasText: "Uncategorized" })
+    ).toBeVisible()
+  })
+
   test("the backfill shows while older days are left", async ({ page }) => {
     await page.goto(DISCLOSURES)
     const card = page.getByRole("region", { name: "Backfill", exact: true })
@@ -1184,6 +1205,7 @@ test.describe("an admin's disclosure run history", () => {
       page.getByRole("region", { name, exact: true })
     const backfill = region("Backfill")
     const recent = region("Last 7 days")
+    const categories = region("Categories")
     const jobs = region("Other jobs")
     const reports = region("Register reports by month")
     const months = region("All days")
@@ -1308,6 +1330,7 @@ test.describe("an admin's disclosure run history", () => {
         months,
         log,
         unavailable,
+        categories,
         jobs,
         reports,
       ])
@@ -1477,6 +1500,164 @@ test.describe.serial("an admin's register reports", () => {
     await expect(row).toContainText("Running")
     await expect(row).toContainText("A run is in progress")
     await expect(row.getByRole("button", { name: "Parse now" })).toBeDisabled()
+  })
+
+  test("parsing register reports turned off disables Parse now, and on again enables it", async ({
+    page,
+  }) => {
+    seedCategorizedDisclosures(wibDate(400), 3)
+    // Past the running run the test before seeded.
+    const started = Date.now() - DAY
+    const finished = {
+      ...REPORTS_PARTIAL,
+      id: `admin-${started}`,
+      trigger: "admin",
+      startedAt: new Date(started).toISOString(),
+      finishedAt: new Date(started + 60_000).toISOString(),
+    } as const
+    seedRunRow("disclosure", "parse-register-report", finished, {
+      latest: true,
+    })
+    await page.goto(DISCLOSURES)
+    const parsing = page
+      .getByRole("region", { name: "Categories", exact: true })
+      .getByRole("region", { name: "Parsing", exact: true })
+    const toggle = parsing.getByRole("switch", { name: "Register report" })
+    const row = registerReports(page)
+    const parseNow = row.getByRole("button", { name: "Parse now" })
+    const failures = problem(page, "2 register reports could not be parsed")
+    await expect(toggle).toBeChecked()
+    await expect(failures).toBeVisible()
+
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    await expect(parsing).toContainText("Parsing off.")
+    await expect(parseNow).toBeDisabled()
+    await expect(row).toContainText("Parsing register reports is off.")
+    // No run is due, and none may start.
+    await expect(failures).toBeHidden()
+    await page.reload()
+    await expect(toggle).not.toBeChecked()
+
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+    await expect(parseNow).toBeEnabled()
+    await expect(row).not.toContainText("Parsing register reports is off.")
+    await expect(failures).toBeVisible()
+  })
+})
+
+const ownershipChanges = (page: Page) =>
+  page.getByRole("rowgroup", { name: "Ownership changes", exact: true })
+
+// Serial, since the second turns the category's parsing on and off again.
+test.describe.serial("an admin's ownership changes", () => {
+  test.use({ storageState: ADMIN.storageState })
+
+  test("the coverage counts the reads and names those to look at", async ({
+    page,
+  }) => {
+    seedOwnershipChangeReads([
+      { stock: "JSMR", addsUp: true, failure: null },
+      { stock: "BJTM", addsUp: false, failure: null },
+      {
+        stock: "TRIS",
+        addsUp: true,
+        failure: "No figures found in its files",
+      },
+    ])
+    await page.goto(DISCLOSURES)
+    const card = page.getByRole("region", {
+      name: "Ownership changes",
+      exact: true,
+    })
+    // How many wait is the disclosure index's, which other specs reseed.
+    await expect(card).toContainText(/2\s*parsed/)
+    await expect(card).toContainText(/1\s*not adding up/)
+    await expect(card).toContainText(/1\s*failed/)
+    await expect(
+      card.getByRole("region", { name: "Not adding up (1)" })
+    ).toContainText("BJTM")
+    await expect(
+      card.getByRole("region", { name: "Failed (1)" })
+    ).toContainText("TRIS: No figures found in its files")
+  })
+
+  test("a run shows its Workers AI spend, the day's against the cap, and those over it", async ({
+    page,
+  }) => {
+    const started = Math.floor(Date.now() / 1000) * 1000 - DAY
+    const run = {
+      id: `admin-${started}`,
+      trigger: "admin",
+      startedAt: new Date(started).toISOString(),
+      finishedAt: new Date(started + 600_000).toISOString(),
+      outcome: "partial",
+      changesParsed: 398,
+      changesNotAddingUp: 0,
+      changesFailed: 0,
+      changesWaiting: 0,
+      changesRefused: 0,
+      changesOverCap: 2,
+      refusalError: null,
+      failures: [],
+      costTicks: 30_010_000_000,
+      more: false,
+      error: null,
+    } as const
+    seedRunRow("disclosure", "parse-ownership-change", run, { latest: true })
+    replaceWorkersAiSpend(12_500_000_000)
+    await page.goto(DISCLOSURES)
+    const row = ownershipChanges(page)
+    await expect(row).toContainText("at most $3.00 of Workers AI a day")
+    await expect(row).toContainText(
+      "Workers AI cost $3.00 this run, and $1.25 today."
+    )
+    await expect(row).toContainText(
+      "2 ownership changes wait for tomorrow: Workers AI spend reached the daily cap."
+    )
+    const log = page.getByRole("region", { name: "Run log", exact: true })
+    const logged = log
+      .getByRole("button")
+      .filter({ has: page.locator(`time[datetime="${run.startedAt}"]`) })
+    await expect(logged).toContainText(
+      "2 ownership changes left for tomorrow at the Workers AI cap"
+    )
+    // It opens once the page hydrates.
+    await expect(logged).toBeEnabled()
+    await logged.press("Enter")
+    const detail = log.getByRole("region", {
+      name: `Ownership-change parse run ${run.id} detail`,
+    })
+    await expect(detail).toContainText(/Workers AI spent\s*\$3\.00/)
+    await expect(detail).toContainText(
+      /Over the cap\s*2 ownership changes wait for tomorrow/
+    )
+  })
+
+  test("parsing ownership changes starts off, and on enables Parse now", async ({
+    page,
+  }) => {
+    await page.goto(DISCLOSURES)
+    const toggle = page
+      .getByRole("region", { name: "Categories", exact: true })
+      .getByRole("region", { name: "Parsing", exact: true })
+      .getByRole("switch", { name: "Ownership change" })
+    const row = ownershipChanges(page)
+    const parseNow = row.getByRole("button", { name: "Parse now" })
+    await expect(toggle).not.toBeChecked()
+    await expect(parseNow).toBeDisabled()
+    await expect(row).toContainText("Parsing ownership changes is off.")
+
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+    await expect(parseNow).toBeEnabled()
+    await expect(row).not.toContainText("Parsing ownership changes is off.")
+
+    // Off again, as every other spec expects it.
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    await expect(parseNow).toBeDisabled()
   })
 })
 

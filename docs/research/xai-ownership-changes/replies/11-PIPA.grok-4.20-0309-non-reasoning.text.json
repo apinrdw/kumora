@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.20-0309-non-reasoning",
+ "output_text": "{\"reports\": [{\"holder\": \"Nanang Saputra\", \"stock_code\": \"PIPA\", \"is_director_or_commissioner\": null, \"shares_before\": 250000000, \"shares_after\": 0, \"voting_pct_before\": 7.3, \"voting_pct_after\": 0.0, \"transactions\": [{\"kind\": \"sell\", \"ownership\": \"direct\", \"shares\": 250000000, \"price_rp\": 26, \"date\": \"2025-10-06\", \"purpose\": \"Divestasi\"}]}]}",
+ "usage": {
+  "input_tokens": 1522,
+  "output_tokens": 117,
+  "cost_in_usd_ticks": 20606000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 1.3
+}

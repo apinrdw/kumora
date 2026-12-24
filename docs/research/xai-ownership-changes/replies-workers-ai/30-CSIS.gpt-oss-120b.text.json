@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-120b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": [\n    {\n      \"holder\": \"TJOEA AUBINTORO\",\n      \"stock_code\": null,\n      \"is_director_or_commissioner\": true,\n      \"shares_before\": 4832700,\n      \"shares_after\": 4994000,\n      \"voting_pct_before\": 0.26,\n      \"voting_pct_after\": 0.27,\n      \"transactions\": [\n        {\n          \"kind\": \"buy\",\n          \"ownership\": \"indirect\",\n          \"shares\": 161300,\n          \"price_rp\": 150,\n          \"date\": \"2026-07-08\",\n          \"purpose\": \"Investasi Biasa\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1363,
+  "output_tokens": 667,
+  "neurons": 88.8451919555664,
+  "cost_in_usd_ticks": 9772971
+ },
+ "_seconds": 9.7
+}

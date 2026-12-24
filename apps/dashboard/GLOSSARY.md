@@ -575,9 +575,21 @@ _Avoid_: Announcement, pengumuman, filing, news
 The Indonesian or the English text of a disclosure, with the attachments IDX lists for that language. A disclosure may have only one of the two for a while.
 _Avoid_: Translation, listing, edition
 
+**Disclosure category**:
+Which one of the dashboard's own fixed list a disclosure belongs to, such as a register report, an ownership change or a financial statement; **Uncategorized** when none fits, or while only its English version is stored. It is decided from the title IDX lists for the disclosure's Indonesian version, never from its form (which marks the kind of security) or its files, and decided again for every stored disclosure whenever the list's rules change; until then, one whose category the new rules no longer have keeps it under its stored name. A correction is categorized as what it corrects.
+_Avoid_: Type, kind (which a shareholding report has), form, Form_Id (which is IDX's own code)
+
+**Parsed category**:
+A disclosure category the dashboard has a parser for and an admin has turned parsing on for. Its disclosures are read into rows of their own by its own parse run; turning it off stops reading new ones and keeps what was read.
+_Avoid_: Enabled category, selected category
+
 **Register report**:
 A disclosure a company files each month of who holds its securities, which IDX titles "Laporan Bulanan Registrasi Pemegang Efek" (LBRE), or a correction of one, a disclosure of its own. It reports one month, its **period**, and from April 2026 on ends in a table of the company's ultimate beneficial owners. One filed under another title is a register report when its file is headed as one.
 _Avoid_: LBRE in text, monthly report; report, which is a file of the shareholding or KSEI archive
+
+**Ownership change**:
+A disclosure in which a holder, or a company's director or commissioner, reports buying or selling a listed company's shares: what it held before and after, when, at what price and why. It is what the holder reported, separate from the above-5% holders IDX reports each day.
+_Avoid_: Insider trade, transaction report, LK; holder move, which Investor Harbor draws
 
 **Disclosure archive**:
 Every disclosure the dashboard has kept, both versions and every attachment of each. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
@@ -616,7 +628,7 @@ The disclosure days older than the recent ones that aren't complete yet, back to
 _Avoid_: Backlog, history sync
 
 **Disclosure status**:
-What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting, the backfill is done and the last finished run did not fail. **Waiting**: the next runs are expected to settle what is left: attachments waiting in the recent days, backfill days left, or a last finished run that failed and needs no attention yet. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment other than a not found one became unavailable in the last 7 days, the last finished run skipped a listing entry, the last finished register-report parse run failed or was partial, or a scheduled one was missed. Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
+What the disclosure archive as a whole asks of an admin. **Nothing archived**: it holds no disclosure yet, so it asks for its first run. **Current**: the recent days have nothing waiting, the backfill is done and the last finished run did not fail. **Waiting**: the next runs are expected to settle what is left: attachments waiting in the recent days, backfill days left, a last finished run that failed and needs no attention yet, or disclosures still categorized by older rules. **Needs attention**: no run has read IDX's lists for an hour (off Production, the last finished run failed), something is stuck, an attachment other than a not found one became unavailable in the last 7 days, the last finished run skipped a listing entry, while the register report is parsed the last finished register-report parse run failed or was partial or a scheduled one was missed, or, while ownership change is parsed, ownership-change parse runs have found Workers AI refusing for an hour with no answer between, an answer that refuses being none (a stage without Workers AI, or a store that couldn't be reached, never counts). Nothing archived outranks the others, and needs attention outranks waiting; a run in progress changes nothing.
 _Avoid_: Archive status, which is the shareholding archive's; health
 
 **Run log**:
@@ -684,7 +696,7 @@ What the KSEI archive as a whole asks of an admin. **Current**: no report is lat
 _Avoid_: Archive status, which is the shareholding archive's; health
 
 **Run**:
-One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run, a register-report parse run or a KSEI parse run), or one profile snapshot run. What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
+One pass of an archive (an archive run, a KSEI archive run or a disclosure run) or one parse run (a classification parse run, an investor-type parse run, an above-1% parse run, an above-5% parse run, a register-report parse run, an ownership-change parse run or a KSEI parse run), or one profile snapshot run. What they share (a run id, its outcome, one run of each in progress at a time) is said of a run. Every run is recorded in ArchiveDb, and starting one claims it there: of two starts of one kind at once, one starts the run and the other is refused.
 _Avoid_: Archive run for both, which is IDX's; job, which a run is one execution of
 
 **Job**:
@@ -746,12 +758,20 @@ The same pass for holders-above-5% reports, parsed into above-5% holders, one tr
 _Avoid_: Daily parse run; archive run
 
 **Register-report parse run**:
-One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its ultimate beneficial owners. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
+One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its ultimate beneficial owners: the disclosures its category puts there, and those of other categories under a title that may be one's, kept only when the file is headed as one; a disclosure still categorized under older rules waits. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress, both only while the register report is a parsed category. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
 _Avoid_: Disclosure run, which stores disclosures; LBRE run
+
+**Ownership-change coverage**:
+How many ownership changes the current parser version, its rules, model and prompt, has **parsed** (of which some don't add up), **failed**, or not read yet, **waiting**, with the disclosures that don't add up or failed listed. Waiting counts every ownership change whatever its rules and attachments, so one still categorized under older rules, or with an attachment neither stored nor unavailable, waits too.
+_Avoid_: Parse coverage, which is of a kind's archived months
 
 **Register-report coverage**:
 For each period, the companies whose register report is **parsed**, **failed** or **missing**. Of a company's several reports of a period, the last published counts. Missing is a stock in the period's investor-classification report with no register report read, whether it wasn't filed, isn't archived or waits for a run, and isn't known until that report is parsed. A failed report whose period couldn't be read counts in the month before its publish day's.
 _Avoid_: Parse coverage, which is of a kind's archived months
+
+**Ownership-change parse run**:
+The same pass as a register-report parse run, for ownership changes, on its own schedule and in its own progress, while ownership change is a parsed category. Plain rules read the text of the two machine-made forms, KSEI's AKSes form and IDX's e-reporting form, each table cell by the column it sits under, and Workers AI the text of any other layout, or of a form whose fields the rules can't tell apart, that lacks a field they read or that states a value they can't read; a file with no text, a scan, isn't read, nor one our reader can't read or that holds more text than it takes. A disclosure waits until each of its attachments is stored or unavailable. Its other files are read too when the main one holds no figures. An answer whose shares or dates don't add up keeps its rows, marked as not adding up, since a disclosure can itself be wrong, while shares left unstated are taken as adding up; an answer that can't be read, or files that hold no figures, are a failure of that one disclosure, and Workers AI that can't be reached, or that refuses in its answer, leaves it for the next run. A daily spend cap on Workers AI, counted by WIB day across runs, leaves the changes that need it for the next day; the rules read on. It ends **complete**, **partial** or **failed** as a register-report parse run does.
+_Avoid_: Disclosure run, which stores disclosures
 
 **KSEI parse run**:
 One pass that parses each month's Securities holdings report in the KSEI archive whose newest version, or the parser's version, hasn't been parsed into KSEI holdings, from November 2018 on. A month's report is its latest period end that isn't an empty holdings report. The schedule starts one each day, an hour after the KSEI archive run, and an admin can start one when no KSEI parse run is in progress. A report that doesn't read exactly as expected is rejected whole and keeps the month's earlier holdings. It ends **complete**, **partial** (some months it picked could not be parsed) or **failed**.

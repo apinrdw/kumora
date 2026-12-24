@@ -1,0 +1,20 @@
+{
+ "model": "@cf/openai/gpt-oss-120b",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{\n  \"reports\": []\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1293,
+  "output_tokens": 126,
+  "neurons": 49.73157501220703,
+  "cost_in_usd_ticks": 5470473
+ },
+ "_seconds": 2.0
+}

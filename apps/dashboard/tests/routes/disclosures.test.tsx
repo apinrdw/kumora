@@ -41,6 +41,22 @@ vi.mock("@/server/admin/register-reports.functions", () => ({
   registerReportRunFn: () => undefined,
   registerReportsFn: () => Promise.resolve({ coverage: [] }),
 }))
+vi.mock("@/server/admin/ownership-changes.functions", () => ({
+  ownershipChangeRunFn: () => undefined,
+  ownershipChangesFn: () =>
+    Promise.resolve({
+      coverage: {
+        parserVersion: "rules/1+gpt-oss-120b/1",
+        parsed: 0,
+        notAddingUp: [],
+        notAddingUpCount: 0,
+        failed: [],
+        failedCount: 0,
+        waiting: 0,
+      },
+    }),
+  parseOwnershipChangesNowFn: () => undefined,
+}))
 vi.mock("@/server/admin/attachment-migration.functions", () => ({
   attachmentMigrationRunFn: () => undefined,
   migrateAttachmentsNowFn: () => undefined,
@@ -60,7 +76,7 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
     state: "current",
     attention: [],
     newlyUnavailable: 0,
-    waiting: { attachments: 0, backfillLeft: 0, failed: false },
+    waiting: { attachments: 0, backfillLeft: 0, olderRules: 0, failed: false },
     runs: { running: inProgress ? NOW : null, last: null },
     schedule: null,
   },
@@ -76,6 +92,8 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
     backfillLeft: 0,
     months: [],
   },
+  categories: { categories: [], olderRules: 0 },
+  parsing: [{ category: "register-report", parsing: true }],
   now: NOW,
   recentDays: [],
   recentRuns: [
@@ -93,8 +111,16 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
     },
   ],
   unavailable: { total: 0, newly: 0, attachments: [] },
-  registerReportRun: { lastRun: undefined, nextRun: null },
+  registerReportRun: { lastRun: undefined, nextRun: null, parsing: true },
   recentRegisterReportRuns: [],
+  ownershipChangeRun: {
+    lastRun: undefined,
+    nextRun: null,
+    parsing: false,
+    spentToday: 0,
+    capTicks: 3e10,
+  },
+  recentOwnershipChangeRuns: [],
   attachmentMigrationRun: { lastRun: undefined },
   recentAttachmentMigrationRuns: [],
 })

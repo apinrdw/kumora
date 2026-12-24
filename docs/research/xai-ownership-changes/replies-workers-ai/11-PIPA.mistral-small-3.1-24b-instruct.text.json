@@ -1,0 +1,20 @@
+{
+ "model": "@cf/mistralai/mistral-small-3.1-24b-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \"reports\": [\n    {\n      \"holder\": \"Nanang Saputra\",\n      \"stock_code\": \"PIPA\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 250000000,\n      \"shares_after\": 0,\n      \"voting_pct_before\": 7.3,\n      \"voting_pct_after\": 0,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"direct\",\n          \"shares\": 250000000,\n          \"price_rp\": 26,\n          \"date\": \"2025-10-06\",\n          \"purpose\": \"divestasi\"\n        }\n      ]\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1208,
+  "output_tokens": 182,
+  "neurons": 47.69502639770508,
+  "cost_in_usd_ticks": 5246453
+ },
+ "_seconds": 3.5
+}

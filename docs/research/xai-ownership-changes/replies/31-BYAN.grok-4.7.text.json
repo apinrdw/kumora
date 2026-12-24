@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"Low Tuck Kwong\",\"stock_code\":\"BYAN\",\"is_director_or_commissioner\":true,\"shares_before\":13416921870,\"shares_after\":13383588535,\"voting_pct_before\":40.25,\"voting_pct_after\":40.15,\"transactions\":[{\"kind\":\"sell\",\"ownership\":\"direct\",\"shares\":33333335,\"price_rp\":11025,\"date\":\"2026-10-06\",\"purpose\":\"Divestasi\"}]}]}",
+ "usage": {
+  "input_tokens": 3244,
+  "output_tokens": 913,
+  "cost_in_usd_ticks": 94700000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 13.1
+}

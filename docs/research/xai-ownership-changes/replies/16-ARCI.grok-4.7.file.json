@@ -1,0 +1,11 @@
+{
+ "model": "grok-4.7",
+ "output_text": "{\"reports\":[{\"holder\":\"CHRISTIAN EMANUEL DAVID SOMPIE\",\"stock_code\":\"ARCI\",\"is_director_or_commissioner\":true,\"shares_before\":0,\"shares_after\":20000000,\"voting_pct_before\":0,\"voting_pct_after\":0.079,\"transactions\":[{\"kind\":\"buy\",\"ownership\":\"direct\",\"shares\":20000000,\"price_rp\":750,\"date\":\"2025-12-09\",\"purpose\":\"Investasi\"}]}]}",
+ "usage": {
+  "input_tokens": 5590,
+  "output_tokens": 458,
+  "cost_in_usd_ticks": 110480000,
+  "num_server_side_tools_used": 0
+ },
+ "seconds": 6.8
+}

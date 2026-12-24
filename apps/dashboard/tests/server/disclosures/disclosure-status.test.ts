@@ -15,6 +15,10 @@ import type {
   DisclosureRunResult,
   DisclosureRunSummary,
 } from "@/server/disclosures/run-result"
+import type {
+  OwnershipChangeResult,
+  OwnershipChangeSummary,
+} from "@/server/ownership-changes/run-result"
 import type { RegisterReportResult } from "@/server/register-reports/run-result"
 import type { StuckDay } from "@/server/disclosures/stuck"
 
@@ -91,10 +95,16 @@ const CURRENT: DisclosureFacts = {
   earliestDay: WibDate.make("2023-07-03"),
   recentWaiting: 0,
   backfillLeft: 0,
+  olderRules: 0,
   stuck: [],
   stuckPaths: [],
   unavailable: { total: 0, newly: 0, attachments: [] },
   registerReportRuns: { last: undefined, lastFinished: undefined },
+  registerReportsParsing: true,
+  ownershipChangeRuns: { last: undefined, lastFinished: undefined },
+  recentOwnershipChangeRuns: [],
+  ownershipChangesParsing: true,
+  workersAiAnsweredAt: null,
   now: DateTime.makeUnsafe(NOW),
   runsSchedule: true,
 }
@@ -322,6 +332,17 @@ const CASES: ReadonlyArray<Case> = [
     state: "waiting",
   },
   {
+    name: "a disclosure is still categorized by older rules",
+    facts: { olderRules: 1 },
+    state: "waiting",
+  },
+  {
+    name: "a disclosure is on older rules and a day is stuck",
+    facts: { olderRules: 1, stuck: [STUCK] },
+    state: "needs-attention",
+    attention: ["StuckDay"],
+  },
+  {
     name: "a partial run only spent its budget",
     facts: {
       ...runs(run(MINUTE, "partial", { attachmentsWaiting: 900 })),
@@ -396,6 +417,26 @@ const CASES: ReadonlyArray<Case> = [
     attention: ["MissedParse"],
   },
   {
+    name: "parsing register reports is off, after a partial run",
+    facts: {
+      ...reportRuns(reportRun("partial")),
+      registerReportsParsing: false,
+    },
+    state: "current",
+  },
+  {
+    name: "parsing register reports is off, so Production started no run since",
+    facts: {
+      ...reportRuns({
+        ...reportRun("complete"),
+        startedAt: ago(40 * HOUR),
+        finishedAt: ago(40 * HOUR),
+      }),
+      registerReportsParsing: false,
+    },
+    state: "current",
+  },
+  {
     name: "another stage started no register-report parse run since",
     facts: {
       ...OTHER,
@@ -436,6 +477,162 @@ const CASES: ReadonlyArray<Case> = [
   },
 ]
 
+// An ownership-change parse run of `startedAgo` before NOW, a minute long,
+// that left `waiting` changes for the next run, `refused` of them as Workers
+// AI refused.
+const changeRun = (
+  startedAgo: number,
+  waiting: number,
+  outcome: RunOutcome = waiting > 0 ? "partial" : "complete",
+  refused = waiting
+): OwnershipChangeResult => ({
+  id: RunId.make(`admin-${startedAgo}`),
+  trigger: "admin",
+  startedAt: ago(startedAgo),
+  finishedAt: outcome === "running" ? null : ago(startedAgo - MINUTE),
+  outcome,
+  changesParsed: 0,
+  changesNotAddingUp: 0,
+  changesFailed: 0,
+  changesWaiting: waiting,
+  changesRefused: refused,
+  changesOverCap: 0,
+  refusalError: refused > 0 ? "Workers AI failed: 5007: No such model" : null,
+  failures: [],
+  costTicks: 0,
+  more: false,
+  error: null,
+})
+
+// The ownership-change parse runs, newest first.
+const changeRuns = (
+  ...results: ReadonlyArray<OwnershipChangeResult>
+): Partial<DisclosureFacts> => {
+  const view = (result: OwnershipChangeResult | undefined) =>
+    result && {
+      result,
+      inProgress: result.outcome === "running",
+      workflowStatus: null,
+    }
+  return {
+    ownershipChangeRuns: {
+      last: view(results[0]),
+      lastFinished: view(results.find(({ outcome }) => outcome !== "running")),
+    },
+    recentOwnershipChangeRuns: results.map(
+      (result): OwnershipChangeSummary => ({
+        id: result.id,
+        trigger: result.trigger,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        outcome: result.outcome,
+        changesParsed: result.changesParsed,
+        changesFailed: result.changesFailed,
+        changesWaiting: result.changesWaiting,
+        changesRefused: result.changesRefused,
+        changesOverCap: result.changesOverCap,
+      })
+    ),
+  }
+}
+
+describe("Workers AI refusing the ownership-change parse runs", () => {
+  const refusing = (facts: Partial<DisclosureFacts>) =>
+    Effect.map(status(facts), (judged) =>
+      judged.attention.filter(({ _tag }) => _tag === "WorkersAiRefusing")
+    )
+
+  it.effect(
+    "is judged from the runs that left changes waiting, back to one that didn't",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* refusing(
+            changeRuns(
+              changeRun(0, 0, "running"),
+              changeRun(30 * MINUTE, 3),
+              changeRun(2 * HOUR, 1),
+              changeRun(DAY, 0),
+              changeRun(2 * DAY, 5)
+            )
+          ),
+          [
+            {
+              _tag: "WorkersAiRefusing",
+              since: ago(2 * HOUR),
+              runs: 2,
+              error: "Workers AI failed: 5007: No such model",
+            },
+          ]
+        )
+        // A run that failed before reading ends them too.
+        assert.deepStrictEqual(
+          yield* refusing(
+            changeRuns(
+              changeRun(30 * MINUTE, 3),
+              changeRun(2 * HOUR, 0, "failed"),
+              changeRun(3 * HOUR, 1)
+            )
+          ),
+          []
+        )
+      })
+  )
+
+  it.effect(
+    "never counts changes left waiting by a stage without Workers AI, or a store down",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* refusing(
+            changeRuns(
+              changeRun(30 * MINUTE, 3, "partial", 0),
+              changeRun(2 * HOUR, 1, "partial", 0),
+              changeRun(DAY, 2, "partial", 0)
+            )
+          ),
+          []
+        )
+        // Nor do they lengthen Workers AI's own streak.
+        assert.deepStrictEqual(
+          yield* refusing(
+            changeRuns(
+              changeRun(30 * MINUTE, 3),
+              changeRun(2 * HOUR, 1, "partial", 0),
+              changeRun(3 * HOUR, 1)
+            )
+          ),
+          []
+        )
+      })
+  )
+
+  it.effect(
+    "counts from Workers AI's last answer when it came during them",
+    () =>
+      Effect.gen(function* () {
+        const refused = changeRuns(
+          changeRun(30 * MINUTE, 3),
+          changeRun(2 * HOUR, 1)
+        )
+        assert.deepInclude(
+          (yield* refusing({
+            ...refused,
+            workersAiAnsweredAt: ago(90 * MINUTE),
+          }))[0],
+          { since: ago(90 * MINUTE), runs: 2 }
+        )
+        assert.deepStrictEqual(
+          yield* refusing({
+            ...refused,
+            workersAiAnsweredAt: ago(80 * MINUTE),
+          }),
+          []
+        )
+      })
+  )
+})
+
 describe("the Disclosure status", () => {
   for (const { name, facts, state, attention = [] } of CASES)
     it.effect(`is ${state} when ${name}`, () =>
@@ -460,10 +657,12 @@ describe("the Disclosure status", () => {
         ...runs(FAILED, run(20 * MINUTE, "partial")),
         recentWaiting: 12,
         backfillLeft: 900,
+        olderRules: 3000,
       })
       assert.deepStrictEqual(waiting, {
         attachments: 12,
         backfillLeft: 900,
+        olderRules: 3000,
         failed: true,
       })
     })

@@ -1,0 +1,20 @@
+{
+ "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
+ "output": [
+  {
+   "content": [
+    {
+     "type": "output_text",
+     "text": "{ \n  \"reports\": [\n    {\n      \"holder\": \"PT Sumi Traktor Perkasa\",\n      \"is_director_or_commissioner\": null,\n      \"shares_after\": 4417500000,\n      \"shares_before\": 4405000000,\n      \"stock_code\": \"SKRN\",\n      \"transactions\": [\n        {\n          \"date\": \"2023-12-08\",\n          \"kind\": \"buy\",\n          \"ownership\": \"direct\",\n          \"price_rp\": 585,\n          \"purpose\": \"Investasi\",\n          \"shares\": 12500000\n        }\n      ],\n      \"voting_pct_after\": 58.9,\n      \"voting_pct_before\": 58.73\n    }\n  ]\n}"
+    }
+   ]
+  }
+ ],
+ "usage": {
+  "input_tokens": 1168,
+  "output_tokens": 168,
+  "neurons": 41.650909423828125,
+  "cost_in_usd_ticks": 4581600
+ },
+ "_seconds": 55.8
+}

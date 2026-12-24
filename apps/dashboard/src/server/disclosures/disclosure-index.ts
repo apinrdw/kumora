@@ -11,6 +11,13 @@ import { ArchiveDb } from "../archive/archive-db.ts"
 import type { PageRead } from "../archive/page-read.ts"
 import type { RunId } from "../archive/run.ts"
 import type { AttachmentFile } from "./attachment-file.ts"
+import {
+  CATEGORY_RULES,
+  categoryOf,
+  type DisclosureCategory,
+  POSSIBLE_TITLES,
+  StoredCategory,
+} from "./disclosure-category.ts"
 import { decodeRows, jsonChunks, type SqlValue, type Statement } from "../d1.ts"
 import {
   attachmentKey,
@@ -18,9 +25,8 @@ import {
   type DisclosureLanguage,
   versionKey,
 } from "./key.ts"
-import { FIELDS_FROM_DAY, UNAVAILABLE_AFTER } from "./disclosure-day.ts"
+import { UNAVAILABLE_AFTER } from "./disclosure-day.ts"
 import type { VersionContent, VersionFields } from "./listing.ts"
-import { REGISTER_REPORT_TITLE } from "./register-report-title.ts"
 
 // The most statements one batch sends: 10 chunks of at most 90,000 bytes.
 const STATEMENTS_A_BATCH = 10
@@ -28,10 +34,11 @@ const STATEMENTS_A_BATCH = 10
 const INSERT_VERSIONS =
   "INSERT OR IGNORE INTO disclosure_version " +
   "(disclosure_key, language, day, object_key, stored_at, run_id, " +
-  "stock_code, title, form_id, fields, fields_error) " +
+  "stock_code, title, form_id, fields, fields_error, category, " +
+  "category_rules) " +
   "SELECT value->>0, value->>1, value->>2, value->>3, value->>4, " +
-  "value->>5, value->>6, value->>7, value->>8, value->>9, value->>10 " +
-  "FROM json_each(?)"
+  "value->>5, value->>6, value->>7, value->>8, value->>9, value->>10, " +
+  "value->>11, value->>12 FROM json_each(?)"
 
 // The rows `statement` answers, decoded with `row`.
 const queryRows = Effect.fnUntraced(function* <A, I>(
@@ -61,6 +68,18 @@ const fieldColumns = Effect.fnUntraced(function* (
   return fields.read
     ? [fields.stockCode, fields.title, fields.formId, "read", null]
     : [null, null, null, "unreadable", fields.error]
+})
+
+// The version columns its category fills, category and category_rules: an
+// Indonesian version's is decided once its fields are read, unreadable ones
+// too, and an English version's never is.
+// Decision: a disclosure category is decided from its listing alone
+// (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
+const categoryColumns = Effect.fnUntraced(function* (
+  fields: VersionFields | undefined
+): Effect.fn.Return<ReadonlyArray<SqlValue>> {
+  if (fields === undefined) return [null, 0]
+  return [yield* categoryOf(fields.read ? fields.title : null), CATEGORY_RULES]
 })
 
 // Whether `path` is the version's main attachment; null when its fields
@@ -127,6 +146,7 @@ export const indexVersions = Effect.fnUntraced(function* (
       storedAt,
       run,
       ...(yield* fieldColumns(version.fields)),
+      ...(yield* categoryColumns(version.fields)),
     ])
     for (const path of version.paths)
       attachmentRows.push([
@@ -162,13 +182,13 @@ export const indexVersions = Effect.fnUntraced(function* (
   ])
 })
 
-// A version the backfill fills: an Indonesian one stored without its fields.
-// The index disclosure_version_fields_pending has the same terms
-// (archive-migrations/0010_disclosure_fields.sql).
+// A version the backfill fills: an Indonesian one stored without its fields,
+// of any day. The index disclosure_version_fields_pending has the same terms
+// (archive-migrations/0023_disclosure_fields_all_days.sql).
 //
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
 // (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
-const FIELDS_PENDING = `language = 'id' AND fields IS NULL AND day >= '${FIELDS_FROM_DAY}'`
+const FIELDS_PENDING = "language = 'id' AND fields IS NULL"
 
 // The disclosure keys of up to `limit` versions the backfill fills, the
 // newest day's first.
@@ -207,21 +227,116 @@ export const fillFields = Effect.fnUntraced(function* (
     {
       sql:
         "UPDATE disclosure_version SET stock_code = ?, title = ?, " +
-        "form_id = ?, fields = ?, fields_error = ? " +
-        "WHERE disclosure_key = ? AND language = 'id'",
-      params: [...(yield* fieldColumns(fields)), key],
+        "form_id = ?, fields = ?, fields_error = ?, category = ?, " +
+        "category_rules = ? WHERE disclosure_key = ? AND language = 'id'",
+      params: [
+        ...(yield* fieldColumns(fields)),
+        ...(yield* categoryColumns(fields)),
+        key,
+      ],
     },
   ])
 })
 
-// A version titled as a register report, as isRegisterReportTitle says: the
-// range from its title to the next text of its length. The index
-// disclosure_version_register_report has the same terms
-// (archive-migrations/0010_disclosure_fields.sql).
+// A version a run decides the category of again: an Indonesian one whose
+// fields are read, decided under older rules than the run's, or none. The
+// index disclosure_version_category_rules has the same terms
+// (archive-migrations/0024_disclosure_category.sql). One whose fields aren't
+// read yet is the fields backfill's to decide.
+// Decision: a disclosure category is decided from its listing alone
+// (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
+const CATEGORIES_LEFT =
+  "language = 'id' AND fields IS NOT NULL AND category_rules < ?"
+
+// Up to `limit` versions decided under older rules, with their titles.
+export const olderCategories = Effect.fnUntraced(function* (limit: number) {
+  return yield* queryRows(
+    Schema.Struct({
+      disclosure: DisclosureKey,
+      title: Schema.NullOr(Schema.String),
+    }),
+    {
+      sql:
+        "SELECT disclosure_key AS disclosure, title FROM disclosure_version " +
+        `WHERE ${CATEGORIES_LEFT} LIMIT ?`,
+      params: [CATEGORY_RULES, limit],
+    }
+  )
+})
+
+// Records each version's category as decided under the current rules.
+export const recordCategories = Effect.fnUntraced(function* (
+  decided: ReadonlyArray<{
+    readonly disclosure: DisclosureKey
+    readonly category: DisclosureCategory
+  }>
+) {
+  yield* runBatches(
+    (yield* jsonChunks(
+      decided.map(({ disclosure, category }) => [disclosure, category])
+    )).map((chunk) => ({
+      sql:
+        "UPDATE disclosure_version SET category = decided.value->>1, " +
+        "category_rules = ? FROM json_each(?) AS decided " +
+        "WHERE disclosure_key = decided.value->>0 AND language = 'id'",
+      params: [CATEGORY_RULES, chunk],
+    }))
+  )
+})
+
+// How many disclosures a category holds.
+const CategoryCount = Schema.Struct({
+  category: StoredCategory,
+  disclosures: Schema.Number,
+})
+
+const DisclosureCategories = Schema.Struct({
+  // Each category with any disclosure, the largest first; Uncategorized
+  // among them.
+  categories: Schema.Array(CategoryCount),
+  // The versions decided under older rules, which runs decide again.
+  olderRules: Schema.Number,
+})
+export type DisclosureCategories = typeof DisclosureCategories.Type
+
+// The categories' counts as a part of an admin page's read: a row a
+// category, and a count of the partial index of versions on older rules,
+// none once every one is decided.
+export const disclosureCategoriesRead = {
+  kinds: [],
+  statements: [
+    {
+      sql:
+        "SELECT category, disclosures FROM disclosure_category_count " +
+        "WHERE disclosures > 0 ORDER BY disclosures DESC, category",
+      params: [],
+    },
+    {
+      sql: `SELECT COUNT(*) AS olderRules FROM disclosure_version WHERE ${CATEGORIES_LEFT}`,
+      params: [CATEGORY_RULES],
+    },
+  ],
+  read: ([counts = [], older = []]) =>
+    Effect.gen(function* () {
+      const [row] = yield* decodeRows(
+        Schema.Struct({ olderRules: Schema.Number })
+      )(older)
+      return DisclosureCategories.make({
+        categories: yield* decodeRows(CategoryCount)(counts),
+        olderRules: row?.olderRules ?? 0,
+      })
+    }),
+} satisfies PageRead<DisclosureCategories>
+
+// A register report's version: an Indonesian one its category puts there,
+// decided under the current rules, so a run never reads one on older rules.
+// The index disclosure_version_category_day takes it
+// (archive-migrations/0025_parsed_category.sql).
+//
+// Decision: each parsed category has a parse run of its own
+// (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
 const IS_REGISTER_REPORT =
-  "language = 'id' " +
-  `AND title >= '${REGISTER_REPORT_TITLE}' ` +
-  `AND title < '${REGISTER_REPORT_TITLE.replace(/k$/, "l")}'`
+  "language = 'id' AND category = 'register-report' AND category_rules = ?"
 
 // A stored register report's main attachment.
 const RegisterReportRow = Schema.Struct({
@@ -231,6 +346,8 @@ const RegisterReportRow = Schema.Struct({
   // As IDX's version has it.
   stockCode: Schema.NullOr(Schema.String),
   title: Schema.String,
+  // Its Disclosure category, null until one is decided.
+  category: Schema.NullOr(StoredCategory),
   path: Schema.String,
   objectKey: Schema.String,
 })
@@ -245,19 +362,16 @@ export interface RegisterReport extends Omit<
 
 const isStockCode = Schema.is(StockCode)
 
-// A version whose title isn't a register report's, but may be one's: it
-// names a registration, as `Laporan Bulanan Registrasi Pemilik Efek periode
-// September 2026`, or the other use of the same IDX form, `Perubahan Struktur
-// Pemegang Saham`. IDX listed 41 from April to November 2026. LIKE takes no
-// index, so this reads every version of the days: ~12,000 a month.
+// A version of another category whose title may be a register report's
+// (POSSIBLE_TITLES), decided under the current rules. IDX listed 41 from April
+// to November 2026. LIKE takes no index, so this reads every version of the
+// days: ~12,000 a month.
 //
 // Decision: a disclosure version's fields are read from what is stored, and fail no run
 // (apps/dashboard/docs/adr/0153-a-disclosure-versions-fields-are-read-from-what-is-stored.md)
 const MAY_BE_REGISTER_REPORT =
-  "language = 'id' " +
-  "AND (title LIKE '%registrasi%' OR title LIKE '%LBRE%' " +
-  "OR title LIKE 'Perubahan Struktur Pemegang Saham%') " +
-  `AND NOT (${IS_REGISTER_REPORT})`
+  "language = 'id' AND category <> 'register-report' AND category_rules = ? " +
+  `AND (${POSSIBLE_TITLES["register-report"].map(() => "title LIKE ?").join(" OR ")})`
 
 // The most main attachments one read answers, ~400 bytes each. A month has
 // ~1,140.
@@ -274,7 +388,8 @@ const mainAttachments = Effect.fnUntraced(function* (
   const rows = yield* queryRows(RegisterReportRow, {
     sql:
       "SELECT v.disclosure_key AS disclosure, v.day AS day, " +
-      "stock_code AS stockCode, title, path, a.object_key AS objectKey " +
+      "stock_code AS stockCode, title, category, path, " +
+      "a.object_key AS objectKey " +
       "FROM disclosure_version AS v JOIN disclosure_attachment AS a " +
       "ON a.disclosure_key = v.disclosure_key " +
       `WHERE ${where} ` +
@@ -289,9 +404,9 @@ const mainAttachments = Effect.fnUntraced(function* (
   }))
 })
 
-// A page of the stored main attachments of disclosures titled as register
-// reports, corrections included, published from day `from` to `through`, in
-// publish order, which is their keys'.
+// A page of the stored main attachments of register reports, corrections
+// included, published from day `from` to `through`, in publish order, which
+// is their keys'.
 export const registerReports = (
   from: WibDate,
   through: WibDate,
@@ -299,7 +414,7 @@ export const registerReports = (
 ) =>
   mainAttachments(
     `${IS_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`,
-    [from, through],
+    [CATEGORY_RULES, from, through],
     after
   )
 
@@ -312,7 +427,7 @@ export const otherTitledReports = (
 ) =>
   mainAttachments(
     `${MAY_BE_REGISTER_REPORT} AND v.day BETWEEN ? AND ?`,
-    [from, through],
+    [CATEGORY_RULES, ...POSSIBLE_TITLES["register-report"], from, through],
     after
   )
 
@@ -325,6 +440,76 @@ export const mainAttachmentsOf = (disclosures: ReadonlyArray<DisclosureKey>) =>
     [JSON.stringify(disclosures)],
     undefined
   )
+
+// A stored ownership change: its Indonesian version, with a file stored.
+const OwnershipChangeRow = Schema.Struct({
+  disclosure: DisclosureKey,
+  day: WibDate,
+  stockCode: Schema.NullOr(Schema.String),
+})
+
+export interface OwnershipChange {
+  readonly disclosure: DisclosureKey
+  readonly day: WibDate
+  // Null when IDX names none, or no stock's.
+  readonly stockCode: StockCode | null
+}
+
+// A page of the ownership changes, decided under the current rules,
+// published from `from` to `through` with any attachment stored and none
+// still waiting to be (each stored or unavailable), in publish order, after
+// the disclosure `after`. Read while its form still downloads, one would
+// fail on its cover letter and never be read again. Every attachment counts,
+// not only a main one: an AKSes form's is stored as is_main = 0.
+//
+// Decision: ownership changes are read by rules, other layouts by Workers AI
+// (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
+export const ownershipChanges = Effect.fnUntraced(function* (
+  from: WibDate,
+  through: WibDate,
+  after?: DisclosureKey
+) {
+  const rows = yield* queryRows(OwnershipChangeRow, {
+    sql:
+      "SELECT disclosure_key AS disclosure, day, stock_code AS stockCode " +
+      "FROM disclosure_version AS v WHERE language = 'id' " +
+      "AND category = 'ownership-change' AND category_rules = ? " +
+      "AND day BETWEEN ? AND ? AND disclosure_key > ? " +
+      "AND EXISTS (SELECT 1 FROM disclosure_attachment AS a " +
+      "WHERE a.disclosure_key = v.disclosure_key AND a.stored_at IS NOT NULL) " +
+      "AND NOT EXISTS (SELECT 1 FROM disclosure_attachment AS a " +
+      "WHERE a.disclosure_key = v.disclosure_key " +
+      "AND a.stored_at IS NULL AND a.unavailable_at IS NULL) " +
+      `ORDER BY disclosure_key LIMIT ${REPORTS_A_PAGE}`,
+    params: [CATEGORY_RULES, from, through, after ?? ""],
+  })
+  return rows.map((row): OwnershipChange => ({
+    ...row,
+    stockCode: isStockCode(row.stockCode) ? row.stockCode : null,
+  }))
+})
+
+// A stored attachment of a disclosure.
+const AttachmentRow = Schema.Struct({
+  disclosure: DisclosureKey,
+  path: Schema.String,
+  objectKey: Schema.String,
+})
+
+// The stored attachments of `disclosures`, each disclosure's main one first,
+// then by path.
+export const storedAttachmentsOf = (
+  disclosures: ReadonlyArray<DisclosureKey>
+) =>
+  queryRows(AttachmentRow, {
+    sql:
+      "SELECT disclosure_key AS disclosure, path, object_key AS objectKey " +
+      "FROM disclosure_attachment " +
+      "WHERE disclosure_key IN (SELECT value FROM json_each(?)) " +
+      "AND stored_at IS NOT NULL " +
+      "ORDER BY disclosure_key, is_main IS NOT 1, path",
+    params: [JSON.stringify(disclosures)],
+  })
 
 // How many versions of `day` `run` indexed, in either language: read from
 // the index, so a retried step counts what its first attempt indexed.

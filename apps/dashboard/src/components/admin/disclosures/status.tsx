@@ -6,7 +6,7 @@ import { RunArchiveButton } from "@/components/admin/archive/run-archive-button"
 import { QUIET } from "@/components/admin/archive/row-action"
 import { StatusLine } from "@/components/admin/archive/status-line"
 import { disclosureDayName } from "@/lib/disclosure-days"
-import { count, dateTime, duration } from "@/lib/format"
+import { count, dateTime, duration, plain } from "@/lib/format"
 import { runDisclosuresNowFn } from "@/server/admin/disclosures.functions"
 import {
   FIRST_DISCLOSURE_DAY,
@@ -30,7 +30,7 @@ const sentenceOf = Effect.fnUntraced(function* (
 })
 
 const waitingClauses = Effect.fnUntraced(function* ({
-  waiting: { attachments, backfillLeft, failed },
+  waiting: { attachments, backfillLeft, olderRules, failed },
 }: DisclosureStatus) {
   return [
     attachments === 0
@@ -39,6 +39,11 @@ const waitingClauses = Effect.fnUntraced(function* ({
     ...(backfillLeft === 0
       ? []
       : [`the backfill has ${yield* count(backfillLeft, "day", "days")} left`]),
+    ...(olderRules === 0
+      ? []
+      : [
+          `${yield* plain(olderRules)} ${olderRules === 1 ? "disclosure is" : "disclosures are"} to be categorized again`,
+        ]),
     ...(failed ? ["the last run failed"] : []),
   ]
 })
