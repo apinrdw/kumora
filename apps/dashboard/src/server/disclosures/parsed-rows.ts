@@ -50,19 +50,21 @@ export const Parse = Schema.Struct({
 export type Parse = typeof Parse.Type
 
 // The reads of `keys`, both runs', in one statement.
-export const parseReadsStatement = (
+export const parseReadsStatement = Effect.fnUntraced(function* (
   keys: ReadonlyArray<DisclosureKey>
-): Statement => ({
-  sql:
-    "SELECT r.disclosure_key AS key, 'ownership-change' AS category, " +
-    "r.outcome, COALESCE(c.adds_up, 1) AS addsUp, r.message, " +
-    "r.parser_version AS parserVersion FROM ownership_change_read AS r " +
-    "LEFT JOIN ownership_change AS c ON c.disclosure_key = r.disclosure_key " +
-    "WHERE r.disclosure_key IN (SELECT value FROM json_each(?1)) " +
-    "UNION ALL SELECT disclosure_key, 'register-report', outcome, 1, " +
-    "message, CAST(parser_version AS TEXT) FROM register_report_read " +
-    "WHERE disclosure_key IN (SELECT value FROM json_each(?1))",
-  params: [JSON.stringify(keys)],
+) {
+  return {
+    sql:
+      "SELECT r.disclosure_key AS key, 'ownership-change' AS category, " +
+      "r.outcome, COALESCE(c.adds_up, 1) AS addsUp, r.message, " +
+      "r.parser_version AS parserVersion FROM ownership_change_read AS r " +
+      "LEFT JOIN ownership_change AS c ON c.disclosure_key = r.disclosure_key " +
+      "WHERE r.disclosure_key IN (SELECT value FROM json_each(?1)) " +
+      "UNION ALL SELECT disclosure_key, 'register-report', outcome, 1, " +
+      "message, CAST(parser_version AS TEXT) FROM register_report_read " +
+      "WHERE disclosure_key IN (SELECT value FROM json_each(?1))",
+    params: [JSON.stringify(keys)],
+  } satisfies Statement
 })
 
 const decodeReads = decodeRows(

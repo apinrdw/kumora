@@ -405,8 +405,9 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
               yield* attachmentsStatement(keys, now),
               ...parsingRead.statements,
             ]),
-            Effect.flatMap(HoldingsDb, (holdings) =>
-              holdings.batch([parseReadsStatement(keys)])
+            Effect.flatMap(
+              Effect.all([HoldingsDb, parseReadsStatement(keys)]),
+              ([holdings, statement]) => holdings.batch([statement])
             ),
           ],
           { concurrency: "unbounded" }

@@ -103,9 +103,10 @@ const DOWNLOAD_STUCK = `first_failed_at <= ?1 AND last_status IS NOT ${NOT_FOUND
 // before: stuck, at `?1` stuckBefore's.
 export const STUCK = `(${DOWNLOAD_STUCK}) OR storage_first_failed_at <= ?1`
 
-// The waiting attachments that are stuck. Every read of them names the index of the waiting ones: a few
-// thousand rows at most, as a run lists no older day past its budget, where
-// SQLite might choose to scan the ~600k others.
+// The waiting attachments that are stuck. Every read of them names the
+// index of the waiting ones: a few thousand rows at most, as a run lists no
+// older day past its budget, where SQLite might choose to scan the ~600k
+// others.
 const FROM_STUCK =
   "FROM disclosure_attachment INDEXED BY disclosure_attachment_waiting " +
   `WHERE ${WAITING} AND (${STUCK})`

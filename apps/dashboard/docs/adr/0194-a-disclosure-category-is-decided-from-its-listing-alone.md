@@ -15,4 +15,4 @@ Sites:
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-status.ts`
 
-Source: apinrdw/kumora#1099, apinrdw/kumora#1100, apinrdw/kumora#1103
+Source: apinrdw/kumora#1099, apinrdw/kumora#1100, apinrdw/kumora#1103, apinrdw/kumora#1134
