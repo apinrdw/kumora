@@ -19,7 +19,7 @@ const STATIC = "/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP"
 // One reply of GetAnnouncement, in IDX's shape (probed 2026-11-26).
 export interface Reply {
   readonly pengumuman: Record<string, unknown> & {
-    readonly Id2: string
+    readonly Id2: string | null
     readonly TglPengumuman: string
   }
   readonly attachments: ReadonlyArray<Record<string, unknown>>
