@@ -886,6 +886,27 @@ describe("the title search's index", () => {
     })
   )
 
+  it.effect("forgets a title replaced whole by a version with none", () =>
+    Effect.gen(function* () {
+      const { db, list } = listWorld()
+      const replace = db.database.prepare(
+        "INSERT OR REPLACE INTO disclosure_version (disclosure_key, language, " +
+          "day, object_key, stored_at, title, fields) " +
+          "VALUES (?, 'id', '2026-11-10', 'x', 'y', ?, ?)"
+      )
+      replace.run(nth(1), "Panggilan Rapat", "read")
+      replace.run(nth(1), null, null)
+
+      assert.deepStrictEqual(keysOf(yield* list({ title: "panggil" })), [])
+      assert.strictEqual(
+        db.database.prepare("SELECT count(*) AS n FROM disclosure_title").get()
+          ?.n,
+        0
+      )
+      indexHoldsItsTitles(db)
+    })
+  )
+
   it("is filled from every title stored before its migration", () => {
     const { database } = memoryD1(
       Object.fromEntries(
