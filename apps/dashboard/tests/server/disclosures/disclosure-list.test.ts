@@ -103,6 +103,14 @@ const listWorld = () => {
   return { db, seed, seedAttachment, list }
 }
 
+// Throws unless the title search's index holds disclosure_title's titles
+// and nothing else (FTS5's integrity-check against its content).
+const indexHoldsItsTitles = (db: ReturnType<typeof listWorld>["db"]) =>
+  db.database.exec(
+    "INSERT INTO disclosure_title_search (disclosure_title_search, rank) " +
+      "VALUES ('integrity-check', 1)"
+  )
+
 const keysOf = (page: DisclosureListPage) => page.rows.map((row) => row.key)
 
 // The nth disclosure of 10 November 2026, the later the newer.
@@ -806,6 +814,7 @@ describe("a title search", () => {
         assert.deepStrictEqual(keysOf(yield* list({ title: "hasil rap" })), [
           key,
         ])
+        indexHoldsItsTitles(db)
       })
   )
 
@@ -839,6 +848,42 @@ describe("a title search", () => {
 
 describe("the title search's index", () => {
   const SEARCH = "0033_disclosure_title_search.sql"
+
+  it.effect("forgets a version deleted", () =>
+    Effect.gen(function* () {
+      const { db, seed, list } = listWorld()
+      seed({ key: nth(1), title: "Laporan Bulanan" })
+
+      db.database
+        .prepare("DELETE FROM disclosure_version WHERE disclosure_key = ?")
+        .run(nth(1))
+
+      assert.deepStrictEqual(keysOf(yield* list({ title: "bulanan" })), [])
+      assert.strictEqual(
+        db.database.prepare("SELECT count(*) AS n FROM disclosure_title").get()
+          ?.n,
+        0
+      )
+      indexHoldsItsTitles(db)
+    })
+  )
+
+  it.effect("follows a version replaced whole, as a seed rewrites one", () =>
+    Effect.gen(function* () {
+      const { db, list } = listWorld()
+      const replace = db.database.prepare(
+        "INSERT OR REPLACE INTO disclosure_version (disclosure_key, language, " +
+          "day, object_key, stored_at, title, fields) " +
+          "VALUES (?, 'id', '2026-11-10', 'x', 'y', ?, 'read')"
+      )
+      replace.run(nth(1), "Panggilan Rapat")
+      replace.run(nth(1), "Hasil Rapat")
+
+      assert.deepStrictEqual(keysOf(yield* list({ title: "panggil" })), [])
+      assert.deepStrictEqual(keysOf(yield* list({ title: "hasil" })), [nth(1)])
+      indexHoldsItsTitles(db)
+    })
+  )
 
   it("is filled from every title stored before its migration", () => {
     const { database } = memoryD1(
