@@ -9,6 +9,7 @@ import {
   seedDisclosureDay,
   seedDisclosureHistory,
   seedCategorizedDisclosures,
+  seedListedDisclosures,
   seedDisclosureRun,
   seedFailedDownloads,
   seedLatestDisclosureRun,
@@ -1732,4 +1733,240 @@ test.describe.serial("an admin's attachment migration", () => {
     await expect(row).toContainText(/Complete|Partial/, { timeout: 25_000 })
     await expect(row.getByRole("button", { name: "Migrate now" })).toBeEnabled()
   })
+})
+
+// The Disclosure list, in this file since its disclosures count in the
+// archive's status, which the tests above read. Each test seeds disclosures
+// of its own stock codes and days, long before any other test's.
+test.describe("the Disclosure list", () => {
+  test.use({ storageState: ADMIN.storageState })
+
+  const LIST = `${DISCLOSURES}/list`
+
+  const opener = (page: Page) =>
+    page.getByRole("button", { name: /^Attachments of / })
+
+  // The keys of a day, newest last: `count` disclosures a second apart.
+  const keysOf = (day: string, tag: string, count: number) =>
+    Array.from(
+      { length: count },
+      (_, n) =>
+        `${day.replaceAll("-", "")}09${String(Math.floor(n / 60)).padStart(2, "0")}${String(n % 60).padStart(2, "0")}-E2E/${tag}/${n}`
+    )
+
+  test("each Categories count opens the list of its category", async ({
+    page,
+  }) => {
+    seedListedDisclosures([
+      {
+        key: keysOf("2024-01-08", "LA", 1)[0] ?? "",
+        stockCode: "E2LA",
+        title: "Laporan Hasil Public Expose",
+        category: "public-expose",
+      },
+    ])
+    await page.goto(DISCLOSURES)
+    await page
+      .getByRole("region", { name: "Categories", exact: true })
+      .getByRole("link", { name: /Public expose disclosures$/ })
+      .click()
+    await expect(page).toHaveURL(
+      /\/admin\/disclosures\/list\?category=public-expose$/
+    )
+    await expect(page).toHaveTitle("Disclosure list · KUMORA Terminal")
+    await expect(page.getByRole("navigation", { name: "Pages" })).toContainText(
+      /[\d,]+ disclosures?/
+    )
+    await expect(
+      page.getByRole("combobox", { name: "Category" })
+    ).toContainText("Public expose")
+  })
+
+  test("filters by stock code, category and day, kept in the URL", async ({
+    page,
+  }) => {
+    const [first = "", second = "", third = ""] = [
+      ...keysOf("2024-02-05", "LB", 1),
+      ...keysOf("2024-02-06", "LB", 1),
+      ...keysOf("2024-02-07", "LB", 1),
+    ]
+    seedListedDisclosures([
+      {
+        key: first,
+        stockCode: "E2LB",
+        title: "Public expose 1",
+        category: "public-expose",
+      },
+      {
+        key: second,
+        stockCode: "E2LB",
+        title: "Laporan bulanan",
+        category: "periodic-report",
+      },
+      {
+        key: third,
+        stockCode: "E2LB",
+        title: "Public expose 2",
+        category: "public-expose",
+      },
+    ])
+    await page.goto(LIST)
+    const stock = page.getByRole("textbox", { name: "Stock code" })
+    // Typed before the page hydrates, a code is lost: typed until it holds.
+    await expect(async () => {
+      await stock.fill("e2lb")
+      await stock.press("Enter")
+      await expect(page).toHaveURL(/stockCode=E2LB/, { timeout: 1000 })
+    }).toPass()
+    await expect(opener(page)).toHaveCount(3)
+
+    await page.getByRole("combobox", { name: "Category" }).click()
+    await page
+      .getByRole("option", { name: "Public expose", exact: true })
+      .click()
+    await expect(page).toHaveURL(/category=public-expose/)
+    await expect(opener(page)).toHaveCount(2)
+
+    await page.getByLabel("From").fill("2024-02-06")
+    await expect(page).toHaveURL(/from=2024-02-06/)
+    await expect(opener(page)).toHaveCount(1)
+    await expect(
+      page.getByRole("table", { name: "Disclosures" })
+    ).toContainText("Public expose 2")
+
+    await page.reload()
+    await expect(opener(page)).toHaveCount(1)
+    await expect(page.getByLabel("From")).toHaveValue("2024-02-06")
+  })
+
+  test("pages Older and Newer, 50 a page", async ({ page }) => {
+    seedListedDisclosures(
+      keysOf("2024-02-12", "LC", 53).map((key) => ({
+        key,
+        stockCode: "E2LC",
+        title: `Disclosure ${key}`,
+        category: "company-info-and-press",
+      }))
+    )
+    await page.goto(`${LIST}?stockCode=E2LC`)
+    const pages = page.getByRole("navigation", { name: "Pages" })
+    await expect(opener(page)).toHaveCount(50)
+    await expect(pages.getByRole("link", { name: "Newer" })).toHaveCount(0)
+
+    await pages.getByRole("link", { name: "Older" }).click()
+    await expect(page).toHaveURL(/older=/)
+    await expect(opener(page)).toHaveCount(3)
+    await expect(pages.getByRole("link", { name: "Older" })).toHaveCount(0)
+
+    await pages.getByRole("link", { name: "Newer" }).click()
+    await expect(page).toHaveURL(/newer=/)
+    await expect(opener(page)).toHaveCount(50)
+    await expect(pages.getByRole("link", { name: "Newer" })).toHaveCount(0)
+  })
+
+  test("a row opens to its attachments, and says what isn't decided or read", async ({
+    page,
+  }) => {
+    const [undecided = "", older = "", english = ""] = keysOf(
+      "2024-02-19",
+      "LD",
+      3
+    )
+    seedListedDisclosures([
+      { key: undecided, stockCode: "E2LD", category: null },
+      {
+        key: older,
+        stockCode: "E2LD",
+        title: "Ralat Public Expose",
+        category: "public-expose",
+        olderRules: true,
+        attachments: [
+          { path: "/StaticData/e2e/LD/cover.pdf", main: false, stored: true },
+          { path: "/StaticData/e2e/LD/main.pdf", main: true, stored: true },
+          { path: "/StaticData/e2e/LD/late.pdf", main: false },
+        ],
+      },
+      { key: english, englishOnly: true },
+    ])
+    await page.goto(`${LIST}?stockCode=E2LD`)
+    const table = page.getByRole("table", { name: "Disclosures" })
+    await expect(table).toContainText("Not categorized yet")
+    await expect(table).toContainText("Title not read yet")
+    await expect(table).toContainText("older rules")
+    await expect(table).toContainText(
+      /main\.pdf \(opens on IDX in a new tab\)\+2 more/
+    )
+    await expect(page.getByRole("status")).toContainText(
+      /[\d,]+ disclosures? (is|are) not categorized yet/
+    )
+
+    const toggle = page.getByRole("button", { name: `Attachments of ${older}` })
+    const attachments = page.getByRole("list", {
+      name: `Attachments of ${older}`,
+    })
+    await expect(attachments).toBeHidden()
+    // A click before the page hydrates opens nothing: clicked until it opens.
+    await expect(async () => {
+      if ((await toggle.getAttribute("aria-expanded")) !== "true")
+        await toggle.click()
+      await expect(toggle).toHaveAttribute("aria-expanded", "true", {
+        timeout: 1000,
+      })
+    }).toPass()
+    await expect(attachments.getByRole("listitem")).toHaveCount(3)
+    await expect(attachments.getByRole("listitem").first()).toContainText(
+      "main.pdf"
+    )
+    await expect(
+      attachments.getByRole("link", { name: /^main\.pdf/ })
+    ).toHaveAttribute("href", "https://www.idx.id/StaticData/e2e/LD/main.pdf")
+    await expect(
+      attachments.getByRole("listitem").filter({ hasText: "late.pdf" })
+    ).toContainText("Waiting")
+
+    await page.goto(
+      `${LIST}?category=uncategorized&from=2024-02-19&through=2024-02-19`
+    )
+    await expect(opener(page)).toHaveCount(1)
+    await expect(table).toContainText("English version only")
+    await expect(table).toContainText("Uncategorized")
+  })
+
+  for (const { width, height } of [
+    { width: 390, height: 844 },
+    { width: 5120, height: 1440 },
+  ])
+    test(`nothing scrolls sideways at ${width}px`, async ({ page }) => {
+      seedListedDisclosures([
+        {
+          key: keysOf("2024-02-26", "LE", 1)[0] ?? "",
+          stockCode: "E2LE",
+          title:
+            "Penyampaian Laporan Kepemilikan atau Setiap Perubahan Kepemilikan Saham Perusahaan Terbuka yang judulnya panjang sekali",
+          category: "ownership-change",
+          attachments: [
+            {
+              path: "/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202402/a_very_long_attachment_file_name_that_goes_on.pdf",
+              main: true,
+              stored: true,
+            },
+          ],
+        },
+      ])
+      await page.setViewportSize({ width, height })
+      await page.goto(`${LIST}?stockCode=E2LE`)
+      await expect(opener(page)).toHaveCount(1)
+      const sideways = await page.evaluate(() => {
+        const root = document.scrollingElement ?? document.documentElement
+        return root.scrollWidth - root.clientWidth
+      })
+      expect(sideways).toBeLessThanOrEqual(0)
+      const table = await page
+        .getByRole("table", { name: "Disclosures" })
+        .boundingBox()
+      // The table takes the page's width, a phone's too.
+      expect(table?.width ?? 0).toBeGreaterThan(
+        width * (width > 1000 ? 0.6 : 0.85)
+      )
+    })
 })

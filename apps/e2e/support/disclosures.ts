@@ -163,6 +163,88 @@ export function seedCategorizedDisclosures(day: string, count: number) {
   })
 }
 
+/** A disclosure as the Disclosure list shows it. */
+export interface ListedDisclosure {
+  readonly key: string
+  // Its English version alone, when set.
+  readonly englishOnly?: boolean
+  readonly stockCode?: string
+  // Unset: its fields aren't read yet.
+  readonly title?: string
+  // Null: Not categorized yet.
+  readonly category?: string | null
+  // Decided under the rules before the current ones.
+  readonly olderRules?: boolean
+  readonly attachments?: ReadonlyArray<{
+    readonly path: string
+    readonly main?: boolean
+    // Unset: it waits, never failed.
+    readonly stored?: boolean
+  }>
+}
+
+/** Stores each disclosure's version and attachments as runs leave them. */
+export function seedListedDisclosures(
+  disclosures: ReadonlyArray<ListedDisclosure>
+) {
+  writeTo("ArchiveDb", (db) => {
+    const version = db.prepare(
+      "INSERT OR REPLACE INTO disclosure_version (disclosure_key, language, " +
+        "day, object_key, stored_at, stock_code, title, fields, category, " +
+        "category_rules) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    const attachment = db.prepare(
+      "INSERT OR REPLACE INTO disclosure_attachment (disclosure_key, path, " +
+        "day, object_key, is_main, stored_at, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    )
+    for (const each of disclosures) {
+      const day = `${each.key.slice(0, 4)}-${each.key.slice(4, 6)}-${each.key.slice(6, 8)}`
+      const at = `${day}T20:00:00.000Z`
+      const category = each.category === undefined ? null : each.category
+      if (each.englishOnly === true)
+        version.run(
+          each.key,
+          "en",
+          day,
+          versionObject(each.key),
+          at,
+          null,
+          null,
+          null,
+          null,
+          0
+        )
+      else
+        version.run(
+          each.key,
+          "id",
+          day,
+          versionObject(each.key),
+          at,
+          each.stockCode ?? null,
+          each.title ?? null,
+          each.title === undefined ? null : "read",
+          category,
+          category === null
+            ? 0
+            : each.olderRules === true
+              ? CATEGORY_RULES - 1
+              : CATEGORY_RULES
+        )
+      for (const { path, main, stored } of each.attachments ?? [])
+        attachment.run(
+          each.key,
+          path,
+          day,
+          attachmentObject(each.key, path),
+          main === undefined ? null : Number(main),
+          stored === true ? at : null,
+          stored === true ? 1000 : null
+        )
+    }
+  })
+}
+
 /** Makes `costTicks` (1e-10 USD each) Workers AI's whole spend, all of it on the WIB
  * day of now, in one answer. */
 export function replaceWorkersAiSpend(costTicks: number) {
