@@ -21,6 +21,7 @@ import {
   type DisclosureListFilter,
   type DisclosureListSearch,
   type ListCategory,
+  TITLE_MIN,
 } from "@/lib/disclosure-list-search"
 import { datedTime, plain } from "@/lib/format"
 import { field } from "@/lib/search-field"
@@ -335,42 +336,64 @@ const categoryOptions = (
 
 type OnFilter = (change: Partial<DisclosureListFilter>) => void
 
-// The stock code as typed, sent on Enter or when the field is left.
-function StockField({
+// A filter as typed, sent on Enter or when the field is left: `normal` of
+// it, or undefined when that is empty. `refusal` says why a normal value
+// can't be sent, which stays unsent.
+function TypedFilter({
+  label,
   value,
-  onFilter,
+  normal,
+  refusal,
+  onSend,
+  placeholder,
+  className,
+  inputClassName,
 }: {
+  label: string
   value: string
-  onFilter: OnFilter
+  normal: (typed: string) => string
+  refusal?: (normal: string) => string | undefined
+  onSend: (value: string | undefined) => void
+  placeholder?: string
+  className?: string
+  inputClassName?: string
 }) {
-  const [draft, setDraft] = useState({ typed: value, seen: value })
-  if (draft.seen !== value) setDraft({ typed: value, seen: value })
+  const [draft, setDraft] = useState({
+    typed: value,
+    seen: value,
+    error: undefined as string | undefined,
+  })
+  if (draft.seen !== value)
+    setDraft({ typed: value, seen: value, error: undefined })
   const send = () => {
-    const stock = draft.typed.trim().toUpperCase()
-    if (stock !== value)
-      onFilter({ stockCode: stock === "" ? undefined : stock })
+    const sent = normal(draft.typed)
+    const error = sent === "" ? undefined : refusal?.(sent)
+    setDraft({ ...draft, error })
+    if (error === undefined && sent !== value)
+      onSend(sent === "" ? undefined : sent)
   }
   return (
     <form
       role="search"
-      aria-label="Stock code"
+      aria-label={label}
       onSubmit={(event) => {
         event.preventDefault()
         send()
       }}
     >
       <KInput
-        label="Stock code"
-        placeholder="BBCA"
+        label={label}
+        placeholder={placeholder}
         autoComplete="off"
         spellCheck={false}
         value={draft.typed}
+        error={draft.error}
         onChange={(event) =>
           setDraft({ ...draft, typed: event.currentTarget.value })
         }
         onBlur={send}
-        className="w-32"
-        inputClassName="uppercase"
+        className={className}
+        inputClassName={inputClassName}
       />
     </form>
   )
@@ -398,7 +421,28 @@ export function DisclosureFilters({
         }
         className="w-56"
       />
-      <StockField value={search.stockCode ?? ""} onFilter={onFilter} />
+      <TypedFilter
+        label="Stock code"
+        placeholder="BBCA"
+        value={search.stockCode ?? ""}
+        normal={(typed) => typed.trim().toUpperCase()}
+        onSend={(stockCode) => onFilter({ stockCode })}
+        className="w-32"
+        inputClassName="uppercase"
+      />
+      <TypedFilter
+        label="Title"
+        placeholder="Any part of a word"
+        value={search.title ?? ""}
+        normal={(typed) => typed.trim()}
+        refusal={(title) =>
+          title.length < TITLE_MIN
+            ? `Type ${TITLE_MIN} characters or more`
+            : undefined
+        }
+        onSend={(title) => onFilter({ title })}
+        className="w-64"
+      />
       <KInput
         label="From"
         type="date"

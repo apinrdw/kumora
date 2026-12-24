@@ -29,7 +29,7 @@ const StockFilter = Schema.String.pipe(
 
 // Any part of an Indonesian title, case ignored. Trigram search needs 3
 // characters or more.
-const TITLE_MIN = 3
+export const TITLE_MIN = 3
 const TitleFilter = Schema.String.pipe(
   Schema.decode(SchemaTransformation.trim()),
   Schema.check(Schema.isMinLength(TITLE_MIN), Schema.isMaxLength(200))
