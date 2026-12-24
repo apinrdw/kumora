@@ -7,6 +7,7 @@
 import { NotFound } from "@workspace/server"
 import { Effect, Schema, Stream } from "effect"
 
+import { attachmentFileOf } from "@/lib/attachment-file-href"
 import { authorizeArchive } from "@/server/admin/archive-access"
 import { openFile } from "@/server/disclosures/attachment-file"
 import {
@@ -43,8 +44,8 @@ export const attachmentFileResponse = Effect.fn("attachmentFileResponse")(
       "admin.view-disclosure-archive",
       `${url.pathname}${url.search}`
     )
-    const key = url.searchParams.get("key")
-    const path = url.searchParams.get("path")?.replace(/^\/+/, "") ?? ""
+    const { key, path: named } = yield* attachmentFileOf(url.searchParams)
+    const path = named?.replace(/^\/+/, "") ?? ""
     if (key === null || !isDisclosureKey(key) || path === "")
       return yield* notFound
     const object = yield* openFile(yield* attachmentKey(key, path))
