@@ -11,5 +11,6 @@ Sites:
 - `apps/dashboard/src/server/disclosures/store-attachment.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
 - `apps/dashboard/src/server/disclosures/stuck.ts`
+- `apps/dashboard/src/server/disclosures/disclosure-list.ts`
 
 Source: none

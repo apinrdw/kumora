@@ -10,5 +10,6 @@ Sites:
 - `apps/dashboard/src/server/disclosures/disclosure-day.ts`
 - `apps/dashboard/src/server/disclosures/days-range.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
+- `apps/dashboard/src/server/disclosures/disclosure-list.ts`
 
 Source: apinrdw/kumora#715, apinrdw/kumora#716, apinrdw/kumora#1090
