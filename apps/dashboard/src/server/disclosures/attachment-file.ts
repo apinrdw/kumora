@@ -65,6 +65,8 @@ export const heldFile = Effect.fnUntraced(function* (key: string) {
 // change under it: a pointer is written only after its blob, an attachment's
 // pointers all name the blob of the same bytes, and no blob is overwritten
 // or deleted.
+// Decision: a disclosure attachment points to its file, stored once by SHA-256
+// (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
 export const openFile = Effect.fnUntraced(function* (key: string) {
   const bucket = yield* ArchiveBucket
   const object = yield* bucket.getStream(key)

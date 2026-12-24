@@ -4,6 +4,7 @@ The shareholding and KSEI archives check each held file for a change and keep ev
 
 Sites:
 
+- `apps/dashboard/src/server/admin/attachment-file.ts`
 - `apps/dashboard/src/server/archive/bucket-r2.ts`
 - `apps/dashboard/src/server/archive/bucket.ts`
 - `apps/dashboard/src/server/disclosures/archive-run.ts`

@@ -48,6 +48,9 @@ export const attachmentFileResponse = Effect.fn("attachmentFileResponse")(
     const path = named?.replace(/^\/+/, "") ?? ""
     if (key === null || !isDisclosureKey(key) || path === "")
       return yield* notFound
+    // The file, through the pointer its object may be.
+    // Decision: a disclosure attachment points to its file, stored once by SHA-256
+    // (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
     const object = yield* openFile(yield* attachmentKey(key, path))
     if (object === undefined) return yield* notFound
     const filename = yield* rfc5987(yield* attachmentFileName(path))
@@ -60,7 +63,9 @@ export const attachmentFileResponse = Effect.fn("attachmentFileResponse")(
         "content-length": String(object.size),
         "content-disposition": `${disposition}; filename*=UTF-8''${filename}`,
         "x-content-type-options": "nosniff",
-        // A stored file never changes (ADR 0137), and only an admin reads it.
+        // Only an admin reads it, and a stored file never changes.
+        // Decision: a stored disclosure version or attachment is never fetched again
+        // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
         "cache-control": "private, max-age=31536000, immutable",
       },
     })
