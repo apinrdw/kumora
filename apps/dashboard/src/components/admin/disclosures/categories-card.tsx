@@ -20,6 +20,7 @@ import { kFocus } from "@/components/k"
 import { callOutcome } from "@/components/admin/archive/call-outcome"
 import { plain } from "@/lib/format"
 import { setCategoryParsingFn } from "@/server/admin/disclosures.functions"
+import { NOT_CATEGORIZED_YET } from "@/server/disclosures/disclosure-category"
 import type { DisclosureCategories } from "@/server/disclosures/disclosure-index"
 import type { Parsing } from "@/server/disclosures/parsed-categories"
 
@@ -62,9 +63,10 @@ function ParsingSwitch({ category, parsing }: Parsing) {
   )
 }
 
-/** Each category's count and share, the largest first, Not categorized yet
- * among them apart from Uncategorized, and each parsed
- * category's switch; nothing before any disclosure is stored. */
+/** Each category's count and share of the decided disclosures, the largest
+ * first, Not categorized yet among them apart from Uncategorized with its
+ * count alone, and each parsed category's switch; nothing before any
+ * disclosure is stored. */
 export function DisclosureCategoriesCard({
   categories: { categories, olderRules },
   parsing,
@@ -74,16 +76,21 @@ export function DisclosureCategoriesCard({
 }) {
   const total = categories.reduce((sum, each) => sum + each.disclosures, 0)
   if (total === 0) return null
-  const uncategorized =
-    categories.find(({ category }) => category === "uncategorized")
-      ?.disclosures ?? 0
+  const countOf = (key: string) =>
+    categories.find(({ category }) => category === key)?.disclosures ?? 0
+  // A share is of the disclosures a run has decided, Uncategorized among
+  // them; Not categorized yet would shrink every share while it drains.
+  const decided = total - countOf(NOT_CATEGORIZED_YET)
   return (
     <ArchiveCard
       title="Categories"
       aside={
-        <span className="num text-secondary-text text-[13px]">
-          {Effect.runSync(share(uncategorized, total))} uncategorized
-        </span>
+        decided > 0 && (
+          <span className="num text-secondary-text text-[13px]">
+            {Effect.runSync(share(countOf("uncategorized"), decided))}{" "}
+            uncategorized
+          </span>
+        )
       }
     >
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-x-8 text-[13px] leading-6">
@@ -108,7 +115,9 @@ export function DisclosureCategoriesCard({
                 {counted}
               </Link>
               <span className="font-data text-secondary-text w-14 text-right tabular-nums">
-                {Effect.runSync(share(disclosures, total))}
+                {category !== NOT_CATEGORIZED_YET &&
+                  decided > 0 &&
+                  Effect.runSync(share(disclosures, decided))}
               </span>
             </li>
           )

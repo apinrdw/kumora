@@ -840,9 +840,10 @@ test.describe("an admin's disclosure days", () => {
     await expect(
       card.getByRole("listitem").filter({ hasText: "Uncategorized" })
     ).toContainText(/Uncategorized\s*[\d,]+\s*\d+\.\d%/)
+    // Its count alone: a share is of the decided disclosures.
     await expect(
       card.getByRole("listitem").filter({ hasText: "Not categorized yet" })
-    ).toContainText(/Not categorized yet\s*[\d,]+\s*\d+\.\d%/)
+    ).toHaveText(/^\s*Not categorized yet\s*[\d,]+\s*$/)
   })
 
   test("the backfill shows while older days are left", async ({ page }) => {
