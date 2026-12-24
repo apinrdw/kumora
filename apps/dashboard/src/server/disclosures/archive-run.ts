@@ -79,6 +79,7 @@ import { IDX_REQUEST_TIMEOUT } from "./http.ts"
 import {
   type DisclosureKey,
   DisclosureLanguage,
+  Revision,
   revisionKey,
   versionKey,
 } from "./key.ts"
@@ -347,7 +348,7 @@ const storeRevision = Effect.fnUntraced(function* (
   run: RunId
 ) {
   const bucket = yield* ArchiveBucket
-  const revision = held.revision + 1
+  const revision = Revision.make(held.revision + 1)
   const objectKey = yield* revisionKey(version.key, language, revision)
   const wrote = yield* bucket.putIfAbsent(objectKey, version.reply, {
     contentType: "application/json",

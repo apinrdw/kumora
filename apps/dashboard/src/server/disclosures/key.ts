@@ -91,6 +91,13 @@ export const versionKey = Effect.fnUntraced(function* (
   return `${yield* disclosurePrefix(key)}${language}.json`
 })
 
+// A disclosure version's revision (GLOSSARY.md): 1 for the first stored,
+// and each IDX lists after it the next.
+export const Revision = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("Revision")
+)
+export type Revision = typeof Revision.Type
+
 // Where a version's revision `revision` is: the first keeps the version's
 // own key, so what was stored before revisions stays where it is.
 // Decision: a disclosure version keeps every revision IDX lists
@@ -98,7 +105,7 @@ export const versionKey = Effect.fnUntraced(function* (
 export const revisionKey = Effect.fnUntraced(function* (
   key: DisclosureKey,
   language: DisclosureLanguage,
-  revision: number
+  revision: Revision
 ) {
   return revision === 1
     ? yield* versionKey(key, language)

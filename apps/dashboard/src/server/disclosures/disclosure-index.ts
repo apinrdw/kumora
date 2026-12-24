@@ -25,6 +25,7 @@ import {
   attachmentKey,
   DisclosureKey,
   type DisclosureLanguage,
+  Revision,
   versionKey,
 } from "./key.ts"
 import { UNAVAILABLE_AFTER } from "./disclosure-day.ts"
@@ -108,7 +109,7 @@ const runBatches = Effect.fnUntraced(function* (
 // where its reply is, and its listing's digest, null until a run reads it.
 const IndexedVersion = Schema.Struct({
   key: DisclosureKey,
-  revision: Schema.Number,
+  revision: Revision,
   objectKey: Schema.String,
   digest: Schema.NullOr(Schema.String),
 })
@@ -248,7 +249,7 @@ export const indexVersions = Effect.fnUntraced(function* (
 // A version's revision just stored in the bucket at `objectKey`, after the
 // one the index holds as current.
 export interface RevisedVersion extends StoredVersion {
-  readonly revision: number
+  readonly revision: Revision
   readonly objectKey: string
 }
 

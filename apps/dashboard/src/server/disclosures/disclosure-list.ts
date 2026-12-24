@@ -33,7 +33,12 @@ import {
   decodeCategoryCounts,
   NOT_FOUND,
 } from "./disclosure-index.ts"
-import { DisclosureKey, DisclosureLanguage, publishedAt } from "./key.ts"
+import {
+  DisclosureKey,
+  DisclosureLanguage,
+  publishedAt,
+  Revision,
+} from "./key.ts"
 import { parsingRead } from "./parsed-categories.ts"
 import { Parse, parseReadsStatement, parsesOf } from "./parsed-rows.ts"
 import { STUCK, stuckBefore } from "./stuck.ts"
@@ -72,7 +77,7 @@ const Fields = Schema.NullOr(Schema.Literals(["read", "unreadable"]))
 // (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
 const EarlierRevision = Schema.Struct({
   language: DisclosureLanguage,
-  revision: Schema.Number,
+  revision: Revision,
   // The Indonesian version's title as read; null for an English one.
   title: Schema.NullOr(Schema.String),
   // The main one first, then by path.
@@ -358,7 +363,7 @@ const attachmentsStatement = Effect.fnUntraced(function* (
 const RevisionRow = Schema.Struct({
   key: DisclosureKey,
   language: DisclosureLanguage,
-  revision: Schema.Number,
+  revision: Revision,
   title: Schema.NullOr(Schema.String),
   paths: Schema.fromJsonString(Schema.Array(Schema.String)),
 })

@@ -10,7 +10,11 @@ import {
   LIST_PAGE,
 } from "@/server/disclosures/disclosure-list"
 import { fillFields } from "@/server/disclosures/disclosure-index"
-import { DisclosureKey, publishDateOf } from "@/server/disclosures/key"
+import {
+  DisclosureKey,
+  publishDateOf,
+  Revision,
+} from "@/server/disclosures/key"
 import {
   DisclosureListSearch,
   parseDisclosureListSearch,
@@ -545,7 +549,7 @@ describe("a revised disclosure", () => {
         assert.deepStrictEqual(row?.revisions, [
           {
             language: "id",
-            revision: 1,
+            revision: Revision.make(1),
             title: "Pengumuman",
             attachments: [
               { path: "/old.pdf", main: true, state: "stored" },
@@ -554,7 +558,7 @@ describe("a revised disclosure", () => {
           },
           {
             language: "en",
-            revision: 1,
+            revision: Revision.make(1),
             title: null,
             attachments: [{ path: "/old.pdf", main: true, state: "stored" }],
           },
