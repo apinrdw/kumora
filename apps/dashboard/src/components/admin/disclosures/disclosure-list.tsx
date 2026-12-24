@@ -150,7 +150,7 @@ function TitleCell({ row }: { row: DisclosureListRow }) {
     return (
       <>
         <span className="text-pretty">{row.title}</span>
-        {row.revised && (
+        {row.revisions.length > 0 && (
           <KBadge
             tone="neutral"
             icon={false}

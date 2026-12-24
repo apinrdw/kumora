@@ -540,7 +540,7 @@ describe("a revised disclosure", () => {
         const [row, other] = (yield* list()).rows
 
         assert.strictEqual(row?.title, "Pengumuman (A)")
-        assert.isTrue(row?.revised)
+        assert.lengthOf(row?.revisions ?? [], 2)
         assert.deepStrictEqual(row?.attachments, [
           { path: "/new.pdf", main: true, state: "stored" },
           { path: "/en-only.pdf", main: false, state: "stored" },
@@ -564,7 +564,6 @@ describe("a revised disclosure", () => {
           },
         ])
         // One never revised lists every attachment, its paths unread.
-        assert.isFalse(other?.revised)
         assert.deepStrictEqual(other?.revisions, [])
         assert.deepStrictEqual(other?.attachments, [
           { path: "/u.pdf", main: true, state: "stored" },

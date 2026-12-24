@@ -101,9 +101,7 @@ const DisclosureListRow = Schema.Struct({
   olderRules: Schema.Boolean,
   // Its current revisions' attachments, the main one first, then by path.
   attachments: Schema.Array(ListedAttachment),
-  // Whether either version has a revision before its current one.
-  revised: Schema.Boolean,
-  // Those earlier revisions, the newest first, the Indonesian before the
+  // The revisions either version had before its current one, the newest first, the Indonesian before the
   // English.
   revisions: Schema.Array(EarlierRevision),
   // What the parse runs read of it (parsed-rows.ts); null when nothing was
@@ -384,7 +382,7 @@ const revisionsStatement = Effect.fnUntraced(function* (
 
 type Listed = Omit<
   DisclosureListRow,
-  "attachments" | "revised" | "revisions" | "publishedAt" | "parse"
+  "attachments" | "revisions" | "publishedAt" | "parse"
 >
 
 // The rows read of both kinds, in the order read: newest first, or for a
@@ -424,14 +422,16 @@ const inOrder = Effect.fnUntraced(function* (
   )
 })
 
-// Each disclosure's attachments, by path, and whether each is current.
+// An attachment the index holds, and whether a current revision lists it.
+interface IndexedAttachment extends ListedAttachment {
+  readonly current: boolean
+}
+
+// Each disclosure's attachments, by path.
 const attachmentsOf = Effect.fnUntraced(function* (
   rows: ReadonlyArray<Record<string, unknown>>
 ) {
-  const attachments = new Map<
-    DisclosureKey,
-    Map<string, ListedAttachment & { readonly current: boolean }>
-  >()
+  const attachments = new Map<DisclosureKey, Map<string, IndexedAttachment>>()
   for (const { key, path, main, state, current } of yield* decodeAttachments(
     rows
   )) {
@@ -442,18 +442,27 @@ const attachmentsOf = Effect.fnUntraced(function* (
   return attachments
 })
 
-// Each disclosure's current attachments and earlier revisions, from
-// `attachments` (attachmentsOf) and the rows of revisionsStatement. A
-// revision lists the attachments its paths name, each as it stands now.
-const revisionsOf = Effect.fnUntraced(function* (
-  key: DisclosureKey,
-  attachments: Map<
-    DisclosureKey,
-    Map<string, ListedAttachment & { readonly current: boolean }>
-  >,
-  revisions: ReadonlyArray<typeof RevisionRow.Type>
+// Each disclosure's rows of revisionsStatement.
+const revisionsByKey = Effect.fnUntraced(function* (
+  rows: ReadonlyArray<Record<string, unknown>>
 ) {
-  const indexed = attachments.get(key) ?? new Map()
+  const revisions = new Map<DisclosureKey, Array<typeof RevisionRow.Type>>()
+  for (const row of yield* decodeRevisions(rows)) {
+    const each = revisions.get(row.key) ?? []
+    each.push(row)
+    revisions.set(row.key, each)
+  }
+  return revisions
+})
+
+// A disclosure's current attachments and earlier revisions, from its
+// `indexed` attachments (attachmentsOf) and its `revisions`
+// (revisionsByKey). A revision lists the attachments its paths name, each
+// as it stands now.
+const revisionsOf = Effect.fnUntraced(function* (
+  indexed: ReadonlyMap<string, IndexedAttachment> = new Map(),
+  revisions: ReadonlyArray<typeof RevisionRow.Type> = []
+) {
   const listed = (paths: Iterable<string>) =>
     inOrder(
       [...paths].flatMap((path) => {
@@ -490,7 +499,6 @@ const revisionsOf = Effect.fnUntraced(function* (
         .filter(({ current }) => current)
         .map(({ path }) => path)
     ),
-    revised: earlier.length > 0,
     revisions: earlier,
   }
 })
@@ -532,7 +540,7 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
           { concurrency: "unbounded" }
         )
   const attachments = yield* attachmentsOf(attached)
-  const revisions = yield* decodeRevisions(revisionRows)
+  const revisions = yield* revisionsByKey(revisionRows)
   const parseOf = yield* parsesOf(reads, yield* parsingRead.read([parsingRows]))
   const counts = yield* decodeCategoryCounts(counted)
   const countOf = (category: CountedCategory) =>
@@ -545,15 +553,11 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
         Effect.all([
           publishedAt(row.key),
           parseOf(row.key, row.category),
-          revisionsOf(
-            row.key,
-            attachments,
-            revisions.filter(({ key }) => key === row.key)
-          ),
+          revisionsOf(attachments.get(row.key), revisions.get(row.key)),
         ]),
-        ([at, parse, revised]) => ({
+        ([at, parse, current]) => ({
           ...row,
-          ...revised,
+          ...current,
           publishedAt: at,
           parse,
         })

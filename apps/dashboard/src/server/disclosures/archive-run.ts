@@ -1,21 +1,23 @@
-// One disclosure run: `plan`, `fields`, `categories`, one `list:<day>` step per disclosure day of
-// the last RECENT_DAYS, newest first, `backfill`, a `list:<day>` step per
-// older day it takes up that isn't listed whole, `waiting`, one `files:<n>`
-// step per FILES_PER_STEP waiting attachments, then `summary`. Each step's body is an
-// Effect; the run itself only orders the steps, so it holds nothing a
-// Workflow replay could change. Spec apinrdw/kumora#715, #716 and #718.
+// One disclosure run: `plan`, `fields`, `categories`, one `list:<day>` step per
+// disclosure day of the last RECENT_DAYS, newest first, `backfill`, a
+// `list:<day>` step per older day it takes up that isn't listed whole, a
+// `recheck:<day>` step per older complete day it lists once more for revisions,
+// `waiting`, one `files:<n>` step per FILES_PER_STEP waiting attachments, then
+// `summary`. Each step's body is an Effect; the run itself only orders the
+// steps, so it holds nothing a Workflow replay could change. Spec
+// apinrdw/kumora#715, #716 and #718.
 //
-// A `list:` step stores the versions the archive lacks, and the revisions
-// of those it holds that IDX now lists with another title or other
-// attachment paths, and indexes their attachments as waiting; the `files:` steps store waiting attachments, at
-// most FILES_PER_RUN a run: the recent days' newest day first, then the
-// older days' in the order the run took them up, and within a day the newest
-// disclosure's first, but those storing failed before after the others. Of the
-// older days' attachments, at most RETRIES_PER_RUN are ones whose download
-// failed before, and as many are ones that failed to be stored. An attachment
-// that isn't stored stays waiting in the index, so a later run takes it up
-// without listing its day again. A `not-stored:<n>` step records the failure
-// of a `files:<n>` step.
+// A `list:` step stores the versions the archive lacks, and the revisions of
+// those it holds that IDX now lists with another title or other attachment
+// paths, and indexes their attachments as waiting; the `files:` steps store
+// waiting attachments, at most FILES_PER_RUN a run: the recent days' newest day
+// first, then the older days' in the order the run took them up, and within a
+// day the newest disclosure's first, but those storing failed before after the
+// others. Of the older days' attachments, at most RETRIES_PER_RUN are ones
+// whose download failed before, and as many are ones that failed to be stored.
+// An attachment that isn't stored stays waiting in the index, so a later run
+// takes it up without listing its day again. A `not-stored:<n>` step records
+// the failure of a `files:<n>` step.
 // `fields` fills versions stored without their fields, and `categories`
 // decides again the categories of versions decided under older rules; both
 // ask IDX nothing. With budget left after the backfill, a `recheck:<day>`
@@ -118,9 +120,9 @@ type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 // days it takes up without listing. A day of ~200 disclosures waits ~500
 // attachments, so the budget stops a run after two or three; the cap bounds a
 // run's steps (at most RECENT_DAYS + 31 `list:`, MAX_RECHECK_DAYS `recheck:`,
-// 40 `files:`, a `not-stored:` each, and 5 more, against a Workflow's default 10,000) where days hold
-// nothing, as before IDX's first disclosure or on a holiday. MAX_UNLISTED_DAYS
-// (stuck.ts) is sized for it: raise that with it.
+// 40 `files:`, a `not-stored:` each, and 5 more, against a Workflow's default
+// 10,000) where days hold nothing, as before IDX's first disclosure or on a
+// holiday. MAX_UNLISTED_DAYS (stuck.ts) is sized for it: raise that with it.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 const MAX_BACKFILL_DAYS = 31
@@ -206,10 +208,10 @@ const filesStep = Effect.sync((): StepConfig => ({
 // revisions' put and batch, each VERSION_CONCURRENCY at a time, then the
 // index's insert, the digests' write and the day's record:
 // 5 × ceil(size / VERSION_CONCURRENCY) + 4 calls, so at most
-// 5 × MAX_DAY_DISCLOSURES / VERSION_CONCURRENCY + 6 a page over the day. ~5 hours; a usual day's ~400 versions take ~2 at
-// STORE_SLOWEST_ANSWER, but an annual-report deadline a run backfills would
-// take ~18, past the runtime's 10: IDX listed 1,773 disclosures in each
-// language on 2024-04-30.
+// 5 × MAX_DAY_DISCLOSURES / VERSION_CONCURRENCY + 6 a page over the day.
+// ~5 hours; a usual day's ~400 versions take ~2 at STORE_SLOWEST_ANSWER, but
+// an annual-report deadline a run backfills would take ~18, past the
+// runtime's 10: IDX listed 1,773 disclosures in each language on 2024-04-30.
 const listStep = Effect.sync((): StepConfig => ({
   timeout:
     DisclosureLanguage.literals.length *
@@ -283,6 +285,18 @@ const recategorize = Effect.gen(function* () {
   return { categorized: older.length }
 })
 
+// What a version stored at its key holds: `stored`'s reply, the bucket's
+// object there, when the bucket held one, else `version` as IDX listed it.
+const contentOf = Effect.fnUntraced(function* (
+  language: DisclosureLanguage,
+  version: ListedVersion,
+  stored: { readonly body: string } | undefined
+) {
+  return stored === undefined
+    ? { paths: version.paths, fields: version.fields, digest: version.digest }
+    : yield* storedContent(version.key, language, stored.body)
+})
+
 // Stores a version the index lacks as IDX listed it, unless the bucket
 // holds it: a stored version is never written again, and its attachments are
 // those the bucket's reply lists, however IDX lists it now. So an attempt
@@ -303,9 +317,7 @@ const storeVersion = Effect.fnUntraced(function* (
     key: version.key,
     language,
     day: yield* disclosureDayOf(version.key),
-    ...(stored === undefined
-      ? { paths: version.paths, fields: version.fields, digest: version.digest }
-      : yield* storedContent(version.key, language, stored.body)),
+    ...(yield* contentOf(language, version, stored)),
   }
 })
 
@@ -361,13 +373,7 @@ const storeRevision = Effect.fnUntraced(function* (
       day: yield* disclosureDayOf(version.key),
       revision,
       objectKey,
-      ...(stored === undefined
-        ? {
-            paths: version.paths,
-            fields: version.fields,
-            digest: version.digest,
-          }
-        : yield* storedContent(version.key, language, stored.body)),
+      ...(yield* contentOf(language, version, stored)),
     },
     yield* nowIso,
     run
