@@ -72,4 +72,35 @@ describe("the recent runs read", () => {
       })
     }
   )
+
+  it.effect(
+    "leaves out a field its record lacks, so the field's decoding default applies, and keeps one the record holds as null",
+    () => {
+      const db = memoryArchiveDb()
+      const record = {
+        id: RunId.make("cron-2026-11-14T13"),
+        trigger: "cron",
+        startedAt: "2026-11-14T13:00:00.000Z",
+        finishedAt: null,
+        outcome: "complete" as const,
+        error: null,
+        reportsAdded: 2,
+      }
+      seedRun(db, SHAREHOLDING_ARCHIVE, record)
+      return Effect.gen(function* () {
+        const { rows } = yield* db.batch([
+          recentRunsStatement(
+            SHAREHOLDING_ARCHIVE,
+            ["id", "error", "reportsAdded", "addedLater"],
+            {},
+            0
+          ),
+        ])
+        assert.deepStrictEqual(
+          rows[0]?.map((row) => JSON.parse(String(row["record"]))),
+          [{ id: record.id, error: null, reportsAdded: 2 }]
+        )
+      })
+    }
+  )
 })
