@@ -216,6 +216,11 @@ const CASES: ReadonlyArray<Case> = [
     facts: {},
     state: "current",
   },
+  {
+    name: "the last run added revisions",
+    facts: runs(run(MINUTE, "complete", { revisionsAdded: 36 })),
+    state: "current",
+  },
   // Production's hour.
   {
     name: "Production's lists were read just under an hour ago",

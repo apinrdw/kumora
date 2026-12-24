@@ -151,7 +151,11 @@ export interface RunLogDay {
 const didSomething = Effect.fnUntraced(function* (run: RunLogRun) {
   switch (run.kind) {
     case "archive":
-      return run.versionsAdded > 0 || run.attachmentsStored > 0
+      return (
+        run.versionsAdded > 0 ||
+        run.revisionsAdded > 0 ||
+        run.attachmentsStored > 0
+      )
     case "parse-register-report":
       return run.reportsParsed > 0
     case "parse-ownership-change":
@@ -161,15 +165,22 @@ const didSomething = Effect.fnUntraced(function* (run: RunLogRun) {
   }
 })
 
-// The versions and attachments stored, those above 0.
+// The versions, revisions and attachments stored, those above 0.
 const storedPhrases = Effect.fnUntraced(function* ({
   versionsAdded,
+  revisionsAdded,
   attachmentsStored,
-}: Pick<DisclosureRunSummary, "versionsAdded" | "attachmentsStored">) {
+}: Pick<
+  DisclosureRunSummary,
+  "versionsAdded" | "revisionsAdded" | "attachmentsStored"
+>) {
   return [
     ...(versionsAdded === 0
       ? []
       : [yield* figure(versionsAdded, "version", "versions")]),
+    ...(revisionsAdded === 0
+      ? []
+      : [yield* figure(revisionsAdded, "revision", "revisions")]),
     ...(attachmentsStored === 0
       ? []
       : [yield* figure(attachmentsStored, "attachment", "attachments")]),
@@ -343,6 +354,10 @@ const dayOf = Effect.fnUntraced(function* (
     ...(yield* storedPhrases({
       versionsAdded: disclosures.reduce(
         (sum, run) => sum + run.versionsAdded,
+        0
+      ),
+      revisionsAdded: disclosures.reduce(
+        (sum, run) => sum + run.revisionsAdded,
         0
       ),
       attachmentsStored: disclosures.reduce(
