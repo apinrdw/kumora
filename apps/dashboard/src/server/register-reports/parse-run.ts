@@ -173,10 +173,11 @@ const isListedAsReport = Effect.fnUntraced(function* ({
   return category === "register-report"
 })
 
-// Reads one candidate and stores what it holds: whether it was parsed, or
-// passed over.
+// Reads one candidate, read from `file`, and stores what it holds: whether
+// it was parsed, or passed over.
 const parseCandidate = Effect.fnUntraced(function* (
   candidate: RegisterReport,
+  file: string | null,
   now: string
 ) {
   const bytes = yield* fileOf(candidate)
@@ -184,7 +185,7 @@ const parseCandidate = Effect.fnUntraced(function* (
   const read = yield* readRegisterReport(bytes).pipe(
     Effect.catchDefect(() => Effect.fail(unreadable(BROKEN)))
   )
-  const readFrom = { ...candidate, file: sha256 }
+  const readFrom = { ...candidate, file }
   if (read._tag === "Other") {
     if (yield* isListedAsReport(candidate))
       return yield* unreadable("The file isn't headed as a register report")
@@ -217,6 +218,7 @@ const parseCandidate = Effect.fnUntraced(function* (
       publishedAt: published,
       path: candidate.path,
       sha256,
+      file,
       rows: read.rows,
     },
     now
@@ -242,18 +244,20 @@ const isKnownReport = Effect.fnUntraced(function* (
 })
 
 // Reads one candidate; its failure is recorded, and returned. Only a store
-// that can't be reached fails it, and so its step.
+// that can't be reached fails it, and so its step. Its read names the file
+// from the candidate's object key, as mainFiles does, so the next plan
+// compares like with like.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
 const settleCandidate = Effect.fnUntraced(function* (
   candidate: RegisterReport
 ) {
   const now = DateTime.formatIso(yield* DateTime.now)
-  return yield* parseCandidate(candidate, now).pipe(
+  const file = yield* blobSha256(candidate.objectKey)
+  return yield* parseCandidate(candidate, file, now).pipe(
     Effect.catchTag("RegisterReportUnreadable", ({ message, period }) =>
       Effect.gen(function* () {
-        const readFrom = {
-          ...candidate,
-          file: yield* blobSha256(candidate.objectKey),
-        }
+        const readFrom = { ...candidate, file }
         if (!(yield* isKnownReport(candidate, period))) {
           yield* storePassedOver(readFrom, "other", null, now)
           return "passed over" as const

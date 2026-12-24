@@ -1083,6 +1083,15 @@ describe("a register report's file", () => {
         outcome: "complete",
         reportsParsed: 1,
       })
+      // Its read names the file as its candidate does, from its object
+      // key: none for a whole copy, so the next run finds it read.
+      assert.deepStrictEqual(
+        w.holdings.database
+          .prepare("SELECT file_sha256 FROM register_report_read")
+          .all(),
+        [{ file_sha256: null }]
+      )
+      assert.deepInclude(yield* w.parse, { reportsParsed: 0 })
     })
   )
 })

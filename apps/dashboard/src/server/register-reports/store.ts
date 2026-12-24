@@ -58,8 +58,8 @@ interface Candidate {
   readonly file: string | null
 }
 
-// A candidate read as a report, from the file of `sha256`.
-export interface ParsedReport extends Omit<Candidate, "file"> {
+// A candidate read as a report, from the bytes of `sha256`.
+export interface ParsedReport extends Candidate {
   readonly stockCode: StockCode
   readonly period: Month
   readonly publishedAt: string
@@ -154,13 +154,7 @@ export const storeReport = Effect.fnUntraced(function* (
       parser_version: REGISTER_REPORT_PARSER_VERSION,
       parsed_at: parsedAt,
     }),
-    yield* readStatement(
-      { ...report, file: report.sha256 },
-      "parsed",
-      report.period,
-      null,
-      parsedAt
-    ),
+    yield* readStatement(report, "parsed", report.period, null, parsedAt),
   ])
 })
 
