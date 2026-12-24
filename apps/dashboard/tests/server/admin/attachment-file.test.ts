@@ -123,9 +123,9 @@ describe("the stored file route", () => {
         })
         const sha256 = yield* sha256Hex(PDF)
         const cookie = yield* signedIn(mails, ADMIN_EMAIL)
-        // The attachment migration run moves the copy between any look the
-        // route takes at it and its read: a head sees the whole copy, and
-        // the read gets the pointer that replaced it.
+        // The attachment migration run moves the copy just before the route
+        // reads it, so the read gets the pointer that replaced the whole
+        // copy: a route that looked at the copy first would serve it empty.
         bucket.failGet = (read) => {
           if (read !== key) return false
           bucket.failGet = undefined
