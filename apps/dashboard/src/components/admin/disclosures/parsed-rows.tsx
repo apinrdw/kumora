@@ -8,6 +8,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect, Exit, Fiber } from "effect"
 import { useEffect, useEffectEvent, useState } from "react"
 
+import { nameOf } from "@/components/admin/disclosures/category-name"
 import { KBadge, KButton, type KBadgeTone } from "@/components/k"
 import { orSignInAgain } from "@/components/market-live/sign-in-again"
 import { OpenInvestorHarborLink } from "@/components/stocks/holder-cells"
@@ -65,11 +66,6 @@ export function ParseBadge({ parse }: { parse: Parse | null }) {
   )
 }
 
-const RUN: Record<ParseRead["category"], string> = {
-  "ownership-change": "Ownership change",
-  "register-report": "Register report",
-}
-
 const OUTCOME: Record<ParseRead["outcome"], string> = {
   parsed: "Parsed",
   early: "Early: a period before April 2026, which has no owner table",
@@ -80,7 +76,9 @@ const OUTCOME: Record<ParseRead["outcome"], string> = {
 function ReadLine({ read }: { read: ParseRead }) {
   return (
     <li className="text-xs leading-5">
-      <span className="font-semibold">{RUN[read.category]} read:</span>{" "}
+      <span className="font-semibold">
+        {Effect.runSync(nameOf(read.category))} read:
+      </span>{" "}
       <span
         className={cn(
           read.outcome === "parsed" && !read.addsUp && "text-warning",
