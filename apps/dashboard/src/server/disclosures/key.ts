@@ -1,7 +1,9 @@
 // What names a disclosure, and where the disclosure archive keeps it in its
 // bucket (DISCLOSURE_ARCHIVE_BUCKET in alchemy.run.ts):
 //
-//   disclosures/<key>/<language>.json        a disclosure version, as listed
+//   disclosures/<key>/<language>.json        a disclosure version's first
+//                                            revision, as listed
+//   disclosures/<key>/<language>.r<n>.json   its revision n, from 2 on
 //   disclosures/<key>/files/<path>           an attachment, once per path: an
 //                                            empty pointer to its blob
 //                                            (attachment-file.ts), or a whole
@@ -87,6 +89,20 @@ export const versionKey = Effect.fnUntraced(function* (
   language: DisclosureLanguage
 ) {
   return `${yield* disclosurePrefix(key)}${language}.json`
+})
+
+// Where a version's revision `revision` is: the first keeps the version's
+// own key, so what was stored before revisions stays where it is.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+export const revisionKey = Effect.fnUntraced(function* (
+  key: DisclosureKey,
+  language: DisclosureLanguage,
+  revision: number
+) {
+  return revision === 1
+    ? yield* versionKey(key, language)
+    : `${yield* disclosurePrefix(key)}${language}.r${revision}.json`
 })
 
 // `path` is the attachment's path on IDX's site, as `/StaticData/…/x.pdf`.

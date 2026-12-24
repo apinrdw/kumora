@@ -5,8 +5,9 @@
 // Effect; the run itself only orders the steps, so it holds nothing a
 // Workflow replay could change. Spec apinrdw/kumora#715, #716 and #718.
 //
-// A `list:` step stores the versions the archive lacks and indexes their
-// attachments as waiting; the `files:` steps store waiting attachments, at
+// A `list:` step stores the versions the archive lacks, and the revisions
+// of those it holds that IDX now lists with another title or other
+// attachment paths, and indexes their attachments as waiting; the `files:` steps store waiting attachments, at
 // most FILES_PER_RUN a run: the recent days' newest day first, then the
 // older days' in the order the run took them up, and within a day the newest
 // disclosure's first, but those storing failed before after the others. Of the
@@ -17,14 +18,16 @@
 // of a `files:<n>` step.
 // `fields` fills versions stored without their fields, and `categories`
 // decides again the categories of versions decided under older rules; both
-// ask IDX nothing.
+// ask IDX nothing. With budget left after the backfill, a `recheck:<day>`
+// step lists each of up to MAX_RECHECK_DAYS complete days no run has listed
+// for revisions.
 import {
   STEP_RESULT_BYTES,
   type StepConfig,
   type StepFailed,
   type WorkflowSteps,
 } from "@workspace/server"
-import { type WibDate, wibDateAt } from "@workspace/relay"
+import { WibDate, wibDateAt } from "@workspace/relay"
 import { DateTime, Duration, Effect, Schema } from "effect"
 import type { HttpClient } from "effect/http"
 
@@ -51,22 +54,34 @@ import {
   olderCategories,
   recordCategories,
   fillFields,
+  indexedVersions,
+  type IndexedVersion,
+  indexRevision,
   indexVersions,
   type ListedDay,
   listedDays,
   markStepNotStored,
   markStorageFailed,
+  type ReadDigest,
   recordDayListed,
+  recordDigests,
   recordDaysComplete,
-  heldVersions,
+  recordRevisionsChecked,
+  revisionsAddedBy,
   pendingFields,
+  uncheckedDays,
   versionsIndexedBy,
   type WaitingAttachment,
   waitingAttachments,
   waitingCount,
 } from "./disclosure-index.ts"
 import { IDX_REQUEST_TIMEOUT } from "./http.ts"
-import { type DisclosureKey, DisclosureLanguage, versionKey } from "./key.ts"
+import {
+  type DisclosureKey,
+  DisclosureLanguage,
+  revisionKey,
+  versionKey,
+} from "./key.ts"
 import {
   forEachListedPage,
   type ListedVersion,
@@ -101,8 +116,8 @@ type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 // The most days one run walks back to from the recent ones, beside the begun
 // days it takes up without listing. A day of ~200 disclosures waits ~500
 // attachments, so the budget stops a run after two or three; the cap bounds a
-// run's steps (at most RECENT_DAYS + 31 `list:`, 40 `files:`, a `not-stored:`
-// each, and 5 more, against a Workflow's default 10,000) where days hold
+// run's steps (at most RECENT_DAYS + 31 `list:`, MAX_RECHECK_DAYS `recheck:`,
+// 40 `files:`, a `not-stored:` each, and 5 more, against a Workflow's default 10,000) where days hold
 // nothing, as before IDX's first disclosure or on a holiday. MAX_UNLISTED_DAYS
 // (stuck.ts) is sized for it: raise that with it.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
@@ -135,8 +150,24 @@ export const FILES_PER_RUN = Math.min(
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 export const RETRIES_PER_RUN = Math.floor(FILES_PER_RUN / 4)
 
-// Versions a `list:` step stores at once: each is a check and a put.
+// Versions a `list:` step stores at once: each is a check and a put, a
+// stored reply's read, or a revision's put and its batch.
 const VERSION_CONCURRENCY = 10
+
+// The first day the pass over the older days lists again for revisions:
+// IDX's re-listings were first seen in December 2026, and the owner set
+// the pass to reach back to April.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+const FIRST_RECHECKED_DAY = WibDate.make("2026-04-01")
+
+// The most complete days one run lists again for revisions. Each takes a
+// listing in both languages and, for every version stored before
+// revisions, ~400 a day, a read of its stored reply, VERSION_CONCURRENCY at
+// a time: a few seconds a day. The ~260 days from FIRST_RECHECKED_DAY to
+// December 2026 then take ~65 runs, under a day of runs every 15 minutes,
+// and a run takes no more than a minute longer.
+export const MAX_RECHECK_DAYS = 4
 
 // The most versions a run's `fields` step fills, FIELDS_CONCURRENCY at a
 // time: ~8 minutes at STORE_SLOWEST_ANSWER a read and a write, and seconds
@@ -169,11 +200,12 @@ const filesStep = Effect.sync((): StepConfig => ({
 }))
 
 // A `list:` step's timeout: both languages' MAX_DAY_REQUESTS requests in
-// turn, and for each page read, its versions' check and put,
-// VERSION_CONCURRENCY at a time, then the index's held versions, its insert
-// and the day's record: 2 × ceil(size / VERSION_CONCURRENCY) + 3 calls, so
-// at most 2 × MAX_DAY_DISCLOSURES / VERSION_CONCURRENCY + 5 a page over the
-// day. ~5 hours; a usual day's ~400 versions take ~2 at
+// turn, and for each page read, the index's versions of its keys, its
+// versions' check and put, their stored replies' reads and their
+// revisions' put and batch, each VERSION_CONCURRENCY at a time, then the
+// index's insert, the digests' write and the day's record:
+// 5 × ceil(size / VERSION_CONCURRENCY) + 4 calls, so at most
+// 5 × MAX_DAY_DISCLOSURES / VERSION_CONCURRENCY + 6 a page over the day. ~5 hours; a usual day's ~400 versions take ~2 at
 // STORE_SLOWEST_ANSWER, but an annual-report deadline a run backfills would
 // take ~18, past the runtime's 10: IDX listed 1,773 disclosures in each
 // language on 2024-04-30.
@@ -181,8 +213,8 @@ const listStep = Effect.sync((): StepConfig => ({
   timeout:
     DisclosureLanguage.literals.length *
     (MAX_DAY_REQUESTS * Duration.toMillis(IDX_REQUEST_TIMEOUT) +
-      (2 * Math.ceil(MAX_DAY_DISCLOSURES / VERSION_CONCURRENCY) +
-        5 * MAX_DAY_REQUESTS) *
+      (5 * Math.ceil(MAX_DAY_DISCLOSURES / VERSION_CONCURRENCY) +
+        6 * MAX_DAY_REQUESTS) *
         Duration.toMillis(STORE_SLOWEST_ANSWER)),
 }))
 
@@ -270,25 +302,136 @@ const storeVersion = Effect.fnUntraced(function* (
     language,
     day: yield* disclosureDayOf(version.key),
     ...(stored === undefined
-      ? { paths: version.paths, fields: version.fields }
+      ? { paths: version.paths, fields: version.fields, digest: version.digest }
       : yield* storedContent(version.key, language, stored.body)),
   }
 })
 
+// The digest and paths of `held`, a version stored before revisions, read
+// once from its stored reply; undefined when that can't be read, which
+// leaves it for a later listing.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+const readDigest = Effect.fnUntraced(
+  function* (language: DisclosureLanguage, held: IndexedVersion) {
+    const stored = yield* (yield* ArchiveBucket).get(held.objectKey)
+    if (stored === undefined) return undefined
+    const { digest, paths } = yield* storedContent(
+      held.key,
+      language,
+      stored.body
+    )
+    return { key: held.key, language, digest, paths } satisfies ReadDigest
+  },
+  Effect.catchTag(["BucketError", "SchemaError"], (error) =>
+    Effect.as(
+      Effect.logWarning(
+        "A stored disclosure version couldn't be read for its digest",
+        error
+      ),
+      undefined
+    )
+  )
+)
+
+// Stores `version` as the revision after `held`'s, the index's current
+// one, at the revision's own key, written only while that holds nothing:
+// a retry that finds its first attempt's object indexes what it wrote.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+const storeRevision = Effect.fnUntraced(function* (
+  language: DisclosureLanguage,
+  version: ListedVersion,
+  held: IndexedVersion,
+  run: RunId
+) {
+  const bucket = yield* ArchiveBucket
+  const revision = held.revision + 1
+  const objectKey = yield* revisionKey(version.key, language, revision)
+  const wrote = yield* bucket.putIfAbsent(objectKey, version.reply, {
+    contentType: "application/json",
+  })
+  const stored = wrote ? undefined : yield* bucket.get(objectKey)
+  yield* indexRevision(
+    {
+      key: version.key,
+      language,
+      day: yield* disclosureDayOf(version.key),
+      revision,
+      objectKey,
+      ...(stored === undefined
+        ? {
+            paths: version.paths,
+            fields: version.fields,
+            digest: version.digest,
+          }
+        : yield* storedContent(version.key, language, stored.body)),
+    },
+    yield* nowIso,
+    run
+  )
+})
+
+// Compares each of `listed` with `held`, its current revision in the
+// index, and stores it as a new revision when its digest differs. A
+// version stored before revisions has its digest read from its stored
+// reply first, so one IDX lists as it was stored makes none.
+const reviseHeld = Effect.fnUntraced(function* (
+  language: DisclosureLanguage,
+  listed: ReadonlyArray<ListedVersion>,
+  held: ReadonlyMap<DisclosureKey, IndexedVersion>,
+  run: RunId
+) {
+  const pairs = listed.flatMap((version) => {
+    const row = held.get(version.key)
+    return row === undefined ? [] : [{ version, row }]
+  })
+  const read = yield* Effect.forEach(
+    pairs.filter(({ row }) => row.digest === null),
+    ({ row }) => readDigest(language, row),
+    { concurrency: VERSION_CONCURRENCY }
+  )
+  const digests = read.filter((each) => each !== undefined)
+  yield* recordDigests(digests)
+  const digestOf = new Map(digests.map(({ key, digest }) => [key, digest]))
+  const changed = pairs.filter(({ version, row }) => {
+    const digest = row.digest ?? digestOf.get(row.key)
+    return digest !== undefined && digest !== version.digest
+  })
+  yield* Effect.forEach(
+    changed,
+    ({ version, row }) => storeRevision(language, version, row, run),
+    { concurrency: VERSION_CONCURRENCY, discard: true }
+  )
+})
+
+// The first of each key's versions on a page: IDX's English listing
+// repeats a reply several times in a row.
+const firstOfEach = Effect.fnUntraced(function* (
+  versions: ReadonlyArray<ListedVersion>
+) {
+  const first = new Map<DisclosureKey, ListedVersion>()
+  for (const version of versions)
+    if (!first.has(version.key)) first.set(version.key, version)
+  return [...first.values()]
+})
+
 // Lists `day` in both languages, and stores each version the index lacks,
-// indexing it as `run`'s and its attachments to be stored. What it stores
-// comes from the index, so a retry that finds its first attempt's versions
-// stores none again, and the versions it counts as added are those the index
-// holds as `run`'s, so the retry counts them still. It counts the entries
-// the listing skipped, and keeps why for the first MAX_NOT_STORED_SHOWN;
-// none of them waits, or fails the run.
+// indexing it as `run`'s and its attachments to be stored, and each the
+// index holds that IDX now lists as another revision, compared by key
+// whatever day it is of. What it stores comes from the index, so a retry
+// that finds its first attempt's versions and revisions stores none again.
+// It counts the entries the listing skipped, and keeps why for the first
+// MAX_NOT_STORED_SHOWN; none of them waits, or fails the run.
 // Decision: a malformed disclosure entry is skipped, not failed
 // (apps/dashboard/docs/adr/0140-a-malformed-disclosure-entry-is-skipped-not-failed.md)
-const listDay = Effect.fnUntraced(function* (day: WibDate, run: RunId) {
+//
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+const listVersions = Effect.fnUntraced(function* (day: WibDate, run: RunId) {
   let entriesSkipped = 0
   const skipped: Array<string> = []
-  for (const language of DisclosureLanguage.literals) {
-    const held = yield* heldVersions(day, language)
+  for (const language of DisclosureLanguage.literals)
     yield* forEachListedPage(
       day,
       language,
@@ -299,24 +442,46 @@ const listDay = Effect.fnUntraced(function* (day: WibDate, run: RunId) {
           MAX_NOT_STORED_SHOWN - skipped.length
         ))
           skipped.push(yield* runError(message))
-        const fresh = versions.filter(({ key }) => !held.has(key))
+        const listed = yield* firstOfEach(versions)
+        const held = yield* indexedVersions(
+          listed.map(({ key }) => key),
+          language
+        )
         const stored = yield* Effect.forEach(
-          fresh,
+          listed.filter(({ key }) => !held.has(key)),
           (version) => storeVersion(language, version),
           { concurrency: VERSION_CONCURRENCY }
         )
         yield* indexVersions(stored, yield* nowIso, run)
-        for (const { key } of fresh) held.add(key)
+        yield* reviseHeld(language, listed, held, run)
       })
     )
-  }
+  return { entriesSkipped, skipped }
+})
+
+// A `list:` step: lists `day`, records it listed, and counts what it added
+// and what of the day waits.
+const listDay = Effect.fnUntraced(function* (day: WibDate, run: RunId) {
+  const listed = yield* listVersions(day, run)
   yield* recordDayListed(day, yield* nowIso)
   return {
+    ...listed,
     versionsAdded: yield* versionsIndexedBy(day, run),
-    entriesSkipped,
-    skipped,
     waiting: yield* waitingCount([day]),
   }
+})
+
+// A `recheck:` step: lists `day`, a complete day no run has listed for
+// revisions, and records it so. What its listing skips was counted when
+// the day was first listed, so it neither counts again nor makes the run
+// partial; the attachments it indexes reopen their days, which the
+// backfill of the runs after takes up.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+const recheckDay = Effect.fnUntraced(function* (day: WibDate, run: RunId) {
+  yield* listVersions(day, run)
+  yield* recordRevisionsChecked(day, yield* nowIso)
+  return { versionsAdded: yield* versionsIndexedBy(day, run) }
 })
 
 // A day the run may backfill: whether it is listed whole already, and if so
@@ -406,9 +571,10 @@ const walkedDays = Effect.fnUntraced(function* (
   return days
 })
 
-// How many attachments of the run's recent days wait, and the days older than
+// How many attachments of the run's recent days wait, the days older than
 // them that aren't complete, in the order the run takes them up: those begun,
-// then those it walks back to.
+// then those it walks back to, and the complete days it may list again for
+// revisions.
 const backfill = Effect.fnUntraced(function* (recent: ReadonlyArray<WibDate>) {
   const before = recent.at(-1) ?? FIRST_DISCLOSURE_DAY
   const rows = yield* listedDays(FIRST_DISCLOSURE_DAY)
@@ -420,6 +586,11 @@ const backfill = Effect.fnUntraced(function* (recent: ReadonlyArray<WibDate>) {
   return {
     recentWaiting,
     days: [...begun, ...(yield* walkedDays(rows, before))],
+    unchecked: yield* uncheckedDays(
+      FIRST_RECHECKED_DAY,
+      before,
+      MAX_RECHECK_DAYS
+    ),
   }
 })
 
@@ -547,6 +718,7 @@ type RunProgress = Pick<
   | "unlistedDays"
   | "fieldsFilled"
   | "versionsAdded"
+  | "revisionsAdded"
   | "entriesSkipped"
   | "skipped"
   | "attachmentsStored"
@@ -565,6 +737,7 @@ const summary = Effect.fnUntraced(function* (
   const result = DisclosureRunResult.make({
     ...(yield* finishedResult(run)),
     ...progress,
+    revisionsAdded: yield* revisionsAddedBy(run.id),
     // Anything of the days it took up left waiting makes the run partial: a
     // download that failed, or one past the run's budget, which the next
     // run takes up first. So does a listing entry it skipped, and an older
@@ -596,6 +769,7 @@ const recordFailure = Effect.fnUntraced(function* (
   const result = DisclosureRunResult.make({
     ...(yield* finishedResult(run)),
     ...progress,
+    revisionsAdded: yield* revisionsAddedBy(run.id),
     outcome: "failed",
     skipped: progress.skipped.slice(0, MAX_NOT_STORED_SHOWN),
     notStored: progress.notStored.slice(0, MAX_NOT_STORED_SHOWN),
@@ -645,6 +819,7 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
     unlistedDays,
     fieldsFilled: filled,
     versionsAdded: 0,
+    revisionsAdded: 0,
     entriesSkipped: 0,
     skipped,
     attachmentsStored: 0,
@@ -695,6 +870,27 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
     budget -= taken
     backfillDays.push(day)
   }
+  // What the backfill leaves of it lists complete days again for
+  // revisions, once each. One that can't be listed is left for the next
+  // run, and fails nothing.
+  // Decision: a disclosure version keeps every revision IDX lists
+  // (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+  if (budget > 0)
+    for (const day of older.unchecked)
+      progress.versionsAdded += yield* steps
+        .do(`recheck:${day}`, recheckDay(day, run.id), listConfig)
+        .pipe(
+          Effect.map(({ versionsAdded }) => versionsAdded),
+          Effect.catchTag("StepFailed", (error) =>
+            Effect.as(
+              Effect.logWarning(
+                "A disclosure run couldn't list a day again for revisions",
+                error
+              ),
+              0
+            )
+          )
+        )
   const waiting = yield* steps.do(
     "waiting",
     waitingAttachments(days, backfillDays, {

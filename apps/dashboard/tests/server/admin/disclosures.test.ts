@@ -100,6 +100,7 @@ const PARTIAL: DisclosureRunResult = {
   unlistedDays: [],
   fieldsFilled: 0,
   versionsAdded: 380,
+  revisionsAdded: 0,
   entriesSkipped: 1,
   skipped: [
     "IDX listed a disclosure on 2026-11-26 (en) whose Id2 isn't a publish time and number: 20261126090000-C/1",
@@ -395,6 +396,7 @@ describe("the Disclosures admin page", () => {
           finishedAt: PARTIAL.finishedAt,
           outcome: "partial",
           versionsAdded: 380,
+          revisionsAdded: 0,
           entriesSkipped: 1,
           attachmentsStored: 610,
           notStoredCount: 1,

@@ -79,6 +79,14 @@ export const DisclosureRunResult = Schema.Struct({
   ),
   // Disclosure versions the archive didn't hold, stored.
   versionsAdded: Schema.Number,
+  // Revisions of versions the archive held, stored: those IDX listed with
+  // another title or other attachment paths. Records before revisions lack
+  // it.
+  // Decision: a change to a run's result keeps old records decoding
+  // (apps/dashboard/docs/adr/0052-old-run-records-still-decode.md)
+  revisionsAdded: Schema.Number.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(0))
+  ),
   // Listing entries it skipped: a reply with no disclosure key, or an
   // attachment with no path (ADR 0140).
   entriesSkipped: Schema.Number,
@@ -108,6 +116,7 @@ export const DisclosureRunSummary = DisclosureRunResult.mapFields(
       "finishedAt",
       "outcome",
       "versionsAdded",
+      "revisionsAdded",
       "entriesSkipped",
       "attachmentsStored",
     ]),
@@ -150,6 +159,7 @@ export const runningDisclosureResult = Effect.fnUntraced(function* (
     unlistedDays: [],
     fieldsFilled: 0,
     versionsAdded: 0,
+    revisionsAdded: 0,
     entriesSkipped: 0,
     skipped: [],
     attachmentsStored: 0,
