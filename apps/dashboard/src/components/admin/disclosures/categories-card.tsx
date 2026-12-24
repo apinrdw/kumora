@@ -20,7 +20,10 @@ import { kFocus } from "@/components/k"
 import { callOutcome } from "@/components/admin/archive/call-outcome"
 import { plain } from "@/lib/format"
 import { setCategoryParsingFn } from "@/server/admin/disclosures.functions"
-import { NOT_CATEGORIZED_YET } from "@/server/disclosures/disclosure-category"
+import {
+  type CountedCategory,
+  NOT_CATEGORIZED_YET,
+} from "@/server/disclosures/disclosure-category"
 import type { DisclosureCategories } from "@/server/disclosures/disclosure-index"
 import type { Parsing } from "@/server/disclosures/parsed-categories"
 
@@ -76,7 +79,7 @@ export function DisclosureCategoriesCard({
 }) {
   const total = categories.reduce((sum, each) => sum + each.disclosures, 0)
   if (total === 0) return null
-  const countOf = (key: string) =>
+  const countOf = (key: CountedCategory) =>
     categories.find(({ category }) => category === key)?.disclosures ?? 0
   // A share is of the disclosures a run has decided, Uncategorized among
   // them; Not categorized yet would shrink every share while it drains.
