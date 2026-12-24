@@ -15,16 +15,14 @@
 // (apps/dashboard/docs/adr/0136-a-disclosure-is-keyed-by-id2-without-its-language.md)
 import { type DateTime, Effect, Option, Schema } from "effect"
 
-import {
-  type DisclosureListSearch,
-  NOT_CATEGORIZED_YET,
-} from "@/lib/disclosure-list-search"
+import type { DisclosureListSearch } from "@/lib/disclosure-list-search"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows, type SqlValue, type Statement } from "../d1.ts"
 import {
   CATEGORY_RULES,
   DisclosureCategory,
+  NOT_CATEGORIZED_YET,
   StoredCategory,
 } from "./disclosure-category.ts"
 import { NOT_FOUND } from "./disclosure-index.ts"
@@ -212,34 +210,32 @@ const englishOnlyStatement = (search: DisclosureListSearch): Statement => {
   }
 }
 
-// Not categorized yet's disclosures: the null range of the category index.
-const NOT_CATEGORIZED_COUNT: Statement = {
-  sql:
-    "SELECT COUNT(*) AS disclosures FROM disclosure_version " +
-    "WHERE language = 'id' AND category IS NULL",
-  params: [],
-}
-
 const decodeIndonesian = decodeRows(IndonesianRow)
 const decodeKeys = decodeRows(Schema.Struct({ key: DisclosureKey }))
-const decodeCount = decodeRows(Schema.Struct({ disclosures: Schema.Number }))
-const decodeCategories = decodeRows(Schema.Struct({ category: StoredCategory }))
+// How many disclosures each category holds, Not categorized yet's apart, as
+// the triggers keep them (archive-migrations/0032_not_categorized_yet_count.sql).
+const COUNTS: Statement = {
+  sql:
+    "SELECT category, disclosures FROM disclosure_category_count " +
+    "WHERE disclosures > 0",
+  params: [],
+}
+const decodeCounts = decodeRows(
+  Schema.Struct({ category: Schema.String, disclosures: Schema.Number })
+)
 const isCurrent = Schema.is(DisclosureCategory)
 
-// The category's total when it is the search's only filter: the counts the
-// triggers keep (archive-migrations/0024_disclosure_category.sql), or Not
-// categorized yet's own.
-const totalStatement = (
-  search: DisclosureListSearch
-): Statement | undefined => {
-  const { category, stockCode, from, through } = search
-  if (category === undefined || stockCode || from || through) return undefined
-  if (category === NOT_CATEGORIZED_YET) return NOT_CATEGORIZED_COUNT
-  return {
-    sql: "SELECT disclosures FROM disclosure_category_count WHERE category = ?",
-    params: [category],
-  }
-}
+// Whether the search filters by its category alone, which its count totals.
+const totalled = ({
+  category,
+  stockCode,
+  from,
+  through,
+}: DisclosureListSearch) =>
+  category !== undefined &&
+  stockCode === undefined &&
+  from === undefined &&
+  through === undefined
 
 const AttachmentRow = Schema.Struct({
   key: DisclosureKey,
@@ -318,21 +314,9 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
   now: DateTime.Utc
 ) {
   const db = yield* ArchiveDb
-  const total = totalStatement(search)
-  const [
-    indonesian = [],
-    notCategorized = [],
-    categories = [],
-    totals = [],
-    englishOnly = [],
-  ] = yield* db.batch([
+  const [indonesian = [], counted = [], englishOnly = []] = yield* db.batch([
     indonesianStatement(search),
-    NOT_CATEGORIZED_COUNT,
-    {
-      sql: "SELECT category FROM disclosure_category_count WHERE disclosures > 0",
-      params: [],
-    },
-    total ?? { sql: "SELECT 0 WHERE false", params: [] },
+    COUNTS,
     ...(takesEnglishOnly(search) ? [englishOnlyStatement(search)] : []),
   ])
   const newer = search.newer !== undefined
@@ -350,8 +334,12 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
           ),
         ])
   const attachments = yield* attachmentsOf(attached)
-  const [notCategorizedYet] = yield* decodeCount(notCategorized)
-  const [counted] = yield* decodeCount(totals)
+  const counts = new Map(
+    (yield* decodeCounts(counted)).map(({ category, disclosures }) => [
+      category,
+      disclosures,
+    ])
+  )
   const first = page.at(0)?.key ?? null
   const last = page.at(-1)?.key ?? null
   return {
@@ -365,12 +353,11 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
     // Older than a page read newer, there is always the cursor's own page.
     older: newer || more ? last : null,
     newer: search.older !== undefined || (newer && more) ? first : null,
-    total: total === undefined ? null : (counted?.disclosures ?? 0),
-    notCategorizedYet: notCategorizedYet?.disclosures ?? 0,
-    retired: (yield* decodeCategories(categories))
-      .map(({ category }) => category)
-      .filter(
-        (category) => !isCurrent(category) && category !== NOT_CATEGORIZED_YET
-      ),
+    total: totalled(search) ? (counts.get(search.category ?? "") ?? 0) : null,
+    notCategorizedYet: counts.get(NOT_CATEGORIZED_YET) ?? 0,
+    retired: [...counts.keys()].filter(
+      (category): category is StoredCategory =>
+        !isCurrent(category) && category !== NOT_CATEGORIZED_YET
+    ),
   } satisfies DisclosureListPage
 })

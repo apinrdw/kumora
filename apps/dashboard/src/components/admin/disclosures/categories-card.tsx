@@ -62,7 +62,8 @@ function ParsingSwitch({ category, parsing }: Parsing) {
   )
 }
 
-/** Each category's count and share, the largest first, and each parsed
+/** Each category's count and share, the largest first, Not categorized yet
+ * among them apart from Uncategorized, and each parsed
  * category's switch; nothing before any disclosure is stored. */
 export function DisclosureCategoriesCard({
   categories: { categories, olderRules },

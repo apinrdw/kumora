@@ -4,14 +4,13 @@
 import { WibDate } from "@workspace/relay"
 import { Effect, Schema, SchemaTransformation } from "effect"
 
-import { StoredCategory } from "@/server/disclosures/disclosure-category"
+import {
+  NOT_CATEGORIZED_YET,
+  StoredCategory,
+} from "@/server/disclosures/disclosure-category"
 import { DisclosureKey } from "@/server/disclosures/key"
 
 import { field } from "./search-field"
-
-// The filter value of Not categorized yet (GLOSSARY.md), which no category
-// is stored as.
-export const NOT_CATEGORIZED_YET = "not-categorized-yet"
 
 // One disclosure category, a retired one among them, or Not categorized yet.
 const ListCategory = Schema.Union([

@@ -21,12 +21,12 @@ import {
   type DisclosureListFilter,
   type DisclosureListSearch,
   type ListCategory,
-  NOT_CATEGORIZED_YET,
 } from "@/lib/disclosure-list-search"
 import { datedTime, plain } from "@/lib/format"
 import { field } from "@/lib/search-field"
 import {
   DisclosureCategory,
+  NOT_CATEGORIZED_YET,
   type StoredCategory,
 } from "@/server/disclosures/disclosure-category"
 import type {

@@ -4,6 +4,7 @@ import { Effect, Option, Schema } from "effect"
 
 import {
   DisclosureCategory,
+  NOT_CATEGORIZED_YET,
   type StoredCategory,
 } from "@/server/disclosures/disclosure-category"
 
@@ -32,9 +33,12 @@ const NAMES: Record<DisclosureCategory, string> = {
 
 const currentOf = Schema.decodeUnknownOption(DisclosureCategory)
 
-// A category's name; a retired one, while runs decide its disclosures again,
-// by its stored name.
-export const nameOf = Effect.fnUntraced(function* (category: StoredCategory) {
+// A category's name, or Not categorized yet; a retired one, while runs
+// decide its disclosures again, by its stored name.
+export const nameOf = Effect.fnUntraced(function* (
+  category: StoredCategory | typeof NOT_CATEGORIZED_YET
+) {
+  if (category === NOT_CATEGORIZED_YET) return "Not categorized yet"
   return Option.match(currentOf(category), {
     onNone: () => category,
     onSome: (current) => NAMES[current],

@@ -824,7 +824,7 @@ test.describe("an admin's disclosure days", () => {
       expect(bar?.width).toBeGreaterThanOrEqual(1)
     })
 
-  test("the categories show each one's count and the Uncategorized share", async ({
+  test("the categories show each one's count, the Uncategorized share and Not categorized yet apart", async ({
     page,
   }) => {
     seedCategorizedDisclosures(wibDate(400), 3)
@@ -837,7 +837,10 @@ test.describe("an admin's disclosure days", () => {
     ).toContainText(/Ownership change\s*[\d,]+\s*\d+\.\d%/)
     await expect(
       card.getByRole("listitem").filter({ hasText: "Uncategorized" })
-    ).toBeVisible()
+    ).toContainText(/Uncategorized\s*[\d,]+\s*\d+\.\d%/)
+    await expect(
+      card.getByRole("listitem").filter({ hasText: "Not categorized yet" })
+    ).toContainText(/Not categorized yet\s*[\d,]+\s*\d+\.\d%/)
   })
 
   test("the backfill shows while older days are left", async ({ page }) => {

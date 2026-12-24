@@ -698,8 +698,9 @@ describe("the Disclosures admin page", () => {
           headers(cookie)
         )
 
+        // Not categorized yet: none of them was decided.
         assert.deepStrictEqual(categories, {
-          categories: [{ category: "uncategorized", disclosures: 2 }],
+          categories: [{ category: "not-categorized-yet", disclosures: 2 }],
           olderRules: 2,
         })
         assert.strictEqual(status.state, "waiting")
