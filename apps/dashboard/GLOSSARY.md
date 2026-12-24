@@ -579,6 +579,10 @@ _Avoid_: Translation, listing, edition
 Which one of the dashboard's own fixed list a disclosure belongs to, such as a register report, an ownership change or a financial statement; **Uncategorized** when none fits, or while only its English version is stored. It is decided from the title IDX lists for the disclosure's Indonesian version, never from its form (which marks the kind of security) or its files, and decided again for every stored disclosure whenever the list's rules change; until then, one whose category the new rules no longer have keeps it under its stored name. A correction is categorized as what it corrects.
 _Avoid_: Type, kind (which a shareholding report has), form, Form_Id (which is IDX's own code)
 
+**Not categorized yet**:
+Said of a disclosure whose Indonesian version is stored but has never been given a disclosure category, because its title isn't read yet or it was stored before categories existed. It is apart from Uncategorized, which a disclosure is once decided when no category fits. One decided under older rules is not this: it keeps its stored category until a run decides it again.
+_Avoid_: Uncategorized, pending, undecided
+
 **Parsed category**:
 A disclosure category the dashboard has a parser for and an admin has turned parsing on for. Its disclosures are read into rows of their own by its own parse run; turning it off stops reading new ones and keeps what was read.
 _Avoid_: Enabled category, selected category
@@ -634,6 +638,10 @@ _Avoid_: Archive status, which is the shareholding archive's; health
 **Run log**:
 The disclosure runs, the register-report parse runs and the attachment migration runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored, parsed or moved nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
 _Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
+
+**Disclosure list**:
+The admin page that lists the disclosure archive's disclosures, newest day first, filtered by disclosure category, stock code, day range and title. Each row opens the archive's stored copy of its attachments and, when its disclosure has been parsed, shows what was read from it. A disclosure stored only in English is listed as Uncategorized, with no title or stock code.
+_Avoid_: Disclosure browser, disclosure feed, disclosures page (which is the disclosure archive's status)
 
 ### Profile snapshots
 
