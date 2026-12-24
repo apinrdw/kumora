@@ -38,6 +38,7 @@ import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppStocksIndexRouteImport } from './routes/_app/stocks.index'
 import { Route as AppStocksCodeRouteImport } from './routes/_app/stocks.$code'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as AppAdminDisclosuresListRouteImport } from './routes/_app/admin/disclosures_.list'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -184,6 +185,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppAdminDisclosuresListRoute = AppAdminDisclosuresListRouteImport.update({
+  id: '/admin/disclosures_/list',
+  path: '/admin/disclosures/list',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -214,6 +220,7 @@ export interface FileRoutesByFullPath {
   '/stocks/$code': typeof AppStocksCodeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/stocks/': typeof AppStocksIndexRoute
+  '/admin/disclosures/list': typeof AppAdminDisclosuresListRoute
 }
 export interface FileRoutesByTo {
   '/account-deleted': typeof AccountDeletedRoute
@@ -244,6 +251,7 @@ export interface FileRoutesByTo {
   '/stocks/$code': typeof AppStocksCodeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/stocks': typeof AppStocksIndexRoute
+  '/admin/disclosures/list': typeof AppAdminDisclosuresListRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -276,6 +284,7 @@ export interface FileRoutesById {
   '/_app/stocks/$code': typeof AppStocksCodeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/_app/stocks/': typeof AppStocksIndexRoute
+  '/_app/admin/disclosures_/list': typeof AppAdminDisclosuresListRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -308,6 +317,7 @@ export interface FileRouteTypes {
     | '/stocks/$code'
     | '/api/auth/$'
     | '/stocks/'
+    | '/admin/disclosures/list'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/account-deleted'
@@ -338,6 +348,7 @@ export interface FileRouteTypes {
     | '/stocks/$code'
     | '/api/auth/$'
     | '/stocks'
+    | '/admin/disclosures/list'
   id:
     | '__root__'
     | '/_app'
@@ -369,6 +380,7 @@ export interface FileRouteTypes {
     | '/_app/stocks/$code'
     | '/api/auth/$'
     | '/_app/stocks/'
+    | '/_app/admin/disclosures_/list'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -593,6 +605,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/admin/disclosures_/list': {
+      id: '/_app/admin/disclosures_/list'
+      path: '/admin/disclosures/list'
+      fullPath: '/admin/disclosures/list'
+      preLoaderRoute: typeof AppAdminDisclosuresListRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -612,6 +631,7 @@ interface AppRouteChildren {
   AppAdminUsersRoute: typeof AppAdminUsersRoute
   AppStocksCodeRoute: typeof AppStocksCodeRoute
   AppStocksIndexRoute: typeof AppStocksIndexRoute
+  AppAdminDisclosuresListRoute: typeof AppAdminDisclosuresListRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -630,6 +650,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdminUsersRoute: AppAdminUsersRoute,
   AppStocksCodeRoute: AppStocksCodeRoute,
   AppStocksIndexRoute: AppStocksIndexRoute,
+  AppAdminDisclosuresListRoute: AppAdminDisclosuresListRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
