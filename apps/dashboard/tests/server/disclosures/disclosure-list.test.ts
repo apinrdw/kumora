@@ -13,6 +13,7 @@ import { publishDateOf } from "@/server/disclosures/key"
 import { DisclosureListSearch } from "@/lib/disclosure-list-search"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
 const NOW = DateTime.makeUnsafe("2026-11-26T03:00:00Z")
 
@@ -93,7 +94,7 @@ const listWorld = () => {
   const list = (search: Search = {}) =>
     decodeSearch(search).pipe(
       Effect.flatMap((decoded) => disclosureList(decoded, NOW)),
-      Effect.provide(db.layer)
+      Effect.provide([db.layer, memoryHoldingsDb().layer])
     )
   return { db, seed, seedAttachment, list }
 }
