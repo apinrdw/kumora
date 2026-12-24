@@ -28,8 +28,12 @@ import {
   NOT_CATEGORIZED_YET,
   StoredCategory,
 } from "./disclosure-category.ts"
-import { decodeCategoryCounts, NOT_FOUND } from "./disclosure-index.ts"
-import { DisclosureKey, publishedAt } from "./key.ts"
+import {
+  CURRENT_ATTACHMENT,
+  decodeCategoryCounts,
+  NOT_FOUND,
+} from "./disclosure-index.ts"
+import { DisclosureKey, DisclosureLanguage, publishedAt } from "./key.ts"
 import { parsingRead } from "./parsed-categories.ts"
 import { Parse, parseReadsStatement, parsesOf } from "./parsed-rows.ts"
 import { STUCK, stuckBefore } from "./stuck.ts"
@@ -63,6 +67,19 @@ export type ListedAttachment = typeof ListedAttachment.Type
 
 const Fields = Schema.NullOr(Schema.Literals(["read", "unreadable"]))
 
+// A revision a later one superseded, with the attachments it listed.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+const EarlierRevision = Schema.Struct({
+  language: DisclosureLanguage,
+  revision: Schema.Number,
+  // The Indonesian version's title as read; null for an English one.
+  title: Schema.NullOr(Schema.String),
+  // The main one first, then by path.
+  attachments: Schema.Array(ListedAttachment),
+})
+export type EarlierRevision = typeof EarlierRevision.Type
+
 const DisclosureListRow = Schema.Struct({
   key: DisclosureKey,
   // An ISO instant, from the key (publishedAt, key.ts).
@@ -77,8 +94,13 @@ const DisclosureListRow = Schema.Struct({
   category: Schema.NullOr(StoredCategory),
   // Decided under older rules than the current ones: a run decides it again.
   olderRules: Schema.Boolean,
-  // The main one first, then by path.
+  // Its current revisions' attachments, the main one first, then by path.
   attachments: Schema.Array(ListedAttachment),
+  // Whether either version has a revision before its current one.
+  revised: Schema.Boolean,
+  // Those earlier revisions, the newest first, the Indonesian before the
+  // English.
+  revisions: Schema.Array(EarlierRevision),
   // What the parse runs read of it (parsed-rows.ts); null when nothing was
   // read and it waits for no run.
   parse: Schema.NullOr(Parse),
@@ -309,6 +331,8 @@ const AttachmentRow = Schema.Struct({
   path: Schema.String,
   main: Schema.Number,
   state: AttachmentState,
+  // 1 when a current revision lists it.
+  current: Schema.Number,
 })
 const decodeAttachments = decodeRows(AttachmentRow)
 
@@ -323,14 +347,40 @@ const attachmentsStatement = Effect.fnUntraced(function* (
       "CASE WHEN stored_at IS NOT NULL THEN 'stored' " +
       `WHEN last_status IS ${NOT_FOUND} THEN 'not-found' ` +
       "WHEN unavailable_at IS NOT NULL THEN 'unavailable' " +
-      `WHEN ${STUCK} THEN 'stuck' ELSE 'waiting' END AS state ` +
-      "FROM disclosure_attachment " +
+      `WHEN ${STUCK} THEN 'stuck' ELSE 'waiting' END AS state, ` +
+      `${CURRENT_ATTACHMENT} AS current ` +
+      "FROM disclosure_attachment AS a " +
       "WHERE disclosure_key IN (SELECT value FROM json_each(?2))",
     params: [stuckBefore(now), JSON.stringify(keys)],
   } satisfies Statement
 })
 
-type Listed = Omit<DisclosureListRow, "attachments" | "publishedAt" | "parse">
+const RevisionRow = Schema.Struct({
+  key: DisclosureKey,
+  language: DisclosureLanguage,
+  revision: Schema.Number,
+  title: Schema.NullOr(Schema.String),
+  paths: Schema.fromJsonString(Schema.Array(Schema.String)),
+})
+const decodeRevisions = decodeRows(RevisionRow)
+
+// The earlier revisions of `keys`, in no order.
+const revisionsStatement = Effect.fnUntraced(function* (
+  keys: ReadonlyArray<DisclosureKey>
+) {
+  return {
+    sql:
+      "SELECT disclosure_key AS key, language, revision, title, paths " +
+      "FROM disclosure_revision " +
+      "WHERE disclosure_key IN (SELECT value FROM json_each(?))",
+    params: [JSON.stringify(keys)],
+  } satisfies Statement
+})
+
+type Listed = Omit<
+  DisclosureListRow,
+  "attachments" | "revised" | "revisions" | "publishedAt" | "parse"
+>
 
 // The rows read of both kinds, in the order read: newest first, or for a
 // page newer than its cursor, oldest first. No key is both.
@@ -360,21 +410,84 @@ const listedOf = Effect.fnUntraced(function* (
   return listed.sort((a, b) => (a.key < b.key === newer ? -1 : 1))
 })
 
-// Each disclosure's attachments, its main one first, then by path.
+// `attachments`, the main one first, then by path.
+const inOrder = Effect.fnUntraced(function* (
+  attachments: ReadonlyArray<ListedAttachment>
+) {
+  return [...attachments].sort((a, b) =>
+    a.main === b.main ? (a.path < b.path ? -1 : 1) : a.main ? -1 : 1
+  )
+})
+
+// Each disclosure's attachments, by path, and whether each is current.
 const attachmentsOf = Effect.fnUntraced(function* (
   rows: ReadonlyArray<Record<string, unknown>>
 ) {
-  const attachments = new Map<DisclosureKey, Array<ListedAttachment>>()
-  for (const { key, path, main, state } of yield* decodeAttachments(rows))
-    attachments.set(key, [
-      ...(attachments.get(key) ?? []),
-      { path, main: main === 1, state },
-    ])
-  for (const each of attachments.values())
-    each.sort((a, b) =>
-      a.main === b.main ? (a.path < b.path ? -1 : 1) : a.main ? -1 : 1
-    )
+  const attachments = new Map<
+    DisclosureKey,
+    Map<string, ListedAttachment & { readonly current: boolean }>
+  >()
+  for (const { key, path, main, state, current } of yield* decodeAttachments(
+    rows
+  )) {
+    const each = attachments.get(key) ?? new Map()
+    each.set(path, { path, main: main === 1, state, current: current === 1 })
+    attachments.set(key, each)
+  }
   return attachments
+})
+
+// Each disclosure's current attachments and earlier revisions, from
+// `attachments` (attachmentsOf) and the rows of revisionsStatement. A
+// revision lists the attachments its paths name, each as it stands now.
+const revisionsOf = Effect.fnUntraced(function* (
+  key: DisclosureKey,
+  attachments: Map<
+    DisclosureKey,
+    Map<string, ListedAttachment & { readonly current: boolean }>
+  >,
+  revisions: ReadonlyArray<typeof RevisionRow.Type>
+) {
+  const indexed = attachments.get(key) ?? new Map()
+  const listed = (paths: Iterable<string>) =>
+    inOrder(
+      [...paths].flatMap((path) => {
+        const attachment = indexed.get(path)
+        return attachment === undefined
+          ? []
+          : [
+              {
+                path,
+                main: attachment.main,
+                state: attachment.state,
+              } satisfies ListedAttachment,
+            ]
+      })
+    )
+  const earlier: Array<EarlierRevision> = []
+  const newestFirst = [...revisions].sort((a, b) =>
+    a.revision === b.revision
+      ? a.language === "id"
+        ? -1
+        : 1
+      : b.revision - a.revision
+  )
+  for (const { language, revision, title, paths } of newestFirst)
+    earlier.push({
+      language,
+      revision,
+      title,
+      attachments: yield* listed(paths),
+    })
+  return {
+    attachments: yield* listed(
+      [...indexed.values()]
+        .filter(({ current }) => current)
+        .map(({ path }) => path)
+    ),
+    revised: earlier.length > 0,
+    revisions: earlier,
+  }
 })
 
 // The page of `search` at `now`.
@@ -396,13 +509,14 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
   const page = listed.slice(0, LIST_PAGE)
   if (newer) page.reverse()
   const keys = page.map(({ key }) => key)
-  const [[attached = [], parsingRows = []], [reads = []]] =
+  const [[attached = [], revisionRows = [], parsingRows = []], [reads = []]] =
     page.length === 0
       ? [[], []]
       : yield* Effect.all(
           [
             db.batch([
               yield* attachmentsStatement(keys, now),
+              yield* revisionsStatement(keys),
               ...parsingRead.statements,
             ]),
             Effect.flatMap(
@@ -413,6 +527,7 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
           { concurrency: "unbounded" }
         )
   const attachments = yield* attachmentsOf(attached)
+  const revisions = yield* decodeRevisions(revisionRows)
   const parseOf = yield* parsesOf(reads, yield* parsingRead.read([parsingRows]))
   const counts = yield* decodeCategoryCounts(counted)
   const countOf = (category: CountedCategory) =>
@@ -422,11 +537,19 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
   return {
     rows: yield* Effect.forEach(page, (row) =>
       Effect.map(
-        Effect.all([publishedAt(row.key), parseOf(row.key, row.category)]),
-        ([at, parse]) => ({
+        Effect.all([
+          publishedAt(row.key),
+          parseOf(row.key, row.category),
+          revisionsOf(
+            row.key,
+            attachments,
+            revisions.filter(({ key }) => key === row.key)
+          ),
+        ]),
+        ([at, parse, revised]) => ({
           ...row,
+          ...revised,
           publishedAt: at,
-          attachments: attachments.get(row.key) ?? [],
           parse,
         })
       )

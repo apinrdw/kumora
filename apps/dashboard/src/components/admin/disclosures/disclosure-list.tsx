@@ -1,6 +1,7 @@
 // The Disclosure list (GLOSSARY.md): its filters, its table of disclosures,
-// each row opening below itself to every attachment, and its Older/Newer
-// pages (../../../server/disclosures/disclosure-list.ts).
+// each row opening below itself to its current attachments and each earlier
+// revision's, and its Older/Newer pages
+// (../../../server/disclosures/disclosure-list.ts).
 import { IconChevronRight, IconExternalLink } from "@tabler/icons-react"
 import { Link } from "@tanstack/react-router"
 import { WibDate } from "@workspace/relay"
@@ -40,6 +41,7 @@ import type {
   AttachmentState,
   DisclosureListPage,
   DisclosureListRow,
+  EarlierRevision,
   ListedAttachment,
 } from "@/server/disclosures/disclosure-list"
 import {
@@ -145,7 +147,20 @@ function CategoryCell({ row }: { row: DisclosureListRow }) {
 
 function TitleCell({ row }: { row: DisclosureListRow }) {
   if (row.title !== null)
-    return <span className="text-pretty">{row.title}</span>
+    return (
+      <>
+        <span className="text-pretty">{row.title}</span>
+        {row.revised && (
+          <KBadge
+            tone="neutral"
+            icon={false}
+            title="IDX listed it again with another title or other files; open it for the earlier revisions"
+          >
+            revised
+          </KBadge>
+        )}
+      </>
+    )
   return (
     <span className="text-secondary-text italic">
       {row.englishOnly
@@ -154,6 +169,85 @@ function TitleCell({ row }: { row: DisclosureListRow }) {
           ? "Title not read yet"
           : "Title unreadable"}
     </span>
+  )
+}
+
+/** A list of `attachments` of the disclosure `disclosureKey`, each marked
+ * when it is its version's main one. */
+function AttachmentList({
+  disclosureKey,
+  attachments,
+  label,
+}: {
+  disclosureKey: DisclosureKey
+  attachments: ReadonlyArray<ListedAttachment>
+  label: string
+}) {
+  return (
+    <ul aria-label={label} className="flex flex-col gap-1">
+      {attachments.map((attachment) => (
+        <li key={attachment.path} className="flex min-w-0 items-center gap-2">
+          <AttachmentEntry
+            disclosureKey={disclosureKey}
+            attachment={attachment}
+          />
+          {attachment.main && (
+            <span className="text-secondary-text text-xs">main</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+const LANGUAGE_NAME: Record<EarlierRevision["language"], string> = {
+  id: "Indonesian",
+  en: "English",
+}
+
+/** The revisions of `disclosureKey` a later one superseded, newest first,
+ * each with its title and the files it listed, as they stand now. */
+function EarlierRevisions({
+  disclosureKey,
+  revisions,
+}: {
+  disclosureKey: DisclosureKey
+  revisions: ReadonlyArray<EarlierRevision>
+}) {
+  const headingId = useId()
+  if (revisions.length === 0) return null
+  return (
+    <section aria-labelledby={headingId} className="mt-3">
+      <h3 id={headingId} className="text-secondary-text text-xs font-[550]">
+        Earlier revisions
+      </h3>
+      <ol className="mt-1 flex flex-col gap-2">
+        {revisions.map((revision) => {
+          const name = `Revision ${revision.revision} (${LANGUAGE_NAME[revision.language]})`
+          return (
+            <li key={`${revision.language}${revision.revision}`}>
+              <p className="text-xs">
+                <span className="font-[550]">{name}</span>
+                {revision.title !== null && (
+                  <span className="text-pretty">: {revision.title}</span>
+                )}
+              </p>
+              {revision.attachments.length === 0 ? (
+                <p className="text-secondary-text text-xs">
+                  It listed no attachment.
+                </p>
+              ) : (
+                <AttachmentList
+                  disclosureKey={disclosureKey}
+                  attachments={revision.attachments}
+                  label={`${name} attachments of ${disclosureKey}`}
+                />
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }
 
@@ -256,26 +350,13 @@ function DisclosureRow({
               Its versions list no attachment.
             </p>
           ) : (
-            <ul
-              aria-label={`Attachments of ${row.key}`}
-              className="flex flex-col gap-1"
-            >
-              {row.attachments.map((attachment) => (
-                <li
-                  key={attachment.path}
-                  className="flex min-w-0 items-center gap-2"
-                >
-                  <AttachmentEntry
-                    disclosureKey={row.key}
-                    attachment={attachment}
-                  />
-                  {attachment.main && (
-                    <span className="text-secondary-text text-xs">main</span>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <AttachmentList
+              disclosureKey={row.key}
+              attachments={row.attachments}
+              label={`Attachments of ${row.key}`}
+            />
           )}
+          <EarlierRevisions disclosureKey={row.key} revisions={row.revisions} />
           <p className="font-data text-secondary-text mt-1 text-xs break-all">
             {row.key}
           </p>

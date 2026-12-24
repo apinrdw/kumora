@@ -21,6 +21,7 @@ Sites:
 - `apps/dashboard/src/server/disclosures/archive-run.ts`
 - `apps/dashboard/src/server/disclosures/attachment-file.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
+- `apps/dashboard/src/server/disclosures/disclosure-list.ts`
 - `apps/dashboard/src/server/disclosures/key.ts`
 - `apps/dashboard/src/server/disclosures/listing.ts`
 - `apps/dashboard/src/server/holdings/read-at-version.ts`

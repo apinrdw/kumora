@@ -478,7 +478,7 @@ const IS_REGISTER_REPORT =
 // indexed, and waits as any does, but is no longer the disclosure's.
 // Decision: a disclosure version keeps every revision IDX lists
 // (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
-const CURRENT_ATTACHMENT =
+export const CURRENT_ATTACHMENT =
   "EXISTS (SELECT 1 FROM disclosure_version AS c " +
   "WHERE c.disclosure_key = a.disclosure_key AND (c.paths IS NULL " +
   "OR a.path IN (SELECT value FROM json_each(c.paths))))"
