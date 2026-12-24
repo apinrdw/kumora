@@ -2,7 +2,7 @@
 // so a test can tell a rewrite from an untouched object. `failPut`, when
 // set, fails the next `put` of a key it matches, once, as a transient R2
 // error; `refusePut` refuses every put of a key it matches, as long as it is
-// set, and `failGet` every `get` and `getStream`, which a test may use to
+// set, and `failGet` every `get`, `getStream` and `getBytes`, which a test may use to
 // change an object as it is read. Both reach putIfAbsent's writes and
 // putBlob's, whose key is the blob's. `listed` logs every key a listing returned, `gets` every key read.
 import { Clock, Effect, Layer, Stream } from "effect"
@@ -132,10 +132,20 @@ export const memoryBucket = (): MemoryBucket => {
             )
           }),
         getBytes: (key) =>
-          Effect.sync(() => {
+          Effect.suspend(() => {
             gets.push(key)
+            if (bucket.failGet?.(key) === true)
+              return Effect.fail(
+                new BucketError({
+                  operation: "get",
+                  key,
+                  cause: new Error("R2 is unavailable"),
+                })
+              )
             const object = objects.get(key)
-            return object === undefined ? undefined : bytesOf(object)
+            return Effect.succeed(
+              object === undefined ? undefined : bytesOf(object)
+            )
           }),
         put: (key, body, options) =>
           Effect.gen(function* () {

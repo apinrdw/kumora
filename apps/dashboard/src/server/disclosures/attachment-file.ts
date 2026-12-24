@@ -5,7 +5,9 @@
 // such metadata, until the attachment migration run moves it.
 // Decision: a disclosure attachment points to its file, stored once by SHA-256
 // (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
-import { Effect, type Stream } from "effect"
+import { Effect, Stream } from "effect"
+
+import { collectCapped } from "../archive/capped-body.ts"
 
 import {
   ArchiveBucket,
@@ -72,6 +74,8 @@ export const openFile = Effect.fnUntraced(function* (key: string) {
   const object = yield* bucket.getStream(key)
   if (object === undefined) return undefined
   if (object.customMetadata["sha256"] === undefined) return object
+  // A pointer's body is empty: read it out so its connection is let go.
+  yield* Stream.runDrain(object.body)
   const { objectKey } = yield* pointedFile(key, object)
   const blob = yield* bucket.getStream(objectKey)
   if (blob === undefined)
@@ -81,6 +85,20 @@ export const openFile = Effect.fnUntraced(function* (key: string) {
       cause: new Error("A pointer's blob is missing"),
     })
   return blob
+})
+
+// The bytes of the file at `key`, through openFile; undefined when there is
+// no object at `key`. A file over `maxBytes` fails with `over()`: refused by
+// its size before any of it is read, and stopped at `maxBytes` as it streams.
+export const readFile = Effect.fnUntraced(function* <Over>(
+  key: string,
+  maxBytes: number,
+  over: () => Over
+) {
+  const file = yield* openFile(key)
+  if (file === undefined) return undefined
+  if (file.size > maxBytes) return yield* Effect.fail(over())
+  return yield* collectCapped(file.body, maxBytes, over)
 })
 
 // Streams `body` into its blob and answers it.

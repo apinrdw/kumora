@@ -19,11 +19,11 @@ import type { StepFailed, WorkflowSteps } from "@workspace/server"
 import { DateTime, Effect, Option, Result } from "effect"
 
 import type { ArchiveDb } from "../archive/archive-db.ts"
-import { ArchiveBucket } from "../archive/bucket.ts"
+import type { ArchiveBucket } from "../archive/bucket.ts"
 import { failingRun } from "../archive/failing-run.ts"
 import { sha256Hex } from "../archive/hash.ts"
 import { type Run, type RunId, runError } from "../archive/run.ts"
-import { heldFile } from "../disclosures/attachment-file.ts"
+import { readFile } from "../disclosures/attachment-file.ts"
 import {
   type OwnershipChange,
   ownershipChanges,
@@ -36,7 +36,7 @@ import { publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { MAX_PDF_BYTES, PDF_TOO_LARGE } from "../holdings/pdf.ts"
 import { answerOf, checked, hasFigures, type Report } from "./answer.ts"
-import { attachmentText } from "./attachment-text.ts"
+import { AttachmentUnreadable, attachmentText } from "./attachment-text.ts"
 import { formReports } from "./forms.ts"
 import {
   type OwnershipChangeFailure,
@@ -149,19 +149,24 @@ const fileName = Effect.fnUntraced(function* (path: string) {
 })
 
 // A stored file and its text: undefined when it has none to read, as a
-// scan, or why our reader can't read it. Null when the file is gone.
+// scan, or why our reader can't read it. Null when the file is gone. Whether
+// its object is a pointer is found in the same read as its bytes: an
+// attachment migration run may move a whole copy at any moment (readFile).
+// Decision: a disclosure attachment points to its file, stored once by SHA-256
+// (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
 const textOf = Effect.fnUntraced(function* (objectKey: string) {
-  const file = yield* heldFile(objectKey)
-  if (file === undefined) return null
-  if (file.bytes > MAX_PDF_BYTES)
-    return {
-      unreadable: PDF_TOO_LARGE,
-    }
-  const bytes = yield* (yield* ArchiveBucket).getBytes(file.objectKey)
-  if (bytes === undefined) return null
-  const held = new Uint8Array(bytes)
-  return yield* attachmentText(held).pipe(
-    Effect.map((text) => ({ bytes: held, text })),
+  return yield* readFile(
+    objectKey,
+    MAX_PDF_BYTES,
+    () => new AttachmentUnreadable({ message: PDF_TOO_LARGE })
+  ).pipe(
+    Effect.flatMap((held) =>
+      held === undefined
+        ? Effect.succeed(null)
+        : attachmentText(held).pipe(
+            Effect.map((text) => ({ bytes: held, text }))
+          )
+    ),
     Effect.catchTag("AttachmentUnreadable", ({ message }) =>
       Effect.succeed({ unreadable: message })
     )
