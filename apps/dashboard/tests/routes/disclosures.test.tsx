@@ -104,6 +104,7 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
       finishedAt: outcome === "running" ? null : NOW,
       outcome,
       versionsAdded: 0,
+      revisionsAdded: 0,
       entriesSkipped: 0,
       attachmentsStored: 0,
       notStoredCount: 0,

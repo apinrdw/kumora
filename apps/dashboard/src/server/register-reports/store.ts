@@ -28,8 +28,8 @@ export const ReadOutcome = Schema.Literals([
 ])
 type ReadOutcome = typeof ReadOutcome.Type
 
-// Those of `disclosures`, a page of candidates, a run at this parser version
-// has read.
+// The files those of `disclosures`, a page of candidates, a run at this
+// parser version has read were read from (read-at-version.ts).
 export const readCandidates = readAtVersion(
   "register_report_read",
   REGISTER_REPORT_PARSER_VERSION
@@ -49,14 +49,16 @@ export const wasParsed = Effect.fnUntraced(function* (
   return rows.length > 0
 })
 
-// A disclosure a run read.
+// A disclosure a run read, and the SHA-256 of the main file it read, null
+// when that isn't known.
 interface Candidate {
   readonly disclosure: DisclosureKey
   readonly day: WibDate
   readonly stockCode: StockCode | null
+  readonly file: string | null
 }
 
-// A candidate read as a report.
+// A candidate read as a report, from the bytes of `sha256`.
 export interface ParsedReport extends Candidate {
   readonly stockCode: StockCode
   readonly period: Month
@@ -79,7 +81,7 @@ const upsert = (table: string, values: Readonly<Record<string, SqlValue>>) =>
 
 // What a read of `candidate` found, replacing the last's.
 const readStatement = (
-  { disclosure, day, stockCode }: Candidate,
+  { disclosure, day, stockCode, file }: Candidate,
   outcome: ReadOutcome,
   period: Month | null,
   message: string | null,
@@ -94,6 +96,7 @@ const readStatement = (
     message,
     parser_version: REGISTER_REPORT_PARSER_VERSION,
     read_at: readAt,
+    file_sha256: file,
   })
 
 const deleteRows = (disclosure: DisclosureKey) =>

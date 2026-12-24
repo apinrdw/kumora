@@ -9,6 +9,7 @@ import { Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 
 import { collectCapped, parseJson } from "../archive/capped-body.ts"
+import { sha256Hex } from "../archive/hash.ts"
 import { runError } from "../archive/run.ts"
 import {
   type DisclosureKey,
@@ -107,11 +108,13 @@ export type VersionFields =
   // At most MAX_RUN_ERROR_LENGTH characters.
   | { readonly read: false; readonly error: string }
 
-// A version as the index takes it: its attachments' paths, each once, and
-// an Indonesian version's fields, undefined for an English one.
+// A version as the index takes it: its attachments' paths, each once and
+// sorted, an Indonesian version's fields, undefined for an English one, and
+// its listing's digest.
 export interface VersionContent {
   readonly paths: ReadonlyArray<string>
   readonly fields: VersionFields | undefined
+  readonly digest: string
 }
 
 // A version as a listing step stores it: its key, the reply exactly as IDX
@@ -192,7 +195,30 @@ const attachmentsOf = Effect.fnUntraced(function* (
       )
     else paths.add(path)
   }
-  return { paths: [...paths], skipped }
+  return { paths: [...paths].sort(), skipped }
+})
+
+// A reply's title as IDX lists it, trimmed; empty when it lists none.
+const ListedTitle = Schema.Struct({
+  pengumuman: Schema.Struct({ JudulPengumuman: Schema.String }),
+})
+
+// What tells a listing's revision from another's, the same way for both
+// languages: its title and its attachments' paths, sorted, and nothing
+// else, IDX's CreatedDate included. A SHA-256 of them as JSON, in hex.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+const digestOf = Effect.fnUntraced(function* (
+  raw: unknown,
+  paths: ReadonlyArray<string>
+) {
+  const title = yield* Schema.decodeUnknownEffect(ListedTitle)(raw).pipe(
+    Effect.map(({ pengumuman }) => pengumuman.JudulPengumuman.trim()),
+    Effect.orElseSucceed(() => "")
+  )
+  return yield* sha256Hex(
+    new TextEncoder().encode(JSON.stringify([title, paths]))
+  )
 })
 
 const unreadable = Effect.fnUntraced(function* (error: string) {
@@ -248,12 +274,15 @@ export const storedContent = Effect.fnUntraced(function* (
   language: DisclosureLanguage,
   stored: string
 ) {
-  const reply = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Reply))(
-    stored
-  )
+  const raw = yield* Schema.decodeUnknownEffect(
+    Schema.fromJsonString(Schema.Unknown)
+  )(stored)
+  const reply = yield* Schema.decodeUnknownEffect(Reply)(raw)
+  const { paths } = yield* attachmentsOf(key, language, reply)
   const content: VersionContent = {
-    paths: (yield* attachmentsOf(key, language, reply)).paths,
+    paths,
     fields: language === "id" ? yield* storedFields(stored) : undefined,
+    digest: yield* digestOf(raw, paths),
   }
   return content
 })
@@ -280,6 +309,7 @@ const versionOf = Effect.fnUntraced(function* (
     reply: JSON.stringify(raw),
     paths,
     fields: language === "id" ? yield* fieldsOf(raw) : undefined,
+    digest: yield* digestOf(raw, paths),
   }
   return { version, skipped }
 })

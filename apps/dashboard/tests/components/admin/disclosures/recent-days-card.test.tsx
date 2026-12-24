@@ -79,6 +79,7 @@ const run = (
   finishedAt: outcome === "running" ? null : startedAt,
   outcome,
   versionsAdded: 0,
+  revisionsAdded: 0,
   entriesSkipped: 0,
   attachmentsStored,
   notStoredCount: 0,

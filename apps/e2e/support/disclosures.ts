@@ -92,7 +92,12 @@ export function seedDisclosureDay(
 export function emptyDisclosures() {
   replaceTables(
     "ArchiveDb",
-    ["disclosure_attachment", "disclosure_version", "disclosure_day"],
+    [
+      "disclosure_attachment",
+      "disclosure_revision",
+      "disclosure_version",
+      "disclosure_day",
+    ],
     (db) => {
       db.prepare("DELETE FROM run WHERE archive = 'disclosure'").run()
     }
@@ -192,12 +197,21 @@ export interface ListedDisclosure {
   readonly category?: string | null
   // Decided under the rules before the current ones.
   readonly olderRules?: boolean
-  readonly attachments?: ReadonlyArray<{
-    readonly path: string
-    readonly main?: boolean
-    // Unset: it waits, never failed.
-    readonly stored?: boolean
+  // Its current revision's attachments.
+  readonly attachments?: ReadonlyArray<ListedAttachment>
+  // Its Indonesian version's revisions before the current one, oldest
+  // first: unset, it was never revised.
+  readonly revisions?: ReadonlyArray<{
+    readonly title: string
+    readonly attachments: ReadonlyArray<ListedAttachment>
   }>
+}
+
+interface ListedAttachment {
+  readonly path: string
+  readonly main?: boolean
+  // Unset: it waits, never failed.
+  readonly stored?: boolean
 }
 
 /** Stores each disclosure's version and attachments as runs leave them. */
@@ -208,11 +222,17 @@ export function seedListedDisclosures(
     const version = db.prepare(
       "INSERT OR REPLACE INTO disclosure_version (disclosure_key, language, " +
         "day, object_key, stored_at, stock_code, title, fields, category, " +
-        "category_rules) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "category_rules, revision, paths) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     const attachment = db.prepare(
       "INSERT OR REPLACE INTO disclosure_attachment (disclosure_key, path, " +
         "day, object_key, is_main, stored_at, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    )
+    const revision = db.prepare(
+      "INSERT OR REPLACE INTO disclosure_revision (disclosure_key, " +
+        "language, revision, object_key, stored_at, run_id, title, paths, " +
+        "digest, superseded_at) VALUES (?, 'id', ?, ?, ?, NULL, ?, ?, ?, ?)"
     )
     for (const each of disclosures) {
       const day = `${each.key.slice(0, 4)}-${each.key.slice(4, 6)}-${each.key.slice(6, 8)}`
@@ -229,7 +249,9 @@ export function seedListedDisclosures(
           null,
           null,
           null,
-          0
+          0,
+          1,
+          null
         )
       else
         version.run(
@@ -246,8 +268,36 @@ export function seedListedDisclosures(
             ? 0
             : each.olderRules === true
               ? CATEGORY_RULES - 1
-              : CATEGORY_RULES
+              : CATEGORY_RULES,
+          (each.revisions?.length ?? 0) + 1,
+          each.revisions === undefined
+            ? null
+            : JSON.stringify(
+                (each.attachments ?? []).map(({ path }) => path).sort()
+              )
         )
+      for (const [index, earlier] of (each.revisions ?? []).entries()) {
+        revision.run(
+          each.key,
+          index + 1,
+          versionObject(each.key),
+          at,
+          earlier.title,
+          JSON.stringify(earlier.attachments.map(({ path }) => path).sort()),
+          `digest of revision ${index + 1}`,
+          at
+        )
+        for (const { path, main, stored } of earlier.attachments)
+          attachment.run(
+            each.key,
+            path,
+            day,
+            attachmentObject(each.key, path),
+            main === undefined ? null : Number(main),
+            stored === true ? at : null,
+            stored === true ? 1000 : null
+          )
+      }
       for (const { path, main, stored } of each.attachments ?? [])
         attachment.run(
           each.key,

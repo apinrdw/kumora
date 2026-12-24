@@ -5,7 +5,7 @@ import { Effect } from "effect"
 
 import { FIELDS_PER_RUN } from "@/server/disclosures/archive-run"
 import { registerReports } from "@/server/disclosures/disclosure-index"
-import { DisclosureKey } from "@/server/disclosures/key"
+import { DisclosureKey, Revision } from "@/server/disclosures/key"
 
 import { plain } from "../../plain.ts"
 import {
@@ -104,6 +104,7 @@ const listed = (published: Published, body?: string) => ({
   stockCode: published.stock ?? "BBCA",
   title: published.title ?? "",
   category: "register-report",
+  revision: Revision.make(1),
   path: pathOf(published.files[0] ?? ""),
   // The blob of the file IDX served, by its SHA-256.
   objectKey: `blobs/${createHash("sha256")

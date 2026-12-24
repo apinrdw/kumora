@@ -1925,6 +1925,71 @@ test.describe("the Disclosure list", () => {
     await expect(pages.getByRole("link", { name: "Newer" })).toHaveCount(0)
   })
 
+  test("a revised row shows its current files, and opens to each earlier revision's", async ({
+    page,
+  }) => {
+    const [revised = ""] = keysOf("2024-02-21", "LR", 1)
+    seedListedDisclosures([
+      {
+        key: revised,
+        stockCode: "E2LR",
+        title: "Pengumuman Bursa (A)",
+        category: "exchange-notice",
+        attachments: [
+          { path: "/StaticData/e2e/LR/peng_r.pdf", main: true, stored: true },
+          { path: "/StaticData/e2e/LR/lamp_r.pdf", main: false },
+        ],
+        revisions: [
+          {
+            title: "Pengumuman Bursa",
+            attachments: [
+              { path: "/StaticData/e2e/LR/peng.pdf", main: true, stored: true },
+            ],
+          },
+        ],
+      },
+    ])
+    await page.goto(`${LIST}?stockCode=E2LR`)
+    const table = page.getByRole("table", { name: "Disclosures" })
+    await expect(table).toContainText("Pengumuman Bursa (A)")
+    await expect(table).toContainText("revised")
+    // Its main attachment is the current revision's, beside one more.
+    await expect(table).toContainText(
+      /peng_r\.pdf on IDX \(opens in a new tab\)\+1 more/
+    )
+
+    const toggle = page.getByRole("button", {
+      name: `Attachments of ${revised}`,
+    })
+    // A click before the page hydrates opens nothing: clicked until it opens.
+    await expect(async () => {
+      if ((await toggle.getAttribute("aria-expanded")) !== "true")
+        await toggle.click()
+      await expect(toggle).toHaveAttribute("aria-expanded", "true", {
+        timeout: 1000,
+      })
+    }).toPass()
+    const current = page.getByRole("list", {
+      name: `Attachments of ${revised}`,
+      exact: true,
+    })
+    await expect(current.getByRole("listitem")).toHaveCount(2)
+    await expect(
+      current.getByRole("listitem").filter({ hasText: "lamp_r.pdf" })
+    ).toContainText("Waiting")
+    const earlier = page.getByRole("region", { name: "Earlier revisions" })
+    await expect(earlier).toContainText(
+      "Revision 1 (Indonesian): Pengumuman Bursa"
+    )
+    const first = earlier.getByRole("list", {
+      name: `Revision 1 (Indonesian) attachments of ${revised}`,
+    })
+    await expect(first.getByRole("listitem")).toHaveCount(1)
+    await expect(
+      first.getByRole("link", { name: "peng.pdf on IDX (opens in a new tab)" })
+    ).toHaveAttribute("href", "https://www.idx.id/StaticData/e2e/LR/peng.pdf")
+  })
+
   test("a row opens to its attachments, and says what isn't decided or read", async ({
     page,
   }) => {

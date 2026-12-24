@@ -1,16 +1,17 @@
 // The disclosure archive's index in ArchiveDb
-// (archive-migrations/0005_disclosure_index.sql): a row per stored
-// disclosure version, a row per attachment its versions list, once per
-// disclosure and path, and when a run last listed each disclosure day and
-// when the day became complete. A run decides from it what the archive
-// lacks, and never lists the bucket.
+// (archive-migrations/0005_disclosure_index.sql): a row per stored disclosure
+// version, as its current revision, a row per revision it superseded
+// (0035_disclosure_revision.sql), a row per attachment any of its revisions
+// list, once per disclosure and path, and when a run last listed each
+// disclosure day and when the day became complete. A run decides from it what
+// the archive lacks, and never lists the bucket.
 import { StockCode, WibDate } from "@workspace/relay"
 import { DateTime, Duration, Effect, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import type { PageRead } from "../archive/page-read.ts"
 import type { RunId } from "../archive/run.ts"
-import type { AttachmentFile } from "./attachment-file.ts"
+import { type AttachmentFile, blobSha256 } from "./attachment-file.ts"
 import {
   CATEGORY_RULES,
   categoryOf,
@@ -24,6 +25,7 @@ import {
   attachmentKey,
   DisclosureKey,
   type DisclosureLanguage,
+  Revision,
   versionKey,
 } from "./key.ts"
 import { UNAVAILABLE_AFTER } from "./disclosure-day.ts"
@@ -36,10 +38,10 @@ const INSERT_VERSIONS =
   "INSERT OR IGNORE INTO disclosure_version " +
   "(disclosure_key, language, day, object_key, stored_at, run_id, " +
   "stock_code, title, form_id, fields, fields_error, category, " +
-  "category_rules) " +
+  "category_rules, digest, paths) " +
   "SELECT value->>0, value->>1, value->>2, value->>3, value->>4, " +
   "value->>5, value->>6, value->>7, value->>8, value->>9, value->>10, " +
-  "value->>11, value->>12 FROM json_each(?)"
+  "value->>11, value->>12, value->>13, value->>14 FROM json_each(?)"
 
 // The rows `statement` answers, decoded with `row`.
 const queryRows = Effect.fnUntraced(function* <A, I>(
@@ -103,20 +105,70 @@ const runBatches = Effect.fnUntraced(function* (
     yield* db.batch(statements.slice(start, start + STATEMENTS_A_BATCH))
 })
 
-// The disclosure keys of `day` the archive holds a version of in
-// `language`.
-export const heldVersions = Effect.fnUntraced(function* (
-  day: WibDate,
+// A version the index holds, as its current revision: which one it is,
+// where its reply is, and its listing's digest, null until a run reads it;
+// and the digests of the revisions it superseded.
+const IndexedVersion = Schema.Struct({
+  key: DisclosureKey,
+  revision: Revision,
+  objectKey: Schema.String,
+  digest: Schema.NullOr(Schema.String),
+  earlier: Schema.fromJsonString(Schema.Array(Schema.String)),
+})
+export type IndexedVersion = typeof IndexedVersion.Type
+
+// The versions of `keys` in `language` the index holds, by key, whatever
+// day each is of: IDX may list a disclosure under a day other than its
+// key's (ADR 0136).
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+export const indexedVersions = Effect.fnUntraced(function* (
+  keys: ReadonlyArray<DisclosureKey>,
   language: DisclosureLanguage
 ) {
-  const rows = yield* queryRows(
-    Schema.Struct({ disclosure_key: DisclosureKey }),
-    {
-      sql: "SELECT disclosure_key FROM disclosure_version WHERE day = ? AND language = ?",
-      params: [day, language],
-    }
+  const rows = yield* queryRows(IndexedVersion, {
+    sql:
+      "SELECT disclosure_key AS key, revision, object_key AS objectKey, " +
+      "digest, (SELECT json_group_array(r.digest) " +
+      "FROM disclosure_revision AS r WHERE r.disclosure_key = v.disclosure_key " +
+      "AND r.language = v.language) AS earlier " +
+      "FROM disclosure_version AS v WHERE language = ? " +
+      "AND disclosure_key IN (SELECT value FROM json_each(?))",
+    params: [language, JSON.stringify(keys)],
+  })
+  return new Map(rows.map((row) => [row.key, row]))
+})
+
+// A version's digest and paths read from its stored reply.
+export interface ReadDigest {
+  readonly key: DisclosureKey
+  readonly language: DisclosureLanguage
+  readonly digest: string
+  readonly paths: ReadonlyArray<string>
+}
+
+// Writes the digest and paths of versions stored before revisions, each
+// read from its stored reply; a version a run has given them keeps its own.
+export const recordDigests = Effect.fnUntraced(function* (
+  read: ReadonlyArray<ReadDigest>
+) {
+  yield* runBatches(
+    (yield* jsonChunks(
+      read.map(({ key, language, digest, paths }) => [
+        key,
+        language,
+        digest,
+        JSON.stringify(paths),
+      ])
+    )).map((chunk) => ({
+      sql:
+        "UPDATE disclosure_version SET digest = read.value->>2, " +
+        "paths = read.value->>3 FROM json_each(?) AS read " +
+        "WHERE disclosure_key = read.value->>0 " +
+        "AND language = read.value->>1 AND digest IS NULL",
+      params: [chunk],
+    }))
   )
-  return new Set(rows.map(({ disclosure_key }) => disclosure_key))
 })
 
 // A version just stored in the bucket.
@@ -125,6 +177,37 @@ export interface StoredVersion extends VersionContent {
   readonly language: DisclosureLanguage
   readonly day: WibDate
 }
+
+// A row of disclosure_attachment for each of `version`'s attachments.
+const attachmentRowsOf = Effect.fnUntraced(function* (version: StoredVersion) {
+  const rows: Array<ReadonlyArray<SqlValue>> = []
+  for (const path of version.paths)
+    rows.push([
+      version.key,
+      path,
+      version.day,
+      yield* attachmentKey(version.key, path),
+      yield* isMain(version.fields, path),
+    ])
+  return rows
+})
+
+// The statements that index `rows` of attachments and reopen the complete
+// days of `days` an attachment waits on again.
+const attachmentStatements = Effect.fnUntraced(function* (
+  rows: ReadonlyArray<ReadonlyArray<SqlValue>>,
+  days: ReadonlyArray<WibDate>
+) {
+  const statements: Array<Statement> = (yield* jsonChunks(rows)).map(
+    (chunk) => ({ sql: INSERT_ATTACHMENTS, params: [chunk] })
+  )
+  if (rows.length > 0)
+    statements.push({
+      sql: REOPEN_DAYS,
+      params: [JSON.stringify([...new Set(days)])],
+    })
+  return statements
+})
 
 // Indexes each version as `run`'s, and each of its attachments the index
 // lacks, to be stored. A row already there stays as it is, but for whether
@@ -148,38 +231,106 @@ export const indexVersions = Effect.fnUntraced(function* (
       run,
       ...(yield* fieldColumns(version.fields)),
       ...(yield* categoryColumns(version.fields)),
+      version.digest,
+      JSON.stringify(version.paths),
     ])
-    for (const path of version.paths)
-      attachmentRows.push([
-        version.key,
-        path,
-        version.day,
-        yield* attachmentKey(version.key, path),
-        yield* isMain(version.fields, path),
-      ])
+    attachmentRows.push(...(yield* attachmentRowsOf(version)))
   }
   // Attachments first, then the days they reopen: a version indexed is one
   // whose attachments wait to be stored on a day not complete, should the
   // batch after this one fail.
   yield* runBatches([
-    ...(yield* jsonChunks(attachmentRows)).map((chunk) => ({
-      sql: INSERT_ATTACHMENTS,
-      params: [chunk],
-    })),
-    ...(attachmentRows.length === 0
-      ? []
-      : [
-          {
-            sql: REOPEN_DAYS,
-            params: [
-              JSON.stringify([...new Set(versions.map(({ day }) => day))]),
-            ],
-          },
-        ]),
+    ...(yield* attachmentStatements(
+      attachmentRows,
+      versions.map(({ day }) => day)
+    )),
     ...(yield* jsonChunks(versionRows)).map((chunk) => ({
       sql: INSERT_VERSIONS,
       params: [chunk],
     })),
+  ])
+})
+
+// A version's revision just stored in the bucket at `objectKey`, after the
+// one the index holds as current.
+export interface RevisedVersion extends StoredVersion {
+  readonly revision: Revision
+  readonly objectKey: string
+}
+
+// Indexes `version` as its version's current revision, `run`'s, in one
+// batch: the revision before it kept in disclosure_revision, its
+// attachments the index lacks indexed to be stored, reopening their day
+// when it is complete, and an Indonesian one's fields written, its
+// category left to be decided again, as one decided under older rules is,
+// and an attachment it doesn't list no longer main: the main attachment is
+// the current Indonesian revision's to say.
+// Each statement holds only while the index's current revision is the one
+// before `version`, so a retry, or a version listed twice, indexes it once.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+//
+// Decision: a disclosure category is decided from its listing alone
+// (apps/dashboard/docs/adr/0194-a-disclosure-category-is-decided-from-its-listing-alone.md)
+export const indexRevision = Effect.fnUntraced(function* (
+  version: RevisedVersion,
+  storedAt: string,
+  run: RunId
+) {
+  const previous = [version.key, version.language, version.revision - 1]
+  const paths = JSON.stringify(version.paths)
+  const indonesian = version.language === "id"
+  const fields = indonesian
+    ? {
+        sql:
+          ", stock_code = ?, title = ?, form_id = ?, fields = ?, " +
+          "fields_error = ?, category_rules = 0",
+        params: yield* fieldColumns(version.fields),
+      }
+    : { sql: "", params: [] }
+  yield* (yield* ArchiveDb).batch([
+    {
+      sql:
+        "INSERT OR IGNORE INTO disclosure_revision (disclosure_key, " +
+        "language, revision, object_key, stored_at, run_id, title, paths, " +
+        "digest, superseded_at) SELECT disclosure_key, language, revision, " +
+        "object_key, stored_at, run_id, title, paths, digest, ? " +
+        "FROM disclosure_version " +
+        "WHERE disclosure_key = ? AND language = ? AND revision = ?",
+      params: [storedAt, ...previous],
+    },
+    ...(yield* attachmentStatements(yield* attachmentRowsOf(version), [
+      version.day,
+    ])),
+    ...(indonesian
+      ? [
+          {
+            sql:
+              "UPDATE disclosure_attachment SET is_main = 0 " +
+              "WHERE disclosure_key = ?1 AND is_main = 1 " +
+              "AND path NOT IN (SELECT value FROM json_each(?2)) " +
+              "AND EXISTS (SELECT 1 FROM disclosure_version " +
+              "WHERE disclosure_key = ?1 AND language = 'id' AND revision = ?3)",
+            params: [version.key, paths, version.revision - 1],
+          },
+        ]
+      : []),
+    {
+      sql:
+        "UPDATE disclosure_version SET revision = ?, object_key = ?, " +
+        `stored_at = ?, run_id = ?, digest = ?, paths = ?${fields.sql} ` +
+        "WHERE disclosure_key = ? AND language = ? AND revision = ?",
+      params: [
+        version.revision,
+        version.objectKey,
+        storedAt,
+        run,
+        version.digest,
+        paths,
+        ...fields.params,
+        ...previous,
+      ],
+    },
   ])
 })
 
@@ -344,6 +495,22 @@ export const disclosureCategoriesRead = {
 const IS_REGISTER_REPORT =
   "language = 'id' AND category = 'register-report' AND category_rules = ?"
 
+// Whether the attachment `a` is a current revision's: no superseded
+// revision lists it, or a current one whose paths are read does. A version
+// whose paths aren't read yet vouches for none, so an unread English
+// version keeps no file the Indonesian revision dropped. A superseded
+// revision's attachment stays indexed, and waits as any does, but is no
+// longer the disclosure's.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+export const CURRENT_ATTACHMENT =
+  "(NOT EXISTS (SELECT 1 FROM disclosure_revision AS r " +
+  "WHERE r.disclosure_key = a.disclosure_key " +
+  "AND a.path IN (SELECT value FROM json_each(r.paths))) " +
+  "OR EXISTS (SELECT 1 FROM disclosure_version AS c " +
+  "WHERE c.disclosure_key = a.disclosure_key " +
+  "AND a.path IN (SELECT value FROM json_each(c.paths))))"
+
 // A stored register report's main attachment.
 const RegisterReportRow = Schema.Struct({
   disclosure: DisclosureKey,
@@ -354,6 +521,8 @@ const RegisterReportRow = Schema.Struct({
   title: Schema.String,
   // Its Disclosure category, null until one is decided.
   category: Schema.NullOr(StoredCategory),
+  // Its Indonesian version's current revision.
+  revision: Revision,
   path: Schema.String,
   objectKey: Schema.String,
 })
@@ -394,12 +563,14 @@ const mainAttachments = Effect.fnUntraced(function* (
   const rows = yield* queryRows(RegisterReportRow, {
     sql:
       "SELECT v.disclosure_key AS disclosure, v.day AS day, " +
-      "stock_code AS stockCode, title, category, path, " +
+      "stock_code AS stockCode, title, category, v.revision AS revision, " +
+      "path, " +
       "a.object_key AS objectKey " +
       "FROM disclosure_version AS v JOIN disclosure_attachment AS a " +
       "ON a.disclosure_key = v.disclosure_key " +
       `WHERE ${where} ` +
       "AND a.is_main = 1 AND a.stored_at IS NOT NULL " +
+      `AND ${CURRENT_ATTACHMENT} ` +
       "AND (v.disclosure_key, path) > (?, ?) " +
       `ORDER BY v.disclosure_key, path LIMIT ${REPORTS_A_PAGE}`,
     params: [...params, after?.disclosure ?? "", after?.path ?? ""],
@@ -447,11 +618,15 @@ export const mainAttachmentsOf = (disclosures: ReadonlyArray<DisclosureKey>) =>
     undefined
   )
 
-// A stored ownership change: its Indonesian version, with a file stored.
+// A stored ownership change: its Indonesian version, with a file stored,
+// and where its main file is: its current revision's first stored
+// attachment, the main one first, then by path, as a read takes them.
 const OwnershipChangeRow = Schema.Struct({
   disclosure: DisclosureKey,
   day: WibDate,
   stockCode: Schema.NullOr(Schema.String),
+  revision: Revision,
+  mainKey: Schema.String,
 })
 
 export interface OwnershipChange {
@@ -459,14 +634,24 @@ export interface OwnershipChange {
   readonly day: WibDate
   // Null when IDX names none, or no stock's.
   readonly stockCode: StockCode | null
+  // Its main file's SHA-256; null for a whole copy stored before pointers.
+  readonly file: string | null
+  // Its Indonesian version's current revision.
+  readonly revision: Revision
 }
 
+// The stored attachments of `v`'s current revisions.
+const STORED_CURRENT =
+  "disclosure_attachment AS a WHERE a.disclosure_key = v.disclosure_key " +
+  `AND a.stored_at IS NOT NULL AND ${CURRENT_ATTACHMENT}`
+
 // A page of the ownership changes, decided under the current rules,
-// published from `from` to `through` with any attachment stored and none
-// still waiting to be (each stored or unavailable), in publish order, after
-// the disclosure `after`. Read while its form still downloads, one would
-// fail on its cover letter and never be read again. Every attachment counts,
-// not only a main one: an AKSes form's is stored as is_main = 0.
+// published from `from` to `through` with any attachment of its current
+// revisions stored and none still waiting to be (each stored or
+// unavailable), in publish order, after the disclosure `after`. Read while
+// its form still downloads, one would fail on its cover letter and never be
+// read again. Every attachment counts, not only a main one: an AKSes form's
+// is stored as is_main = 0. A superseded revision's attachment waits apart.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -477,22 +662,27 @@ export const ownershipChanges = Effect.fnUntraced(function* (
 ) {
   const rows = yield* queryRows(OwnershipChangeRow, {
     sql:
-      "SELECT disclosure_key AS disclosure, day, stock_code AS stockCode " +
+      "SELECT disclosure_key AS disclosure, day, stock_code AS stockCode, " +
+      `revision, (SELECT a.object_key FROM ${STORED_CURRENT} ` +
+      "ORDER BY a.is_main IS NOT 1, a.path LIMIT 1) AS mainKey " +
       "FROM disclosure_version AS v WHERE language = 'id' " +
       "AND category = 'ownership-change' AND category_rules = ? " +
       "AND day BETWEEN ? AND ? AND disclosure_key > ? " +
-      "AND EXISTS (SELECT 1 FROM disclosure_attachment AS a " +
-      "WHERE a.disclosure_key = v.disclosure_key AND a.stored_at IS NOT NULL) " +
+      `AND EXISTS (SELECT 1 FROM ${STORED_CURRENT}) ` +
       "AND NOT EXISTS (SELECT 1 FROM disclosure_attachment AS a " +
       "WHERE a.disclosure_key = v.disclosure_key " +
-      "AND a.stored_at IS NULL AND a.unavailable_at IS NULL) " +
+      "AND a.stored_at IS NULL AND a.unavailable_at IS NULL " +
+      `AND ${CURRENT_ATTACHMENT}) ` +
       `ORDER BY disclosure_key LIMIT ${REPORTS_A_PAGE}`,
     params: [CATEGORY_RULES, from, through, after ?? ""],
   })
-  return rows.map((row): OwnershipChange => ({
-    ...row,
-    stockCode: isStockCode(row.stockCode) ? row.stockCode : null,
-  }))
+  return yield* Effect.forEach(rows, ({ mainKey, ...row }) =>
+    Effect.map(blobSha256(mainKey), (file): OwnershipChange => ({
+      ...row,
+      stockCode: isStockCode(row.stockCode) ? row.stockCode : null,
+      file,
+    }))
+  )
 })
 
 // A stored attachment of a disclosure.
@@ -502,35 +692,53 @@ const AttachmentRow = Schema.Struct({
   objectKey: Schema.String,
 })
 
-// The stored attachments of `disclosures`, each disclosure's main one first,
-// then by path.
+// The stored attachments of `disclosures`' current revisions, each
+// disclosure's main one first, then by path.
 export const storedAttachmentsOf = (
   disclosures: ReadonlyArray<DisclosureKey>
 ) =>
   queryRows(AttachmentRow, {
     sql:
       "SELECT disclosure_key AS disclosure, path, object_key AS objectKey " +
-      "FROM disclosure_attachment " +
+      "FROM disclosure_attachment AS a " +
       "WHERE disclosure_key IN (SELECT value FROM json_each(?)) " +
-      "AND stored_at IS NOT NULL " +
+      `AND stored_at IS NOT NULL AND ${CURRENT_ATTACHMENT} ` +
       "ORDER BY disclosure_key, is_main IS NOT 1, path",
     params: [JSON.stringify(disclosures)],
   })
 
 // How many versions of `day` `run` indexed, in either language: read from
-// the index, so a retried step counts what its first attempt indexed.
+// the index, so a retried step counts what its first attempt indexed. A
+// version `run` revised is no version added.
 export const versionsIndexedBy = Effect.fnUntraced(function* (
   day: WibDate,
   run: RunId
 ) {
   const [row] = yield* queryRows(Schema.Struct({ added: Schema.Number }), {
-    sql: "SELECT COUNT(*) AS added FROM disclosure_version WHERE day = ? AND run_id = ?",
+    sql:
+      "SELECT COUNT(*) AS added FROM disclosure_version " +
+      "WHERE day = ? AND run_id = ? AND revision = 1",
     params: [day, run],
   })
   return row?.added ?? 0
 })
 
-// Records that a run has listed `day` in both languages.
+// How many revisions `run` added: those still current and those a later
+// one superseded, each read by its partial index
+// (archive-migrations/0035_disclosure_revision.sql).
+export const revisionsAddedBy = Effect.fnUntraced(function* (run: RunId) {
+  const [row] = yield* queryRows(Schema.Struct({ added: Schema.Number }), {
+    sql:
+      "SELECT (SELECT COUNT(*) FROM disclosure_version " +
+      "WHERE run_id = ?1 AND revision > 1) + (SELECT COUNT(*) " +
+      "FROM disclosure_revision WHERE run_id = ?1 AND revision > 1) AS added",
+    params: [run],
+  })
+  return row?.added ?? 0
+})
+
+// Records that a run has listed `day` in both languages, comparing each
+// version it holds for a revision.
 export const recordDayListed = Effect.fnUntraced(function* (
   day: WibDate,
   listedAt: string
@@ -538,11 +746,46 @@ export const recordDayListed = Effect.fnUntraced(function* (
   yield* (yield* ArchiveDb).batch([
     {
       sql:
-        "INSERT INTO disclosure_day (day, listed_at) VALUES (?, ?) " +
-        "ON CONFLICT (day) DO UPDATE SET listed_at = excluded.listed_at",
+        "INSERT INTO disclosure_day (day, listed_at, revisions_checked_at) " +
+        "VALUES (?1, ?2, ?2) ON CONFLICT (day) DO UPDATE SET " +
+        "listed_at = excluded.listed_at, " +
+        "revisions_checked_at = excluded.revisions_checked_at",
       params: [day, listedAt],
     },
   ])
+})
+
+// Records that the pass over the older days has listed `day`, complete,
+// for revisions. Its listed_at stays the listing that completed it.
+export const recordRevisionsChecked = Effect.fnUntraced(function* (
+  day: WibDate,
+  checkedAt: string
+) {
+  yield* (yield* ArchiveDb).batch([
+    {
+      sql: "UPDATE disclosure_day SET revisions_checked_at = ? WHERE day = ?",
+      params: [checkedAt, day],
+    },
+  ])
+})
+
+// Up to `limit` complete days from `from` to before `before` that no run
+// has listed for revisions, the newest first.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+export const uncheckedDays = Effect.fnUntraced(function* (
+  from: WibDate,
+  before: WibDate,
+  limit: number
+) {
+  const rows = yield* queryRows(Schema.Struct({ day: WibDate }), {
+    sql:
+      "SELECT day FROM disclosure_day WHERE complete_at IS NOT NULL " +
+      "AND revisions_checked_at IS NULL AND day >= ? AND day < ? " +
+      "ORDER BY day DESC LIMIT ?",
+    params: [from, before, limit],
+  })
+  return rows.map(({ day }) => day)
 })
 
 // An attachment row that waits to be stored: what keeps its day from being

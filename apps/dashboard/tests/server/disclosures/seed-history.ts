@@ -1,6 +1,6 @@
 // The disclosure index at the volume spec apinrdw/kumora#715 expects of the
 // whole history, for the cap tests: every day from IDX's first disclosure
-// day to `last` listed whole and complete, 269,000 disclosures in both
+// day to `last` listed whole, complete and checked for revisions, 269,000 disclosures in both
 // languages spread evenly over them, and 600,000 attachments, all stored.
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 
@@ -24,8 +24,9 @@ export const seedHistory = (db: MemoryArchiveDb, last: string) => {
     .prepare(
       "WITH RECURSIVE days(day) AS (SELECT ? UNION ALL " +
         "SELECT date(day, '+1 day') FROM days WHERE day < ?) " +
-        "INSERT INTO disclosure_day (day, listed_at, complete_at) " +
-        "SELECT day, day || 'T20:00:00.000Z', day || 'T20:00:00.000Z' FROM days"
+        "INSERT INTO disclosure_day (day, listed_at, complete_at, " +
+        "revisions_checked_at) SELECT day, day || 'T20:00:00.000Z', " +
+        "day || 'T20:00:00.000Z', day || 'T20:00:00.000Z' FROM days"
     )
     .run(FIRST_DISCLOSURE_DAY, last)
   const { days } = sql

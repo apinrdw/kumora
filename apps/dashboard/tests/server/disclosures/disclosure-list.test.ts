@@ -10,7 +10,11 @@ import {
   LIST_PAGE,
 } from "@/server/disclosures/disclosure-list"
 import { fillFields } from "@/server/disclosures/disclosure-index"
-import { DisclosureKey, publishDateOf } from "@/server/disclosures/key"
+import {
+  DisclosureKey,
+  publishDateOf,
+  Revision,
+} from "@/server/disclosures/key"
 import {
   DisclosureListSearch,
   parseDisclosureListSearch,
@@ -494,6 +498,113 @@ describe("a row's attachments", () => {
         { path: "/e-unavailable.pdf", main: false, state: "unavailable" },
         { path: "/f-not-found.pdf", main: false, state: "not-found" },
         { path: "/g-not-found-yet.pdf", main: false, state: "not-found" },
+      ])
+    })
+  )
+})
+
+describe("a revised disclosure", () => {
+  it.effect(
+    "shows its current revisions' files, marked revised, and each earlier revision's files",
+    () =>
+      Effect.gen(function* () {
+        const { db, seed, seedAttachment, list } = listWorld()
+        const key = nth(2)
+        const unrevised = nth(1)
+        seed({ key, title: "Pengumuman (A)" }, { key: unrevised })
+        const lately = "2026-11-26T02:00:00.000Z"
+        seedAttachment(key, "/old.pdf", { storedAt: lately, main: true })
+        seedAttachment(key, "/lamp.pdf", { main: false })
+        seedAttachment(key, "/new.pdf", { storedAt: lately, main: true })
+        seedAttachment(key, "/en-only.pdf", { storedAt: lately })
+        seedAttachment(unrevised, "/u.pdf", { storedAt: lately, main: true })
+        const revise = db.database.prepare(
+          "UPDATE disclosure_version SET revision = 2, paths = ? " +
+            "WHERE disclosure_key = ? AND language = ?"
+        )
+        revise.run(JSON.stringify(["/lamp.pdf", "/new.pdf"]), key, "id")
+        revise.run(JSON.stringify(["/en-only.pdf", "/new.pdf"]), key, "en")
+        const superseded = db.database.prepare(
+          "INSERT INTO disclosure_revision (disclosure_key, language, " +
+            "revision, object_key, stored_at, run_id, title, paths, digest, " +
+            "superseded_at) VALUES (?, ?, 1, 'x', 'y', 'r', ?, ?, 'd', 'z')"
+        )
+        superseded.run(
+          key,
+          "id",
+          "Pengumuman",
+          JSON.stringify(["/lamp.pdf", "/old.pdf"])
+        )
+        superseded.run(key, "en", null, JSON.stringify(["/old.pdf"]))
+
+        const [row, other] = (yield* list()).rows
+
+        assert.strictEqual(row?.title, "Pengumuman (A)")
+        assert.lengthOf(row?.revisions ?? [], 2)
+        assert.deepStrictEqual(row?.attachments, [
+          { path: "/new.pdf", main: true, state: "stored" },
+          { path: "/en-only.pdf", main: false, state: "stored" },
+          { path: "/lamp.pdf", main: false, state: "waiting" },
+        ])
+        assert.deepStrictEqual(row?.revisions, [
+          {
+            language: "id",
+            revision: Revision.make(1),
+            title: "Pengumuman",
+            attachments: [
+              { path: "/old.pdf", main: true, state: "stored" },
+              { path: "/lamp.pdf", main: false, state: "waiting" },
+            ],
+          },
+          {
+            language: "en",
+            revision: Revision.make(1),
+            title: null,
+            attachments: [{ path: "/old.pdf", main: true, state: "stored" }],
+          },
+        ])
+        // One never revised lists every attachment, its paths unread.
+        assert.deepStrictEqual(other?.revisions, [])
+        assert.deepStrictEqual(other?.attachments, [
+          { path: "/u.pdf", main: true, state: "stored" },
+        ])
+      })
+  )
+})
+
+describe("a revised disclosure whose English version's paths are unread", () => {
+  it.effect("shows none of an earlier revision's files as current", () =>
+    Effect.gen(function* () {
+      const { db, seed, seedAttachment, list } = listWorld()
+      const key = nth(1)
+      seed({ key, title: "Pengumuman (A)" })
+      const lately = "2026-11-26T02:00:00.000Z"
+      seedAttachment(key, "/old.pdf", { storedAt: lately, main: false })
+      seedAttachment(key, "/new.pdf", { storedAt: lately, main: true })
+      db.database
+        .prepare(
+          "UPDATE disclosure_version SET revision = 2, paths = ? " +
+            "WHERE disclosure_key = ? AND language = 'id'"
+        )
+        .run(JSON.stringify(["/new.pdf"]), key)
+      db.database
+        .prepare(
+          "UPDATE disclosure_version SET paths = NULL " +
+            "WHERE disclosure_key = ? AND language = 'en'"
+        )
+        .run(key)
+      db.database
+        .prepare(
+          "INSERT INTO disclosure_revision (disclosure_key, language, " +
+            "revision, object_key, stored_at, run_id, title, paths, digest, " +
+            "superseded_at) VALUES (?, 'id', 1, 'x', 'y', 'r', ?, ?, 'd', 'z')"
+        )
+        .run(key, "Pengumuman", JSON.stringify(["/old.pdf"]))
+
+      const [row] = (yield* list()).rows
+
+      assert.deepStrictEqual(row?.attachments, [
+        { path: "/new.pdf", main: true, state: "stored" },
       ])
     })
   )

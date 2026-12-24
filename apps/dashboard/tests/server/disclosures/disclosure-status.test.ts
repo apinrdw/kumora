@@ -46,6 +46,7 @@ const run = (
   unlistedDays: [],
   fieldsFilled: 0,
   versionsAdded: 0,
+  revisionsAdded: 0,
   entriesSkipped: 0,
   skipped: [],
   attachmentsStored: 0,
@@ -65,6 +66,7 @@ const summaryOf = (result: DisclosureRunResult): DisclosureRunSummary => ({
   finishedAt: result.finishedAt,
   outcome: result.outcome,
   versionsAdded: result.versionsAdded,
+  revisionsAdded: result.revisionsAdded,
   entriesSkipped: result.entriesSkipped,
   attachmentsStored: result.attachmentsStored,
   notStoredCount: result.notStored.length,
@@ -212,6 +214,11 @@ const CASES: ReadonlyArray<Case> = [
   {
     name: "nothing waits and the backfill is done",
     facts: {},
+    state: "current",
+  },
+  {
+    name: "the last run added revisions",
+    facts: runs(run(MINUTE, "complete", { revisionsAdded: 36 })),
     state: "current",
   },
   // Production's hour.

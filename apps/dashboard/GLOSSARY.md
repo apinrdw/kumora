@@ -568,12 +568,16 @@ _Avoid_: Health, parse status, outcome (which is one run's)
 ### Disclosures
 
 **Disclosure**:
-One announcement IDX publishes on its Keterbukaan Informasi page, for a listed company, fund, bond, broker or IDX itself, identified by when it was published and its number. It is kept exactly as published and never changes once stored; a correction is a disclosure of its own.
+One announcement IDX publishes on its Keterbukaan Informasi page, for a listed company, fund, bond, broker or IDX itself, identified by when it was published and its number. Each listing of it that differs is kept as a revision, and nothing stored is ever changed; a correction is a disclosure of its own.
 _Avoid_: Announcement, pengumuman, filing, news
 
 **Disclosure version**:
 The Indonesian or the English text of a disclosure, with the attachments IDX lists for that language. A disclosure may have only one of the two for a while.
 _Avoid_: Translation, listing, edition
+
+**Revision**:
+One listing of a disclosure version as IDX gave it: the first stored, or a later one whose title or attachments differ from the current revision's. The newest is the version's **current** revision; it decides the disclosure category and what is parsed. An earlier revision stays stored with its attachments.
+_Avoid_: Version (which is a language's), edition, amendment, correction (which is a disclosure of its own), re-listing
 
 **Disclosure category**:
 Which one of the dashboard's own fixed list a disclosure belongs to, such as a register report, an ownership change or a financial statement; **Uncategorized** when none fits, or while only its English version is stored. It is decided from the title IDX lists for the disclosure's Indonesian version, never from its form (which marks the kind of security) or its files, and decided again for every stored disclosure whenever the list's rules change; until then, one whose category the new rules no longer have keeps it under its stored name. A correction is categorized as what it corrects.
@@ -596,11 +600,11 @@ A disclosure in which a holder, or a company's director or commissioner, reports
 _Avoid_: Insider trade, transaction report, LK; holder move, which Investor Harbor draws
 
 **Disclosure archive**:
-Every disclosure the dashboard has kept, both versions and every attachment of each. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
+Every disclosure the dashboard has kept, both versions, every revision of each and every attachment of each revision. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
 _Avoid_: Announcement archive, IDX archive
 
 **Disclosure run**:
-One pass that compares IDX's Keterbukaan Informasi list with the disclosure archive and stores any disclosure, version or attachment the archive lacks, newest first: the recent days first, then the older days not yet complete, those already begun before any other, back toward IDX's first disclosure day. The schedule starts one every 15 minutes, and an admin can start one when none is in progress. It ends **complete**, **partial** or **failed** (IDX's list of a recent day could not be read; an older day's is left for the next run, and the run ends partial).
+One pass that compares IDX's Keterbukaan Informasi list with the disclosure archive and stores any disclosure, version, revision or attachment the archive lacks, newest first: the recent days first, then the older days not yet complete, those already begun before any other, back toward IDX's first disclosure day. The schedule starts one every 15 minutes, and an admin can start one when none is in progress. With budget left, it also lists a few complete days from 1 April 2026 on once more, each once, for the revisions IDX listed after they were stored. It ends **complete**, **partial** or **failed** (IDX's list of a recent day could not be read; an older day's is left for the next run, and the run ends partial).
 _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
 
 **Attachment migration run**:
@@ -608,7 +612,7 @@ One pass that moves the attachments the disclosure archive stored before each di
 _Avoid_: Dedup run, blob migration, backfill (which is the disclosure days')
 
 **Disclosure day**:
-The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
+The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again, but for one more listing of a day from 1 April 2026 on for its revisions. A revision whose attachment waits makes its day incomplete again.
 _Avoid_: Complete, which is a day's broker codes; covered day
 
 **Recent day**:
@@ -640,7 +644,7 @@ The disclosure runs, the register-report parse runs and the attachment migration
 _Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
 
 **Disclosure list**:
-The admin page that lists the disclosure archive's disclosures, newest day first, filtered by disclosure category, stock code, day range and title. Each row opens the archive's stored copy of its attachments and, when its disclosure has been parsed, shows what was read from it. A disclosure stored only in English is listed as Uncategorized, with no title or stock code.
+The admin page that lists the disclosure archive's disclosures, newest day first, filtered by disclosure category, stock code, day range and title. Each row shows its current revision's title and its current revisions' attachments, opens the archive's stored copy of each and, when its disclosure has been parsed, shows what was read from it. A disclosure with an earlier revision is marked **revised**, and opened shows each earlier revision with its attachments. A disclosure stored only in English is listed as Uncategorized, with no title or stock code.
 _Avoid_: Disclosure browser, disclosure feed, disclosures page (which is the disclosure archive's status)
 
 ### Profile snapshots
@@ -766,7 +770,7 @@ The same pass for holders-above-5% reports, parsed into above-5% holders, one tr
 _Avoid_: Daily parse run; archive run
 
 **Register-report parse run**:
-One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its ultimate beneficial owners: the disclosures its category puts there, and those of other categories under a title that may be one's, kept only when the file is headed as one; a disclosure still categorized under older rules waits. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress, both only while the register report is a parsed category. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
+One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its ultimate beneficial owners: the disclosures its category puts there, and those of other categories under a title that may be one's, kept only when the file is headed as one; a disclosure still categorized under older rules waits. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress, both only while the register report is a parsed category. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. A report is read again, too, once its current revision has a different main file from the one read; a revision that lists the same file again reads nothing again. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
 _Avoid_: Disclosure run, which stores disclosures; LBRE run
 
 **Ownership-change coverage**:
@@ -778,7 +782,7 @@ For each period, the companies whose register report is **parsed**, **failed** o
 _Avoid_: Parse coverage, which is of a kind's archived months
 
 **Ownership-change parse run**:
-The same pass as a register-report parse run, for ownership changes, on its own schedule and in its own progress, while ownership change is a parsed category. Plain rules read the text of the two machine-made forms, KSEI's AKSes form and IDX's e-reporting form, each table cell by the column it sits under, and Workers AI the text of any other layout, or of a form whose fields the rules can't tell apart, that lacks a field they read or that states a value they can't read; a file with no text, a scan, isn't read, nor one our reader can't read or that holds more text than it takes. A disclosure waits until each of its attachments is stored or unavailable. Its other files are read too when the main one holds no figures. An answer whose shares or dates don't add up keeps its rows, marked as not adding up, since a disclosure can itself be wrong, while shares left unstated are taken as adding up; an answer that can't be read, or files that hold no figures, are a failure of that one disclosure, and Workers AI that can't be reached, or that refuses in its answer, leaves it for the next run. A daily spend cap on Workers AI, counted by WIB day across runs, leaves the changes that need it for the next day; the rules read on. It ends **complete**, **partial** or **failed** as a register-report parse run does.
+The same pass as a register-report parse run, for ownership changes, on its own schedule and in its own progress, while ownership change is a parsed category. Plain rules read the text of the two machine-made forms, KSEI's AKSes form and IDX's e-reporting form, each table cell by the column it sits under, and Workers AI the text of any other layout, or of a form whose fields the rules can't tell apart, that lacks a field they read or that states a value they can't read; a file with no text, a scan, isn't read, nor one our reader can't read or that holds more text than it takes. A disclosure waits until each of its attachments is stored or unavailable. Its other files are read too when the main one holds no figures. An answer whose shares or dates don't add up keeps its rows, marked as not adding up, since a disclosure can itself be wrong, while shares left unstated are taken as adding up; an answer that can't be read, or files that hold no figures, are a failure of that one disclosure, and Workers AI that can't be reached, or that refuses in its answer, leaves it for the next run. A daily spend cap on Workers AI, counted by WIB day across runs, leaves the changes that need it for the next day; the rules read on. An ownership change is read again once its current revision has a different main file from the one read, as a register report is. It ends **complete**, **partial** or **failed** as a register-report parse run does.
 _Avoid_: Disclosure run, which stores disclosures
 
 **KSEI parse run**:
