@@ -866,6 +866,8 @@ describe("a KSEI archive run's report index", () => {
         const bucket = memoryBucket()
         yield* run(ksei, bucket, "cron-2026-11-14")
         const db = memoryArchiveDb()
+        // What the migrations wrote, FTS5's shadow tables among them.
+        const migrated = rowsWritten(db)
 
         yield* run(
           ksei,
@@ -875,7 +877,7 @@ describe("a KSEI archive run's report index", () => {
           db
         )
         // Each run also writes its own row twice: running, then its summary.
-        assert.strictEqual(rowsWritten(db), recordCount(bucket) + 2)
+        assert.strictEqual(rowsWritten(db) - migrated, recordCount(bucket) + 2)
 
         yield* run(
           ksei,
@@ -884,7 +886,7 @@ describe("a KSEI archive run's report index", () => {
           new Date("2026-11-16T03:00:00Z"),
           db
         )
-        assert.strictEqual(rowsWritten(db), recordCount(bucket) + 4)
+        assert.strictEqual(rowsWritten(db) - migrated, recordCount(bucket) + 4)
       })
   )
 })
