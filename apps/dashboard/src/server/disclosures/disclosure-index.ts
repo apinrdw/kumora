@@ -16,6 +16,7 @@ import {
   categoryOf,
   type DisclosureCategory,
   POSSIBLE_TITLES,
+  NOT_CATEGORIZED_YET,
   StoredCategory,
 } from "./disclosure-category.ts"
 import { decodeRows, jsonChunks, type SqlValue, type Statement } from "../d1.ts"
@@ -284,15 +285,17 @@ export const recordCategories = Effect.fnUntraced(function* (
   )
 })
 
-// How many disclosures a category holds.
+// How many disclosures a category holds, or Not categorized yet, which no
+// category is. The literal comes first: a stored category reads any other
+// key as a retired one.
 const CategoryCount = Schema.Struct({
-  category: StoredCategory,
+  category: Schema.Union([Schema.Literal(NOT_CATEGORIZED_YET), StoredCategory]),
   disclosures: Schema.Number,
 })
 
 const DisclosureCategories = Schema.Struct({
-  // Each category with any disclosure, the largest first; Uncategorized
-  // among them.
+  // Each category with any disclosure, the largest first; Uncategorized and
+  // Not categorized yet among them.
   categories: Schema.Array(CategoryCount),
   // The versions decided under older rules, which runs decide again.
   olderRules: Schema.Number,

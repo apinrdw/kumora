@@ -19,6 +19,7 @@ import { plain } from "@/lib/format"
 import { setCategoryParsingFn } from "@/server/admin/disclosures.functions"
 import {
   DisclosureCategory,
+  NOT_CATEGORIZED_YET,
   type StoredCategory,
 } from "@/server/disclosures/disclosure-category"
 import type { DisclosureCategories } from "@/server/disclosures/disclosure-index"
@@ -51,7 +52,10 @@ const currentOf = Schema.decodeUnknownOption(DisclosureCategory)
 
 // A category's name; a retired one, while runs decide its disclosures again,
 // by its stored name.
-const nameOf = Effect.fnUntraced(function* (category: StoredCategory) {
+const nameOf = Effect.fnUntraced(function* (
+  category: StoredCategory | typeof NOT_CATEGORIZED_YET
+) {
+  if (category === NOT_CATEGORIZED_YET) return "Not categorized yet"
   return Option.match(currentOf(category), {
     onNone: () => category,
     onSome: (current) => NAMES[current],
@@ -97,7 +101,8 @@ function ParsingSwitch({ category, parsing }: Parsing) {
   )
 }
 
-/** Each category's count and share, the largest first, and each parsed
+/** Each category's count and share, the largest first, Not categorized yet
+ * among them apart from Uncategorized, and each parsed
  * category's switch; nothing before any disclosure is stored. */
 export function DisclosureCategoriesCard({
   categories: { categories, olderRules },
