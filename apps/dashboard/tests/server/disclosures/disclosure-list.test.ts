@@ -526,8 +526,8 @@ describe("a revised disclosure", () => {
         revise.run(JSON.stringify(["/en-only.pdf", "/new.pdf"]), key, "en")
         const superseded = db.database.prepare(
           "INSERT INTO disclosure_revision (disclosure_key, language, " +
-            "revision, object_key, stored_at, run_id, title, paths, " +
-            "superseded_at) VALUES (?, ?, 1, 'x', 'y', 'r', ?, ?, 'z')"
+            "revision, object_key, stored_at, run_id, title, paths, digest, " +
+            "superseded_at) VALUES (?, ?, 1, 'x', 'y', 'r', ?, ?, 'd', 'z')"
         )
         superseded.run(
           key,
@@ -597,8 +597,8 @@ describe("a revised disclosure whose English version's paths are unread", () => 
       db.database
         .prepare(
           "INSERT INTO disclosure_revision (disclosure_key, language, " +
-            "revision, object_key, stored_at, run_id, title, paths, " +
-            "superseded_at) VALUES (?, 'id', 1, 'x', 'y', 'r', ?, ?, 'z')"
+            "revision, object_key, stored_at, run_id, title, paths, digest, " +
+            "superseded_at) VALUES (?, 'id', 1, 'x', 'y', 'r', ?, ?, 'd', 'z')"
         )
         .run(key, "Pengumuman", JSON.stringify(["/old.pdf"]))
 

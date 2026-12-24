@@ -232,7 +232,7 @@ export function seedListedDisclosures(
     const revision = db.prepare(
       "INSERT OR REPLACE INTO disclosure_revision (disclosure_key, " +
         "language, revision, object_key, stored_at, run_id, title, paths, " +
-        "superseded_at) VALUES (?, 'id', ?, ?, ?, NULL, ?, ?, ?)"
+        "digest, superseded_at) VALUES (?, 'id', ?, ?, ?, NULL, ?, ?, ?, ?)"
     )
     for (const each of disclosures) {
       const day = `${each.key.slice(0, 4)}-${each.key.slice(4, 6)}-${each.key.slice(6, 8)}`
@@ -284,6 +284,7 @@ export function seedListedDisclosures(
           at,
           earlier.title,
           JSON.stringify(earlier.attachments.map(({ path }) => path).sort()),
+          `digest of revision ${index + 1}`,
           at
         )
         for (const { path, main, stored } of earlier.attachments)

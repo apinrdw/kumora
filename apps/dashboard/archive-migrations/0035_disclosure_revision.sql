@@ -27,6 +27,9 @@ CREATE TABLE disclosure_revision (
   -- The Indonesian version's title as read; NULL for an English one.
   title TEXT,
   paths TEXT NOT NULL,
+  -- Its listing's digest: a later listing with it makes no revision, so one
+  -- IDX lists differently under two days doesn't revise on every run.
+  digest TEXT NOT NULL,
   superseded_at TEXT NOT NULL,
   PRIMARY KEY (disclosure_key, language, revision)
 ) WITHOUT ROWID;

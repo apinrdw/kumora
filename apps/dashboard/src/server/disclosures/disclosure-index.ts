@@ -106,12 +106,14 @@ const runBatches = Effect.fnUntraced(function* (
 })
 
 // A version the index holds, as its current revision: which one it is,
-// where its reply is, and its listing's digest, null until a run reads it.
+// where its reply is, and its listing's digest, null until a run reads it;
+// and the digests of the revisions it superseded.
 const IndexedVersion = Schema.Struct({
   key: DisclosureKey,
   revision: Revision,
   objectKey: Schema.String,
   digest: Schema.NullOr(Schema.String),
+  earlier: Schema.fromJsonString(Schema.Array(Schema.String)),
 })
 export type IndexedVersion = typeof IndexedVersion.Type
 
@@ -127,7 +129,10 @@ export const indexedVersions = Effect.fnUntraced(function* (
   const rows = yield* queryRows(IndexedVersion, {
     sql:
       "SELECT disclosure_key AS key, revision, object_key AS objectKey, " +
-      "digest FROM disclosure_version WHERE language = ? " +
+      "digest, (SELECT json_group_array(r.digest) " +
+      "FROM disclosure_revision AS r WHERE r.disclosure_key = v.disclosure_key " +
+      "AND r.language = v.language) AS earlier " +
+      "FROM disclosure_version AS v WHERE language = ? " +
       "AND disclosure_key IN (SELECT value FROM json_each(?))",
     params: [language, JSON.stringify(keys)],
   })
@@ -288,8 +293,8 @@ export const indexRevision = Effect.fnUntraced(function* (
       sql:
         "INSERT OR IGNORE INTO disclosure_revision (disclosure_key, " +
         "language, revision, object_key, stored_at, run_id, title, paths, " +
-        "superseded_at) SELECT disclosure_key, language, revision, " +
-        "object_key, stored_at, run_id, title, paths, ? " +
+        "digest, superseded_at) SELECT disclosure_key, language, revision, " +
+        "object_key, stored_at, run_id, title, paths, digest, ? " +
         "FROM disclosure_version " +
         "WHERE disclosure_key = ? AND language = ? AND revision = ?",
       params: [storedAt, ...previous],

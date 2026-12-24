@@ -259,6 +259,40 @@ describe("a held disclosure version IDX lists again", () => {
     })
   )
 
+  it.effect(
+    "listed differently under two days makes one revision, however many runs list both",
+    () =>
+      Effect.gen(function* () {
+        const { idx, db, run } = world()
+        publish(idx, PENG)
+        // IDX lists the key under 25 November too, with other files
+        // (ADR 0136).
+        for (const language of ["id", "en"] as const) {
+          const reply = replyOf(RELISTED, language)
+          idx.versions[language].push({
+            ...reply,
+            pengumuman: {
+              ...reply.pengumuman,
+              TglPengumuman: "2026-11-25T09:00:00",
+            },
+          })
+        }
+        for (const file of RELISTED.files)
+          idx.files.set(pathOf(file), { body: bodyOf(pathOf(file)) })
+
+        const first = yield* run()
+        const second = yield* run(LATER)
+        const third = yield* run(LATER_STILL)
+
+        assert.deepInclude(first, { revisionsAdded: 2 })
+        assert.deepInclude(second, { revisionsAdded: 0 })
+        assert.deepInclude(third, { revisionsAdded: 0 })
+        assert.strictEqual(versionOf(db, PENG, "id")?.revision, 2)
+        assert.strictEqual(versionOf(db, PENG, "en")?.revision, 2)
+      }),
+    { timeout: 30_000 }
+  )
+
   it.effect("listed twice in one listing stores one new revision", () =>
     Effect.gen(function* () {
       const { idx, db, run } = world()

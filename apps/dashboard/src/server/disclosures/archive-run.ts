@@ -375,9 +375,11 @@ const storeRevision = Effect.fnUntraced(function* (
 })
 
 // Compares each of `listed` with `held`, its current revision in the
-// index, and stores it as a new revision when its digest differs. A
-// version stored before revisions has its digest read from its stored
-// reply first, so one IDX lists as it was stored makes none.
+// index, and stores it as a new revision when its digest is neither the
+// current revision's nor an earlier one's: IDX may list a key under two
+// days, each differently (ADR 0136). A version stored before revisions has
+// its digest read from its stored reply first, so one IDX lists as it was
+// stored makes none.
 const reviseHeld = Effect.fnUntraced(function* (
   language: DisclosureLanguage,
   listed: ReadonlyArray<ListedVersion>,
@@ -398,7 +400,11 @@ const reviseHeld = Effect.fnUntraced(function* (
   const digestOf = new Map(digests.map(({ key, digest }) => [key, digest]))
   const changed = pairs.filter(({ version, row }) => {
     const digest = row.digest ?? digestOf.get(row.key)
-    return digest !== undefined && digest !== version.digest
+    return (
+      digest !== undefined &&
+      digest !== version.digest &&
+      !row.earlier.includes(version.digest)
+    )
   })
   yield* Effect.forEach(
     changed,
