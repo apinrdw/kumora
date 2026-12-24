@@ -512,9 +512,10 @@ interface SeededChangeHolder {
 
 /**
  * What the parse runs stored of listed disclosures: an ownership change's
- * holders, or a register report's ultimate beneficial owners. Their parser
- * versions are none of the dashboard's, so the coverage cards' counts of the
- * current versions leave them out.
+ * holders, a register report's ultimate beneficial owners, or a register
+ * report read that stored none (`early`, `other`), which the coverage cards
+ * don't count. Their parser versions are none of the dashboard's, so the
+ * coverage cards' counts of the current versions leave them out.
  */
 export function seedParsedDisclosures(
   parsed: ReadonlyArray<
@@ -532,6 +533,12 @@ export function seedParsedDisclosures(
           readonly route: string | null
           readonly percentage: string
         }>
+      }
+    | {
+        readonly key: string
+        readonly stock: string
+        readonly outcome: "early" | "other"
+        readonly period: string | null
       }
   >
 ) {
@@ -595,13 +602,15 @@ export function seedParsedDisclosures(
       run(
         "INSERT OR REPLACE INTO register_report_read (disclosure_key, day, " +
           "stock_code, outcome, period, message, parser_version, read_at) " +
-          "VALUES (?, ?, ?, 'parsed', ?, NULL, 1, ?)",
+          "VALUES (?, ?, ?, ?, ?, NULL, 1, ?)",
         key,
         day,
         stock,
+        "outcome" in each ? each.outcome : "parsed",
         each.period,
         `${day}T10:00:00.000Z`
       )
+      if ("outcome" in each) continue
       run(
         "INSERT OR REPLACE INTO register_report (disclosure_key, stock_code, " +
           "period, day, published_at, path, sha256, parser_version, " +

@@ -392,12 +392,15 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
   const last = page.at(-1)?.key ?? null
   return {
     rows: yield* Effect.forEach(page, (row) =>
-      Effect.map(publishedAt(row.key), (at) => ({
-        ...row,
-        publishedAt: Option.getOrElse(at, () => ""),
-        attachments: attachments.get(row.key) ?? [],
-        parse: parseOf(row.key, row.category),
-      }))
+      Effect.map(
+        Effect.all([publishedAt(row.key), parseOf(row.key, row.category)]),
+        ([at, parse]) => ({
+          ...row,
+          publishedAt: Option.getOrElse(at, () => ""),
+          attachments: attachments.get(row.key) ?? [],
+          parse,
+        })
+      )
     ),
     // Older than a page read newer, there is always the cursor's own page.
     older: newer || more ? last : null,
