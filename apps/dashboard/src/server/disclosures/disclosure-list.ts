@@ -249,7 +249,7 @@ const takesEnglishOnly = Effect.fnUntraced(function* ({
 // versions ends there; only a page with fewer left reads on to the range's
 // end.
 //
-// It walks the primary key down from the page's place, English and
+// It walks the primary key on from the page's place, English and
 // Indonesian versions alike, to find the few English-only ones: 2,808 of
 // about 264,000 disclosures in Production on 2026-12-24. A page reads about
 // 5,000 rows, and up to about 520,000 when few Indonesian versions bound it,
