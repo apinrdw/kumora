@@ -810,7 +810,7 @@ describe("a report the run can't parse", () => {
         outcome: "failed",
         period: "2026-04",
       })
-      // Its bytes won't change, so the next run doesn't read it again.
+      // Its main file is the same, so the next run doesn't read it again.
       assert.deepInclude(yield* w.parse, {
         outcome: "complete",
         reportsFailed: 0,

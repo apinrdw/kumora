@@ -2,7 +2,8 @@
 // which opens the run's record, a `plan:<month>` step a month, which list the
 // disclosure archive's register reports not yet read, one `parse:<n>` step per REPORTS_PER_STEP of them, then `summary`. It reads the
 // archive alone, never IDX. A report it can't parse fails alone; a later run
-// reads it again only under a new parser version, as its bytes never change.
+// reads it again only under a new parser version, or once its current
+// revision's main file is another stored file.
 import { WibDate } from "@workspace/relay"
 import type { StepFailed, WorkflowSteps } from "@workspace/server"
 import { DateTime, Effect, Result } from "effect"

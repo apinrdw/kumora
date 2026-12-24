@@ -1,8 +1,9 @@
 // The disclosure archive's index in ArchiveDb
 // (archive-migrations/0005_disclosure_index.sql): a row per stored
-// disclosure version, a row per attachment its versions list, once per
-// disclosure and path, and when a run last listed each disclosure day and
-// when the day became complete. A run decides from it what the archive
+// disclosure version, as its current revision, a row per revision it
+// superseded (0035_disclosure_revision.sql), a row per attachment any of
+// its revisions list, once per disclosure and path, and when a run last
+// listed each disclosure day and when the day became complete. A run decides from it what the archive
 // lacks, and never lists the bucket.
 import { StockCode, WibDate } from "@workspace/relay"
 import { DateTime, Duration, Effect, Schema } from "effect"

@@ -282,10 +282,11 @@ const recategorize = Effect.gen(function* () {
   return { categorized: older.length }
 })
 
-// Stores a version as IDX listed it, unless the bucket holds it: a stored
-// version is never written again, and its attachments are those the bucket's
-// reply lists, however IDX lists it now. So an attempt that wrote the object
-// and failed to index it leaves a retry indexing what it wrote.
+// Stores a version the index lacks as IDX listed it, unless the bucket
+// holds it: a stored version is never written again, and its attachments are
+// those the bucket's reply lists, however IDX lists it now. So an attempt
+// that wrote the object and failed to index it leaves a retry indexing what
+// it wrote, and the next listing compares IDX's with it for a revision.
 // Decision: a stored disclosure version or attachment is never fetched again
 // (apps/dashboard/docs/adr/0137-a-stored-disclosure-is-never-fetched-again.md)
 const storeVersion = Effect.fnUntraced(function* (
