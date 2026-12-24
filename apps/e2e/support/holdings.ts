@@ -498,3 +498,134 @@ export function seedOwnershipChangeReads(
     }
   })
 }
+
+/** A holder an ownership change reports, with one transaction. */
+interface SeededChangeHolder {
+  readonly holder: string
+  readonly sharesBefore: number
+  readonly sharesAfter: number
+  readonly percentBefore: number
+  readonly percentAfter: number
+  readonly addsUp: boolean
+  readonly purpose: string
+}
+
+/**
+ * What the parse runs stored of listed disclosures: an ownership change's
+ * holders, or a register report's ultimate beneficial owners. Their parser
+ * versions are none of the dashboard's, so the coverage cards' counts of the
+ * current versions leave them out.
+ */
+export function seedParsedDisclosures(
+  parsed: ReadonlyArray<
+    | {
+        readonly key: string
+        readonly stock: string
+        readonly holders: ReadonlyArray<SeededChangeHolder>
+      }
+    | {
+        readonly key: string
+        readonly stock: string
+        readonly period: string
+        readonly owners: ReadonlyArray<{
+          readonly name: string
+          readonly route: string | null
+          readonly percentage: string
+        }>
+      }
+  >
+) {
+  writeTo("HoldingsDb", (db) => {
+    const run = (
+      sql: string,
+      ...params: ReadonlyArray<string | number | null>
+    ) => db.prepare(sql).run(...params)
+    for (const each of parsed) {
+      const { key, stock } = each
+      const day = `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`
+      if ("holders" in each) {
+        run(
+          "INSERT OR REPLACE INTO ownership_change_read (disclosure_key, day, " +
+            "stock_code, outcome, message, parser_version, cost_ticks, " +
+            "read_at) VALUES (?, ?, ?, 'parsed', NULL, 'e2e/list', 0, ?)",
+          key,
+          day,
+          stock,
+          `${day}T10:00:00.000Z`
+        )
+        run(
+          "INSERT OR REPLACE INTO ownership_change (disclosure_key, " +
+            "stock_code, day, published_at, path, sha256, adds_up, " +
+            "parser_version, parsed_at) VALUES (?, ?, ?, ?, '/e2e.pdf', " +
+            "'e2e', ?, 'e2e/list', ?)",
+          key,
+          stock,
+          day,
+          `${day}T02:00:00.000Z`,
+          each.holders.every(({ addsUp }) => addsUp) ? 1 : 0,
+          `${day}T10:00:00.000Z`
+        )
+        each.holders.forEach((holder, index) => {
+          run(
+            "INSERT OR REPLACE INTO ownership_change_holder VALUES " +
+              "(?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)",
+            key,
+            index + 1,
+            holder.holder,
+            holder.holder.toLowerCase(),
+            holder.sharesBefore,
+            holder.sharesAfter,
+            holder.percentBefore,
+            holder.percentAfter,
+            holder.addsUp ? 1 : 0
+          )
+          run(
+            "INSERT OR REPLACE INTO ownership_change_transaction VALUES " +
+              "(?, ?, 1, ?, 'direct', ?, 1000, ?, ?)",
+            key,
+            index + 1,
+            holder.sharesAfter > holder.sharesBefore ? "buy" : "sell",
+            Math.abs(holder.sharesAfter - holder.sharesBefore),
+            day,
+            holder.purpose
+          )
+        })
+        continue
+      }
+      run(
+        "INSERT OR REPLACE INTO register_report_read (disclosure_key, day, " +
+          "stock_code, outcome, period, message, parser_version, read_at) " +
+          "VALUES (?, ?, ?, 'parsed', ?, NULL, 1, ?)",
+        key,
+        day,
+        stock,
+        each.period,
+        `${day}T10:00:00.000Z`
+      )
+      run(
+        "INSERT OR REPLACE INTO register_report (disclosure_key, stock_code, " +
+          "period, day, published_at, path, sha256, parser_version, " +
+          "parsed_at) VALUES (?, ?, ?, ?, ?, '/e2e.pdf', 'e2e', 1, ?)",
+        key,
+        stock,
+        each.period,
+        day,
+        `${day}T02:00:00.000Z`,
+        `${day}T10:00:00.000Z`
+      )
+      each.owners.forEach((owner, index) =>
+        run(
+          "INSERT OR REPLACE INTO register_report_owner VALUES " +
+            "(?, ?, ?, ?, ?, ?, ?, NULL, 1)",
+          key,
+          index + 1,
+          owner.name,
+          owner.name.toLowerCase(),
+          owner.route === null ? 1 : 0,
+          owner.route,
+          owner.percentage
+        )
+      )
+    }
+  })
+}

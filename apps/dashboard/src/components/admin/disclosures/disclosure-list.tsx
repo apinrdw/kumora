@@ -10,6 +10,11 @@ import { type ReactNode, useId, useState } from "react"
 
 import { nameOf } from "@/components/admin/disclosures/category-name"
 import {
+  ParseBadge,
+  ParsedDetail,
+  type ReadParsedRows,
+} from "@/components/admin/disclosures/parsed-rows"
+import {
   KBadge,
   type KBadgeTone,
   KInput,
@@ -265,8 +270,10 @@ const HEAD =
  * page. */
 export function DisclosureTable({
   rows,
+  readParsedRows,
 }: {
   rows: ReadonlyArray<DisclosureListRow>
+  readParsedRows: ReadParsedRows
 }) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const toggle = (key: string) =>
@@ -315,6 +322,16 @@ export function DisclosureTable({
             row={row}
             open={opened.has(row.key)}
             onToggle={() => toggle(row.key)}
+            aside={<ParseBadge parse={row.parse} />}
+            detail={
+              opened.has(row.key) && (
+                <ParsedDetail
+                  disclosure={row.key}
+                  parse={row.parse}
+                  read={readParsedRows}
+                />
+              )
+            }
           />
         ))}
       </table>
