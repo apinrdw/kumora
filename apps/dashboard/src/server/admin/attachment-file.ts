@@ -1,14 +1,14 @@
 // The stored file route (spec apinrdw/kumora#1132, ticket #1135): a stored
 // attachment's file, streamed from the disclosure archive's bucket to an
 // admin. It follows the attachment's pointer to its blob, or reads the whole
-// copy the attachment migration run hasn't moved yet (attachment-file.ts),
-// and never fetches from IDX. The route is src/routes/admin/disclosures/file.ts.
+// copy the attachment migration run hasn't moved yet (openFile in
+// ../disclosures/attachment-file.ts), and never fetches from IDX. The route
+// is src/routes/admin/disclosures/file.ts.
 import { NotFound } from "@workspace/server"
 import { Effect, Schema, Stream } from "effect"
 
 import { authorizeArchive } from "@/server/admin/archive-access"
-import { ArchiveBucket, BucketError } from "@/server/archive/bucket"
-import { heldFile } from "@/server/disclosures/attachment-file"
+import { openFile } from "@/server/disclosures/attachment-file"
 import {
   attachmentFileName,
   attachmentKey,
@@ -47,16 +47,8 @@ export const attachmentFileResponse = Effect.fn("attachmentFileResponse")(
     const path = url.searchParams.get("path")?.replace(/^\/+/, "") ?? ""
     if (key === null || !isDisclosureKey(key) || path === "")
       return yield* notFound
-    const file = yield* heldFile(yield* attachmentKey(key, path))
-    if (file === undefined) return yield* notFound
-    const object = yield* (yield* ArchiveBucket).getStream(file.objectKey)
-    // A pointer is written only after its blob, and no blob is deleted.
-    if (object === undefined)
-      return yield* new BucketError({
-        operation: "get",
-        key: file.objectKey,
-        cause: new Error("A pointer's blob is missing"),
-      })
+    const object = yield* openFile(yield* attachmentKey(key, path))
+    if (object === undefined) return yield* notFound
     const filename = yield* rfc5987(yield* attachmentFileName(path))
     const disposition = SHOWN_INLINE.test(object.contentType)
       ? "inline"
