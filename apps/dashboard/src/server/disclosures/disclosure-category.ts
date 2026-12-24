@@ -258,6 +258,11 @@ export const StoredCategory = Schema.Union([
 ])
 export type StoredCategory = typeof StoredCategory.Type
 
+// The count key of the disclosures Not categorized yet (GLOSSARY.md), whose
+// Indonesian version's category is still null: no category, counted apart
+// from Uncategorized (archive-migrations/0032_not_categorized_yet_count.sql).
+export const NOT_CATEGORIZED_YET = "not-categorized-yet"
+
 // The titles in other categories that a parsed category's parse run reads
 // too, keeping one only when its file proves it is the category's, as SQL
 // LIKE patterns (ASCII case ignored): a disclosure keeps the category its

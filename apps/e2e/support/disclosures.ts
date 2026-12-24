@@ -123,7 +123,8 @@ export function seedDisclosureHistory(today: string) {
 
 /**
  * Stores `count` ownership changes of `day` as a disclosure run decides them,
- * and a disclosure of it whose English version alone is stored.
+ * a disclosure of it whose English version alone is stored, and one whose
+ * Indonesian version is not categorized yet.
  */
 export function seedCategorizedDisclosures(day: string, count: number) {
   const stamp = `${day.replaceAll("-", "")}100000`
@@ -154,6 +155,20 @@ export function seedCategorizedDisclosures(day: string, count: number) {
       "en",
       day,
       versionObject(english),
+      at,
+      null,
+      null,
+      null,
+      0
+    )
+    // An Indonesian version stored before its title is read: Not
+    // categorized yet, apart from Uncategorized.
+    const undecided = `${stamp}-E2E/NC/0`
+    version.run(
+      undecided,
+      "id",
+      day,
+      versionObject(undecided),
       at,
       null,
       null,
