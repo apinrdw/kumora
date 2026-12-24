@@ -8,6 +8,7 @@ import { Effect, Layer, Schema, Stream } from "effect"
 import { attachmentFileHref } from "@/lib/attachment-file-href"
 import { attachmentFileResponse } from "@/server/admin/attachment-file"
 import { ArchiveBucket } from "@/server/archive/bucket"
+import { sha256Hex } from "@/server/archive/hash"
 import { storeFile } from "@/server/disclosures/attachment-file"
 import { attachmentKey, DisclosureKey } from "@/server/disclosures/key"
 
@@ -110,6 +111,47 @@ describe("the stored file route", () => {
       assert.deepStrictEqual(yield* bytesOf(response), PDF)
     }).pipe(Effect.provide(layer))
   })
+
+  it.effect(
+    "serves the file of a copy the migration moves as the route reads it",
+    () => {
+      const { layer, mails, bucket } = fileWorld()
+      return Effect.gen(function* () {
+        const key = yield* attachmentKey(KEY, PATH)
+        yield* (yield* ArchiveBucket).put(key, PDF, {
+          contentType: "application/pdf",
+        })
+        const sha256 = yield* sha256Hex(PDF)
+        const cookie = yield* signedIn(mails, ADMIN_EMAIL)
+        // The attachment migration run moves the copy between any look the
+        // route takes at it and its read: a head sees the whole copy, and
+        // the read gets the pointer that replaced it.
+        bucket.failGet = (read) => {
+          if (read !== key) return false
+          bucket.failGet = undefined
+          bucket.objects.set(`blobs/${sha256}`, {
+            body: new TextDecoder().decode(PDF),
+            bytes: PDF,
+            contentType: "application/pdf",
+            customMetadata: {},
+          })
+          bucket.objects.set(key, {
+            body: "",
+            contentType: "application/pdf",
+            customMetadata: { sha256, bytes: String(PDF.length) },
+          })
+          return false
+        }
+        const response = yield* opened(cookie)
+        assert.strictEqual(response.status, 200)
+        assert.strictEqual(
+          response.headers.get("content-length"),
+          String(PDF.length)
+        )
+        assert.deepStrictEqual(yield* bytesOf(response), PDF)
+      }).pipe(Effect.provide(layer))
+    }
+  )
 
   it.effect("offers a file a browser could run as a download", () => {
     const { layer, mails } = fileWorld()
