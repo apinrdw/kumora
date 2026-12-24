@@ -15,6 +15,7 @@ import {
   CATEGORY_RULES,
   categoryOf,
   type DisclosureCategory,
+  CountedCategory,
   POSSIBLE_TITLES,
   StoredCategory,
 } from "./disclosure-category.ts"
@@ -284,15 +285,20 @@ export const recordCategories = Effect.fnUntraced(function* (
   )
 })
 
-// How many disclosures a category holds.
+// How many disclosures a category holds, or Not categorized yet, which no
+// category is.
 const CategoryCount = Schema.Struct({
-  category: StoredCategory,
+  category: CountedCategory,
   disclosures: Schema.Number,
 })
 
+// Rows of disclosure_category_count, as the triggers keep them
+// (archive-migrations/0032_not_categorized_yet_count.sql).
+export const decodeCategoryCounts = decodeRows(CategoryCount)
+
 const DisclosureCategories = Schema.Struct({
-  // Each category with any disclosure, the largest first; Uncategorized
-  // among them.
+  // Each category with any disclosure, the largest first; Uncategorized and
+  // Not categorized yet among them.
   categories: Schema.Array(CategoryCount),
   // The versions decided under older rules, which runs decide again.
   olderRules: Schema.Number,
@@ -322,7 +328,7 @@ export const disclosureCategoriesRead = {
         Schema.Struct({ olderRules: Schema.Number })
       )(older)
       return DisclosureCategories.make({
-        categories: yield* decodeRows(CategoryCount)(counts),
+        categories: yield* decodeCategoryCounts(counts),
         olderRules: row?.olderRules ?? 0,
       })
     }),

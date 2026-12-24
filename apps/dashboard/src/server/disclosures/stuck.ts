@@ -90,7 +90,7 @@ export interface StuckDay {
   readonly unlisted: typeof UnlistedSince.Type | null
 }
 
-const stuckBefore = (now: DateTime.DateTime) =>
+export const stuckBefore = (now: DateTime.DateTime) =>
   DateTime.formatIso(DateTime.subtractDuration(now, STUCK_AFTER))
 
 // A download that first failed at `?1` or before, unless IDX last answered
@@ -99,13 +99,17 @@ const stuckBefore = (now: DateTime.DateTime) =>
 // (apps/dashboard/docs/adr/0183-a-not-found-attachment-never-asks-for-attention.md)
 const DOWNLOAD_STUCK = `first_failed_at <= ?1 AND last_status IS NOT ${NOT_FOUND}`
 
-// The waiting attachments whose download or storing failed first at `?1` or
-// before. Every read of them names the index of the waiting ones: a few
-// thousand rows at most, as a run lists no older day past its budget, where
-// SQLite might choose to scan the ~600k others.
+// A waiting attachment whose download or storing failed first at `?1` or
+// before: stuck, at `?1` stuckBefore's.
+export const STUCK = `(${DOWNLOAD_STUCK}) OR storage_first_failed_at <= ?1`
+
+// The waiting attachments that are stuck. Every read of them names the
+// index of the waiting ones: a few thousand rows at most, as a run lists no
+// older day past its budget, where SQLite might choose to scan the ~600k
+// others.
 const FROM_STUCK =
   "FROM disclosure_attachment INDEXED BY disclosure_attachment_waiting " +
-  `WHERE ${WAITING} AND ((${DOWNLOAD_STUCK}) OR storage_first_failed_at <= ?1)`
+  `WHERE ${WAITING} AND (${STUCK})`
 
 // Of every day, or of `day` alone.
 const attachmentsStatement = (before: string, day?: WibDate): Statement => ({

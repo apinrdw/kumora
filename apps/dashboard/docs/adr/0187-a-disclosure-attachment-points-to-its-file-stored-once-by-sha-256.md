@@ -10,6 +10,7 @@ Considered: keeping the mapping in ArchiveDb only (the bucket could no longer be
 
 Sites:
 
+- `apps/dashboard/src/server/admin/attachment-file.ts`
 - `apps/dashboard/src/server/archive/bucket.ts`
 - `apps/dashboard/src/server/attachment-migration/migration-run.ts`
 - `apps/dashboard/src/server/disclosures/attachment-file.ts`

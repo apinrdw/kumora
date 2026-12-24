@@ -25,6 +25,8 @@ AuthDb therefore carries an explicit name with a roll number, `AUTH_DB_ROLL`, an
 
 Roll 2 (2026-11-25) copied production's AuthDb whole, keeping every user, session and account, but landed in Osaka (KIX). `authorize` stayed at a median of about 97 ms. Roll 3 (2026-11-25) landed in Hong Kong (HKG), again with every row, and brought `authorize` to a median of about 55 ms, from about 390 ms before the move. The owner stopped re-rolling there rather than pay another production cutover for Singapore's 15–30 ms. `clone` came out of AuthDb again; its name keeps `AUTH_DB_ROLL` at 3, and raising the roll now would replace AuthDb without copying it.
 
+ArchiveDb holds a virtual table since 2026-12-24, the trigram index of disclosure titles (ADR 0197), which a D1 export refuses. A change that clones ArchiveDb drops that index and its triggers first, and a migration after the clone rebuilds it, as ADR 0197 sets out.
+
 Sites:
 
 - `apps/dashboard/alchemy.run.ts`

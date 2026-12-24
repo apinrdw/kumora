@@ -1,5 +1,6 @@
 // Seeds disclosure runs and the disclosure index into the Test stage's
 // ArchiveDb, as a start and its run's steps would write them.
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 
 import { WibDate } from "@workspace/relay"
@@ -16,6 +17,7 @@ import {
   DisclosureKey,
   versionKey,
 } from "../../dashboard/src/server/disclosures/key.ts"
+import { BLOBS_PREFIX } from "../../dashboard/src/server/archive/bucket.ts"
 import { CATEGORY_RULES } from "../../dashboard/src/server/disclosures/disclosure-category.ts"
 import { REGISTER_REPORT_TITLE } from "../../dashboard/src/server/disclosures/register-report-title.ts"
 import type { DisclosureRunResult } from "../../dashboard/src/server/disclosures/run-result.ts"
@@ -123,7 +125,8 @@ export function seedDisclosureHistory(today: string) {
 
 /**
  * Stores `count` ownership changes of `day` as a disclosure run decides them,
- * and a disclosure of it whose English version alone is stored.
+ * a disclosure of it whose English version alone is stored, and one whose
+ * Indonesian version is not categorized yet.
  */
 export function seedCategorizedDisclosures(day: string, count: number) {
   const stamp = `${day.replaceAll("-", "")}100000`
@@ -160,6 +163,102 @@ export function seedCategorizedDisclosures(day: string, count: number) {
       null,
       0
     )
+    // An Indonesian version stored before its title is read: Not
+    // categorized yet, apart from Uncategorized.
+    const notCategorizedYet = `${stamp}-E2E/NC/0`
+    version.run(
+      notCategorizedYet,
+      "id",
+      day,
+      versionObject(notCategorizedYet),
+      at,
+      null,
+      null,
+      null,
+      0
+    )
+  })
+}
+
+/** A disclosure as the Disclosure list shows it. */
+export interface ListedDisclosure {
+  readonly key: string
+  // Its English version alone, when set.
+  readonly englishOnly?: boolean
+  readonly stockCode?: string
+  // Unset: its fields aren't read yet.
+  readonly title?: string
+  // Null: Not categorized yet.
+  readonly category?: string | null
+  // Decided under the rules before the current ones.
+  readonly olderRules?: boolean
+  readonly attachments?: ReadonlyArray<{
+    readonly path: string
+    readonly main?: boolean
+    // Unset: it waits, never failed.
+    readonly stored?: boolean
+  }>
+}
+
+/** Stores each disclosure's version and attachments as runs leave them. */
+export function seedListedDisclosures(
+  disclosures: ReadonlyArray<ListedDisclosure>
+) {
+  writeTo("ArchiveDb", (db) => {
+    const version = db.prepare(
+      "INSERT OR REPLACE INTO disclosure_version (disclosure_key, language, " +
+        "day, object_key, stored_at, stock_code, title, fields, category, " +
+        "category_rules) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    const attachment = db.prepare(
+      "INSERT OR REPLACE INTO disclosure_attachment (disclosure_key, path, " +
+        "day, object_key, is_main, stored_at, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    )
+    for (const each of disclosures) {
+      const day = `${each.key.slice(0, 4)}-${each.key.slice(4, 6)}-${each.key.slice(6, 8)}`
+      const at = `${day}T20:00:00.000Z`
+      const category = each.category === undefined ? null : each.category
+      if (each.englishOnly === true)
+        version.run(
+          each.key,
+          "en",
+          day,
+          versionObject(each.key),
+          at,
+          null,
+          null,
+          null,
+          null,
+          0
+        )
+      else
+        version.run(
+          each.key,
+          "id",
+          day,
+          versionObject(each.key),
+          at,
+          each.stockCode ?? null,
+          each.title ?? null,
+          each.title === undefined ? null : "read",
+          category,
+          category === null
+            ? 0
+            : each.olderRules === true
+              ? CATEGORY_RULES - 1
+              : CATEGORY_RULES
+        )
+      for (const { path, main, stored } of each.attachments ?? [])
+        attachment.run(
+          each.key,
+          path,
+          day,
+          attachmentObject(each.key, path),
+          main === undefined ? null : Number(main),
+          stored === true ? at : null,
+          stored === true ? 1000 : null
+        )
+    }
   })
 }
 
@@ -244,6 +343,33 @@ export async function seedAttachmentObject(disclosure: string, path: string) {
     attachmentObject(disclosure, path),
     "%PDF-1.4 e2e",
     "application/pdf"
+  )
+}
+
+/**
+ * The attachment's file as a run stores it (ADR 0187): `body` once at its
+ * blob key, and an empty pointer to it at the attachment's own key.
+ */
+export async function seedAttachmentFile(
+  disclosure: string,
+  path: string,
+  body: string,
+  contentType: string
+) {
+  const bytes = new TextEncoder().encode(body)
+  const sha256 = createHash("sha256").update(bytes).digest("hex")
+  await putObject(
+    "DisclosureArchiveBucket",
+    `${BLOBS_PREFIX}${sha256}`,
+    bytes,
+    contentType
+  )
+  await putObject(
+    "DisclosureArchiveBucket",
+    attachmentObject(disclosure, path),
+    new Uint8Array(0),
+    contentType,
+    { sha256, bytes: String(bytes.length) }
   )
 }
 

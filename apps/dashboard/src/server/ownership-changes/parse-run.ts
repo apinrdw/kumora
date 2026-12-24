@@ -318,13 +318,11 @@ const readChange = Effect.fnUntraced(function* (
     reports,
   }: FileRead) {
     const published = yield* publishedAt(change.disclosure)
-    if (Option.isNone(published))
-      return yield* failed("The disclosure key has no publish time")
     const rows = yield* checked(reports, change.day)
     yield* storeChange(
       {
         change,
-        publishedAt: published.value,
+        publishedAt: published,
         path,
         sha256: yield* sha256Hex(bytes),
         reports: rows,

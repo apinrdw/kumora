@@ -5,10 +5,12 @@ import { expect, test } from "../support/test"
 import { ADMIN, DASHBOARD, MEMBER } from "../support/accounts"
 import {
   emptyDisclosures,
+  seedAttachmentFile,
   seedAttachmentObject,
   seedDisclosureDay,
   seedDisclosureHistory,
   seedCategorizedDisclosures,
+  seedListedDisclosures,
   seedDisclosureRun,
   seedFailedDownloads,
   seedLatestDisclosureRun,
@@ -18,6 +20,7 @@ import {
 } from "../support/disclosures"
 import {
   seedOwnershipChangeReads,
+  seedParsedDisclosures,
   seedRegisterReportReads,
 } from "../support/holdings"
 import { seedRunRow } from "../support/runs"
@@ -823,7 +826,7 @@ test.describe("an admin's disclosure days", () => {
       expect(bar?.width).toBeGreaterThanOrEqual(1)
     })
 
-  test("the categories show each one's count and the Uncategorized share", async ({
+  test("the categories show each one's count, the Uncategorized share and Not categorized yet apart", async ({
     page,
   }) => {
     seedCategorizedDisclosures(wibDate(400), 3)
@@ -836,7 +839,11 @@ test.describe("an admin's disclosure days", () => {
     ).toContainText(/Ownership change\s*[\d,]+\s*\d+\.\d%/)
     await expect(
       card.getByRole("listitem").filter({ hasText: "Uncategorized" })
-    ).toBeVisible()
+    ).toContainText(/Uncategorized\s*[\d,]+\s*\d+\.\d%/)
+    // Its count alone: a share is of the decided disclosures.
+    await expect(
+      card.getByRole("listitem").filter({ hasText: "Not categorized yet" })
+    ).toHaveText(/^\s*Not categorized yet\s*[\d,]+\s*$/)
   })
 
   test("the backfill shows while older days are left", async ({ page }) => {
@@ -1732,4 +1739,481 @@ test.describe.serial("an admin's attachment migration", () => {
     await expect(row).toContainText(/Complete|Partial/, { timeout: 25_000 })
     await expect(row.getByRole("button", { name: "Migrate now" })).toBeEnabled()
   })
+})
+
+// The Disclosure list, in this file since its disclosures count in the
+// archive's status, which the tests above read. Each test seeds disclosures
+// of its own stock codes and days, long before any other test's.
+test.describe("the Disclosure list", () => {
+  test.use({ storageState: ADMIN.storageState })
+
+  const LIST = `${DISCLOSURES}/list`
+
+  const opener = (page: Page) =>
+    page.getByRole("button", { name: /^Attachments of / })
+
+  // The keys of a day, newest last: `count` disclosures a second apart.
+  const keysOf = (day: string, tag: string, count: number) =>
+    Array.from(
+      { length: count },
+      (_, n) =>
+        `${day.replaceAll("-", "")}09${String(Math.floor(n / 60)).padStart(2, "0")}${String(n % 60).padStart(2, "0")}-E2E/${tag}/${n}`
+    )
+
+  test("each Categories count opens the list of its category", async ({
+    page,
+  }) => {
+    seedListedDisclosures([
+      {
+        key: keysOf("2024-01-08", "LA", 1)[0] ?? "",
+        stockCode: "E2LA",
+        title: "Laporan Hasil Public Expose",
+        category: "public-expose",
+      },
+    ])
+    await page.goto(DISCLOSURES)
+    await page
+      .getByRole("region", { name: "Categories", exact: true })
+      .getByRole("link", { name: /Public expose disclosures$/ })
+      .click()
+    await expect(page).toHaveURL(
+      /\/admin\/disclosures\/list\?category=public-expose$/
+    )
+    await expect(page).toHaveTitle("Disclosure list · KUMORA Terminal")
+    await expect(page.getByRole("navigation", { name: "Pages" })).toContainText(
+      /[\d,]+ disclosures?/
+    )
+    await expect(
+      page.getByRole("combobox", { name: "Category" })
+    ).toContainText("Public expose")
+  })
+
+  test("filters by stock code, category and day, kept in the URL", async ({
+    page,
+  }) => {
+    const [first = "", second = "", third = ""] = [
+      ...keysOf("2024-02-05", "LB", 1),
+      ...keysOf("2024-02-06", "LB", 1),
+      ...keysOf("2024-02-07", "LB", 1),
+    ]
+    seedListedDisclosures([
+      {
+        key: first,
+        stockCode: "E2LB",
+        title: "Public expose 1",
+        category: "public-expose",
+      },
+      {
+        key: second,
+        stockCode: "E2LB",
+        title: "Laporan bulanan",
+        category: "periodic-report",
+      },
+      {
+        key: third,
+        stockCode: "E2LB",
+        title: "Public expose 2",
+        category: "public-expose",
+      },
+    ])
+    await page.goto(LIST)
+    const stock = page.getByRole("textbox", { name: "Stock code" })
+    // Typed before the page hydrates, a code is lost: typed until it holds.
+    await expect(async () => {
+      await stock.fill("e2lb")
+      await stock.press("Enter")
+      await expect(page).toHaveURL(/stockCode=E2LB/, { timeout: 1000 })
+    }).toPass()
+    await expect(opener(page)).toHaveCount(3)
+
+    await page.getByRole("combobox", { name: "Category" }).click()
+    await page
+      .getByRole("option", { name: "Public expose", exact: true })
+      .click()
+    await expect(page).toHaveURL(/category=public-expose/)
+    await expect(opener(page)).toHaveCount(2)
+
+    await page.getByLabel("From").fill("2024-02-06")
+    await expect(page).toHaveURL(/from=2024-02-06/)
+    await expect(opener(page)).toHaveCount(1)
+    await expect(
+      page.getByRole("table", { name: "Disclosures" })
+    ).toContainText("Public expose 2")
+
+    await page.reload()
+    await expect(opener(page)).toHaveCount(1)
+    await expect(page.getByLabel("From")).toHaveValue("2024-02-06")
+  })
+
+  test("searches titles by any part of a word, 3 characters or more", async ({
+    page,
+  }) => {
+    const [owned = "", other = "", shouted = ""] = keysOf("2024-02-26", "LT", 3)
+    seedListedDisclosures([
+      {
+        key: owned,
+        stockCode: "E2LT",
+        title: "Laporan Kepemilikan Saham E2LT",
+        category: "public-expose",
+      },
+      {
+        key: other,
+        stockCode: "E2LT",
+        title: "Penyampaian Bukti Iklan E2LT",
+        category: "company-info-and-press",
+      },
+      {
+        key: shouted,
+        stockCode: "E2LT",
+        title: "PERUBAHAN KEPEMILIKAN E2LT",
+        category: "public-expose",
+      },
+    ])
+    await page.goto(LIST)
+    const stock = page.getByRole("textbox", { name: "Stock code" })
+    // Typed before the page hydrates, a code is lost: typed until it holds.
+    await expect(async () => {
+      await stock.fill("E2LT")
+      await stock.press("Enter")
+      await expect(page).toHaveURL(/stockCode=E2LT/, { timeout: 1000 })
+    }).toPass()
+    await expect(opener(page)).toHaveCount(3)
+
+    const title = page.getByRole("textbox", { name: "Title" })
+    await title.fill("pemilik")
+    await title.press("Enter")
+    await expect(page).toHaveURL(/title=pemilik/)
+    await expect(page).toHaveURL(/stockCode=E2LT/)
+    await expect(opener(page)).toHaveCount(2)
+    const table = page.getByRole("table", { name: "Disclosures" })
+    await expect(table).toContainText("Laporan Kepemilikan Saham E2LT")
+    await expect(table).toContainText("PERUBAHAN KEPEMILIKAN E2LT")
+
+    await title.fill("ik")
+    await title.press("Enter")
+    await expect(title).toHaveAccessibleDescription("Type 3 characters or more")
+    await expect(page).toHaveURL(/title=pemilik/)
+
+    await title.fill("")
+    await title.press("Enter")
+    await expect(page).not.toHaveURL(/title=/)
+    await expect(opener(page)).toHaveCount(3)
+  })
+
+  test("pages Older and Newer, 50 a page", async ({ page }) => {
+    seedListedDisclosures(
+      keysOf("2024-02-12", "LC", 53).map((key) => ({
+        key,
+        stockCode: "E2LC",
+        title: `Disclosure ${key}`,
+        category: "company-info-and-press",
+      }))
+    )
+    await page.goto(`${LIST}?stockCode=E2LC`)
+    const pages = page.getByRole("navigation", { name: "Pages" })
+    await expect(opener(page)).toHaveCount(50)
+    await expect(pages.getByRole("link", { name: "Newer" })).toHaveCount(0)
+
+    await pages.getByRole("link", { name: "Older" }).click()
+    await expect(page).toHaveURL(/older=/)
+    await expect(opener(page)).toHaveCount(3)
+    await expect(pages.getByRole("link", { name: "Older" })).toHaveCount(0)
+
+    await pages.getByRole("link", { name: "Newer" }).click()
+    await expect(page).toHaveURL(/newer=/)
+    await expect(opener(page)).toHaveCount(50)
+    await expect(pages.getByRole("link", { name: "Newer" })).toHaveCount(0)
+  })
+
+  test("a row opens to its attachments, and says what isn't decided or read", async ({
+    page,
+  }) => {
+    const [notCategorizedYet = "", older = "", english = ""] = keysOf(
+      "2024-02-19",
+      "LD",
+      3
+    )
+    seedListedDisclosures([
+      { key: notCategorizedYet, stockCode: "E2LD", category: null },
+      {
+        key: older,
+        stockCode: "E2LD",
+        title: "Ralat Public Expose",
+        category: "public-expose",
+        olderRules: true,
+        attachments: [
+          { path: "/StaticData/e2e/LD/cover.pdf", main: false, stored: true },
+          { path: "/StaticData/e2e/LD/main.pdf", main: true, stored: true },
+          { path: "/StaticData/e2e/LD/late.pdf", main: false },
+        ],
+      },
+      { key: english, englishOnly: true },
+    ])
+    await page.goto(`${LIST}?stockCode=E2LD`)
+    const table = page.getByRole("table", { name: "Disclosures" })
+    await expect(table).toContainText("Not categorized yet")
+    await expect(table).toContainText("Title not read yet")
+    await expect(table).toContainText("older rules")
+    await expect(table).toContainText(
+      /main\.pdf \(opens in a new tab\)main\.pdf on IDX \(opens in a new tab\)\+2 more/
+    )
+    await expect(page.getByRole("status")).toContainText(
+      /[\d,]+ disclosures? (is|are) not categorized yet/
+    )
+
+    const toggle = page.getByRole("button", { name: `Attachments of ${older}` })
+    const attachments = page.getByRole("list", {
+      name: `Attachments of ${older}`,
+    })
+    await expect(attachments).toBeHidden()
+    // A click before the page hydrates opens nothing: clicked until it opens.
+    await expect(async () => {
+      if ((await toggle.getAttribute("aria-expanded")) !== "true")
+        await toggle.click()
+      await expect(toggle).toHaveAttribute("aria-expanded", "true", {
+        timeout: 1000,
+      })
+    }).toPass()
+    await expect(attachments.getByRole("listitem")).toHaveCount(3)
+    await expect(attachments.getByRole("listitem").first()).toContainText(
+      "main.pdf"
+    )
+    await expect(
+      attachments.getByRole("link", {
+        name: "main.pdf on IDX (opens in a new tab)",
+      })
+    ).toHaveAttribute("href", "https://www.idx.id/StaticData/e2e/LD/main.pdf")
+    await expect(
+      attachments.getByRole("listitem").filter({ hasText: "late.pdf" })
+    ).toContainText("Waiting")
+
+    await page.goto(
+      `${LIST}?category=uncategorized&from=2024-02-19&through=2024-02-19`
+    )
+    await expect(opener(page)).toHaveCount(1)
+    await expect(table).toContainText("English version only")
+    await expect(table).toContainText("Uncategorized")
+  })
+
+  test("a parsed row shows its badge and opens to the rows read", async ({
+    page,
+  }) => {
+    const [change = "", report = "", early = "", other = ""] = keysOf(
+      "2024-03-04",
+      "LF",
+      4
+    )
+    seedListedDisclosures([
+      {
+        key: early,
+        stockCode: "E2LF",
+        title: "Laporan Bulanan Registrasi Pemegang Efek",
+        category: "register-report",
+      },
+      // Filed under another title, and its file proved no register report.
+      {
+        key: other,
+        stockCode: "E2LF",
+        title: "Penyampaian Laporan Bulanan Lainnya",
+        category: "periodic-report",
+      },
+      {
+        key: change,
+        stockCode: "E2LF",
+        title: "Laporan Kepemilikan Saham",
+        category: "ownership-change",
+      },
+      // A register report filed under another title, proven by its file.
+      {
+        key: report,
+        stockCode: "E2LF",
+        title: "Penyampaian Laporan Bulanan",
+        category: "periodic-report",
+      },
+    ])
+    seedParsedDisclosures([
+      { key: early, stock: "E2LF", outcome: "early", period: "2024-02" },
+      { key: other, stock: "E2LF", outcome: "other", period: null },
+      {
+        key: change,
+        stock: "E2LF",
+        holders: [
+          {
+            holder: "PT Induk Lestari",
+            sharesBefore: 1_000_000,
+            sharesAfter: 1_500_000,
+            percentBefore: 10,
+            percentAfter: 15,
+            addsUp: true,
+            purpose: "Investasi",
+          },
+          {
+            holder: "Budi Santoso",
+            sharesBefore: 2_000,
+            sharesAfter: 1_000,
+            percentBefore: 0.02,
+            percentAfter: 0.01,
+            addsUp: false,
+            purpose: "Kebutuhan pribadi",
+          },
+        ],
+      },
+      {
+        key: report,
+        stock: "E2LF",
+        period: "2024-02",
+        owners: [
+          { name: "Siti Rahayu", route: null, percentage: "51,20" },
+          {
+            name: "Andi Wijaya",
+            route: "PT Induk Lestari",
+            percentage: "12,5",
+          },
+        ],
+      },
+    ])
+    await page.goto(`${LIST}?stockCode=E2LF`)
+    const table = page.getByRole("table", { name: "Disclosures" })
+    const rowOf = (key: string) =>
+      table.getByRole("rowgroup").filter({
+        has: page.getByRole("button", { name: `Attachments of ${key}` }),
+      })
+    await expect(rowOf(change)).toContainText("Not adding up")
+    await expect(rowOf(report)).toContainText("Parsed")
+    await expect(rowOf(early)).toContainText("No owner table")
+    await expect(table).not.toContainText("Parse failed")
+    await expect(rowOf(other)).not.toContainText(/Parse|Parsed|No owner table/)
+
+    const open = async (key: string) => {
+      const toggle = page.getByRole("button", { name: `Attachments of ${key}` })
+      // A click before the page hydrates opens nothing: clicked until it opens.
+      await expect(async () => {
+        if ((await toggle.getAttribute("aria-expanded")) !== "true")
+          await toggle.click()
+        await expect(toggle).toHaveAttribute("aria-expanded", "true", {
+          timeout: 1000,
+        })
+      }).toPass()
+    }
+
+    await open(change)
+    await expect(
+      page.getByRole("list", { name: `Parse reads of ${change}` })
+    ).toContainText("Ownership change read: Parsed, not adding up")
+    const holders = page.getByRole("list", {
+      name: `Holders read from ${change}`,
+    })
+    const induk = holders.getByRole("listitem").filter({
+      hasText: "PT Induk Lestari",
+    })
+    await expect(induk).toContainText("1,000,000 → 1,500,000")
+    await expect(induk).toContainText("10% → 15%")
+    await expect(
+      page.getByRole("list", { name: "Transactions of PT Induk Lestari" })
+    ).toContainText(
+      "Buy · direct · 500,000 shares · at Rp1,000 · 2024-03-04 · Investasi"
+    )
+    await expect(
+      holders.getByRole("listitem").filter({ hasText: "Budi Santoso" }).first()
+    ).toContainText("Not adding up")
+
+    await open(report)
+    const read = page.getByRole("region", {
+      name: `Register report read from ${report}`,
+    })
+    await expect(read).toContainText("Period February 2024")
+    const owners = read.getByRole("list", {
+      name: "Ultimate beneficial owners",
+    })
+    await expect(owners.getByRole("listitem")).toHaveCount(2)
+    await expect(owners.getByRole("listitem").first()).toContainText(
+      "Siti Rahayu"
+    )
+    await expect(owners.getByRole("listitem").last()).toContainText(
+      "through PT Induk Lestari"
+    )
+    await expect(
+      read.getByRole("link", { name: "Investor Harbor of E2LF" })
+    ).toHaveAttribute("href", "/investor-harbor?stock=E2LF")
+
+    // No badge, but opened it says the run read it.
+    await open(other)
+    await expect(
+      page.getByRole("list", { name: `Parse reads of ${other}` })
+    ).toContainText("Register report read: Other")
+  })
+
+  test("opens a stored attachment from the archive, IDX's copy beside it", async ({
+    page,
+  }) => {
+    const key = keysOf("2024-02-21", "LF", 1)[0] ?? ""
+    const path = "/StaticData/e2e/LF/Laporan 1 (final).txt"
+    const body = "Laporan e2e LF, served from the archive"
+    seedListedDisclosures([
+      {
+        key,
+        stockCode: "E2LF",
+        title: "Laporan Keterbukaan Informasi",
+        category: "company-info-and-press",
+        attachments: [{ path, main: true, stored: true }],
+      },
+    ])
+    await seedAttachmentFile(key, path, body, "text/plain")
+    await page.goto(`${LIST}?stockCode=E2LF`)
+    const table = page.getByRole("table", { name: "Disclosures" })
+    await expect(
+      table.getByRole("link", {
+        name: "Laporan 1 (final).txt on IDX (opens in a new tab)",
+      })
+    ).toHaveAttribute(
+      "href",
+      "https://www.idx.id/StaticData/e2e/LF/Laporan 1 (final).txt"
+    )
+
+    const opened = page.waitForEvent("popup")
+    await table
+      .getByRole("link", { name: "Laporan 1 (final).txt (opens in a new tab)" })
+      .click()
+    const file = await opened
+    await expect(file).toHaveURL(/\/admin\/disclosures\/file\?key=/)
+    await expect(file.locator("body")).toHaveText(body)
+  })
+
+  for (const { width, height } of [
+    { width: 390, height: 844 },
+    { width: 5120, height: 1440 },
+  ])
+    test(`nothing scrolls sideways at ${width}px`, async ({ page }) => {
+      seedListedDisclosures([
+        {
+          key: keysOf("2024-02-26", "LE", 1)[0] ?? "",
+          stockCode: "E2LE",
+          title:
+            "Penyampaian Laporan Kepemilikan atau Setiap Perubahan Kepemilikan Saham Perusahaan Terbuka yang judulnya panjang sekali",
+          category: "ownership-change",
+          attachments: [
+            {
+              path: "/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202402/a_very_long_attachment_file_name_that_goes_on.pdf",
+              main: true,
+              stored: true,
+            },
+          ],
+        },
+      ])
+      await page.setViewportSize({ width, height })
+      await page.goto(`${LIST}?stockCode=E2LE`)
+      await expect(opener(page)).toHaveCount(1)
+      const sideways = await page.evaluate(() => {
+        const root = document.scrollingElement ?? document.documentElement
+        return root.scrollWidth - root.clientWidth
+      })
+      expect(sideways).toBeLessThanOrEqual(0)
+      const table = await page
+        .getByRole("table", { name: "Disclosures" })
+        .boundingBox()
+      // The table takes the page's width, a phone's too.
+      expect(table?.width ?? 0).toBeGreaterThan(
+        width * (width > 1000 ? 0.6 : 0.85)
+      )
+    })
 })

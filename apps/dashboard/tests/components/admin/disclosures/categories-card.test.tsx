@@ -35,6 +35,32 @@ test("names each category with its count and share, and the Uncategorized share"
   expect(shown).toContain("Uncategorized 2,429 2.6%")
 })
 
+test("shows Not categorized yet apart, its count with no share, each share of the decided disclosures alone", async () => {
+  const shown = await text({
+    categories: [
+      { category: "not-categorized-yet", disclosures: 6 },
+      { category: "register-report", disclosures: 3 },
+      { category: "uncategorized", disclosures: 1 },
+    ],
+    olderRules: 0,
+  })
+
+  expect(shown).toMatch(/Not categorized yet 6 (?!\d)/)
+  expect(shown).toContain("Register report 3 75.0%")
+  expect(shown).toContain("Uncategorized 1 25.0%")
+  expect(shown).toContain("25.0% uncategorized")
+})
+
+test("shows no share while no disclosure is decided", async () => {
+  const shown = await text({
+    categories: [{ category: "not-categorized-yet", disclosures: 4 }],
+    olderRules: 0,
+  })
+
+  expect(shown).toMatch(/Not categorized yet 4 (?!\d)/)
+  expect(shown).not.toContain("%")
+})
+
 test("says how many are still to be categorized again", async () => {
   const shown = await text({
     categories: [{ category: "uncategorized", disclosures: 3 }],
