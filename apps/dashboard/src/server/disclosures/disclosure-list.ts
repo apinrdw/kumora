@@ -20,6 +20,7 @@ import type { DisclosureListSearch } from "@/lib/disclosure-list-search"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows, type SqlValue, type Statement } from "../d1.ts"
+import { HoldingsDb } from "../holdings/db.ts"
 import {
   CATEGORY_RULES,
   DisclosureCategory,
@@ -28,6 +29,8 @@ import {
 } from "./disclosure-category.ts"
 import { NOT_FOUND } from "./disclosure-index.ts"
 import { DisclosureKey, publishedAt } from "./key.ts"
+import { parsingRead } from "./parsed-categories.ts"
+import { Parse, parseReadsStatement, parsesOf } from "./parsed-rows.ts"
 import { STUCK, stuckBefore } from "./stuck.ts"
 
 export const LIST_PAGE = 50
@@ -75,6 +78,9 @@ const DisclosureListRow = Schema.Struct({
   olderRules: Schema.Boolean,
   // The main one first, then by path.
   attachments: Schema.Array(ListedAttachment),
+  // What the parse runs read of it (parsed-rows.ts); null when nothing was
+  // read and it waits for no run.
+  parse: Schema.NullOr(Parse),
 })
 export type DisclosureListRow = typeof DisclosureListRow.Type
 
@@ -293,7 +299,7 @@ const attachmentsStatement = (
   params: [stuckBefore(now), JSON.stringify(keys)],
 })
 
-type Listed = Omit<DisclosureListRow, "attachments" | "publishedAt">
+type Listed = Omit<DisclosureListRow, "attachments" | "publishedAt" | "parse">
 
 // The rows read of both kinds, in the order read: newest first, or for a
 // page newer than its cursor, oldest first. No key is both.
@@ -356,16 +362,26 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
   const more = listed.length > LIST_PAGE
   const page = listed.slice(0, LIST_PAGE)
   if (newer) page.reverse()
-  const [attached = []] =
+  const keys = page.map(({ key }) => key)
+  const [[attached = [], parsingRows = []], [reads = []]] =
     page.length === 0
-      ? []
-      : yield* db.batch([
-          attachmentsStatement(
-            page.map(({ key }) => key),
-            now
-          ),
-        ])
+      ? [[], []]
+      : yield* Effect.all(
+          [
+            db.batch([
+              attachmentsStatement(keys, now),
+              ...parsingRead.statements,
+            ]),
+            Effect.gen(function* () {
+              return yield* (yield* HoldingsDb).batch([
+                parseReadsStatement(keys),
+              ])
+            }),
+          ],
+          { concurrency: "unbounded" }
+        )
   const attachments = yield* attachmentsOf(attached)
+  const parseOf = yield* parsesOf(reads, yield* parsingRead.read([parsingRows]))
   const counts = new Map(
     (yield* decodeCounts(counted)).map(({ category, disclosures }) => [
       category,
@@ -380,6 +396,7 @@ export const disclosureList = Effect.fn("disclosureList")(function* (
         ...row,
         publishedAt: Option.getOrElse(at, () => ""),
         attachments: attachments.get(row.key) ?? [],
+        parse: parseOf(row.key, row.category),
       }))
     ),
     // Older than a page read newer, there is always the cursor's own page.

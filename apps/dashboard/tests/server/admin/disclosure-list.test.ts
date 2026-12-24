@@ -2,9 +2,13 @@
 // is ../disclosures/disclosure-list.test.ts's.
 import { assert, describe, it } from "@effect/vitest"
 import { Unauthorized } from "@workspace/server"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Schema } from "effect"
 
-import { disclosureListPage } from "@/server/admin/disclosure-list"
+import {
+  disclosureListPage,
+  disclosureParsedRowsPage,
+} from "@/server/admin/disclosure-list"
+import { DisclosureKey } from "@/server/disclosures/key"
 
 import {
   ADMIN_EMAIL,
@@ -15,6 +19,7 @@ import {
   send,
 } from "../auth/seam.ts"
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
 const listWorld = () => {
   const auth = seam()
@@ -25,7 +30,18 @@ const listWorld = () => {
         "object_key, stored_at) VALUES (?, 'en', '2026-11-10', 'x', 'y')"
     )
     .run("20261110090000-D/1")
-  return { ...auth, layer: Layer.mergeAll(auth.layer, db.layer) }
+  const holdings = memoryHoldingsDb()
+  holdings.database
+    .prepare(
+      "INSERT INTO register_report (disclosure_key, stock_code, period, day, " +
+        "published_at, path, sha256, parser_version, parsed_at) VALUES " +
+        "(?, 'BBCA', '2026-10', '2026-11-10', 'x', 'x', 'x', 1, 'x')"
+    )
+    .run("20261110090000-D/1")
+  return {
+    ...auth,
+    layer: Layer.mergeAll(auth.layer, db.layer, holdings.layer),
+  }
 }
 
 const headers = (cookie?: string) =>
@@ -76,6 +92,34 @@ describe("the Disclosure list page", () => {
         page.rows.map(({ key }) => key),
         ["20261110090000-D/1"]
       )
+    }).pipe(Effect.provide(layer))
+  })
+})
+
+const KEY = Schema.decodeUnknownSync(DisclosureKey)("20261110090000-D/1")
+
+describe("a Disclosure list row's parsed rows", () => {
+  it.effect("answers not found to a member", () => {
+    const { layer, mails } = listWorld()
+    return Effect.gen(function* () {
+      const cookie = yield* signedIn(mails, "ayu@example.com")
+      const error = yield* Effect.flip(
+        disclosureParsedRowsPage(headers(cookie), KEY)
+      )
+      assert.strictEqual(error._tag, "NotFound")
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("reads them for an admin", () => {
+    const { layer, mails } = listWorld()
+    return Effect.gen(function* () {
+      const cookie = yield* signedIn(mails, ADMIN_EMAIL)
+      const rows = yield* disclosureParsedRowsPage(headers(cookie), KEY)
+      assert.deepStrictEqual<unknown>(rows.registerReport, {
+        stockCode: "BBCA",
+        period: "2026-10",
+        owners: [],
+      })
     }).pipe(Effect.provide(layer))
   })
 })

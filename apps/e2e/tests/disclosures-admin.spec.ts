@@ -19,6 +19,7 @@ import {
 } from "../support/disclosures"
 import {
   seedOwnershipChangeReads,
+  seedParsedDisclosures,
   seedRegisterReportReads,
 } from "../support/holdings"
 import { seedRunRow } from "../support/runs"
@@ -1988,6 +1989,126 @@ test.describe("the Disclosure list", () => {
     await expect(opener(page)).toHaveCount(1)
     await expect(table).toContainText("English version only")
     await expect(table).toContainText("Uncategorized")
+  })
+
+  test("a parsed row shows its badge and opens to the rows read", async ({
+    page,
+  }) => {
+    const [change = "", report = ""] = keysOf("2024-03-04", "LF", 2)
+    seedListedDisclosures([
+      {
+        key: change,
+        stockCode: "E2LF",
+        title: "Laporan Kepemilikan Saham",
+        category: "ownership-change",
+      },
+      // A register report filed under another title, proven by its file.
+      {
+        key: report,
+        stockCode: "E2LF",
+        title: "Penyampaian Laporan Bulanan",
+        category: "periodic-report",
+      },
+    ])
+    seedParsedDisclosures([
+      {
+        key: change,
+        stock: "E2LF",
+        holders: [
+          {
+            holder: "PT Induk Lestari",
+            sharesBefore: 1_000_000,
+            sharesAfter: 1_500_000,
+            percentBefore: 10,
+            percentAfter: 15,
+            addsUp: true,
+            purpose: "Investasi",
+          },
+          {
+            holder: "Budi Santoso",
+            sharesBefore: 2_000,
+            sharesAfter: 1_000,
+            percentBefore: 0.02,
+            percentAfter: 0.01,
+            addsUp: false,
+            purpose: "Kebutuhan pribadi",
+          },
+        ],
+      },
+      {
+        key: report,
+        stock: "E2LF",
+        period: "2024-02",
+        owners: [
+          { name: "Siti Rahayu", route: null, percentage: "51,20" },
+          {
+            name: "Andi Wijaya",
+            route: "PT Induk Lestari",
+            percentage: "12,5",
+          },
+        ],
+      },
+    ])
+    await page.goto(`${LIST}?stockCode=E2LF`)
+    const table = page.getByRole("table", { name: "Disclosures" })
+    const rowOf = (key: string) =>
+      table.getByRole("rowgroup").filter({
+        has: page.getByRole("button", { name: `Attachments of ${key}` }),
+      })
+    await expect(rowOf(change)).toContainText("Not adding up")
+    await expect(rowOf(report)).toContainText("Parsed")
+
+    const open = async (key: string) => {
+      const toggle = page.getByRole("button", { name: `Attachments of ${key}` })
+      // A click before the page hydrates opens nothing: clicked until it opens.
+      await expect(async () => {
+        if ((await toggle.getAttribute("aria-expanded")) !== "true")
+          await toggle.click()
+        await expect(toggle).toHaveAttribute("aria-expanded", "true", {
+          timeout: 1000,
+        })
+      }).toPass()
+    }
+
+    await open(change)
+    await expect(
+      page.getByRole("list", { name: `Parse reads of ${change}` })
+    ).toContainText("Ownership change read: Parsed, not adding up")
+    const holders = page.getByRole("list", {
+      name: `Holders read from ${change}`,
+    })
+    const induk = holders.getByRole("listitem").filter({
+      hasText: "PT Induk Lestari",
+    })
+    await expect(induk).toContainText("1,000,000 → 1,500,000")
+    await expect(induk).toContainText("10% → 15%")
+    await expect(
+      page.getByRole("list", { name: "Transactions of PT Induk Lestari" })
+    ).toContainText(
+      "Buy · direct · 500,000 shares · at Rp1,000 · 2024-03-04 · Investasi"
+    )
+    await expect(
+      holders.getByRole("listitem").filter({ hasText: "Budi Santoso" }).first()
+    ).toContainText("Not adding up")
+
+    await open(report)
+    const read = page.getByRole("region", {
+      name: `Register report read from ${report}`,
+    })
+    await expect(read).toContainText("Period February 2024")
+    const owners = read.getByRole("list", {
+      name: "Ultimate beneficial owners",
+    })
+    await expect(owners.getByRole("listitem")).toHaveCount(2)
+    await expect(owners.getByRole("listitem").first()).toContainText(
+      "Siti Rahayu"
+    )
+    await expect(owners.getByRole("listitem").last()).toContainText(
+      "through PT Induk Lestari"
+    )
+    await expect(
+      read.getByRole("link", { name: "Investor Harbor of E2LF" })
+    ).toHaveAttribute("href", "/investor-harbor?stock=E2LF")
   })
 
   for (const { width, height } of [

@@ -12,7 +12,11 @@ import {
   type DisclosureListFilter,
   parseDisclosureListSearch,
 } from "@/lib/disclosure-list-search"
-import { disclosureListFn } from "@/server/admin/disclosure-list.functions"
+import type { ReadParsedRows } from "@/components/admin/disclosures/parsed-rows"
+import {
+  disclosureListFn,
+  disclosureParsedRowsFn,
+} from "@/server/admin/disclosure-list.functions"
 
 export const Route = createFileRoute("/_app/admin/disclosures_/list")({
   staticData: {
@@ -32,6 +36,9 @@ export const Route = createFileRoute("/_app/admin/disclosures_/list")({
   head: () => ({ meta: [{ title: "Disclosure list · KUMORA Terminal" }] }),
   component: DisclosureListPage,
 })
+
+const readParsedRows: ReadParsedRows = (key) =>
+  loadServerFn(() => disclosureParsedRowsFn({ data: { key } }))
 
 function DisclosureListPage() {
   const page = Route.useLoaderData()
@@ -57,6 +64,7 @@ function DisclosureListPage() {
       <DisclosureTable
         key={search.older ?? search.newer ?? ""}
         rows={page.rows}
+        readParsedRows={readParsedRows}
       />
       <DisclosurePager filter={filter} page={page} />
     </div>
