@@ -1,8 +1,10 @@
-// The stock page's Insider tab (spec apinrdw/kumora#1150, ticket #1151): the
-// stock's ownership changes, newest published first, a row for each holder
-// a change reports, in pages with Older and Newer. A wide table where the
-// tab is 78rem wide, below it a card for each row, in one to three columns.
-import { Link } from "@tanstack/react-router"
+// The stock page's Insider tab (spec apinrdw/kumora#1150, tickets #1151 and
+// #1152): the stock's ownership changes, newest published first, a row for
+// each holder a change reports, in pages with Older and Newer, filtered by
+// role, a buy, a sell or a holder. A wide table where the tab is 78rem wide,
+// below it a card for each row, in one to three columns.
+import { IconX } from "@tabler/icons-react"
+import { Link, useHydrated } from "@tanstack/react-router"
 import type { StockCode } from "@workspace/relay"
 import {
   createTooltipController,
@@ -11,6 +13,7 @@ import {
   TooltipTrigger,
   type TooltipController,
 } from "@ui-sdk/react/tooltip"
+import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { type ReactNode, useState } from "react"
@@ -21,7 +24,9 @@ import { kCard, kFocus, kTooltip } from "@/components/k/styles"
 import { PanelHead } from "@/components/stocks/panel-head"
 import { changeText, CHANGE_TONE, direction, NONE, plain } from "@/lib/format"
 import { dayDateLabel } from "@/lib/stock-page-display"
+import { insiderFilterSearch, type StockSearch } from "@/lib/stock-search"
 import type {
+  InsiderFilter,
   InsiderRow,
   OwnershipChangesPage,
   PageKey,
@@ -54,10 +59,16 @@ type Tip = TooltipController<string>
 export function InsiderTab({
   code,
   page,
+  filter,
+  setSearch,
 }: {
   code: StockCode
   page: OwnershipChangesPage
+  filter: InsiderFilter
+  setSearch: (change: StockSearch) => void
 }) {
+  const setFilter = (change: Partial<InsiderFilter>) =>
+    setSearch(Effect.runSync(insiderFilterSearch(change)))
   const [tip] = useState(() => createTooltipController<string>())
   return (
     <section
@@ -65,7 +76,21 @@ export function InsiderTab({
       className={cn(kCard, "@container flex flex-col gap-3")}
     >
       <div className="flex flex-col gap-1">
-        <PanelHead id="insider" title="Insider" notes={NOTES} />
+        <PanelHead
+          id="insider"
+          title="Insider"
+          notes={NOTES}
+          controls={
+            <Filters
+              filter={filter}
+              holder={
+                page.rows.find(({ holderKey }) => holderKey === filter.holder)
+                  ?.holder
+              }
+              setFilter={setFilter}
+            />
+          }
+        />
         <p className="text-[13px] text-muted-foreground">{AS_FILED}</p>
       </div>
       {page.rows.length === 0 ? (
@@ -95,6 +120,97 @@ export function InsiderTab({
         </TooltipContent>
       </Tooltip>
     </section>
+  )
+}
+
+const FILTERS = [
+  { value: "role", label: "Directors and commissioners" },
+  { value: "hasBuy", label: "Has buy" },
+  { value: "hasSell", label: "Has sell" },
+] as const
+
+// The role, buy and sell toggles, and the holder's chip while a holder name
+// filters the tab, named as its rows name it, else by its key.
+function Filters({
+  filter,
+  holder,
+  setFilter,
+}: {
+  filter: InsiderFilter
+  holder: string | undefined
+  setFilter: (change: Partial<InsiderFilter>) => void
+}) {
+  const hydrated = useHydrated()
+  return (
+    <>
+      {filter.holder !== undefined && (
+        <span className="bg-selected inline-flex h-8 items-center gap-1 rounded-sm border border-primary pl-3 text-[13px] text-foreground">
+          Holder: {holder ?? filter.holder}
+          <button
+            type="button"
+            aria-label="Clear holder filter"
+            disabled={!hydrated}
+            onClick={() => setFilter({ holder: undefined })}
+            className={cn(
+              "hover:bg-elevated inline-flex h-full cursor-pointer items-center px-2",
+              kFocus
+            )}
+          >
+            <IconX aria-hidden stroke={1.75} className="size-4" />
+          </button>
+        </span>
+      )}
+      <ToggleGroup
+        multiple
+        aria-label="Filter ownership changes"
+        disabled={!hydrated}
+        value={FILTERS.flatMap(({ value }) =>
+          filter[value] === undefined ? [] : [value]
+        )}
+        onValueChange={(pressed) => {
+          const on = (value: (typeof FILTERS)[number]["value"]) =>
+            pressed.includes(value)
+          setFilter({
+            role: on("role") ? "director-or-commissioner" : undefined,
+            hasBuy: on("hasBuy") || undefined,
+            hasSell: on("hasSell") || undefined,
+          })
+        }}
+        className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
+      >
+        {FILTERS.map(({ value, label }) => (
+          <Toggle
+            key={value}
+            value={value}
+            className={cn(
+              "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium whitespace-nowrap not-first:border-l data-pressed:text-foreground",
+              kFocus,
+              "focus-visible:-outline-offset-2"
+            )}
+          >
+            {label}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+    </>
+  )
+}
+
+// The holder's name, a link to the tab filtered to its holder key.
+function HolderName({ row }: { row: InsiderRow }) {
+  return (
+    <Link
+      from="/stocks/$code"
+      to="."
+      search={(previous) => ({
+        ...previous,
+        ...Effect.runSync(insiderFilterSearch({ holder: row.holderKey })),
+      })}
+      resetScroll={false}
+      className={cn("rounded-xs font-medium hover:underline", kFocus)}
+    >
+      {row.holder}
+    </Link>
   )
 }
 
@@ -291,8 +407,8 @@ function InsiderTable({
               <tr key={rowKey(row)} className="border-b border-border">
                 <td className="num whitespace-nowrap">{day(row.day)}</td>
                 <th scope="row" className="text-left font-normal">
-                  <span className="flex flex-col gap-1">
-                    <span className="font-medium">{row.holder}</span>
+                  <span className="flex flex-col items-start gap-1">
+                    <HolderName row={row} />
                     <Tags row={row} tip={tip} />
                   </span>
                 </th>
@@ -348,8 +464,8 @@ function InsiderCard({ row, tip }: { row: InsiderRow; tip: Tip }) {
       aria-label={`${row.holder}, ${day(row.day)}`}
       className="flex flex-col gap-2 rounded-md border border-border p-3 text-[13px]"
     >
-      <div className="flex flex-col gap-1">
-        <span className="font-medium">{row.holder}</span>
+      <div className="flex flex-col items-start gap-1">
+        <HolderName row={row} />
         <Tags row={row} tip={tip} />
       </div>
       <div className="flex items-start justify-between gap-3">

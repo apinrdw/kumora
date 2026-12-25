@@ -115,7 +115,17 @@ export const Route = createFileRoute("/_app/stocks/$code")({
     search.tab === "holdings"
       ? { tab: search.tab, month: search.month }
       : search.tab === "ownership-changes"
-        ? { tab: search.tab, older: search.older, newer: search.newer }
+        ? {
+            tab: search.tab,
+            older: search.older,
+            newer: search.newer,
+            filter: {
+              role: search.role,
+              hasBuy: search.hasBuy,
+              hasSell: search.hasSell,
+              holder: search.holder,
+            },
+          }
         : {
             tab: "brokers" as const,
             window: Effect.runSync(inventoryWindow(search)),
@@ -148,6 +158,7 @@ export const Route = createFileRoute("/_app/stocks/$code")({
                         : deps.newer !== undefined
                           ? { newer: deps.newer }
                           : undefined,
+                    filter: deps.filter,
                   },
                 })
               ),
@@ -324,7 +335,17 @@ function StockPageView() {
         <Holdings page={data.page} setSearch={setSearch} />
       ) : (
         data.tab === "ownership-changes" && (
-          <InsiderTab code={code} page={data.changes} />
+          <InsiderTab
+            code={code}
+            page={data.changes}
+            filter={{
+              role: search.role,
+              hasBuy: search.hasBuy,
+              hasSell: search.hasSell,
+              holder: search.holder,
+            }}
+            setSearch={setSearch}
+          />
         )
       )}
     </div>
