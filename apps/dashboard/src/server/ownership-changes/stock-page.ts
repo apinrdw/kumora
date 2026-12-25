@@ -1,9 +1,12 @@
-// The Insider tab's read (spec apinrdw/kumora#1150, ticket #1151): a stock's
-// ownership changes in HoldingsDb, newest published first, a row for each
-// holder a change reports with its transactions summed, in pages of 50
-// changes, keyed on (published_at, disclosure_key).
+// The Insider tab's read (spec apinrdw/kumora#1150, tickets #1151 and #1152):
+// a stock's ownership changes in HoldingsDb, newest published first, a row
+// for each holder a change reports with its transactions summed, in pages of
+// 50 changes, keyed on (published_at, disclosure_key), each row kept or left
+// out by the tab's filters.
 import { type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
+
+import { HolderKey } from "@/domain/holdings"
 
 import { decodeRows } from "../d1.ts"
 import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
@@ -23,6 +26,19 @@ export type PageKey =
 // What the filing says of the holder: a director or commissioner of the
 // company, neither, or nothing.
 export type InsiderRole = "director-or-commissioner" | "neither" | "not-stated"
+
+// The rows the tab keeps: each filter set keeps a row that passes it, and a
+// page holds the changes with a row kept. A filter picks rows, never
+// transactions: a kept row is summed whole.
+export const InsiderFilter = Schema.Struct({
+  // Directors and commissioners only.
+  role: Schema.optional(Schema.Literal("director-or-commissioner")),
+  // A holder with a buy, or a sell, of its own in the change.
+  hasBuy: Schema.optional(Schema.Literal(true)),
+  hasSell: Schema.optional(Schema.Literal(true)),
+  holder: Schema.optional(HolderKey),
+})
+export type InsiderFilter = typeof InsiderFilter.Type
 
 // A link to a file a row was read from, named by its source.
 export interface InsiderSource {
@@ -107,10 +123,38 @@ const Transaction = Schema.Struct({
 })
 type Transaction = typeof Transaction.Type
 
-// The page's changes and one more, which says a further page is there:
-// newest first, or for a newer page oldest first. Ties on published_at go by
-// disclosure key, so a page boundary inside a tie skips and repeats none.
-const pageOf = Effect.fnUntraced(function* (page: PageKey | undefined) {
+// A holder row `h` that `filter` keeps, as SQL and its params; `1` with no
+// filter set.
+const keptOf = (filter: InsiderFilter) => {
+  const terms: Array<string> = []
+  const params: Array<string> = []
+  if (filter.role !== undefined) terms.push("h.director_or_commissioner = 1")
+  if (filter.holder !== undefined) {
+    terms.push("h.holder_key = ?")
+    params.push(filter.holder)
+  }
+  for (const [kind, set] of [
+    ["buy", filter.hasBuy],
+    ["sell", filter.hasSell],
+  ] as const)
+    if (set !== undefined)
+      terms.push(
+        "EXISTS (SELECT 1 FROM ownership_change_transaction t " +
+          "WHERE t.disclosure_key = h.disclosure_key " +
+          `AND t.holder_number = h.number AND t.kind = '${kind}')`
+      )
+  return { sql: terms.length === 0 ? "1" : terms.join(" AND "), params }
+}
+
+// The page's changes with a row `filter` keeps, and one more, which says a
+// further page is there: newest first, or for a newer page oldest first.
+// Ties on published_at go by disclosure key, so a page boundary inside a tie
+// skips and repeats none.
+const pageOf = Effect.fnUntraced(function* (
+  code: StockCode,
+  page: PageKey | undefined,
+  kept: ReturnType<typeof keptOf>
+) {
   const cursor =
     "(published_at, disclosure_key) %s (SELECT published_at, disclosure_key " +
     "FROM ownership_change WHERE disclosure_key = ?)"
@@ -120,12 +164,25 @@ const pageOf = Effect.fnUntraced(function* (page: PageKey | undefined) {
       : page?.newer !== undefined
         ? [`AND ${cursor.replace("%s", ">")}`, "ASC"]
         : ["", "DESC"]
-  return `WITH page AS (
-      SELECT disclosure_key, day, published_at, path FROM ownership_change
-      WHERE stock_code = ? ${where}
+  const filtered =
+    kept.sql === "1"
+      ? ""
+      : "AND EXISTS (SELECT 1 FROM ownership_change_holder h " +
+        `WHERE h.disclosure_key = c.disclosure_key AND ${kept.sql})`
+  const key = page?.older ?? page?.newer
+  return {
+    sql: `WITH page AS (
+      SELECT disclosure_key, day, published_at, path FROM ownership_change c
+      WHERE stock_code = ? ${where} ${filtered}
       ORDER BY published_at ${order}, disclosure_key ${order}
       LIMIT ${PAGE_SIZE + 1}
-    )`
+    )`,
+    params: [
+      code,
+      ...(key === undefined ? [] : [key]),
+      ...(filtered === "" ? [] : kept.params),
+    ],
+  }
 })
 
 const roleOf = (director: number | null): InsiderRole =>
@@ -238,11 +295,11 @@ const linksOf = (
 
 const readPage = Effect.fnUntraced(function* (
   code: StockCode,
-  page: PageKey | undefined
+  page: PageKey | undefined,
+  filter: InsiderFilter
 ) {
-  const withPage = yield* pageOf(page)
-  const key = page?.older ?? page?.newer
-  const params = key === undefined ? [code] : [code, key]
+  const kept = keptOf(filter)
+  const { sql: withPage, params } = yield* pageOf(code, page, kept)
   const [changes = [], holders = [], transactions = []] =
     yield* (yield* HoldingsDb).batch([
       {
@@ -258,8 +315,9 @@ const readPage = Effect.fnUntraced(function* (
         h.percent_before AS percentBefore, h.percent_after AS percentAfter,
         h.adds_up AS addsUp
         FROM page JOIN ownership_change_holder h USING (disclosure_key)
+        WHERE ${kept.sql}
         ORDER BY h.disclosure_key, h.number`,
-        params,
+        params: [...params, ...kept.params],
       },
       {
         sql: `${withPage} SELECT t.disclosure_key AS disclosure,
@@ -283,13 +341,15 @@ const readPage = Effect.fnUntraced(function* (
   }
 })
 
-// One page of `code`'s ownership changes, `page` the newest when undefined.
-// One batch, so a change a parse run replaces meanwhile reads whole.
+// One page of `code`'s ownership changes, `page` the newest when undefined,
+// the rows `filter` keeps. One batch, so a change a parse run replaces
+// meanwhile reads whole.
 export const stockOwnershipChanges = Effect.fnUntraced(function* (
   code: StockCode,
-  page: PageKey | undefined
+  page: PageKey | undefined,
+  filter: InsiderFilter
 ) {
-  const read = yield* readPage(code, page)
+  const read = yield* readPage(code, page, filter)
   const toward = page?.newer === undefined ? "older" : "newer"
   const kept = read.changes.slice(0, PAGE_SIZE)
   const changes = toward === "older" ? kept : kept.reverse()

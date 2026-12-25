@@ -23,6 +23,7 @@ import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { issuerName, stockList, stockPage } from "@/server/holdings/stock-page"
 import { marketToday } from "@/server/market-live/market-clock"
 import {
+  type InsiderFilter,
   type PageKey,
   stockOwnershipChanges,
 } from "@/server/ownership-changes/stock-page"
@@ -74,16 +75,21 @@ export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
   return { code: stock, read, issuerName: name }
 })
 
-// The Insider tab's page of the stock's ownership changes, and the stock's
-// code and issuer name for the page's header.
+// The Insider tab's page of the stock's ownership changes, the rows `filter`
+// keeps, and the stock's code and issuer name for the page's header.
 export const ownershipChangesView = Effect.fn("ownershipChangesView")(
-  function* (headers: Headers, code: string, page: PageKey | undefined) {
+  function* (
+    headers: Headers,
+    code: string,
+    page: PageKey | undefined,
+    filter: InsiderFilter
+  ) {
     // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
     // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
     yield* authorize(headers, yield* stockHref(code, "ownership-changes"))
     const stock = yield* stockCode(code)
     const [read, name] = yield* Effect.all(
-      [stockOwnershipChanges(stock, page), issuerName(stock)],
+      [stockOwnershipChanges(stock, page, filter), issuerName(stock)],
       { concurrency: "unbounded" }
     )
     return { code: stock, read, issuerName: name }

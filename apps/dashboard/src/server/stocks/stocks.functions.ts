@@ -12,6 +12,7 @@ import { Auth } from "@/server/auth/auth"
 import { brokerTotalsDbD1 } from "@/server/broker-totals/db"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { holdingsDbD1 } from "@/server/holdings/db"
+import { InsiderFilter } from "@/server/ownership-changes/stock-page"
 
 import {
   brokerInventoryView,
@@ -78,18 +79,22 @@ const decodeOwnershipChanges = Schema.decodeUnknownSync(
         Schema.Struct({ newer: DisclosureKey }),
       ])
     ),
+    filter: InsiderFilter,
   })
 )
 
 // The Insider tab's read, in /stocks/$CODE's loader: the newest page, or the
-// one older or newer than a change.
+// one older or newer than a change, of the rows its filters keep.
 export const ownershipChangesFn = createServerFn({ method: "GET" })
   .validator(decodeOwnershipChanges)
   .handler(({ data }) =>
     runServerEffect(
-      ownershipChangesView(getRequest().headers, data.code, data.page).pipe(
-        Effect.provide(services)
-      )
+      ownershipChangesView(
+        getRequest().headers,
+        data.code,
+        data.page,
+        data.filter
+      ).pipe(Effect.provide(services))
     )
   )
 
