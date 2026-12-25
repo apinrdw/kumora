@@ -356,7 +356,7 @@ export const legacyHoldings = (raw: Record<string, unknown>) =>
 
 // The `tab` param that opens `tab`. Another tab leaves the Holdings panels'
 // params behind, since any of them opens Holdings, and each leaves the
-// Insider tab's page.
+// Insider tab's page and filters.
 export const tabSearch = Effect.fnUntraced(function* (tab: Tab) {
   const page = yield* insiderPage({})
   if (tab === "holdings") return { tab, ...page } satisfies StockSearch
