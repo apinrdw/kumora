@@ -20,8 +20,8 @@ import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 // page has a row for each holder of its changes.
 const PAGE_SIZE = 50
 
-// What the filing says of the holder: a director or commissioner of the
-// company, neither, or nothing.
+// What the ownership change says of the holder: a director or commissioner
+// of the company, neither, or nothing.
 const InsiderRole = Schema.Literals([
   "director-or-commissioner",
   "neither",
@@ -38,7 +38,7 @@ const InsiderSource = Schema.Struct({
 const Stated = Schema.UndefinedOr(Schema.Number)
 
 // Shares and prices are as filed, never adjusted for corporate actions: they
-// match the PDF a member checks them against. Undefined where the filing
+// match the PDF a member checks them against. Undefined where the change
 // states none.
 const InsiderRow = Schema.Struct({
   disclosure: DisclosureKey,
@@ -65,7 +65,7 @@ const InsiderRow = Schema.Struct({
   // The first and last day a transaction states.
   firstDay: Schema.UndefinedOr(Schema.String),
   lastDay: Schema.UndefinedOr(Schema.String),
-  // Each distinct purpose as filed, in the filing's order.
+  // Each distinct purpose as filed, in the change's order.
   purposes: Schema.Array(Schema.String),
   indirect: Schema.Boolean,
   // False when the holder's shares or dates don't add up; its figures are

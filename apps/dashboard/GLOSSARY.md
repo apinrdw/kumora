@@ -819,7 +819,7 @@ _Avoid_: Ownership concentration, block holders
 
 **≥5% holders / <5% holders**:
 A ≥5% holder is one investor holding at least 5% of a stock's shares outstanding in scripless form; every other holder is a <5% holder. IDX's investor-type report splits each investor type's holding between the two. A large holder's stake spread over several types can count partly as <5%, so the split by type is approximate.
-_Avoid_: Minor holders, insiders (the Insider tab's filers, who may hold less), block holders
+_Avoid_: Minor holders, insiders (the holders the Insider tab lists, who may hold less), block holders
 
 **Major holders**:
 The stock page's panel that lists a stock's ≥1% holders for one above-1% report month, each against the month before, with the stock's listed shares split among them, and every holder's share across every month the stock has. Every earlier ≥1% holder of the stock stays listed below them as Off list since the month it left. A calendar month with two above-1% reports shows the newer one that lists the stock.
@@ -830,7 +830,7 @@ The stock page's panel that lists a stock's above-5% holders for one trading day
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
 
 **Insider tab**:
-The stock page's tab that lists the stock's parsed ownership changes, newest published first, one row for each holder an ownership change reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source it was read from, named by its source, such as IDX. Shares and prices are as filed, never adjusted for corporate actions. "Insider" here covers every filer: directors and commissioners, and holders above 5% who are neither. A director's or commissioner's row is marked as one, and a row whose filing doesn't say is marked as not stated. A report that doesn't add up is listed with a mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
+The stock page's tab that lists the stock's parsed ownership changes, newest published first, one row for each holder an ownership change reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source it was read from, named by its source, such as IDX. Shares and prices are as filed, never adjusted for corporate actions. "Insider" here covers every holder an ownership change reports: directors and commissioners, and holders above 5% who are neither. A director's or commissioner's row is marked as one, and a row whose ownership change doesn't say is marked as not stated. An ownership change that doesn't add up is listed with a mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
 _Avoid_: Ownership changes tab; insider meaning only a director or commissioner; Daily holders (IDX's own daily above-5% list)
 
 **Investor Tides**:

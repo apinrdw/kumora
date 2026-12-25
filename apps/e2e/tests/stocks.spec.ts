@@ -4201,7 +4201,7 @@ test.describe("the Insider tab", () => {
     await expect(lestari).not.toContainText("Indirect")
     await lestari.getByRole("button", { name: "Not adding up" }).hover()
     await expect(page.getByRole("tooltip")).toHaveText(
-      "The filing's shares or dates don't reconcile. Its figures are shown as filed."
+      "The ownership change's shares or dates don't reconcile. Its figures are shown as filed."
     )
     await expect(page.getByText("Shares and prices as filed")).toBeVisible()
 
@@ -4368,7 +4368,7 @@ test.describe("the Insider tab", () => {
     await expect(page.getByText("Holder: PT Dana Lestari")).toHaveCount(0)
   })
 
-  test("says how far back it is read, and why it is empty: nothing read back to that day, or no report matching the filters, which Clear filters clears", async ({
+  test("says how far back it is read, and why it is empty: nothing read back to that day, or no ownership change matching the filters, which Clear filters clears", async ({
     page,
   }) => {
     const NOTE =
@@ -4389,7 +4389,7 @@ test.describe("the Insider tab", () => {
       `${DASHBOARD}/stocks/E2IN?tab=ownership-changes&hasBuy=true&holder=nobody`
     )
     await expect(
-      page.getByText("No report matches these filters")
+      page.getByText("No ownership change matches these filters")
     ).toBeVisible()
     await expect(insiderTable(page)).toHaveCount(0)
     await page.getByRole("button", { name: "Clear filters" }).click()
@@ -4502,23 +4502,23 @@ const CORRECTED = [
   ["Agus Pratama", "Ralat Laporan Perubahan Kepemilikan Saham"],
   ["Dewi Lestiani", "Koreksi atas Laporan Kepemilikan Saham"],
   ["PT Investama Contoh", "Laporan Kepemilikan Saham (Publish)"],
-].map(([filer = "", title = ""], index) => ({
+].map(([name = "", title = ""], index) => ({
   key: `202611${String(3 + index).padStart(2, "0")}090000-0000${index + 1}/E2E/CORRECTED`,
-  filer,
+  name,
   title,
 }))
 
 test.describe("the Insider tab's corrections and the admin's Disclosure link", () => {
   test.beforeAll(() => {
     seedOwnershipChanges(
-      CORRECTED.map(({ key, filer }) => ({
+      CORRECTED.map(({ key, name }) => ({
         key,
         stock: "E2CR",
         publishedAt: `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}T02:00:00.000Z`,
         path: `/StaticData/E2CR/${key.slice(15, 20)}.pdf`,
         holders: [
           {
-            holder: filer,
+            holder: name,
             director: 1,
             sharesBefore: 100,
             sharesAfter: 200,
@@ -4556,9 +4556,9 @@ test.describe("the Insider tab's corrections and the admin's Disclosure link", (
         ["Sari Wijaya", true],
         ["Sari Wijaya", false],
       ] as const
-      for (const [index, [filer, correction]] of tagged.entries()) {
+      for (const [index, [name, correction]] of tagged.entries()) {
         const row = rows.nth(index + 1)
-        await expect(row).toContainText(filer)
+        await expect(row).toContainText(name)
         if (correction) await expect(row).toContainText("Correction")
         else await expect(row).not.toContainText("Correction")
       }

@@ -136,7 +136,7 @@ describe("an empty tab says why", () => {
     expect(text).toContain("No ownership changes read for BBCA yet")
   })
 
-  test("no report matching the filters, which Clear filters clears", async () => {
+  test("no ownership change matching the filters, which Clear filters clears", async () => {
     for (const catchUp of [CATCHING_UP, { caughtUp: true } as const]) {
       const { text, button, setSearch } = await show({
         catchUp,
@@ -147,7 +147,7 @@ describe("an empty tab says why", () => {
           holder: HolderKey.make("budi santoso"),
         },
       })
-      expect(text).toContain("No report matches these filters")
+      expect(text).toContain("No ownership change matches these filters")
       expect(text).not.toContain("No ownership changes")
       await act(async () => button("Clear filters")?.click())
       expect(setSearch).toHaveBeenCalledWith({

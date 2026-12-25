@@ -43,18 +43,18 @@ import type {
 } from "@/server/ownership-changes/stock-page"
 
 const NOT_ADDING_UP =
-  "The filing's shares or dates don't reconcile. Its figures are shown as filed."
+  "The ownership change's shares or dates don't reconcile. Its figures are shown as filed."
 
 // As filed, so a row matches the PDF a member checks it against; an
-// adjusted figure would match neither the filing nor today's price.
+// adjusted figure would match neither the PDF nor today's price.
 const AS_FILED =
   "Shares and prices as filed, never adjusted for corporate actions."
 
 const NOTES = (
   <>
     <p className="m-0">
-      Ownership changes the holder reported to IDX, read from each filing: a row
-      for each holder, newest published first. Insider covers directors and
+      Ownership changes the holder reported to IDX, read from each disclosure: a
+      row for each holder, newest published first. Insider covers directors and
       commissioners, and holders above 5% who are neither.
     </p>
     <p className="m-0">
@@ -162,7 +162,7 @@ export function InsiderTab({
 }
 
 // While the current parser version reads its way back, the list stops at
-// the oldest day it read, not at the stock's first filing: said, so a short
+// the oldest day it read, not at the stock's first change: said, so a short
 // list isn't taken for a quiet stock.
 function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
   if (catchUp.caughtUp) return null
@@ -195,7 +195,7 @@ function Empty({
       <KEmptyState
         bare
         kind="no-result"
-        title="No report matches these filters"
+        title="No ownership change matches these filters"
         description={`Clear them to see every ownership change read for ${code}.`}
         action={{
           label: "Clear filters",

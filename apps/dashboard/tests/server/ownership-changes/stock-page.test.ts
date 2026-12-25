@@ -286,7 +286,7 @@ describe("the Insider tab's read", () => {
   )
 
   it.effect(
-    "leaves out what the filing doesn't state: net change with either side unstated, a price with no stated one, the role",
+    "leaves out what the ownership change doesn't state: net change with either side unstated, a price with no stated one, the role",
     () =>
       Effect.gen(function* () {
         const page = yield* read([
@@ -328,7 +328,7 @@ describe("the Insider tab's read", () => {
           purposes: [],
           indirect: false,
         })
-        // A holder the filing says is neither, with no transactions.
+        // A holder the ownership change says is neither, with no transactions.
         assert.deepInclude(b, {
           number: 2,
           role: "neither",
@@ -422,7 +422,7 @@ describe("the Insider tab's read", () => {
   )
 
   it.effect(
-    "lists only the stock's, newest published first, a holder a row in the filing's order",
+    "lists only the stock's, newest published first, a holder a row in the ownership change's order",
     () =>
       Effect.gen(function* () {
         const page = yield* read([
