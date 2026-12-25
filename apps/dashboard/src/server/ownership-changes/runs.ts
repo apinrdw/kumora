@@ -59,8 +59,11 @@ export const {
 
 // Whether the last run ended leaving more: what the catch-up cron starts a
 // run on, and what puts the admin's next run within the hour.
-export const moreWait = (last: RunView<OwnershipChangeResult> | undefined) =>
-  last !== undefined && !last.inProgress && last.result.more
+export const moreWait = Effect.fnUntraced(function* (
+  last: RunView<OwnershipChangeResult> | undefined
+) {
+  return last !== undefined && !last.inProgress && last.result.more
+})
 
 // What each catch-up cron firing runs (schedule.ts): the parse cron's run,
 // but only once the last run ended leaving more, so a backlog is read
@@ -76,7 +79,7 @@ export const catchUpOwnershipChangeRun = Effect.fnUntraced(function* (
     { runs: lastOwnershipChangeRuns },
     () => (self) => self
   )
-  if (!moreWait(runs.last))
+  if (!(yield* moreWait(runs.last)))
     return yield* Effect.logInfo(
       `${OWNERSHIP_CHANGE_RUNS.runName} catch-up skipped: the last run left none waiting`
     )

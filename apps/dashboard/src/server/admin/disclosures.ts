@@ -95,6 +95,9 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
       read.parsing.some(({ category, parsing }) => category === on && parsing)
     const registerReportsParsing = parsingOn("register-report")
     const ownershipChangesParsing = parsingOn("ownership-change")
+    const ownershipChangesWait = yield* moreWait(
+      read.lastOwnershipChangeRuns.last
+    )
     // An ISO instant, null where no schedule runs or parsing is off.
     const nextParse = (
       on: boolean,
@@ -146,10 +149,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         // Decision: ownership changes are read by rules, other layouts by Workers AI
         // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
         nextRun: yield* nextParse(ownershipChangesParsing, (at) =>
-          nextOwnershipChangeRun(
-            at,
-            moreWait(read.lastOwnershipChangeRuns.last)
-          )
+          nextOwnershipChangeRun(at, ownershipChangesWait)
         ),
         parsing: ownershipChangesParsing,
         // The WIB day's Workers AI spend, against the daily cap.
