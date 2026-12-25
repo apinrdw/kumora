@@ -1,0 +1,8 @@
+{
+ "output_text": "{\n  \"reports\": [\n    {\n      \"holder\": \"Santoso\",\n      \"stock_code\": \"SPMA\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 22247263,\n      \"shares_after\": 3999722263,\n      \"voting_pct_before\": 75.46,\n      \"voting_pct_after\": 75.04,\n      \"transactions\": [\n        {\n          \"kind\": \"sell\",\n          \"ownership\": \"indirect\",\n          \"shares\": 22525000,\n          \"price_rp\": 146,\n          \"date\": \"2026-10-21\",\n          \"purpose\": \"Mengurangi investasi\"\n        }\n      ]\n    },\n    {\n      \"holder\": \"Agus Wibowo Halim\",\n      \"stock_code\": \"SPMA\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 229967759,\n      \"shares_after\": 224017759,\n      \"voting_pct_before\": 4.88,\n      \"voting_pct_after\": 4.88,\n      \"transactions\": []\n    },\n    {\n      \"holder\": \"Hadi Gunawan\",\n      \"stock_code\": \"SPMA\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 870592232,\n      \"shares_after\": 84806723,\n      \"voting_pct_before\": null,\n      \"voting_pct_after\": null,\n      \"transactions\": []\n    },\n    {\n      \"holder\": \"PT Graha Inti Harapan\",\n      \"stock_code\": \"SPMA\",\n      \"is_director_or_commissioner\": null,\n      \"shares_before\": 1324101482,\n      \"shares_after\": 1280101482,\n      \"voting_pct_before\": 10.68,\n      \"voting_pct_after\": 10.68,\n      \"transactions\": []\n    }\n  ]\n}",
+ "usage": {
+  "input_tokens": 2400,
+  "output_tokens": 1000,
+  "neurons": 150
+ }
+}

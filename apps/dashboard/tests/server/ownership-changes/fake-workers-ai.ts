@@ -2,7 +2,10 @@
 // behind the run's own Workers AI client (workersAiWith), answering an attachment's
 // text with the reply recorded for it. The replies are the Workers AI probe's
 // for gpt-oss-120b (docs/research/xai-ownership-changes/replies-workers-ai/),
-// trimmed to their text and usage: fixtures/workers-ai/<name>.json. A reply
+// trimmed to their text and usage: fixtures/workers-ai/<name>.json. SPMA's
+// two, spma-21 and spma-23, are the misread answers Production stored for its
+// disclosures of 21 and 23 October 2026 (ticket apinrdw/kumora#1160), put
+// back from the stored rows, holders renamed, the usage made up. A reply
 // is set for a fixture's text (fixtures/<name>.txt); a text with none
 // answers `{"reports":[]}`. Tests set a reply to an error (Workers AI
 // refusing), a refusal in its answer, or a text of their own, and read

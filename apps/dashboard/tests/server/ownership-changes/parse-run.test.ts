@@ -19,6 +19,34 @@ const VERSION = "rules/1+gpt-oss-120b/1"
 const HMSP_TICKS = 3_505_484
 const ASHA_TICKS = 7_495_974
 const BBKP_TICKS = 10_776_967
+// SPMA's, 150 neurons.
+const SPMA_TICKS = 16_500_000
+
+// An answer of one holder of `before` and `after` shares, `sold` sold.
+const answered = (before: number, after: number, sold: number) =>
+  JSON.stringify({
+    reports: [
+      {
+        holder: "Santoso",
+        stock_code: "SPMA",
+        is_director_or_commissioner: null,
+        shares_before: before,
+        shares_after: after,
+        voting_pct_before: null,
+        voting_pct_after: null,
+        transactions: [
+          {
+            kind: "sell",
+            ownership: "indirect",
+            shares: sold,
+            price_rp: 146,
+            date: "2026-10-21",
+            purpose: null,
+          },
+        ],
+      },
+    ],
+  })
 
 describe("the ownership-change parse run, by rules", () => {
   it.effect(
@@ -1203,6 +1231,129 @@ describe("the ownership-change parse run, by Workers AI", () => {
     })
   )
 
+  it.effect(
+    "fails an answer whose share figure isn't in its file's text, naming it, and asks no more",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        // Both of SPMA's disclosures Workers AI misread on Production.
+        for (const day of ["21", "23"]) {
+          w.publish(
+            changeOf("SPMA", {
+              stamp: `202611${day}101500`,
+              number: `SPM/${day}`,
+              files: [`spma-${day}.pdf`],
+            })
+          )
+          w.ai.replies.set(`spma-${day}`, recorded(`spma-${day}`))
+        }
+        yield* w.archive()
+
+        const result = yield* w.parse
+
+        assert.deepInclude(result, {
+          outcome: "partial",
+          changesParsed: 0,
+          changesFailed: 2,
+          changesWaiting: 0,
+          costTicks: 2 * SPMA_TICKS,
+        })
+        assert.deepStrictEqual(
+          result.failures.map(({ message }) => message),
+          [
+            "Workers AI's answer for spma-23.pdf has 399,972,734,263 shares, which its text doesn't state",
+            "Workers AI's answer for spma-21.pdf has 22,247,263 shares, which its text doesn't state",
+          ]
+        )
+        assert.deepStrictEqual(w.changes(), [])
+        assert.deepStrictEqual(
+          w.reads().map(({ outcome, cost_ticks }) => [outcome, cost_ticks]),
+          [
+            ["failed", SPMA_TICKS],
+            ["failed", SPMA_TICKS],
+          ]
+        )
+
+        yield* w.parse
+
+        assert.strictEqual(w.ai.requests.length, 2)
+      })
+  )
+
+  it.effect(
+    "keeps a right answer whose figures the reader split into runs",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("SPMA", { files: ["spma-21.pdf"] }))
+        w.ai.replies.set("spma-21", {
+          text: answered(4_022_247_263, 3_999_722_263, 22_525_000),
+          usage: { neurons: 150 },
+        })
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          changesParsed: 1,
+          changesNotAddingUp: 0,
+        })
+        assert.deepInclude(w.holders("SPMA")[0], {
+          shares_before: 4_022_247_263,
+          shares_after: 3_999_722_263,
+        })
+      })
+  )
+
+  it.effect(
+    "tries the next file after an answer whose figures aren't in the first's text",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("SPMA", { files: ["asha.pdf", "spma-21.pdf"] }))
+        w.ai.replies.set("asha", {
+          text: answered(500, 400, 100),
+          usage: { neurons: 100 },
+        })
+        w.ai.replies.set("spma-21", {
+          text: answered(4_022_247_263, 3_999_722_263, 22_525_000),
+          usage: { neurons: 150 },
+        })
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          changesParsed: 1,
+          costTicks: 27_500_000,
+        })
+        assert.deepInclude(w.changes()[0], { path: pathOf("spma-21.pdf") })
+      })
+  )
+
+  it.effect(
+    "names the figure not in a file's text when no other file gives any",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(
+          changeOf("SPMA", {
+            files: ["spma-21.pdf", "hmsp.pdf", "spma-scan.pdf"],
+          })
+        )
+        w.ai.replies.set("spma-21", recorded("spma-21"))
+        w.ai.replies.set("hmsp", recorded("hmsp"))
+        yield* w.archive()
+
+        const { failures } = yield* w.parse
+
+        assert.deepStrictEqual(
+          failures.map(({ message }) => message),
+          [
+            "Workers AI's answer for spma-21.pdf has 22,247,263 shares, which its text doesn't state",
+          ]
+        )
+      })
+  )
+
   it.effect("counts a reply without its neurons by its tokens", () =>
     Effect.gen(function* () {
       const w = changesWorld()
@@ -1792,6 +1943,29 @@ describe("an ownership change IDX lists again", () => {
       assert.deepInclude(w.changes()[0], { path: pathOf("jsmr_r.pdf") })
       assert.deepInclude(yield* w.parse, { changesParsed: 0 })
     })
+  )
+
+  it.effect(
+    "loses its earlier rows when Workers AI's answer for its new file has a figure that isn't in it",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        yield* w.archive()
+        yield* w.parse
+        yield* revise(w, "jsmr_r.pdf", fixtureText("spma-21"))
+        w.ai.replies.set("spma-21", recorded("spma-21"))
+
+        assert.deepInclude(yield* w.parse, { changesFailed: 1 })
+
+        assert.deepStrictEqual(w.changes(), [])
+        assert.deepStrictEqual(w.stored(), {
+          ownership_change: 0,
+          ownership_change_holder: 0,
+          ownership_change_transaction: 0,
+        })
+        assert.deepInclude(w.reads()[0], { outcome: "failed" })
+      })
   )
 
   it.effect("is not read again when its new path holds the same bytes", () =>

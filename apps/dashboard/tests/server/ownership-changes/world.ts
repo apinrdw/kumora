@@ -29,6 +29,16 @@ const FIXTURES = new Set(
 const TITLE =
   "Laporan Kepemilikan atau Setiap Perubahan Kepemilikan Saham Perusahaan Terbuka"
 
+// The letters tests answer as if they held BBKP's figures, which are then
+// drawn above their text: an answer's figures must be in it.
+const ANSWERED_AS_BBKP = new Set(["asha", "hmsp"])
+const BBKP_FIGURES = "Jumlah saham: 1.000.000"
+
+const served = (fixture: string) =>
+  ANSWERED_AS_BBKP.has(fixture)
+    ? `${BBKP_FIGURES}\n${fixtureText(fixture)}`
+    : fixtureText(fixture)
+
 // An ownership change published on 24 November 2026, its file `<stock>.pdf`.
 export const changeOf = (
   stock: string,
@@ -109,7 +119,7 @@ export const changesWorld = ({ ai: bound = true } = {}) => {
     for (const name of files) {
       const fixture = name.slice(0, -".pdf".length)
       idx.files.set(pathOf(name), {
-        body: FIXTURES.has(fixture) ? textPdf(fixtureText(fixture)) : scanPdf(),
+        body: FIXTURES.has(fixture) ? textPdf(served(fixture)) : scanPdf(),
       })
     }
   }
@@ -171,6 +181,15 @@ export const changesWorld = ({ ai: bound = true } = {}) => {
           "ON t.disclosure_key = c.disclosure_key WHERE stock_code = ? " +
           "ORDER BY holder_number, t.number",
         stock
+      ),
+    // Rows of each table of what is read, a change's or not.
+    stored: () =>
+      Object.fromEntries(
+        [
+          "ownership_change",
+          "ownership_change_holder",
+          "ownership_change_transaction",
+        ].map((table) => [table, rowsOf(`SELECT 1 FROM ${table}`).length])
       ),
     reads: () =>
       rowsOf(
