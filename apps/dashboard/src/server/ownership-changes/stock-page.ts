@@ -1,4 +1,4 @@
-// The Insider tab's read (spec apinrdw/kumora#1150, tickets #1151 and #1152):
+// The Insider tab's read (spec apinrdw/kumora#1150, tickets #1151 to #1153):
 // a stock's ownership changes in HoldingsDb, newest published first, a row
 // for each holder a change reports with its transactions summed, in pages of
 // 50 changes, keyed on (published_at, disclosure_key), each row kept or left
@@ -12,8 +12,10 @@ import type { InsiderFilter } from "@/domain/ownership-changes"
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
 import { isCorrection } from "../disclosures/disclosure-category.ts"
+import { FIRST_DISCLOSURE_DAY } from "../disclosures/disclosure-day.ts"
 import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
+import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The most changes a page holds. A change reports one holder or more, so a
 // page has a row for each holder of its changes.
@@ -75,12 +77,20 @@ export interface InsiderRow {
   readonly sources: ReadonlyArray<InsiderSource>
 }
 
+// How far back the current parser version has read, over every stock: a
+// short list is a quiet stock only once it is caught up.
+export type InsiderCatchUp =
+  | { readonly caughtUp: true }
+  // The oldest day read, undefined before any read.
+  | { readonly caughtUp: false; readonly readBack: WibDate | undefined }
+
 export interface OwnershipChangesPage {
   readonly rows: ReadonlyArray<InsiderRow>
   // The page keys of the older and the newer page, `{}` the newest; none
   // where there is no such page.
   readonly older: PageKey | undefined
   readonly newer: PageKey | undefined
+  readonly catchUp: InsiderCatchUp
 }
 
 const Change = Schema.Struct({
@@ -114,6 +124,17 @@ const Transaction = Schema.Struct({
   purpose: Schema.NullOr(Schema.String),
 })
 type Transaction = typeof Transaction.Type
+
+const OldestRead = Schema.Struct({ day: Schema.NullOr(WibDate) })
+
+// Caught up once the current parser version has read back to the archive's
+// first day. A parse run reads a month at a time, newest first, back to that
+// day (parse-run.ts), and a new version reads every change again, so the
+// oldest day it read is how far back the tab's list goes for every stock.
+const catchUpOf = (oldest: WibDate | null): InsiderCatchUp =>
+  oldest !== null && oldest <= FIRST_DISCLOSURE_DAY
+    ? { caughtUp: true }
+    : { caughtUp: false, readBack: oldest ?? undefined }
 
 const Title = Schema.Struct({
   disclosure: Schema.String,
@@ -296,7 +317,7 @@ const readPage = Effect.fnUntraced(function* (
 ) {
   const kept = keptOf(filter)
   const { sql: withPage, params } = yield* pageOf(code, page, kept)
-  const [changes = [], holders = [], transactions = []] =
+  const [changes = [], holders = [], transactions = [], oldest = []] =
     yield* (yield* HoldingsDb).batch([
       {
         sql: `${withPage} SELECT disclosure_key AS disclosure, day,
@@ -323,8 +344,16 @@ const readPage = Effect.fnUntraced(function* (
         ORDER BY t.disclosure_key, t.holder_number, t.number`,
         params,
       },
+      {
+        sql:
+          "SELECT MIN(day) AS day FROM ownership_change_read " +
+          "WHERE parser_version = ?",
+        params: [OWNERSHIP_PARSER_VERSION],
+      },
     ])
+  const [read] = yield* decodeRows(OldestRead)(oldest)
   return {
+    catchUp: catchUpOf(read?.day ?? null),
     changes: yield* decodeRows(Change)(changes),
     holders: groupBy(
       yield* decodeRows(Holder)(holders),
@@ -398,5 +427,6 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
       page?.older !== undefined || page?.newer !== undefined,
       read.changes.length > PAGE_SIZE
     ),
+    catchUp: read.catchUp,
   } satisfies OwnershipChangesPage as OwnershipChangesPage
 })

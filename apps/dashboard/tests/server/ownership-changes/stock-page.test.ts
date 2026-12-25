@@ -13,6 +13,8 @@ import {
   type PageKey,
   stockOwnershipChanges,
 } from "@/server/ownership-changes/stock-page"
+import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
+import { OWNERSHIP_PARSER_VERSION } from "@/server/ownership-changes/version"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
@@ -47,13 +49,35 @@ interface SeededChange {
   readonly holders: ReadonlyArray<SeededHolder>
 }
 
+// A read of an ownership change published on `day`, of the current parser
+// version unless `version` says otherwise.
+interface SeededRead {
+  readonly day: string
+  readonly outcome?: "parsed" | "failed"
+  readonly version?: string
+}
+
 const BBCA = StockCode.make("BBCA")
 
-const world = (changes: ReadonlyArray<SeededChange>) => {
+const world = (
+  changes: ReadonlyArray<SeededChange>,
+  reads: ReadonlyArray<SeededRead> = []
+) => {
   const holdings = memoryHoldingsDb()
   const archive = memoryArchiveDb()
   const run = (sql: string, ...params: ReadonlyArray<string | number | null>) =>
     holdings.database.prepare(sql).run(...params)
+  reads.forEach((each, index) =>
+    run(
+      "INSERT INTO ownership_change_read (disclosure_key, day, stock_code, " +
+        "outcome, parser_version, cost_ticks, read_at) " +
+        "VALUES (?, ?, 'BBCA', ?, ?, 0, 'x')",
+      `${each.day.replaceAll("-", "")}090000-R${String(index).padStart(3, "0")}`,
+      each.day,
+      each.outcome ?? "parsed",
+      each.version ?? OWNERSHIP_PARSER_VERSION
+    )
+  )
   for (const change of changes) {
     run(
       "INSERT INTO ownership_change VALUES (?, ?, ?, ?, ?, 'sha', ?, 'v', ?)",
@@ -133,6 +157,9 @@ const many = (n: number): ReadonlyArray<SeededChange> =>
       holders: [{ holder: `Holder ${index}` }],
     }
   })
+
+// A world with no read: still catching up, back to no day.
+const NOTHING_READ = { caughtUp: false, readBack: undefined } as const
 
 // The keys of a page's rows, in order.
 const keys = (page: OwnershipChangesPage) =>
@@ -419,6 +446,7 @@ describe("the Insider tab's read", () => {
         rows: [],
         older: undefined,
         newer: undefined,
+        catchUp: NOTHING_READ,
       })
     })
   )
@@ -486,6 +514,7 @@ describe("the Insider tab's read", () => {
             rows: [],
             older: undefined,
             newer: {},
+            catchUp: NOTHING_READ,
           })
       })
   )
@@ -685,5 +714,60 @@ describe("the Insider tab's filters", () => {
         assert.deepStrictEqual(keys(back), expected.slice(0, 50))
         assert.isUndefined(back.newer)
       })
+  )
+})
+
+describe("the Insider tab's catch-up", () => {
+  const catchUpOf = (
+    reads: ReadonlyArray<SeededRead>,
+    code: StockCode = BBCA,
+    filter: InsiderFilter = {}
+  ) =>
+    stockOwnershipChanges(code, undefined, filter).pipe(
+      Effect.provide(world(many(3), reads)),
+      Effect.map(({ catchUp }) => catchUp)
+    )
+
+  it.effect(
+    "reads back to the oldest day the current parser version read, while it is later than the archive's first day",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* catchUpOf([
+            { day: "2025-02-11" },
+            // A failed read is read too.
+            { day: "2024-03-05", outcome: "failed" },
+            { day: "2026-11-10" },
+            // Another version's reads are read again.
+            { day: FIRST_DISCLOSURE_DAY, version: "rules/0+old/0" },
+          ]),
+          { caughtUp: false, readBack: WibDate.make("2024-03-05") }
+        )
+      })
+  )
+
+  it.effect(
+    "is caught up once the current parser version read the archive's first day, whatever the stock or filter",
+    () =>
+      Effect.gen(function* () {
+        const reads = [{ day: "2025-02-11" }, { day: FIRST_DISCLOSURE_DAY }]
+        assert.deepStrictEqual(yield* catchUpOf(reads), { caughtUp: true })
+        // The reads run over every stock: one with none is caught up too.
+        assert.deepStrictEqual(
+          yield* catchUpOf(reads, StockCode.make("BBRI"), {
+            role: "director-or-commissioner",
+          }),
+          { caughtUp: true }
+        )
+      })
+  )
+
+  it.effect("is still catching up, back to no day, before any read", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* catchUpOf([{ day: FIRST_DISCLOSURE_DAY, version: "old" }]),
+        NOTHING_READ
+      )
+    })
   )
 })
