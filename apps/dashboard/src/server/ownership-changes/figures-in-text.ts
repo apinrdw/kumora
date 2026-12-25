@@ -26,7 +26,8 @@ const WHOLE =
   /^(?:([1-9]\d{0,2}(?:\.\d{3})+)(,\d{1,2})?|([1-9]\d{0,2}(?:,\d{3})+)(\.\d{1,2})?|(0|[1-9]\d*))$/
 
 // A piece that isn't a whole number but still states one: a decimal tail on a
-// number not grouped, or a list's or a sentence's own separator at its end.
+// number not grouped, as a filer's `119,7` too, or a list's or a sentence's
+// own separator at its end.
 const TAILED = /^(\d+)[.,]\d{1,2}$/
 const ENDED = /^(.*\d)[.,]$/
 
@@ -48,7 +49,9 @@ const numbersOf = Effect.fnUntraced(function* (written: string) {
 // What a piece that isn't a whole number as it stands states.
 const numbersOfBroken = Effect.fnUntraced(function* (piece: string) {
   const tailed = TAILED.exec(piece)?.[1]
-  return yield* numbersOf(tailed ?? ENDED.exec(piece)?.[1] ?? "")
+  return tailed === undefined
+    ? yield* numbersOf(ENDED.exec(piece)?.[1] ?? "")
+    : [Number(tailed), Number(piece.replace(",", "."))]
 })
 
 // A number a stretch may hold: its pieces from `from` up to `to`, what it
@@ -98,7 +101,7 @@ const numbersIn = Effect.fnUntraced(function* (stretch: string) {
     fewest[index] ?? Infinity
   for (const { from, to, broken } of readings)
     before[to] = Math.min(at(before, to), at(before, from) + broken)
-  for (const { from, to, broken } of readings.toReversed())
+  for (const { from, to, broken } of [...readings].reverse())
     after[from] = Math.min(at(after, from), at(after, to) + broken)
   return readings
     .filter(

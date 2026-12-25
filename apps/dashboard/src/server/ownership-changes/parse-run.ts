@@ -4,9 +4,10 @@
 // newest first, one `read:<n>` step per ownership change, then `summary`.
 // Each is read from our PDF reader's text, its main file first: by the
 // forms' rules (forms.ts) over every file, then, when none of them gives
-// figures, by Workers AI over those the rules can't read, and the answer
-// checked by the plain rules (answer.ts). A file with no text, a scan,
-// isn't read. Workers AI down, slow or refusing leaves it for the next run,
+// figures, by Workers AI over those the rules can't read, whose answer is
+// rejected when a share figure of it isn't in the file's text
+// (figures-in-text.ts). What either answers is checked by the plain rules
+// (answer.ts). A file with no text, a scan, isn't read. Workers AI down, slow or refusing leaves it for the next run,
 // the run partial.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
@@ -38,6 +39,7 @@ import { isRead } from "../holdings/read-at-version.ts"
 import { MAX_PDF_BYTES, PDF_TOO_LARGE } from "../holdings/pdf.ts"
 import { answerOf, checked, hasFigures, type Report } from "./answer.ts"
 import { AttachmentUnreadable, attachmentText } from "./attachment-text.ts"
+import { missingFigure } from "./figures-in-text.ts"
 import { formReports } from "./forms.ts"
 import {
   type OwnershipChangeFailure,
@@ -60,6 +62,7 @@ import {
   storeChange,
   storeFailed,
   storeOverCap,
+  storeRejected,
 } from "./store.ts"
 import { WorkersAi } from "./workers-ai.ts"
 
@@ -259,38 +262,78 @@ const byRules = Effect.fnUntraced(function* (files: ReadonlyArray<ChangeFile>) {
   return { read: undefined, forAi, scans, unreadable }
 })
 
-// Workers AI over each of `files` in turn while the day's spend is under the
-// cap, each opened again, so one file's text is held at a time, as
-// attachment-text.ts bounds one: the first that gives figures, the cap, an
-// answer that refuses, one that isn't the schema's, or none. A refusal is
-// Workers AI's to give again or not, so it never fails the change for the
-// parser version.
+// What Workers AI's answer for the file `path` gives, held to the file's own
+// `text`: its reports; that it isn't the schema's; a share figure that isn't
+// in the text, which rejects it; or no figures.
+const judged = Effect.fnUntraced(function* (
+  path: string,
+  text: string,
+  answer: string | null
+) {
+  const decoded = yield* answerOf(answer)
+  if (Option.isNone(decoded)) return { outcome: "not-schema" as const, path }
+  const { reports } = decoded.value
+  const missing = yield* missingFigure(reports, text)
+  if (Option.isSome(missing))
+    return {
+      outcome: "rejected" as const,
+      message:
+        `Workers AI's answer for ${yield* fileName(path)} has ` +
+        `${missing.value.toLocaleString("en-US")} shares, which its text ` +
+        "doesn't state",
+    }
+  return (yield* hasFigures(reports))
+    ? { outcome: "figures" as const, reports }
+    : { outcome: "none" as const }
+})
+
+// Workers AI over one file with text, while the day's spend is under the cap:
+// what it gives, the cap, or a refusal, which is Workers AI's to give again
+// or not, so it never fails the change for the parser version.
+const askedOf = Effect.fnUntraced(function* (
+  step: ReadStep,
+  { path, objectKey }: ChangeFile
+) {
+  const file = yield* textOf(objectKey)
+  if (file === null || "unreadable" in file || file.text === undefined)
+    return { outcome: "none" as const }
+  if ((yield* spentTodayBesides(step)) >= DAILY_SPEND_CAP_TICKS)
+    return { outcome: "over-cap" as const }
+  const answer = yield* (yield* WorkersAi).read(file.text.text)
+  yield* recordSpend(step, path, answer)
+  if (answer.refusal !== null)
+    return {
+      outcome: "refused" as const,
+      message: `Workers AI refused: ${answer.refusal}`,
+    }
+  const found = yield* judged(path, file.text.text, answer.text)
+  return found.outcome === "figures"
+    ? {
+        outcome: "read" as const,
+        read: { path, bytes: file.bytes, reports: found.reports },
+      }
+    : found
+})
+
+// Workers AI over each of `files` in turn, each opened again, so one file's
+// text is held at a time, as attachment-text.ts bounds one: the first that
+// gives figures, the cap, an answer that refuses, one that isn't the
+// schema's, or none. The files after one whose answer is rejected are still
+// tried, as after one with no figures: a cover letter's made-up figures don't
+// hide the form behind it, whose own answer is held to its own text. When no
+// file gives figures, the first rejection is why.
 const byWorkersAi = Effect.fnUntraced(function* (
   step: ReadStep,
   files: ReadonlyArray<ChangeFile>
 ) {
-  for (const { path, objectKey } of files) {
-    const file = yield* textOf(objectKey)
-    if (file === null || "unreadable" in file || file.text === undefined)
-      continue
-    if ((yield* spentTodayBesides(step)) >= DAILY_SPEND_CAP_TICKS)
-      return { outcome: "over-cap" as const }
-    const answer = yield* (yield* WorkersAi).read(file.text.text)
-    yield* recordSpend(step, path, answer)
-    if (answer.refusal !== null)
-      return {
-        outcome: "refused" as const,
-        message: `Workers AI refused: ${answer.refusal}`,
-      }
-    const reports = yield* answerOf(answer.text)
-    if (Option.isNone(reports)) return { outcome: "not-schema" as const, path }
-    if (yield* hasFigures(reports.value.reports))
-      return {
-        outcome: "read" as const,
-        read: { path, bytes: file.bytes, reports: reports.value.reports },
-      }
+  let rejected: { outcome: "rejected"; message: string } | undefined
+  for (const file of files) {
+    const found = yield* askedOf(step, file)
+    if (found.outcome === "rejected") rejected ??= found
+    else if (found.outcome === "not-schema") return rejected ?? found
+    else if (found.outcome !== "none") return found
   }
-  return { outcome: "none" as const }
+  return rejected ?? { outcome: "none" as const }
 })
 
 const waitingRead = (
@@ -313,8 +356,9 @@ const waitingRead = (
 // Workers AI read those the rules can't. So an unbound or unavailable
 // Workers AI, or the cap, leaves a change waiting only when no file of it is
 // a form the rules read. Workers AI refusing in its answer leaves it waiting
-// as refused. Only Workers AI being unavailable or a store that can't be
-// reached fails it.
+// as refused; an answer of its that is rejected fails the change for the
+// parser version, so it isn't asked again every run. Only Workers AI being
+// unavailable or a store that can't be reached fails the step.
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
@@ -328,8 +372,11 @@ const readChange = Effect.fnUntraced(function* (
     0,
     MAX_FILES_READ
   )
-  const failed = Effect.fnUntraced(function* (message: string) {
-    yield* storeFailed(change, message, yield* spentBy(step), now)
+  const failed = Effect.fnUntraced(function* (
+    message: string,
+    store: typeof storeFailed = storeFailed
+  ) {
+    yield* store(change, message, yield* spentBy(step), now)
     return {
       outcome: "failed" as const,
       failure: {
@@ -372,6 +419,7 @@ const readChange = Effect.fnUntraced(function* (
   }
   if (ai.outcome === "refused")
     return yield* waitingRead(change, ai.message, true)
+  if (ai.outcome === "rejected") return yield* failed(ai.message, storeRejected)
   return yield* failed(
     ai.outcome === "not-schema"
       ? `Workers AI's answer for ${yield* fileName(ai.path)} isn't the schema's`

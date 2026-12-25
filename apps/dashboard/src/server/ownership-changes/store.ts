@@ -64,6 +64,20 @@ export interface ParsedChange {
   readonly costTicks: number
 }
 
+// Removes a disclosure's rows.
+const removeStatements = Effect.fnUntraced(function* (
+  disclosure: DisclosureKey
+) {
+  return [
+    "ownership_change_transaction",
+    "ownership_change_holder",
+    "ownership_change",
+  ].map((table): Statement => ({
+    sql: `DELETE FROM ${table} WHERE disclosure_key = ?`,
+    params: [disclosure],
+  }))
+})
+
 // Replaces `parsed`'s rows whole, in one batch: a reader sees the old rows
 // or the new.
 //
@@ -102,14 +116,7 @@ export const storeChange = Effect.fnUntraced(function* (
       ])
   }
   yield* (yield* HoldingsDb).batch([
-    ...[
-      "ownership_change_transaction",
-      "ownership_change_holder",
-      "ownership_change",
-    ].map((table) => ({
-      sql: `DELETE FROM ${table} WHERE disclosure_key = ?`,
-      params: [change.disclosure],
-    })),
+    ...(yield* removeStatements(change.disclosure)),
     ...(yield* jsonChunks(holders)).map((chunk) => ({
       sql:
         "INSERT INTO ownership_change_holder (disclosure_key, number, " +
@@ -159,6 +166,24 @@ export const storeFailed = Effect.fnUntraced(function* (
   readAt: string
 ) {
   yield* (yield* HoldingsDb).batch([
+    yield* readStatement(change, "failed", message, costTicks, readAt),
+  ])
+})
+
+// Records an ownership change whose Workers AI answer had a share figure that
+// isn't in its file's text, and removes its earlier rows: an earlier answer's
+// may be as wrong, and shown beside the failure they'd pass for right.
+//
+// Decision: ownership changes are read by rules, other layouts by Workers AI
+// (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
+export const storeRejected = Effect.fnUntraced(function* (
+  change: OwnershipChange,
+  message: string,
+  costTicks: number,
+  readAt: string
+) {
+  yield* (yield* HoldingsDb).batch([
+    ...(yield* removeStatements(change.disclosure)),
     yield* readStatement(change, "failed", message, costTicks, readAt),
   ])
 })

@@ -38,6 +38,8 @@ describe("a share figure in the text", () => {
     ["with a decimal tail after dots", 1234, "Jumlah 1.234,00 saham"],
     ["with a decimal tail after commas", 1234, "Total 1,234.00 shares"],
     ["with a decimal tail, not grouped", 4615, "Jumlah 4615,00 saham"],
+    // A real e-reporting form's, the filer's own typo.
+    ["with a decimal, as filed", 119.7, "Sebelum Transaksi  119,7"],
     ["of half a share", 1234.5, "Jumlah 1.234,50 saham"],
     ["stuck to words", 22_525_000, "sebanyakRp.22.525.000lembar"],
     ["at a sentence's end", 1_987_500, "dijual 1.987.500. Harga 160"],
