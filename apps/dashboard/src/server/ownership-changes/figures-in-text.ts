@@ -31,6 +31,10 @@ const WHOLE =
 const TAILED = /^(\d+)[.,]\d{1,2}$/
 const ENDED = /^(.*\d)[.,]$/
 
+// A row's or a list's number, as the 7 of `7.  100.000`: whole, so the figure
+// after it is read alone as well as with it, 7.100.000.
+const ITEM = /^[1-9]\d?\.$/
+
 // The longest a number runs, separators in it: 999.999.999.999.999,99 is
 // under it. It bounds how many pieces are tried as one.
 const MAX_NUMBER = 24
@@ -46,69 +50,72 @@ const numbersOf = Effect.fnUntraced(function* (written: string) {
   return tail === "" ? [Number(whole)] : [Number(whole), Number(whole + tail)]
 })
 
-// What a piece that isn't a whole number as it stands states.
-const numbersOfBroken = Effect.fnUntraced(function* (piece: string) {
-  const tailed = TAILED.exec(piece)?.[1]
-  return tailed === undefined
-    ? yield* numbersOf(ENDED.exec(piece)?.[1] ?? "")
-    : [Number(tailed), Number(piece.replace(",", "."))]
-})
-
-// A number a stretch may hold: its pieces from `from` up to `to`, what it
-// states, and whether it isn't a whole number.
-interface Reading {
-  readonly from: number
-  readonly to: number
-  readonly numbers: ReadonlyArray<number>
-  readonly broken: 0 | 1
-}
-
-// Every number the pieces of a stretch may hold: any run of them that is
-// whole together, and each that isn't alone.
-const readingsOf = Effect.fnUntraced(function* (pieces: ReadonlyArray<string>) {
-  const readings: Array<Reading> = []
-  for (let from = 0; from < pieces.length; from++) {
-    let written = ""
-    for (let to = from + 1; to <= pieces.length; to++) {
-      written += pieces[to - 1] ?? ""
-      const numbers = yield* numbersOf(written)
-      if (numbers.length > 0) readings.push({ from, to, numbers, broken: 0 })
-      else if (to === from + 1)
-        readings.push({
-          from,
-          to,
-          numbers: yield* numbersOfBroken(written),
-          broken: 1,
-        })
-      if (written.length >= MAX_NUMBER) break
-    }
+// What the pieces read as one, `written`, state, and whether they leave it
+// broken: undefined when they aren't one number. One piece, `alone`, always
+// reads as something, if only as nothing stated.
+const readingOf = Effect.fnUntraced(function* (
+  written: string,
+  alone: boolean
+) {
+  const whole = yield* numbersOf(written)
+  if (whole.length > 0) return { numbers: whole, broken: 0 }
+  if (alone && ITEM.test(written))
+    return { numbers: [Number.parseInt(written, 10)], broken: 0 }
+  const ended = yield* numbersOf(ENDED.exec(written)?.[1] ?? "")
+  if (ended.length > 0) return { numbers: ended, broken: 1 }
+  if (!alone) return undefined
+  const tailed = TAILED.exec(written)?.[1]
+  return {
+    numbers:
+      tailed === undefined
+        ? []
+        : [Number(tailed), Number(written.replace(",", "."))],
+    broken: 1,
   }
-  return readings
 })
 
-// The numbers of `stretch`: those of each way to read it whole that leaves
-// the fewest broken pieces.
-const numbersIn = Effect.fnUntraced(function* (stretch: string) {
+// Hands `each` every reading of the pieces from `from` on as one number, and
+// the piece after it. Readings are handed over, never held: a page full of
+// digits has a million
+// (docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md).
+const eachReading = Effect.fnUntraced(function* (
+  pieces: ReadonlyArray<string>,
+  from: number,
+  each: (numbers: ReadonlyArray<number>, broken: number, to: number) => void
+) {
+  let written = ""
+  for (let to = from + 1; to <= pieces.length; to++) {
+    written += pieces[to - 1] ?? ""
+    const reading = yield* readingOf(written, to === from + 1)
+    if (reading !== undefined) each(reading.numbers, reading.broken, to)
+    if (written.length >= MAX_NUMBER) break
+  }
+})
+
+// Takes out of `wanted` the numbers of `stretch`: those of each way to read
+// it whole that leaves the fewest broken pieces.
+const findIn = Effect.fnUntraced(function* (
+  wanted: Set<number>,
+  stretch: string
+) {
   const pieces = stretch.trim().split(/\s+/)
-  const readings = yield* readingsOf(pieces)
-  // The fewest broken pieces before each piece, and from it on. `readings`
-  // go by `from`, so each is settled before it is read.
-  const before = pieces.map(() => Infinity).concat(Infinity)
-  const after = [...before]
-  before[0] = 0
+  // The fewest broken pieces from each piece on, then before each.
+  const after = new Float64Array(pieces.length + 1).fill(Infinity)
+  const before = after.slice()
   after[pieces.length] = 0
-  const at = (fewest: ReadonlyArray<number>, index: number) =>
-    fewest[index] ?? Infinity
-  for (const { from, to, broken } of readings)
-    before[to] = Math.min(at(before, to), at(before, from) + broken)
-  for (const { from, to, broken } of [...readings].reverse())
-    after[from] = Math.min(at(after, from), at(after, to) + broken)
-  return readings
-    .filter(
-      ({ from, to, broken }) =>
-        at(before, from) + broken + at(after, to) === at(before, pieces.length)
-    )
-    .flatMap(({ numbers }) => numbers)
+  before[0] = 0
+  const at = (fewest: Float64Array, index: number) => fewest[index] ?? Infinity
+  for (let from = pieces.length - 1; from >= 0; from--)
+    yield* eachReading(pieces, from, (_, broken, to) => {
+      after[from] = Math.min(at(after, from), broken + at(after, to))
+    })
+  for (let from = 0; from < pieces.length; from++)
+    yield* eachReading(pieces, from, (numbers, broken, to) => {
+      const reached = at(before, from) + broken
+      before[to] = Math.min(at(before, to), reached)
+      if (reached + at(after, to) === at(after, 0))
+        for (const number of numbers) wanted.delete(number)
+    })
 })
 
 // The first share figure of `reports`, before, after or a transaction's,
@@ -118,15 +125,17 @@ export const missingFigure = Effect.fnUntraced(function* (
   reports: ReadonlyArray<Report>,
   text: string
 ) {
-  const stated = new Set<number>()
-  for (const [stretch] of text.matchAll(STRETCH))
-    for (const number of yield* numbersIn(stretch)) stated.add(number)
-  const missing = reports
+  const figures = reports
     .flatMap(({ shares_before, shares_after, transactions }) => [
       shares_before,
       shares_after,
       ...transactions.map(({ shares }) => shares),
     ])
-    .find((figure) => figure !== null && figure !== 0 && !stated.has(figure))
-  return Option.fromNullishOr(missing)
+    .flatMap((figure) => (figure === null || figure === 0 ? [] : [figure]))
+  const wanted = new Set(figures)
+  for (const [stretch] of text.matchAll(STRETCH)) {
+    if (wanted.size === 0) break
+    yield* findIn(wanted, stretch)
+  }
+  return Option.fromUndefinedOr(figures.find((figure) => wanted.has(figure)))
 })

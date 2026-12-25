@@ -17,7 +17,7 @@ describe("a share figure looked for in the most text", () => {
   for (const [shape, text, figure, posts] of [
     ["single digits", filled("1 "), 111, "found"],
     ["single digits without it", filled("1 "), 2, "missing"],
-    ["different digits", filled("7 3 9 1 8 2 6 4 5 "), 5739, "missing"],
+    ["different digits", filled("7 3 9 1 8 2 6 4 5 "), 5738, "missing"],
     ["groups of three", filled("123. "), 456, "missing"],
   ] as const)
     it.live(`fits the parse's heap: ${shape}`, () =>
