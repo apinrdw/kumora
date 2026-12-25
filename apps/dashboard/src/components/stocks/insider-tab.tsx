@@ -6,7 +6,7 @@
 // it a card for each row, in one or two columns.
 import { IconX } from "@tabler/icons-react"
 import { Link, useHydrated } from "@tanstack/react-router"
-import type { StockCode } from "@workspace/relay"
+import { type StockCode, WibDate } from "@workspace/relay"
 import {
   createTooltipController,
   Tooltip,
@@ -16,7 +16,7 @@ import {
 } from "@ui-sdk/react/tooltip"
 import { Toggle } from "@ui-sdk/react/toggle"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { type ReactNode, useState } from "react"
 
 import { KBadge } from "@/components/k/badge"
@@ -55,7 +55,8 @@ const NOTES = (
     <p className="m-0">
       Ownership changes the holder reported to IDX, read from each disclosure: a
       row for each holder, newest published first. Insider covers directors and
-      commissioners, and holders above 5% who are neither.
+      commissioners, and holders above 5% who are neither. One still waiting to
+      be read, or whose figures couldn't be read, isn't listed.
     </p>
     <p className="m-0">
       {AS_FILED} Net change is shares after less shares before. Average prices
@@ -327,8 +328,13 @@ const percent = (n: number | undefined) =>
 const price = (n: number | undefined) =>
   n === undefined ? Effect.succeed(NONE) : plain(n, Number.isInteger(n) ? 0 : 2)
 
+const isRealDay = Schema.is(WibDate)
+
+// A date that isn't real, which marks its row as not adding up, as filed.
 const day = (date: string | undefined) =>
-  date === undefined ? Effect.succeed(NONE) : dayDateLabel(date)
+  date !== undefined && isRealDay(date)
+    ? dayDateLabel(date)
+    : Effect.succeed(date ?? NONE)
 
 // The first and last transaction days, one a line; one day once.
 function TransactionDays({ row }: { row: InsiderRow }) {
