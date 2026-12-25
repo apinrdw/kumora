@@ -1564,15 +1564,8 @@ test.describe.serial("an admin's ownership changes", () => {
   test("the coverage counts the reads and names those to look at", async ({
     page,
   }) => {
-    seedOwnershipChangeReads([
-      { stock: "JSMR", addsUp: true, failure: null },
-      { stock: "BJTM", addsUp: false, failure: null },
-      {
-        stock: "TRIS",
-        addsUp: true,
-        failure: "No figures found in its files",
-      },
-    ])
+    // JSMR and BJTM parsed, BJTM not adding up, TRIS failed.
+    seedOwnershipChangeReads()
     await page.goto(DISCLOSURES)
     const card = page.getByRole("region", {
       name: "Ownership changes",

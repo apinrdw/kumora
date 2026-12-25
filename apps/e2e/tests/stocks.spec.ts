@@ -19,6 +19,7 @@ import {
   seedAbove5Days,
   seedInvestorTypeMonths,
   seedKseiMonths,
+  seedOwnershipChangeReads,
   seedOwnershipChanges,
   type SeededInsiderChange,
 } from "../support/holdings"
@@ -4126,6 +4127,9 @@ const insiderRow = (page: Page, name: string) =>
 test.describe("the Insider tab", () => {
   test.beforeAll(() => {
     seedOwnershipChanges([...INSIDER_CHANGES, ...PAGED_CHANGES])
+    // The suite's reads under the current parser version, on 10 November
+    // 2026: the tab is read back to that day.
+    seedOwnershipChangeReads()
   })
 
   // Wide enough for the table, which shows where the tab is 78rem wide.
@@ -4317,6 +4321,42 @@ test.describe("the Insider tab", () => {
     await expect(page).toHaveURL(/\/stocks\/E2IN\?tab=ownership-changes$/)
     await expect(rows).toHaveCount(3)
     await expect(page.getByText("Holder: PT Dana Lestari")).toHaveCount(0)
+  })
+
+  test("says how far back it is read, and why it is empty: nothing read back to that day, or no report matching the filters, which Clear filters clears", async ({
+    page,
+  }) => {
+    const NOTE =
+      "Read back to 10 November 2026; older ownership changes are still being read."
+    await page.goto(`${DASHBOARD}/stocks/E2IN?tab=ownership-changes`)
+    const rows = insiderTable(page).getByRole("row")
+    await expect(rows).toHaveCount(3)
+    await expect(page.getByText(NOTE)).toBeVisible()
+
+    await page.goto(
+      `${DASHBOARD}/stocks/E2IN?tab=ownership-changes&hasBuy=true&holder=nobody`
+    )
+    await expect(
+      page.getByText("No report matches these filters")
+    ).toBeVisible()
+    await expect(insiderTable(page)).toHaveCount(0)
+    await page.getByRole("button", { name: "Clear filters" }).click()
+    await expect(page).toHaveURL(/\/stocks\/E2IN\?tab=ownership-changes$/)
+    await expect(rows).toHaveCount(3)
+    await expect(
+      page
+        .getByRole("group", { name: "Filter ownership changes" })
+        .getByRole("button", { name: "Has buy" })
+    ).toHaveAttribute("aria-pressed", "false")
+
+    // A stock with none, while older ones are still being read.
+    await page.goto(`${DASHBOARD}/stocks/E2NO?tab=ownership-changes`)
+    await expect(
+      page.getByText(
+        "No ownership changes read for E2NO back to 10 November 2026"
+      )
+    ).toBeVisible()
+    await expect(page.getByText(NOTE)).toHaveCount(0)
   })
 
   test("pages keep the filters, and a filter opens the newest page", async ({

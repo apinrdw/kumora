@@ -456,15 +456,17 @@ export function seedRegisterReportReads(
   })
 }
 
-// Reads of ownership changes under the dashboard's parser version, each
-// parsed one with its change row, for the ownership-change coverage card.
-export function seedOwnershipChangeReads(
-  reads: ReadonlyArray<{
-    readonly stock: string
-    readonly addsUp: boolean
-    readonly failure: string | null
-  }>
-) {
+// The suite's only reads under the dashboard's parser version, all on
+// 10 November 2026: the ownership-change coverage card counts them, and the
+// Insider tab reads back to their day. Seeding them again changes neither.
+const CURRENT_OWNERSHIP_CHANGE_READS = [
+  { stock: "JSMR", addsUp: true, failure: null },
+  { stock: "BJTM", addsUp: false, failure: null },
+  { stock: "TRIS", addsUp: true, failure: "No figures found in its files" },
+] as const
+
+// Those reads, each parsed one with its change row.
+export function seedOwnershipChangeReads() {
   writeTo("HoldingsDb", (db) => {
     const read = db.prepare(
       "INSERT OR REPLACE INTO ownership_change_read (disclosure_key, day, " +
@@ -478,7 +480,7 @@ export function seedOwnershipChangeReads(
         "parsed_at) VALUES (?, ?, '2026-11-10', '2026-11-10T09:00:00.000Z', " +
         "?, 'e2e', ?, ?, '2026-11-10T14:00:00.000Z')"
     )
-    for (const { stock, addsUp, failure } of reads) {
+    for (const { stock, addsUp, failure } of CURRENT_OWNERSHIP_CHANGE_READS) {
       const key = `20261110090000-E2E/OWNERSHIP/${stock}`
       read.run(
         key,
