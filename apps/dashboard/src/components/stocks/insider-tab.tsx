@@ -282,7 +282,7 @@ function Filters({
               })
             }
             className={cn(
-              "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium whitespace-nowrap not-first:border-l data-pressed:text-foreground",
+              "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-auto min-h-8 min-w-0 shrink cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium whitespace-normal not-first:border-l data-pressed:text-foreground",
               kFocus,
               "focus-visible:-outline-offset-2"
             )}
