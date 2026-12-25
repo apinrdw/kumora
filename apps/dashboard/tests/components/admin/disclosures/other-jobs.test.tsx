@@ -155,7 +155,7 @@ test("shows the last ownership-change parse run, its spend against the daily cap
       changesOverCap: 2,
       refusalError: null,
       failures: [],
-      costTicks: 29_850_000_000,
+      costTicks: 1_090_000_000,
       more: true,
       error: null,
     },
@@ -178,7 +178,7 @@ test("shows the last ownership-change parse run, its spend against the daily cap
           lastRun,
           nextRun: null,
           parsing,
-          spentToday: 30_120_000_000,
+          spentToday: 1_120_000_000,
           capTicks: 1_100_000_000,
         }}
         attachmentMigrationRun={{ lastRun: undefined }}
@@ -191,7 +191,7 @@ test("shows the last ownership-change parse run, its spend against the daily cap
   expect(text).toContain("398 parsed, 12 not adding up, 1 failed, 1 waiting")
   expect(text).toContain("More ownership changes wait for the next run")
   expect(text).toContain("at most 10,000 neurons ($0.1100) of Workers AI a day")
-  expect(text).toContain("Workers AI cost $2.98 this run, and $3.01 today")
+  expect(text).toContain("Workers AI cost $0.1090 this run, and $0.1120 today")
   expect(text).toContain(
     "2 ownership changes wait for tomorrow: Workers AI spend reached the daily cap."
   )

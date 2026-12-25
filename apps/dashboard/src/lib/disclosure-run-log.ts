@@ -9,7 +9,7 @@ import { DateTime, Effect, Schema } from "effect"
 
 import { dayLogKey } from "@/lib/day-log"
 import { figure, runsText } from "@/lib/disclosure-run-text"
-import { count } from "@/lib/format"
+import { count, plain } from "@/lib/format"
 import {
   type DisclosureRunSummary,
   isBudgetSpent,
@@ -66,6 +66,12 @@ export const spendDollars = (ticks: number) =>
   Effect.succeed(
     `$${(ticks / TICKS_PER_DOLLAR).toFixed(ticks >= TICKS_PER_DOLLAR ? 2 : 4)}`
   )
+
+// "10,000 neurons ($0.1100)", from ticks: the daily cap as Workers AI's
+// free allowance names it, and what it costs past that.
+export const spendNeurons = Effect.fnUntraced(function* (ticks: number) {
+  return `${yield* plain(Math.round(ticks / TICKS_PER_NEURON))} neurons (${yield* spendDollars(ticks)})`
+})
 
 // Ownership changes a run left for the next WIB day at the spend cap.
 export const overCapOf = Effect.fnUntraced(function* (changesOverCap: number) {
