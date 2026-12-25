@@ -118,14 +118,18 @@ const listedText = Effect.fnUntraced(function* (figures: Figures) {
   return parts.length === 0 ? "no transaction listed" : parts.join(", ")
 })
 
-// What an amount of `size` shares is to the holding, when it is the holding
-// or exactly 10 or 100 times its change.
+// What the amount listed, `size` shares in all, is to the holding: the
+// holding itself or, going the way it went, exactly 10 or 100 times its
+// change.
 const likeness = Effect.fnUntraced(function* (
   { before, after }: Figures,
-  size: number
+  size: number,
+  sameWay: boolean
 ) {
+  if (yield* same(size, 0)) return null
   if (yield* same(size, after)) return "the same as the holding after"
   if (yield* same(size, before)) return "the same as the holding before"
+  if (!sameWay) return null
   const change = Math.abs(after - before)
   for (const times of [10, 100]) {
     if (yield* same(size * times, change)) return `${times} times less`
@@ -138,14 +142,14 @@ const likeness = Effect.fnUntraced(function* (
 // the holding. Buys and sells beside other transactions make no one amount.
 const oddityOf = Effect.fnUntraced(function* (figures: Figures) {
   const { before, after, buys, sells, others } = figures
+  const change = after - before
   const net = yield* netOf(figures)
-  if (others.length === 0) {
-    if (yield* same(after - before, -net))
-      return "the same amount the other way"
-    return yield* likeness(figures, Math.abs(net))
-  }
+  if (others.length === 0)
+    return (yield* same(change, -net))
+      ? "the same amount the other way"
+      : yield* likeness(figures, Math.abs(net), change > 0 === net > 0)
   return buys.length + sells.length === 0
-    ? yield* likeness(figures, yield* total(others))
+    ? yield* likeness(figures, yield* total(others), true)
     : null
 })
 
