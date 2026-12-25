@@ -54,7 +54,12 @@ export const PARSING_OFF = {
  * the daily cap (spend.ts) and what the page shows. */
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
-export const TICKS_PER_DOLLAR = 1e10
+const TICKS_PER_DOLLAR = 1e10
+
+// Workers AI's price, $0.011 for 1,000 neurons, in ticks: what an answer
+// costs (server/ownership-changes/workers-ai.ts), and the daily cap's size
+// (spend.ts).
+export const TICKS_PER_NEURON = (0.011 * TICKS_PER_DOLLAR) / 1000
 
 // "$0.0091" or "$2.99", from ticks: one read costs under a cent.
 export const spendDollars = (ticks: number) =>
