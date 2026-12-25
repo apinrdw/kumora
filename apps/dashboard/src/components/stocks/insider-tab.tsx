@@ -122,7 +122,7 @@ export function InsiderTab({
             <BoundedRows rows={page.rows}>
               {(row) => (
                 <InsiderCard
-                  key={rowKey(row)}
+                  key={Effect.runSync(rowKey(row))}
                   row={row}
                   tip={tip}
                   adminStock={adminStock}
@@ -300,33 +300,31 @@ function HolderName({ row }: { row: InsiderRow }) {
   )
 }
 
-const rowKey = (row: InsiderRow) => `${row.disclosure} ${row.number}`
+const rowKey = (row: InsiderRow) =>
+  Effect.succeed(`${row.disclosure} ${row.number}`)
 
 const shares = (n: number | undefined) =>
-  n === undefined ? NONE : Effect.runSync(plain(n))
+  n === undefined ? Effect.succeed(NONE) : plain(n)
 
 const percent = (n: number | undefined) =>
-  n === undefined ? NONE : `${Effect.runSync(plain(n, 2))}%`
+  n === undefined
+    ? Effect.succeed(NONE)
+    : Effect.map(plain(n, 2), (text) => `${text}%`)
 
 const price = (n: number | undefined) =>
-  n === undefined ? NONE : Effect.runSync(plain(n, Number.isInteger(n) ? 0 : 2))
+  n === undefined ? Effect.succeed(NONE) : plain(n, Number.isInteger(n) ? 0 : 2)
 
 const day = (date: string | undefined) =>
-  date === undefined ? NONE : Effect.runSync(dayDateLabel(date))
+  date === undefined ? Effect.succeed(NONE) : dayDateLabel(date)
 
-const days = (row: InsiderRow) =>
-  row.firstDay === undefined || row.firstDay === row.lastDay
-    ? day(row.firstDay)
-    : `${day(row.firstDay)} – ${day(row.lastDay)}`
-
-// The first and last transaction days, one a line.
+// The first and last transaction days, one a line; one day once.
 function TransactionDays({ row }: { row: InsiderRow }) {
-  if (row.firstDay === undefined || row.firstDay === row.lastDay)
-    return day(row.firstDay)
+  const first = Effect.runSync(day(row.firstDay))
+  if (row.firstDay === undefined || row.firstDay === row.lastDay) return first
   return (
     <span className="flex flex-col">
-      <span>{day(row.firstDay)} – </span>
-      <span>{day(row.lastDay)}</span>
+      <span>{first} – </span>
+      <span>{Effect.runSync(day(row.lastDay))}</span>
     </span>
   )
 }
@@ -368,10 +366,12 @@ function Stake({ row, end }: { row: InsiderRow; end: boolean }) {
   return (
     <span className={cn("flex flex-col", end ? "items-end" : "items-start")}>
       <span className="num">
-        {percent(row.percentBefore)} → {percent(row.percentAfter)}
+        {Effect.runSync(percent(row.percentBefore))} →{" "}
+        {Effect.runSync(percent(row.percentAfter))}
       </span>
       <span className="num text-[12px] text-muted-foreground">
-        {shares(row.sharesBefore)} → {shares(row.sharesAfter)}
+        {Effect.runSync(shares(row.sharesBefore))} →{" "}
+        {Effect.runSync(shares(row.sharesAfter))}
       </span>
     </span>
   )
@@ -429,7 +429,7 @@ function Sources({
           href={url}
           target="_blank"
           rel="noreferrer"
-          aria-label={`${label} file of ${row.holder}, ${day(row.day)}`}
+          aria-label={`${label} file of ${row.holder}, ${Effect.runSync(day(row.day))}`}
           className={cn("text-info rounded-xs", kFocus)}
         >
           {label}
@@ -444,7 +444,7 @@ function Sources({
             from: row.day,
             through: row.day,
           }}
-          aria-label={`Disclosure of ${row.holder}, ${day(row.day)}, in the Disclosure list`}
+          aria-label={`Disclosure of ${row.holder}, ${Effect.runSync(day(row.day))}, in the Disclosure list`}
           className={cn("text-info rounded-xs", kFocus)}
         >
           Disclosure
@@ -516,8 +516,13 @@ function InsiderTable({
               (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
           <BoundedRows rows={rows}>
             {(row) => (
-              <tr key={rowKey(row)} className="border-b border-border">
-                <td className="num whitespace-nowrap">{day(row.day)}</td>
+              <tr
+                key={Effect.runSync(rowKey(row))}
+                className="border-b border-border"
+              >
+                <td className="num whitespace-nowrap">
+                  {Effect.runSync(day(row.day))}
+                </td>
                 <th scope="row" className="text-left font-normal">
                   <span className="flex flex-col items-start gap-1">
                     <HolderName row={row} />
@@ -535,9 +540,11 @@ function InsiderTable({
                     {row[kind]}
                   </td>
                 ))}
-                <td className="num text-right">{price(row.averageBuyPrice)}</td>
                 <td className="num text-right">
-                  {price(row.averageSellPrice)}
+                  {Effect.runSync(price(row.averageBuyPrice))}
+                </td>
+                <td className="num text-right">
+                  {Effect.runSync(price(row.averageSellPrice))}
                 </td>
                 <td className="num whitespace-nowrap">
                   <TransactionDays row={row} />
@@ -581,7 +588,7 @@ function InsiderCard({
 }) {
   return (
     <li
-      aria-label={`${row.holder}, ${day(row.day)}`}
+      aria-label={`${row.holder}, ${Effect.runSync(day(row.day))}`}
       className="flex flex-col gap-2 rounded-md border border-border p-3 text-[13px]"
     >
       <div className="flex flex-col items-start gap-1">
@@ -593,19 +600,25 @@ function InsiderCard({
         <NetChange change={row.netChange} />
       </div>
       <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2">
-        <Field label="Published">{day(row.day)}</Field>
+        <Field label="Published">{Effect.runSync(day(row.day))}</Field>
         <Field label="Buys · Sells · Other">
           <span className="num">
             {row.buys} · {row.sells} · {row.others}
           </span>
         </Field>
         <Field label="Avg buy">
-          <span className="num">{price(row.averageBuyPrice)}</span>
+          <span className="num">
+            {Effect.runSync(price(row.averageBuyPrice))}
+          </span>
         </Field>
         <Field label="Avg sell">
-          <span className="num">{price(row.averageSellPrice)}</span>
+          <span className="num">
+            {Effect.runSync(price(row.averageSellPrice))}
+          </span>
         </Field>
-        <Field label="Transactions">{days(row)}</Field>
+        <Field label="Transactions">
+          <TransactionDays row={row} />
+        </Field>
         <Field label="Source">
           <Sources row={row} adminStock={adminStock} />
         </Field>
