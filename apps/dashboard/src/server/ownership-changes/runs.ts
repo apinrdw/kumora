@@ -3,7 +3,7 @@
 //
 // Decision: each parsed category has a parse run of its own
 // (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
-import { Context } from "effect"
+import { Context, Effect } from "effect"
 
 import { type ArchiveSource, dailyRunIdAt } from "../archive/run.ts"
 import type { ArchiveWorkflow } from "../archive/workflow.ts"
@@ -52,3 +52,5 @@ export const {
   OwnershipChangeParseWorkflow,
   OWNERSHIP_CHANGE_RUNS
 )
+
+export const catchUpOwnershipChangeRun = (_scheduledTime: number) => Effect.void

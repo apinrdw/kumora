@@ -19,6 +19,7 @@ import { SECTOR_CRON } from "@/server/sectors/schedule"
 import { SPECIAL_BOARD_CRON } from "@/server/special-board/schedule"
 import { CORPORATE_ACTION_CHECK_CRON } from "@/server/corporate-actions/schedule"
 import { LOGO_CRON } from "@/server/logos/schedule"
+import { OWNERSHIP_CHANGE_CATCH_UP_CRON } from "@/server/ownership-changes/schedule"
 import {
   ARCHIVE_CRON,
   nextParseRun,
@@ -65,6 +66,12 @@ const runProfileSnapshotCron = vi.fn<(scheduledTime: number) => Promise<void>>(
   () => Effect.runPromise(Effect.void)
 )
 vi.mock("@/server/profile-snapshots/cron", () => ({ runProfileSnapshotCron }))
+const runOwnershipChangeCatchUpCron = vi.fn<
+  (scheduledTime: number) => Promise<void>
+>(() => Effect.runPromise(Effect.void))
+vi.mock("@/server/ownership-changes/cron", () => ({
+  runOwnershipChangeCatchUpCron,
+}))
 const runReconcileCron = vi.fn<() => Promise<void>>(() =>
   Effect.runPromise(Effect.void)
 )
@@ -145,6 +152,23 @@ describe("a cron firing", () => {
   )
 
   it.effect(
+    "starts the ownership-change catch-up, and no parse runs, on the catch-up cron",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          runCron(OWNERSHIP_CHANGE_CATCH_UP_CRON, scheduledTime)
+        )
+
+        assert.deepStrictEqual(runOwnershipChangeCatchUpCron.mock.calls, [
+          [scheduledTime],
+        ])
+        assert.strictEqual(runParseCron.mock.calls.length, 0)
+        assert.strictEqual(runArchiveCron.mock.calls.length, 0)
+        assert.strictEqual(runDisclosureCron.mock.calls.length, 0)
+      })
+  )
+
+  it.effect(
     "starts the broker totals reconcile, and no archive or parse run, on the reconcile cron",
     () =>
       Effect.gen(function* () {
@@ -159,7 +183,7 @@ describe("a cron firing", () => {
   )
 
   it.effect(
-    "sets the reconcile cron on every stage, the archive, parse, sector, logo, board, disclosure, profile snapshot and corporate-action check crons on Production only",
+    "sets the reconcile cron on every stage, the archive, parse, catch-up, sector, logo, board, disclosure, profile snapshot and corporate-action check crons on Production only",
     () =>
       Effect.gen(function* () {
         assert.isTrue(yield* runsSourceCrons("production"))
@@ -172,6 +196,7 @@ describe("a cron firing", () => {
           KSEI_CRON,
           KSEI_PARSE_CRON,
           PARSE_CRON,
+          OWNERSHIP_CHANGE_CATCH_UP_CRON,
           SECTOR_CRON,
           LOGO_CRON,
           SPECIAL_BOARD_CRON,
