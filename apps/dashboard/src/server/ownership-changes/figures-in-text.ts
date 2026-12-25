@@ -25,7 +25,7 @@ const STRETCH = /\d[\d.,\s]*/g
 const WHOLE =
   /^(?:([1-9]\d{0,2}(?:\.\d{3})+)(,\d{1,2})?|([1-9]\d{0,2}(?:,\d{3})+)(\.\d{1,2})?|(0|[1-9]\d*))$/
 
-// A piece that isn't a whole number but still states one: a decimal tail on a
+// What isn't a whole number but still states one: a decimal tail on a
 // number not grouped, as a filer's `119,7` too, or a list's or a sentence's
 // own separator at its end.
 const TAILED = /^(\d+)[.,]\d{1,2}$/
@@ -61,17 +61,16 @@ const readingOf = Effect.fnUntraced(function* (
   if (whole.length > 0) return { numbers: whole, broken: 0 }
   if (alone && ITEM.test(written))
     return { numbers: [Number.parseInt(written, 10)], broken: 0 }
-  const ended = yield* numbersOf(ENDED.exec(written)?.[1] ?? "")
+  const bare = ENDED.exec(written)?.[1] ?? written
+  const ended = yield* numbersOf(bare)
   if (ended.length > 0) return { numbers: ended, broken: 1 }
-  if (!alone) return undefined
-  const tailed = TAILED.exec(written)?.[1]
-  return {
-    numbers:
-      tailed === undefined
-        ? []
-        : [Number(tailed), Number(written.replace(",", "."))],
-    broken: 1,
-  }
+  const tailed = TAILED.exec(bare)?.[1]
+  if (tailed !== undefined)
+    return {
+      numbers: [Number(tailed), Number(bare.replace(",", "."))],
+      broken: 1,
+    }
+  return alone ? { numbers: [], broken: 1 } : undefined
 })
 
 // Hands `each` every reading of the pieces from `from` on as one number, and
