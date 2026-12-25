@@ -1,0 +1,318 @@
+// The Insider tab's read (spec apinrdw/kumora#1150, ticket #1151): a stock's
+// ownership changes in HoldingsDb, newest published first, a row for each
+// holder a change reports with its transactions summed, in pages of 50
+// changes, keyed on (published_at, disclosure_key).
+import { type StockCode, WibDate } from "@workspace/relay"
+import { Effect, Schema } from "effect"
+
+import { decodeRows } from "../d1.ts"
+import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
+import { HoldingsDb } from "../holdings/db.ts"
+
+// The most changes a page holds. A change reports one holder or more, so a
+// page has a row for each holder of its changes.
+const PAGE_SIZE = 50
+
+// A page other than the newest: the changes older or newer than the one
+// keyed. Neither is the newest page.
+export type PageKey =
+  | { readonly older: DisclosureKey; readonly newer?: undefined }
+  | { readonly newer: DisclosureKey; readonly older?: undefined }
+  | { readonly older?: undefined; readonly newer?: undefined }
+
+// What the filing says of the holder: a director or commissioner of the
+// company, neither, or nothing.
+export type InsiderRole = "director-or-commissioner" | "neither" | "not-stated"
+
+// A link to a file a row was read from, named by its source.
+export interface InsiderSource {
+  readonly label: string
+  readonly url: string
+}
+
+// Shares and prices are as filed, never adjusted for corporate actions: they
+// match the PDF a member checks them against. Undefined where the filing
+// states none.
+export interface InsiderRow {
+  readonly disclosure: DisclosureKey
+  // The holder's number in the change, 1 to N.
+  readonly number: number
+  readonly day: WibDate
+  readonly publishedAt: string
+  readonly holder: string
+  readonly holderKey: string
+  readonly role: InsiderRole
+  readonly sharesBefore: number | undefined
+  readonly sharesAfter: number | undefined
+  // Percent of the voting rights, as 3.44 for 3,44%.
+  readonly percentBefore: number | undefined
+  readonly percentAfter: number | undefined
+  // After − before, as filed; undefined when either is unstated.
+  readonly netChange: number | undefined
+  readonly buys: number
+  readonly sells: number
+  readonly others: number
+  // Weighted by shares, over the kind's transactions stating both.
+  readonly averageBuyPrice: number | undefined
+  readonly averageSellPrice: number | undefined
+  // The first and last day a transaction states.
+  readonly firstDay: string | undefined
+  readonly lastDay: string | undefined
+  // Each distinct purpose as filed, in the filing's order.
+  readonly purposes: ReadonlyArray<string>
+  readonly indirect: boolean
+  // False when the holder's shares or dates don't add up; its figures are
+  // shown as filed.
+  readonly addsUp: boolean
+  readonly sources: ReadonlyArray<InsiderSource>
+}
+
+export interface OwnershipChangesPage {
+  readonly rows: ReadonlyArray<InsiderRow>
+  // The page keys of the older and the newer page, `{}` the newest; none
+  // where there is no such page.
+  readonly older: PageKey | undefined
+  readonly newer: PageKey | undefined
+}
+
+const Change = Schema.Struct({
+  disclosure: DisclosureKey,
+  day: WibDate,
+  publishedAt: Schema.String,
+  path: Schema.String,
+})
+
+const Holder = Schema.Struct({
+  disclosure: Schema.String,
+  number: Schema.Number,
+  holder: Schema.String,
+  holderKey: Schema.String,
+  director: Schema.NullOr(Schema.Number),
+  sharesBefore: Schema.NullOr(Schema.Number),
+  sharesAfter: Schema.NullOr(Schema.Number),
+  percentBefore: Schema.NullOr(Schema.Number),
+  percentAfter: Schema.NullOr(Schema.Number),
+  addsUp: Schema.Number,
+})
+
+const Transaction = Schema.Struct({
+  disclosure: Schema.String,
+  holderNumber: Schema.Number,
+  kind: Schema.Literals(["buy", "sell", "other"]),
+  ownership: Schema.NullOr(Schema.String),
+  shares: Schema.NullOr(Schema.Number),
+  price: Schema.NullOr(Schema.Number),
+  date: Schema.NullOr(Schema.String),
+  purpose: Schema.NullOr(Schema.String),
+})
+type Transaction = typeof Transaction.Type
+
+// The page's changes and one more, which says a further page is there:
+// newest first, or for a newer page oldest first. Ties on published_at go by
+// disclosure key, so a page boundary inside a tie skips and repeats none.
+const pageOf = Effect.fnUntraced(function* (page: PageKey | undefined) {
+  const cursor =
+    "(published_at, disclosure_key) %s (SELECT published_at, disclosure_key " +
+    "FROM ownership_change WHERE disclosure_key = ?)"
+  const [where, order] =
+    page?.older !== undefined
+      ? [`AND ${cursor.replace("%s", "<")}`, "DESC"]
+      : page?.newer !== undefined
+        ? [`AND ${cursor.replace("%s", ">")}`, "ASC"]
+        : ["", "DESC"]
+  return `WITH page AS (
+      SELECT disclosure_key, day, published_at, path FROM ownership_change
+      WHERE stock_code = ? ${where}
+      ORDER BY published_at ${order}, disclosure_key ${order}
+      LIMIT ${PAGE_SIZE + 1}
+    )`
+})
+
+const roleOf = (director: number | null): InsiderRole =>
+  director === null
+    ? "not-stated"
+    : director === 1
+      ? "director-or-commissioner"
+      : "neither"
+
+// Weighted by shares over `transactions` stating both shares and a price.
+const averagePrice = (transactions: ReadonlyArray<Transaction>) => {
+  let shares = 0
+  let value = 0
+  for (const each of transactions)
+    if (each.shares !== null && each.price !== null && each.shares > 0) {
+      shares += each.shares
+      value += each.shares * each.price
+    }
+  return shares === 0 ? undefined : value / shares
+}
+
+const sums = (transactions: ReadonlyArray<Transaction>) => {
+  const of = (kind: Transaction["kind"]) =>
+    transactions.filter((each) => each.kind === kind)
+  const buys = of("buy")
+  const sells = of("sell")
+  const days = transactions.flatMap(({ date }) => date ?? []).sort()
+  return {
+    buys: buys.length,
+    sells: sells.length,
+    others: of("other").length,
+    averageBuyPrice: averagePrice(buys),
+    averageSellPrice: averagePrice(sells),
+    firstDay: days[0],
+    lastDay: days.at(-1),
+    purposes: [
+      ...new Set(
+        transactions.flatMap(({ purpose }) =>
+          purpose === null || purpose.trim() === "" ? [] : [purpose]
+        )
+      ),
+    ],
+    indirect: transactions.some(({ ownership }) => ownership === "indirect"),
+  }
+}
+
+// `items` by `keyOf`, each group in their order.
+const groupBy = <A>(items: ReadonlyArray<A>, keyOf: (item: A) => string) => {
+  const groups = new Map<string, Array<A>>()
+  for (const item of items) {
+    const key = keyOf(item)
+    const group = groups.get(key)
+    if (group === undefined) groups.set(key, [item])
+    else group.push(item)
+  }
+  return groups
+}
+
+const orUndefined = <A>(value: A | null) => value ?? undefined
+
+// A holder's row of `change`, `transactions` its own.
+const rowOf = (
+  change: typeof Change.Type,
+  holder: typeof Holder.Type,
+  transactions: ReadonlyArray<Transaction>,
+  sources: ReadonlyArray<InsiderSource>
+): InsiderRow => {
+  const before = orUndefined(holder.sharesBefore)
+  const after = orUndefined(holder.sharesAfter)
+  return {
+    disclosure: change.disclosure,
+    number: holder.number,
+    day: change.day,
+    publishedAt: change.publishedAt,
+    holder: holder.holder,
+    holderKey: holder.holderKey,
+    role: roleOf(holder.director),
+    sharesBefore: before,
+    sharesAfter: after,
+    percentBefore: orUndefined(holder.percentBefore),
+    percentAfter: orUndefined(holder.percentAfter),
+    netChange:
+      before === undefined || after === undefined ? undefined : after - before,
+    ...sums(transactions),
+    addsUp: holder.addsUp === 1,
+    sources,
+  }
+}
+
+// The older and newer pages' keys around `changes`, newest first, read
+// toward older or newer changes; `more` when a further one was there. A
+// page key no change has, or one past the newest, reads nothing: its Newer
+// is the newest page.
+const linksOf = (
+  changes: ReadonlyArray<typeof Change.Type>,
+  toward: "older" | "newer",
+  keyed: boolean,
+  more: boolean
+): Pick<OwnershipChangesPage, "older" | "newer"> => {
+  const newest = changes[0]
+  const oldest = changes.at(-1)
+  if (newest === undefined || oldest === undefined)
+    return { older: undefined, newer: keyed ? {} : undefined }
+  const further = (side: typeof toward) => (toward === side ? more : keyed)
+  return {
+    older: further("older") ? { older: oldest.disclosure } : undefined,
+    newer: further("newer") ? { newer: newest.disclosure } : undefined,
+  }
+}
+
+const readPage = Effect.fnUntraced(function* (
+  code: StockCode,
+  page: PageKey | undefined
+) {
+  const withPage = yield* pageOf(page)
+  const key = page?.older ?? page?.newer
+  const params = key === undefined ? [code] : [code, key]
+  const [changes = [], holders = [], transactions = []] =
+    yield* (yield* HoldingsDb).batch([
+      {
+        sql: `${withPage} SELECT disclosure_key AS disclosure, day,
+        published_at AS publishedAt, path FROM page`,
+        params,
+      },
+      {
+        sql: `${withPage} SELECT h.disclosure_key AS disclosure, h.number,
+        h.holder, h.holder_key AS holderKey,
+        h.director_or_commissioner AS director,
+        h.shares_before AS sharesBefore, h.shares_after AS sharesAfter,
+        h.percent_before AS percentBefore, h.percent_after AS percentAfter,
+        h.adds_up AS addsUp
+        FROM page JOIN ownership_change_holder h USING (disclosure_key)
+        ORDER BY h.disclosure_key, h.number`,
+        params,
+      },
+      {
+        sql: `${withPage} SELECT t.disclosure_key AS disclosure,
+        t.holder_number AS holderNumber, t.kind, t.ownership, t.shares,
+        t.price, t.date, t.purpose
+        FROM page JOIN ownership_change_transaction t USING (disclosure_key)
+        ORDER BY t.disclosure_key, t.holder_number, t.number`,
+        params,
+      },
+    ])
+  return {
+    changes: yield* decodeRows(Change)(changes),
+    holders: groupBy(
+      yield* decodeRows(Holder)(holders),
+      ({ disclosure }) => disclosure
+    ),
+    transactions: groupBy(
+      yield* decodeRows(Transaction)(transactions),
+      ({ disclosure, holderNumber }) => `${disclosure} ${holderNumber}`
+    ),
+  }
+})
+
+// One page of `code`'s ownership changes, `page` the newest when undefined.
+// One batch, so a change a parse run replaces meanwhile reads whole.
+export const stockOwnershipChanges = Effect.fnUntraced(function* (
+  code: StockCode,
+  page: PageKey | undefined
+) {
+  const read = yield* readPage(code, page)
+  const toward = page?.newer === undefined ? "older" : "newer"
+  const kept = read.changes.slice(0, PAGE_SIZE)
+  const changes = toward === "older" ? kept : kept.reverse()
+  const rows: Array<InsiderRow> = []
+  for (const change of changes) {
+    const sources = [{ label: "IDX", url: yield* attachmentUrl(change.path) }]
+    for (const holder of read.holders.get(change.disclosure) ?? [])
+      rows.push(
+        rowOf(
+          change,
+          holder,
+          read.transactions.get(`${change.disclosure} ${holder.number}`) ?? [],
+          sources
+        )
+      )
+  }
+  return {
+    rows,
+    ...linksOf(
+      changes,
+      toward,
+      page?.older !== undefined || page?.newer !== undefined,
+      read.changes.length > PAGE_SIZE
+    ),
+  } satisfies OwnershipChangesPage as OwnershipChangesPage
+})

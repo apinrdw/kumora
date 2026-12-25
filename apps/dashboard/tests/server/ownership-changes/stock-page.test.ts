@@ -1,0 +1,414 @@
+// The Insider tab's read: a stock's ownership changes in HoldingsDb, newest
+// published first, a row for each holder with its transactions summed, in
+// pages of 50 (spec apinrdw/kumora#1150, ticket #1151).
+import { assert, describe, it } from "@effect/vitest"
+import { StockCode, WibDate } from "@workspace/relay"
+import { Effect } from "effect"
+
+import { DisclosureKey } from "@/server/disclosures/key"
+import {
+  type OwnershipChangesPage,
+  type PageKey,
+  stockOwnershipChanges,
+} from "@/server/ownership-changes/stock-page"
+
+import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
+
+interface SeededTransaction {
+  readonly kind: "buy" | "sell" | "other"
+  readonly ownership?: "direct" | "indirect" | null
+  readonly shares: number | null
+  readonly price: number | null
+  readonly date: string | null
+  readonly purpose: string | null
+}
+
+interface SeededHolder {
+  readonly holder: string
+  readonly director?: 0 | 1 | null
+  readonly sharesBefore?: number | null
+  readonly sharesAfter?: number | null
+  readonly percentBefore?: number | null
+  readonly percentAfter?: number | null
+  readonly addsUp?: boolean
+  readonly transactions?: ReadonlyArray<SeededTransaction>
+}
+
+interface SeededChange {
+  readonly key: string
+  readonly stock: string | null
+  readonly publishedAt: string
+  readonly path?: string
+  readonly holders: ReadonlyArray<SeededHolder>
+}
+
+const BBCA = StockCode.make("BBCA")
+
+const world = (changes: ReadonlyArray<SeededChange>) => {
+  const holdings = memoryHoldingsDb()
+  const run = (sql: string, ...params: ReadonlyArray<string | number | null>) =>
+    holdings.database.prepare(sql).run(...params)
+  for (const change of changes) {
+    run(
+      "INSERT INTO ownership_change VALUES (?, ?, ?, ?, ?, 'sha', ?, 'v', ?)",
+      change.key,
+      change.stock,
+      change.publishedAt.slice(0, 10),
+      change.publishedAt,
+      change.path ?? `/StaticData/${change.key.slice(0, 14)}.pdf`,
+      Number(change.holders.every(({ addsUp = true }) => addsUp)),
+      change.publishedAt
+    )
+    change.holders.forEach((holder, index) => {
+      run(
+        "INSERT INTO ownership_change_holder VALUES " +
+          "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        change.key,
+        index + 1,
+        holder.holder,
+        holder.holder.toLowerCase(),
+        holder.director === undefined ? 1 : holder.director,
+        holder.sharesBefore === undefined ? 1000 : holder.sharesBefore,
+        holder.sharesAfter === undefined ? 1500 : holder.sharesAfter,
+        holder.percentBefore === undefined ? 1 : holder.percentBefore,
+        holder.percentAfter === undefined ? 1.5 : holder.percentAfter,
+        Number(holder.addsUp ?? true)
+      )
+      ;(holder.transactions ?? []).forEach((each, number) =>
+        run(
+          "INSERT INTO ownership_change_transaction VALUES " +
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          change.key,
+          index + 1,
+          number + 1,
+          each.kind,
+          each.ownership === undefined ? "direct" : each.ownership,
+          each.shares,
+          each.price,
+          each.date,
+          each.purpose
+        )
+      )
+    })
+  }
+  return holdings.layer
+}
+
+const read = (
+  changes: ReadonlyArray<SeededChange>,
+  page?: PageKey,
+  code: StockCode = BBCA
+) => stockOwnershipChanges(code, page).pipe(Effect.provide(world(changes)))
+
+const keyOf = (text: string) => DisclosureKey.make(text)
+
+// `n` changes of BBCA, a holder each, every three published in one second,
+// so the page boundaries fall inside ties.
+const many = (n: number): ReadonlyArray<SeededChange> =>
+  Array.from({ length: n }, (_, index) => {
+    const second = Math.floor(index / 3)
+    const mm = String(Math.floor(second / 60)).padStart(2, "0")
+    const ss = String(second % 60).padStart(2, "0")
+    return {
+      key: `2026111009${mm}${ss}-${String(index).padStart(4, "0")}`,
+      stock: "BBCA",
+      publishedAt: `2026-11-10T02:${mm}:${ss}.000Z`,
+      holders: [{ holder: `Holder ${index}` }],
+    }
+  })
+
+// The keys of a page's rows, in order.
+const keys = (page: OwnershipChangesPage) =>
+  page.rows.map(({ disclosure }) => disclosure)
+
+describe("the Insider tab's read", () => {
+  it.effect(
+    "sums a holder's transactions on its row: counts, volume-weighted prices over stated ones, days, purposes and an indirect one",
+    () =>
+      Effect.gen(function* () {
+        const page = yield* read([
+          {
+            key: "20261110093000-0001",
+            stock: "BBCA",
+            publishedAt: "2026-11-10T02:30:00.000Z",
+            path: "/StaticData/NewsAndAnnouncement/a.pdf",
+            holders: [
+              {
+                holder: "Budi Santoso",
+                sharesBefore: 10_000,
+                sharesAfter: 12_500,
+                percentBefore: 3.44,
+                percentAfter: 4.3,
+                transactions: [
+                  {
+                    kind: "buy",
+                    shares: 1000,
+                    price: 9000,
+                    date: "2026-11-05",
+                    purpose: "Investasi",
+                  },
+                  {
+                    kind: "buy",
+                    ownership: "indirect",
+                    shares: 3000,
+                    price: 9400,
+                    date: "2026-11-03",
+                    purpose: "Investasi",
+                  },
+                  // No price: counted, out of the average.
+                  {
+                    kind: "buy",
+                    shares: 500,
+                    price: null,
+                    date: "2026-11-06",
+                    purpose: null,
+                  },
+                  {
+                    kind: "sell",
+                    shares: 2000,
+                    price: 9600,
+                    date: "2026-11-04",
+                    purpose: "Repo",
+                  },
+                  {
+                    kind: "other",
+                    ownership: null,
+                    shares: 1000,
+                    price: null,
+                    date: null,
+                    purpose: "Hibah",
+                  },
+                ],
+              },
+            ],
+          },
+        ])
+        assert.deepStrictEqual(page.rows, [
+          {
+            disclosure: keyOf("20261110093000-0001"),
+            number: 1,
+            day: WibDate.make("2026-11-10"),
+            publishedAt: "2026-11-10T02:30:00.000Z",
+            holder: "Budi Santoso",
+            holderKey: "budi santoso",
+            role: "director-or-commissioner",
+            sharesBefore: 10_000,
+            sharesAfter: 12_500,
+            percentBefore: 3.44,
+            percentAfter: 4.3,
+            netChange: 2500,
+            buys: 3,
+            sells: 1,
+            others: 1,
+            // (1,000 × 9,000 + 3,000 × 9,400) / 4,000
+            averageBuyPrice: 9300,
+            averageSellPrice: 9600,
+            firstDay: "2026-11-03",
+            lastDay: "2026-11-06",
+            purposes: ["Investasi", "Repo", "Hibah"],
+            indirect: true,
+            addsUp: true,
+            sources: [
+              {
+                label: "IDX",
+                url: "https://www.idx.id/StaticData/NewsAndAnnouncement/a.pdf",
+              },
+            ],
+          },
+        ])
+      })
+  )
+
+  it.effect(
+    "leaves out what the filing doesn't state: net change with either side unstated, a price with no stated one, the role",
+    () =>
+      Effect.gen(function* () {
+        const page = yield* read([
+          {
+            key: "20261110093000-0001",
+            stock: "BBCA",
+            publishedAt: "2026-11-10T02:30:00.000Z",
+            holders: [
+              {
+                holder: "A",
+                director: null,
+                sharesBefore: null,
+                percentBefore: null,
+                transactions: [
+                  {
+                    kind: "sell",
+                    shares: 100,
+                    price: null,
+                    date: null,
+                    purpose: null,
+                  },
+                ],
+              },
+              { holder: "B", director: 0, sharesAfter: null },
+            ],
+          },
+        ])
+        const [a, b] = page.rows
+        assert.deepInclude(a, {
+          role: "not-stated",
+          sharesBefore: undefined,
+          percentBefore: undefined,
+          netChange: undefined,
+          sells: 1,
+          averageBuyPrice: undefined,
+          averageSellPrice: undefined,
+          firstDay: undefined,
+          lastDay: undefined,
+          purposes: [],
+          indirect: false,
+        })
+        // A holder the filing says is neither, with no transactions.
+        assert.deepInclude(b, {
+          number: 2,
+          role: "neither",
+          sharesAfter: undefined,
+          netChange: undefined,
+          buys: 0,
+          sells: 0,
+          others: 0,
+        })
+      })
+  )
+
+  it.effect("marks a holder whose figures don't add up", () =>
+    Effect.gen(function* () {
+      const page = yield* read([
+        {
+          key: "20261110093000-0001",
+          stock: "BBCA",
+          publishedAt: "2026-11-10T02:30:00.000Z",
+          holders: [{ holder: "A", addsUp: false }, { holder: "B" }],
+        },
+      ])
+      assert.deepStrictEqual(
+        page.rows.map(({ holder, addsUp }) => [holder, addsUp]),
+        [
+          ["A", false],
+          ["B", true],
+        ]
+      )
+    })
+  )
+
+  it.effect(
+    "lists only the stock's, newest published first, a holder a row in the filing's order",
+    () =>
+      Effect.gen(function* () {
+        const page = yield* read([
+          {
+            key: "20261101090000-0001",
+            stock: "BBCA",
+            publishedAt: "2026-11-01T02:00:00.000Z",
+            holders: [{ holder: "Old" }],
+          },
+          {
+            key: "20261110090000-0002",
+            stock: "BBCA",
+            publishedAt: "2026-11-10T02:00:00.000Z",
+            holders: [{ holder: "New 1" }, { holder: "New 2" }],
+          },
+          {
+            key: "20261111090000-0003",
+            stock: "BBRI",
+            publishedAt: "2026-11-11T02:00:00.000Z",
+            holders: [{ holder: "Other stock" }],
+          },
+          {
+            key: "20261112090000-0004",
+            stock: null,
+            publishedAt: "2026-11-12T02:00:00.000Z",
+            holders: [{ holder: "No stock" }],
+          },
+        ])
+        assert.deepStrictEqual(
+          page.rows.map(({ holder }) => holder),
+          ["New 1", "New 2", "Old"]
+        )
+        assert.isUndefined(page.older)
+        assert.isUndefined(page.newer)
+      })
+  )
+
+  it.effect("reads nothing for a stock with none", () =>
+    Effect.gen(function* () {
+      const page = yield* read(many(5), undefined, StockCode.make("BBRI"))
+      assert.deepStrictEqual(page, {
+        rows: [],
+        older: undefined,
+        newer: undefined,
+      })
+    })
+  )
+
+  it.effect(
+    "pages 50 changes at a time, Older to the end and Newer back, none twice or skipped across tied published instants",
+    () =>
+      Effect.gen(function* () {
+        const changes = many(130)
+        // Stored out of order, so no tie reads in the order it was stored.
+        const layer = world(
+          changes.flatMap((_, index) => changes[(index * 37) % 130] ?? [])
+        )
+        const at = (page?: PageKey) =>
+          stockOwnershipChanges(BBCA, page).pipe(Effect.provide(layer))
+        const expected = [...changes]
+          .sort((a, b) =>
+            a.publishedAt === b.publishedAt
+              ? a.key < b.key
+                ? 1
+                : -1
+              : a.publishedAt < b.publishedAt
+                ? 1
+                : -1
+          )
+          .map(({ key }) => key)
+
+        const first = yield* at()
+        assert.deepStrictEqual(keys(first), expected.slice(0, 50))
+        assert.isUndefined(first.newer)
+        assert.deepStrictEqual(first.older, {
+          older: keyOf(expected[49] ?? ""),
+        })
+
+        const second = yield* at(first.older)
+        assert.deepStrictEqual(keys(second), expected.slice(50, 100))
+        assert.deepStrictEqual(second.newer, {
+          newer: keyOf(expected[50] ?? ""),
+        })
+
+        const third = yield* at(second.older)
+        assert.deepStrictEqual(keys(third), expected.slice(100))
+        assert.isUndefined(third.older)
+
+        // Newer from the last page, then from the second, back to the first.
+        const back = yield* at(third.newer)
+        assert.deepStrictEqual(keys(back), expected.slice(50, 100))
+        assert.deepStrictEqual(back.older, { older: keyOf(expected[99] ?? "") })
+        const top = yield* at(back.newer)
+        assert.deepStrictEqual(keys(top), expected.slice(0, 50))
+        assert.isUndefined(top.newer)
+        assert.deepStrictEqual(top.older, first.older)
+      })
+  )
+
+  it.effect(
+    "a page key no change has reads nothing and links the newest page",
+    () =>
+      Effect.gen(function* () {
+        for (const page of [
+          { older: keyOf("20990101000000-NONE") },
+          { newer: keyOf("20990101000000-NONE") },
+        ])
+          assert.deepStrictEqual(yield* read(many(5), page), {
+            rows: [],
+            older: undefined,
+            newer: {},
+          })
+      })
+  )
+})
