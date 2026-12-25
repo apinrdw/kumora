@@ -7,6 +7,7 @@ import { Context, Effect } from "effect"
 
 import { readPage } from "../archive/page-read.ts"
 import { type ArchiveSource, hourlyRunIdAt } from "../archive/run.ts"
+import type { RunView } from "../archive/run-view.ts"
 import type { ArchiveWorkflow } from "../archive/workflow.ts"
 import { categoryParseRunsOf } from "../disclosures/category-parse-runs.ts"
 import {
@@ -56,6 +57,11 @@ export const {
   OWNERSHIP_CHANGE_RUNS
 )
 
+// Whether the last run ended leaving more: what the catch-up cron starts a
+// run on, and what puts the admin's next run within the hour.
+export const moreWait = (last: RunView<OwnershipChangeResult> | undefined) =>
+  last !== undefined && !last.inProgress && last.result.more
+
 // What each catch-up cron firing runs (schedule.ts): the parse cron's run,
 // but only once the last run ended leaving more, so a backlog is read
 // hourly and, once read, waits for the parse cron again. A run in progress
@@ -70,8 +76,7 @@ export const catchUpOwnershipChangeRun = Effect.fnUntraced(function* (
     { runs: lastOwnershipChangeRuns },
     () => (self) => self
   )
-  const last = runs.last
-  if (last === undefined || last.inProgress || !last.result.more)
+  if (!moreWait(runs.last))
     return yield* Effect.logInfo(
       `${OWNERSHIP_CHANGE_RUNS.runName} catch-up skipped: the last run left none waiting`
     )

@@ -12,6 +12,7 @@ Sites:
 
 - `apps/dashboard/alchemy.run.ts`
 - `apps/dashboard/src/lib/disclosure-run-log.ts`
+- `apps/dashboard/src/server/admin/disclosures.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-status.ts`
 - `apps/dashboard/src/server/ownership-changes/answer.ts`
