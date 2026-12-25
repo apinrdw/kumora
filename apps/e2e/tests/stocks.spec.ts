@@ -4132,11 +4132,7 @@ test.describe("the Insider tab", () => {
     seedOwnershipChangeReads()
   })
 
-  // Wide enough for the table, which shows where the tab is 78rem wide.
-  test.use({
-    storageState: MEMBER.storageState,
-    viewport: { width: 1920, height: 1080 },
-  })
+  test.use({ storageState: MEMBER.storageState })
 
   test("opens from its tab at ?tab=ownership-changes, reading neither other tab, a row for each holder with its transactions summed and its tags", async ({
     page,
@@ -4174,15 +4170,11 @@ test.describe("the Insider tab", () => {
 
     const budi = insiderRow(page, "Budi Santoso")
     await expect(budi.getByRole("cell")).toHaveText([
-      "10 Nov 2026",
-      "3.44% → 4.30%10,000 → 12,500",
-      "▲ 2,500",
-      "2",
-      "1",
-      "1",
-      "9,300",
-      "9,600",
-      "3 Nov 2026 – 6 Nov 2026",
+      "10 Nov 20263 Nov 2026 – 6 Nov 2026",
+      "Budi SantosoDirector/commissionerIndirect",
+      "3.44% → 4.30%10,000 → 12,500▲ 2,500",
+      "2 · 1 · 1",
+      "9,3009,600",
       "Investasi; Repo dengan PT Sekuritas Contoh untuk kebutuhan pendanaan; Hibah",
       "IDX",
     ])
@@ -4388,7 +4380,7 @@ test.describe("the Insider tab", () => {
     await expect(rows.nth(1)).toContainText("Holder 55")
   })
 
-  test("on a phone each row is a card; at 5120 px the table shows every column with no scrolling", async ({
+  test("on a phone each row is a card; from 1280 px the table shows every column with no scrolling", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -4410,38 +4402,36 @@ test.describe("the Insider tab", () => {
       )
     ).toBe(true)
 
-    await page.setViewportSize({ width: 5120, height: 1440 })
-    await expect(insiderTable(page)).toBeVisible()
-    await expect(
-      page.getByRole("list", { name: "Ownership changes" })
-    ).toBeHidden()
-    for (const header of [
-      "Published",
-      "Holder",
-      "Stake before → after",
-      "Net change",
-      "Buys",
-      "Sells",
-      "Other",
-      "Avg buy",
-      "Avg sell",
-      "Transactions",
-      "Purpose",
-      "Source",
-    ])
+    // Beside the Shell's sidebar on a 1280 px screen, and wider.
+    for (const width of [1280, 1440, 5120]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(insiderTable(page)).toBeVisible()
       await expect(
-        insiderTable(page).getByRole("columnheader", {
-          name: header,
-          exact: true,
-        })
-      ).toBeVisible()
-    // The table fits the page: nothing scrolls sideways.
-    expect(
-      await insiderTable(page).evaluate(
-        (table) =>
-          table.parentElement!.scrollWidth <= table.parentElement!.clientWidth
-      )
-    ).toBe(true)
+        page.getByRole("list", { name: "Ownership changes" })
+      ).toBeHidden()
+      for (const header of [
+        "Published Transactions",
+        "Holder",
+        "Stake before → after Net change",
+        "Buys · Sells · Other",
+        "Avg buy Avg sell",
+        "Purpose",
+        "Source",
+      ])
+        await expect(
+          insiderTable(page).getByRole("columnheader", {
+            name: header,
+            exact: true,
+          })
+        ).toBeVisible()
+      // The table fits the page: nothing scrolls sideways.
+      expect(
+        await insiderTable(page).evaluate(
+          (table) =>
+            table.parentElement!.scrollWidth <= table.parentElement!.clientWidth
+        )
+      ).toBe(true)
+    }
   })
 })
 
@@ -4491,8 +4481,6 @@ test.describe("the Insider tab's corrections and the admin's Disclosure link", (
       }))
     )
   })
-
-  test.use({ viewport: { width: 1920, height: 1080 } })
 
   test.describe("for a member", () => {
     test.use({ storageState: MEMBER.storageState })

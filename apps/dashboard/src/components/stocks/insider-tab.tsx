@@ -2,8 +2,8 @@
 // #1153): the stock's ownership changes, newest published first, a row for
 // each holder a change reports, in pages with Older and Newer, filtered by
 // role, a buy, a sell or a holder, with how far back they are read so far.
-// A wide table where the tab is 78rem wide, below it a card for each row,
-// in one to three columns.
+// A wide table where the tab is 57rem wide, as from a 1280 px screen, below
+// it a card for each row, in one or two columns.
 import { IconX } from "@tabler/icons-react"
 import { Link, useHydrated } from "@tanstack/react-router"
 import type { StockCode } from "@workspace/relay"
@@ -20,6 +20,8 @@ import { Effect } from "effect"
 import { type ReactNode, useState } from "react"
 
 import { KBadge } from "@/components/k/badge"
+import { KIconButton } from "@/components/k/button"
+import { type KColumn, KDataTable } from "@/components/k/data-table"
 import { KEmptyState } from "@/components/k/empty-state"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
@@ -63,6 +65,11 @@ const NOTES = (
 )
 
 type Tip = TooltipController<string>
+
+// Where the tab is wide enough for the table's 56.25rem, as beside the
+// Shell's sidebar on a 1280 px screen; a card for each row below.
+const WIDE = "@min-[57rem]:block"
+const NARROW = "@min-[57rem]:hidden"
 
 export function InsiderTab({
   code,
@@ -117,7 +124,7 @@ export function InsiderTab({
           <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
           <ul
             aria-label="Ownership changes"
-            className="grid gap-3 @min-[40rem]:grid-cols-2 @min-[60rem]:grid-cols-3 @min-[78rem]:hidden"
+            className={cn("grid gap-3 @min-[40rem]:grid-cols-2", NARROW)}
           >
             <BoundedRows rows={page.rows}>
               {(row) => (
@@ -234,18 +241,15 @@ function Filters({
       {filter.holder !== undefined && (
         <span className="bg-selected inline-flex h-8 items-center gap-1 rounded-sm border border-primary pl-3 text-[13px] text-foreground">
           Holder: {holder ?? filter.holder}
-          <button
-            type="button"
-            aria-label="Clear holder filter"
+          <KIconButton
+            icon={IconX}
+            label="Clear holder filter"
+            tooltip={false}
+            size="sm"
             disabled={!hydrated}
             onClick={() => setFilter({ holder: undefined })}
-            className={cn(
-              "hover:bg-elevated inline-flex h-full cursor-pointer items-center px-2",
-              kFocus
-            )}
-          >
-            <IconX aria-hidden stroke={1.75} className="size-4" />
-          </button>
+            className="h-full rounded-none"
+          />
         </span>
       )}
       {/* Toggles of their own, each changing only its param. */}
@@ -454,7 +458,85 @@ function Sources({
   )
 }
 
-const COUNTS = ["buys", "sells", "others"] as const
+// Each column's width in rem, wrapping inside it, a two-figure cell's
+// figures one over the other, so the row fits the tab beside the Shell's
+// sidebar on a 1280 px screen: 56.25rem without Purpose's growth.
+const CELL = "whitespace-pre-line [&:is(td)]:py-2 [&:is(td)]:align-top"
+
+// The row as KDataTable's columns. A cell reads only its row, `tip` and
+// `adminStock`, which make a new array when they change.
+const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
+  Effect.succeed<ReadonlyArray<KColumn<InsiderRow>>>([
+    {
+      key: "day",
+      label: "Published\nTransactions",
+      className: cn(CELL, "min-w-[7rem]"),
+      cell: (row) => (
+        <span className="flex flex-col">
+          <span className="num">{Effect.runSync(day(row.day))}</span>
+          <span className="num text-[12px] text-muted-foreground">
+            <TransactionDays row={row} />
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: "holder",
+      label: "Holder",
+      className: cn(CELL, "min-w-[11.5rem] @min-[100rem]:min-w-[20rem]"),
+      cell: (row) => (
+        <span className="flex flex-col items-start gap-1">
+          <HolderName row={row} />
+          <Tags row={row} tip={tip} />
+        </span>
+      ),
+    },
+    {
+      key: "netChange",
+      label: "Stake before → after\nNet change",
+      align: "right",
+      className: cn(CELL, "min-w-[9rem] @min-[100rem]:min-w-[13rem]"),
+      cell: (row) => (
+        <span className="flex flex-col items-end">
+          <Stake row={row} end />
+          <NetChange change={row.netChange} />
+        </span>
+      ),
+    },
+    {
+      key: "buys",
+      label: "Buys · Sells · Other",
+      align: "right",
+      className: cn(CELL, "min-w-[8.75rem]"),
+      cell: (row) => `${row.buys} · ${row.sells} · ${row.others}`,
+    },
+    {
+      key: "averageBuyPrice",
+      label: "Avg buy\nAvg sell",
+      align: "right",
+      className: cn(CELL, "min-w-[6rem]"),
+      cell: (row) => (
+        <span className="flex flex-col">
+          <span>{Effect.runSync(price(row.averageBuyPrice))}</span>
+          <span>{Effect.runSync(price(row.averageSellPrice))}</span>
+        </span>
+      ),
+    },
+    {
+      key: "purposes",
+      label: "Purpose",
+      // The header's full width, and no width of the cell's own: the
+      // purposes take what the other columns leave, cut to it.
+      className: cn(CELL, "w-full min-w-[8rem] [&:is(td)]:max-w-0"),
+      cell: (row) => <Purposes purposes={row.purposes} tip={tip} />,
+    },
+    {
+      key: "sources",
+      label: "Source",
+      className: cn(CELL, "min-w-[6rem]"),
+      cell: (row) => <Sources row={row} adminStock={adminStock} />,
+    },
+  ])
 
 function InsiderTable({
   rows,
@@ -466,103 +548,13 @@ function InsiderTable({
   adminStock: StockCode | undefined
 }) {
   return (
-    <div className="hidden overflow-x-auto @min-[78rem]:block">
-      <table
-        aria-label="Ownership changes"
-        className="w-full text-[13px] [&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top [&_th]:px-2 [&_th]:py-1.5 [&_th]:align-bottom"
-      >
-        <thead className="border-b border-border [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:text-muted-foreground">
-          <tr>
-            <th scope="col" className="text-left">
-              Published
-            </th>
-            <th scope="col" className="min-w-[12rem] text-left">
-              Holder
-            </th>
-            <th scope="col" className="text-right">
-              Stake before → after
-            </th>
-            <th scope="col" className="text-right">
-              Net change
-            </th>
-            <th scope="col" className="text-right">
-              Buys
-            </th>
-            <th scope="col" className="text-right">
-              Sells
-            </th>
-            <th scope="col" className="text-right">
-              Other
-            </th>
-            <th scope="col" className="text-right">
-              Avg buy
-            </th>
-            <th scope="col" className="text-right">
-              Avg sell
-            </th>
-            <th scope="col" className="text-left">
-              Transactions
-            </th>
-            <th scope="col" className="w-full min-w-[12rem] text-left">
-              Purpose
-            </th>
-            <th scope="col" className="text-left">
-              Source
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {/* Decision: a page renders a list of stored rows through BoundedRows
-              (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
-          <BoundedRows rows={rows}>
-            {(row) => (
-              <tr
-                key={Effect.runSync(rowKey(row))}
-                className="border-b border-border"
-              >
-                <td className="num whitespace-nowrap">
-                  {Effect.runSync(day(row.day))}
-                </td>
-                <th scope="row" className="text-left font-normal">
-                  <span className="flex flex-col items-start gap-1">
-                    <HolderName row={row} />
-                    <Tags row={row} tip={tip} />
-                  </span>
-                </th>
-                <td className="text-right whitespace-nowrap">
-                  <Stake row={row} end />
-                </td>
-                <td className="text-right whitespace-nowrap">
-                  <NetChange change={row.netChange} />
-                </td>
-                {COUNTS.map((kind) => (
-                  <td key={kind} className="num text-right">
-                    {row[kind]}
-                  </td>
-                ))}
-                <td className="num text-right">
-                  {Effect.runSync(price(row.averageBuyPrice))}
-                </td>
-                <td className="num text-right">
-                  {Effect.runSync(price(row.averageSellPrice))}
-                </td>
-                <td className="num whitespace-nowrap">
-                  <TransactionDays row={row} />
-                </td>
-                {/* Width 0 with the header's full width: the purposes take
-                    what the other columns leave, cut to it. */}
-                <td className="max-w-0">
-                  <Purposes purposes={row.purposes} tip={tip} />
-                </td>
-                <td>
-                  <Sources row={row} adminStock={adminStock} />
-                </td>
-              </tr>
-            )}
-          </BoundedRows>
-        </tbody>
-      </table>
-    </div>
+    <KDataTable
+      label="Ownership changes"
+      columns={Effect.runSync(columnsOf(tip, adminStock))}
+      rows={rows}
+      getRowId={(row) => Effect.runSync(rowKey(row))}
+      className={cn("hidden", WIDE)}
+    />
   )
 }
 
