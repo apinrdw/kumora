@@ -1485,6 +1485,79 @@ describe("the ownership-change parse run's plan and cap", () => {
   )
 
   it.effect(
+    "plans past the changes over the day's cap, so the day's next run reads the forms behind them, and leaves none more for it",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        w.publish(changeOf("ASHA", { stamp: "20261125101500" }))
+        yield* w.archive()
+        // 400 more changes Workers AI must read, newer than the form JSMR:
+        // copies of ASHA, its file and all.
+        const asha = "20261125101500-LK/ASHA"
+        for (const n of Array.from(
+          { length: MAX_CHANGES_PER_RUN },
+          (_, index) => index
+        ))
+          for (const table of ["disclosure_version", "disclosure_attachment"]) {
+            w.db.database.exec("DROP TABLE IF EXISTS temp.copied")
+            w.db.database
+              .prepare(
+                `CREATE TEMP TABLE copied AS SELECT * FROM ${table} ` +
+                  "WHERE disclosure_key = ?"
+              )
+              .run(asha)
+            w.db.database
+              .prepare("UPDATE temp.copied SET disclosure_key = ?")
+              .run(`20261125101600-LK/A${String(n).padStart(4, "0")}`)
+            w.db.database.exec(`INSERT INTO ${table} SELECT * FROM temp.copied`)
+          }
+        // 1 December's cap, 10,000 neurons, already spent.
+        w.db.database
+          .prepare(
+            "INSERT INTO ai_spend (day, spent_at, disclosure_key, path, " +
+              "parser_version, cost_ticks, run_id, refused) VALUES " +
+              "('2026-12-01', '2026-12-01T03:00:00.000Z', ?, '/x.pdf', ?, " +
+              "1100000000, 'admin-1', 0)"
+          )
+          .run(asha, VERSION)
+
+        // 1 December, 21:00 WIB: the newest 400, all over the cap.
+        assert.deepInclude(yield* w.parse, {
+          changesParsed: 0,
+          changesOverCap: MAX_CHANGES_PER_RUN,
+          more: true,
+        })
+        // 22:00 WIB, the same day: past them, the last for Workers AI and
+        // the form behind it, and none left this day's runs could read.
+        assert.deepInclude(yield* w.parseAt("2026-12-01T15:00:00Z"), {
+          changesParsed: 1,
+          changesOverCap: 1,
+          more: false,
+        })
+        assert.deepStrictEqual(
+          w.changes().map(({ stock_code }) => stock_code),
+          ["JSMR"]
+        )
+        // 23:00 WIB: nothing to plan.
+        assert.deepInclude(yield* w.parseAt("2026-12-01T16:00:00Z"), {
+          changesParsed: 0,
+          changesOverCap: 0,
+          more: false,
+        })
+        assert.deepStrictEqual(w.ai.requests, [])
+
+        // 2 December, 00:30 WIB: the next day plans them again.
+        assert.deepInclude(yield* w.parseAt("2026-12-01T17:30:00Z"), {
+          changesOverCap: 0,
+          more: true,
+        })
+        assert.strictEqual(w.ai.requests.length, MAX_CHANGES_PER_RUN)
+      }),
+    { timeout: 60_000 }
+  )
+
+  it.effect(
     "decides a retried read as its first attempt did, past its own spend",
     () =>
       Effect.gen(function* () {
