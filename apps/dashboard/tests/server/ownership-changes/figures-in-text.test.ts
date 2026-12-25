@@ -51,6 +51,17 @@ describe("a share figure in the text", () => {
     ["wrapped onto the next line", 4_022_247_263, "Sebelum 4.022.\n247.263"],
     ["after its item number", 10_000, "1  10.000  saham"],
     ["after its item number and dot", 1_000_000, "7.  1.000.000  lembar"],
+    ["after its item number and dot, under a million", 100_000, "7.  100.000"],
+    [
+      "split into runs at a sentence's end",
+      4_022_247_263,
+      "menjadi  4  .0  22.247.263.  Harga",
+    ],
+    [
+      "split after a separator at a sentence's end",
+      4_022_247_263,
+      "menjadi  4.022.  247.263.  Harga",
+    ],
     ["beside another figure", 5_000_000, "100.000  5.000.000  4.900.000"],
     ["under another figure", 200_000, "100.000\n200.000\n300.000"],
     ["after a decimal", 1_000_000, "10,68  1.000.000  saham"],
@@ -85,6 +96,11 @@ describe("a share figure in the text", () => {
     ["a number of thousands read as a decimal", 3.602, "Jumlah 3.602 saham"],
     ["nowhere in it", 500, "Jumlah saham: -"],
     ["two figures' digits run together", 100_000_200_000, "100.000  200.000"],
+    [
+      "the end of a number split into runs at a sentence's end",
+      22_247_263,
+      "menjadi  4  .0  22.247.263.  Harga",
+    ],
   ] as const)
     it.effect(`is missing when it is ${why}`, () =>
       Effect.gen(function* () {
