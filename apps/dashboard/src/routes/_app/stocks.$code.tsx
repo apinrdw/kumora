@@ -12,6 +12,7 @@ import { DailyHolders } from "@/components/stocks/daily-holders"
 import { HolderSize } from "@/components/stocks/holder-size"
 import { HoldingComposition } from "@/components/stocks/holding-composition"
 import { HoldingsBar } from "@/components/stocks/holdings-bar"
+import { InsiderTab } from "@/components/stocks/insider-tab"
 import { MajorHolders } from "@/components/stocks/major-holders"
 import { ShareholdersComposition } from "@/components/stocks/shareholders-composition"
 import { StockHeader } from "@/components/stocks/stock-header"
@@ -49,25 +50,34 @@ import {
 } from "@/lib/stock-search"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 import type { StockPage } from "@/server/holdings/stock-page"
+import type { OwnershipChangesPage } from "@/server/ownership-changes/stock-page"
 import {
   brokerInventoryFn,
+  ownershipChangesFn,
   stockPageFn,
 } from "@/server/stocks/stocks.functions"
 
 // Each tab's own read, and nothing else: Broker inventory never reads the
-// holdings. Either read answers not found to a code that isn't a stock's,
-// and names the issuer for the header.
+// holdings. Each read answers not found to a code that isn't a stock's, and
+// names the issuer for the header.
 type StockPageData = {
   readonly code: StockCode
   readonly issuerName: string | undefined
 } & (
   | { readonly tab: "brokers"; readonly inventory: BrokerInventoryRead }
   | { readonly tab: "holdings"; readonly page: StockPage }
+  | {
+      readonly tab: "ownership-changes"
+      readonly changes: OwnershipChangesPage
+    }
 )
 
 const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
   { value: "brokers", label: "Broker inventory" },
   { value: "holdings", label: "Holdings" },
+  // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+  // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+  { value: "ownership-changes", label: "Insider" },
 ]
 
 export const Route = createFileRoute("/_app/stocks/$code")({
@@ -100,14 +110,16 @@ export const Route = createFileRoute("/_app/stocks/$code")({
         replace: true,
       })
   },
-  // Each tab's params only, so neither tab reloads for the other's.
+  // Each tab's params only, so no tab reloads for another's.
   loaderDeps: ({ search }) =>
     search.tab === "holdings"
       ? { tab: search.tab, month: search.month }
-      : {
-          tab: "brokers" as const,
-          window: Effect.runSync(inventoryWindow(search)),
-        },
+      : search.tab === "ownership-changes"
+        ? { tab: search.tab, older: search.older, newer: search.newer }
+        : {
+            tab: "brokers" as const,
+            window: Effect.runSync(inventoryWindow(search)),
+          },
   // Declared, so the route's type doesn't depend on itself through
   // loadServerFn.
   loader: ({ params, deps }): Promise<StockPageData> =>
@@ -124,19 +136,41 @@ export const Route = createFileRoute("/_app/stocks/$code")({
               page,
             })
           )
-        : Effect.map(
-            loadServerFn(() =>
-              brokerInventoryFn({
-                data: { code: params.code, window: deps.window },
+        : deps.tab === "ownership-changes"
+          ? Effect.map(
+              loadServerFn(() =>
+                ownershipChangesFn({
+                  data: {
+                    code: params.code,
+                    page:
+                      deps.older !== undefined
+                        ? { older: deps.older }
+                        : deps.newer !== undefined
+                          ? { newer: deps.newer }
+                          : undefined,
+                  },
+                })
+              ),
+              ({ code, read, issuerName }) => ({
+                code,
+                issuerName,
+                tab: "ownership-changes",
+                changes: read,
               })
-            ),
-            ({ code, read, issuerName }) => ({
-              code,
-              issuerName,
-              tab: "brokers",
-              inventory: read,
-            })
-          )
+            )
+          : Effect.map(
+              loadServerFn(() =>
+                brokerInventoryFn({
+                  data: { code: params.code, window: deps.window },
+                })
+              ),
+              ({ code, read, issuerName }) => ({
+                code,
+                issuerName,
+                tab: "brokers",
+                inventory: read,
+              })
+            )
     ),
   head: ({ params }) => ({
     meta: [{ title: `${params.code} · KUMORA Terminal` }],
@@ -286,9 +320,11 @@ function StockPageView() {
             })
           }
         />
+      ) : data.tab === "holdings" ? (
+        <Holdings page={data.page} setSearch={setSearch} />
       ) : (
-        data.tab === "holdings" && (
-          <Holdings page={data.page} setSearch={setSearch} />
+        data.tab === "ownership-changes" && (
+          <InsiderTab code={code} page={data.changes} />
         )
       )}
     </div>

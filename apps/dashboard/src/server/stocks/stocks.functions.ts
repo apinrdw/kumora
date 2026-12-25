@@ -10,6 +10,7 @@ import { safeRedirect } from "@/lib/redirect"
 import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"
 import { brokerTotalsDbD1 } from "@/server/broker-totals/db"
+import { DisclosureKey } from "@/server/disclosures/key"
 import { holdingsDbD1 } from "@/server/holdings/db"
 
 import {
@@ -17,6 +18,7 @@ import {
   investorHarborPageView,
   investorHarborSearchListView,
   investorTidesPageView,
+  ownershipChangesView,
   stockListView,
   stockPageView,
 } from "./stocks.ts"
@@ -62,6 +64,30 @@ export const brokerInventoryFn = createServerFn({ method: "GET" })
   .handler(({ data }) =>
     runServerEffect(
       brokerInventoryView(getRequest().headers, data.code, data.window).pipe(
+        Effect.provide(services)
+      )
+    )
+  )
+
+const decodeOwnershipChanges = Schema.decodeUnknownSync(
+  Schema.Struct({
+    code: Schema.String,
+    page: Schema.UndefinedOr(
+      Schema.Union([
+        Schema.Struct({ older: DisclosureKey }),
+        Schema.Struct({ newer: DisclosureKey }),
+      ])
+    ),
+  })
+)
+
+// The Insider tab's read, in /stocks/$CODE's loader: the newest page, or the
+// one older or newer than a change.
+export const ownershipChangesFn = createServerFn({ method: "GET" })
+  .validator(decodeOwnershipChanges)
+  .handler(({ data }) =>
+    runServerEffect(
+      ownershipChangesView(getRequest().headers, data.code, data.page).pipe(
         Effect.provide(services)
       )
     )

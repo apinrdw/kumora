@@ -1,0 +1,407 @@
+// The stock page's Insider tab (spec apinrdw/kumora#1150, ticket #1151): the
+// stock's ownership changes, newest published first, a row for each holder
+// a change reports, in pages with Older and Newer. A wide table from 64rem,
+// a card for each row below it.
+import { Link } from "@tanstack/react-router"
+import type { StockCode } from "@workspace/relay"
+import {
+  createTooltipController,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  type TooltipController,
+} from "@ui-sdk/react/tooltip"
+import { cn } from "@workspace/ui/lib/utils"
+import { Effect } from "effect"
+import { type ReactNode, useState } from "react"
+
+import { KBadge } from "@/components/k/badge"
+import { BoundedRows } from "@/components/k/bounded-rows"
+import { kCard, kFocus, kTooltip } from "@/components/k/styles"
+import { PanelHead } from "@/components/stocks/panel-head"
+import { changeText, CHANGE_TONE, direction, NONE, plain } from "@/lib/format"
+import { dayDateLabel } from "@/lib/stock-page-display"
+import type {
+  InsiderRow,
+  OwnershipChangesPage,
+  PageKey,
+} from "@/server/ownership-changes/stock-page"
+
+const NOT_ADDING_UP =
+  "The filing's shares or dates don't reconcile. Its figures are shown as filed."
+
+// As filed, so a row matches the PDF a member checks it against; an
+// adjusted figure would match neither the filing nor today's price.
+const AS_FILED =
+  "Shares and prices as filed, never adjusted for corporate actions."
+
+const NOTES = (
+  <>
+    <p className="m-0">
+      Ownership changes the holder reported to IDX, read from each filing: a row
+      for each holder, newest published first. Insider covers directors and
+      commissioners, and holders above 5% who are neither.
+    </p>
+    <p className="m-0">
+      {AS_FILED} Net change is shares after less shares before. Average prices
+      are weighted by shares, over the transactions that state a price.
+    </p>
+  </>
+)
+
+type Tip = TooltipController<string>
+
+export function InsiderTab({
+  code,
+  page,
+}: {
+  code: StockCode
+  page: OwnershipChangesPage
+}) {
+  const [tip] = useState(() => createTooltipController<string>())
+  return (
+    <section
+      aria-labelledby="insider"
+      className={cn(kCard, "flex flex-col gap-3")}
+    >
+      <div className="flex flex-col gap-1">
+        <PanelHead id="insider" title="Insider" notes={NOTES} />
+        <p className="text-[13px] text-muted-foreground">{AS_FILED}</p>
+      </div>
+      {page.rows.length === 0 ? (
+        <p className="text-muted-foreground">
+          No ownership changes read for {code}.
+        </p>
+      ) : (
+        <>
+          <InsiderTable rows={page.rows} tip={tip} />
+          <ul
+            aria-label="Ownership changes"
+            className="flex flex-col gap-3 min-[64rem]:hidden"
+          >
+            <BoundedRows rows={page.rows}>
+              {(row) => <InsiderCard key={rowKey(row)} row={row} tip={tip} />}
+            </BoundedRows>
+          </ul>
+        </>
+      )}
+      <Paging page={page} />
+      <Tooltip controller={tip}>
+        <TooltipContent<string>
+          sideOffset={4}
+          className={cn(kTooltip, "pointer-events-none whitespace-pre-line")}
+        >
+          {(state) => state.payload}
+        </TooltipContent>
+      </Tooltip>
+    </section>
+  )
+}
+
+const rowKey = (row: InsiderRow) => `${row.disclosure} ${row.number}`
+
+const shares = (n: number | undefined) =>
+  n === undefined ? NONE : Effect.runSync(plain(n))
+
+const percent = (n: number | undefined) =>
+  n === undefined ? NONE : `${Effect.runSync(plain(n, 2))}%`
+
+const price = (n: number | undefined) =>
+  n === undefined ? NONE : Effect.runSync(plain(n, Number.isInteger(n) ? 0 : 2))
+
+const day = (date: string | undefined) =>
+  date === undefined ? NONE : Effect.runSync(dayDateLabel(date))
+
+const days = (row: InsiderRow) =>
+  row.firstDay === undefined || row.firstDay === row.lastDay
+    ? day(row.firstDay)
+    : `${day(row.firstDay)} – ${day(row.lastDay)}`
+
+const ROLE = {
+  "director-or-commissioner": "Director/commissioner",
+  "not-stated": "Role not stated",
+} as const
+
+// The holder's tags: its role, an indirect transaction, and a mark when its
+// figures don't add up.
+function Tags({ row, tip }: { row: InsiderRow; tip: Tip }) {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {row.role !== "neither" && (
+        <KBadge
+          icon={false}
+          tone={row.role === "not-stated" ? "neutral" : "info"}
+        >
+          {ROLE[row.role]}
+        </KBadge>
+      )}
+      {row.indirect && <KBadge icon={false}>Indirect</KBadge>}
+      {!row.addsUp && (
+        <TooltipTrigger
+          controller={tip}
+          payload={NOT_ADDING_UP}
+          className={cn("rounded-xs", kFocus)}
+        >
+          <KBadge tone="warning">Not adding up</KBadge>
+        </TooltipTrigger>
+      )}
+    </span>
+  )
+}
+
+function Stake({ row }: { row: InsiderRow }) {
+  return (
+    <span className="flex flex-col items-end">
+      <span className="num">
+        {percent(row.percentBefore)} → {percent(row.percentAfter)}
+      </span>
+      <span className="num text-[12px] text-muted-foreground">
+        {shares(row.sharesBefore)} → {shares(row.sharesAfter)}
+      </span>
+    </span>
+  )
+}
+
+// Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
+// (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
+function NetChange({ change }: { change: number | undefined }) {
+  if (change === undefined)
+    return <span className="text-muted-foreground">{NONE}</span>
+  return (
+    <span className={cn("num", CHANGE_TONE[Effect.runSync(direction(change))])}>
+      {Effect.runSync(changeText(change, (n) => plain(Math.abs(n))))}
+    </span>
+  )
+}
+
+// The distinct purposes, cut to the cell, the whole text on hover or focus.
+function Purposes({
+  purposes,
+  tip,
+}: {
+  purposes: ReadonlyArray<string>
+  tip: Tip
+}) {
+  if (purposes.length === 0)
+    return <span className="text-muted-foreground">{NONE}</span>
+  const text = purposes.join("; ")
+  return (
+    <TooltipTrigger
+      controller={tip}
+      payload={purposes.join("\n")}
+      className={cn("block max-w-full truncate rounded-xs text-left", kFocus)}
+    >
+      {text}
+    </TooltipTrigger>
+  )
+}
+
+// Each file the row was read from, named by its source.
+function Sources({ row }: { row: InsiderRow }) {
+  return (
+    <span className="flex flex-wrap gap-2">
+      {row.sources.map(({ label, url }) => (
+        <a
+          key={url}
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`${label} file of ${row.holder}, ${day(row.day)}`}
+          className={cn("text-info rounded-xs", kFocus)}
+        >
+          {label}
+        </a>
+      ))}
+    </span>
+  )
+}
+
+const COUNTS = ["buys", "sells", "others"] as const
+
+function InsiderTable({
+  rows,
+  tip,
+}: {
+  rows: ReadonlyArray<InsiderRow>
+  tip: Tip
+}) {
+  return (
+    <div className="hidden overflow-x-auto min-[64rem]:block">
+      <table
+        aria-label="Ownership changes"
+        className="w-full text-[13px] [&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top [&_th]:px-2 [&_th]:py-1.5 [&_th]:align-bottom"
+      >
+        <thead className="border-b border-border [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:text-muted-foreground">
+          <tr>
+            <th scope="col" className="w-[7rem] text-left">
+              Published
+            </th>
+            <th scope="col" className="min-w-[14rem] text-left">
+              Holder
+            </th>
+            <th scope="col" className="w-[13rem] text-right">
+              Stake before → after
+            </th>
+            <th scope="col" className="w-[9rem] text-right">
+              Net change
+            </th>
+            <th scope="col" className="w-[4rem] text-right">
+              Buys
+            </th>
+            <th scope="col" className="w-[4rem] text-right">
+              Sells
+            </th>
+            <th scope="col" className="w-[4rem] text-right">
+              Other
+            </th>
+            <th scope="col" className="w-[6rem] text-right">
+              Avg buy
+            </th>
+            <th scope="col" className="w-[6rem] text-right">
+              Avg sell
+            </th>
+            <th scope="col" className="w-[13rem] text-left">
+              Transactions
+            </th>
+            <th scope="col" className="w-[16rem] max-w-[24rem] text-left">
+              Purpose
+            </th>
+            <th scope="col" className="w-[5rem] text-left">
+              Source
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {/* Decision: a page renders a list of stored rows through BoundedRows
+              (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+          <BoundedRows rows={rows}>
+            {(row) => (
+              <tr key={rowKey(row)} className="border-b border-border">
+                <td className="num whitespace-nowrap">{day(row.day)}</td>
+                <th scope="row" className="text-left font-normal">
+                  <span className="flex flex-col gap-1">
+                    <span className="font-medium">{row.holder}</span>
+                    <Tags row={row} tip={tip} />
+                  </span>
+                </th>
+                <td className="text-right whitespace-nowrap">
+                  <Stake row={row} />
+                </td>
+                <td className="text-right whitespace-nowrap">
+                  <NetChange change={row.netChange} />
+                </td>
+                {COUNTS.map((kind) => (
+                  <td key={kind} className="num text-right">
+                    {row[kind]}
+                  </td>
+                ))}
+                <td className="num text-right">{price(row.averageBuyPrice)}</td>
+                <td className="num text-right">
+                  {price(row.averageSellPrice)}
+                </td>
+                <td className="num whitespace-nowrap">{days(row)}</td>
+                <td className="max-w-[24rem]">
+                  <Purposes purposes={row.purposes} tip={tip} />
+                </td>
+                <td>
+                  <Sources row={row} />
+                </td>
+              </tr>
+            )}
+          </BoundedRows>
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <dt className="text-[12px] text-muted-foreground">{label}</dt>
+      <dd className="m-0 min-w-0">{children}</dd>
+    </div>
+  )
+}
+
+// A row as a card: holder and tags, stake before → after and net change,
+// then the rest in two columns.
+function InsiderCard({ row, tip }: { row: InsiderRow; tip: Tip }) {
+  return (
+    <li
+      aria-label={`${row.holder}, ${day(row.day)}`}
+      className="flex flex-col gap-2 rounded-md border border-border p-3 text-[13px]"
+    >
+      <div className="flex flex-col gap-1">
+        <span className="font-medium">{row.holder}</span>
+        <Tags row={row} tip={tip} />
+      </div>
+      <div className="flex items-start justify-between gap-3">
+        <Stake row={row} />
+        <NetChange change={row.netChange} />
+      </div>
+      <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2">
+        <Field label="Published">{day(row.day)}</Field>
+        <Field label="Buys · Sells · Other">
+          <span className="num">
+            {row.buys} · {row.sells} · {row.others}
+          </span>
+        </Field>
+        <Field label="Avg buy">
+          <span className="num">{price(row.averageBuyPrice)}</span>
+        </Field>
+        <Field label="Avg sell">
+          <span className="num">{price(row.averageSellPrice)}</span>
+        </Field>
+        <Field label="Transactions">{days(row)}</Field>
+        <Field label="Source">
+          <Sources row={row} />
+        </Field>
+        <div className="col-span-2 min-w-0">
+          <Field label="Purpose">
+            <Purposes purposes={row.purposes} tip={tip} />
+          </Field>
+        </div>
+      </dl>
+    </li>
+  )
+}
+
+// Older and Newer, each a link to its page, the stock's other params kept.
+function Paging({ page }: { page: OwnershipChangesPage }) {
+  if (page.older === undefined && page.newer === undefined) return null
+  return (
+    <nav aria-label="Ownership change pages" className="flex justify-end gap-2">
+      <PageLink to={page.newer} label="Newer" />
+      <PageLink to={page.older} label="Older" />
+    </nav>
+  )
+}
+
+function PageLink({ to, label }: { to: PageKey | undefined; label: string }) {
+  const className =
+    "rounded-xs border border-border px-3 py-1 text-[13px] leading-5"
+  if (to === undefined)
+    return (
+      <span
+        aria-disabled="true"
+        className={cn(className, "text-muted-foreground")}
+      >
+        {label}
+      </span>
+    )
+  return (
+    <Link
+      from="/stocks/$code"
+      to="."
+      search={(previous) => ({
+        ...previous,
+        older: to.older,
+        newer: to.newer,
+      })}
+      className={cn(className, "hover:bg-muted", kFocus)}
+    >
+      {label}
+    </Link>
+  )
+}

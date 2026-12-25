@@ -4,13 +4,15 @@
 // denominator and view (spec apinrdw/kumora#402), the Daily holders panel's
 // day (apinrdw/kumora#677), and the open tab and the
 // Broker inventory tab's range, measure, investor filter, chips, Scale,
-// drag selection and its Broker summary's sort and segment (spec apinrdw/kumora#437, "Dashboard: the stock page"). Each is
-// left out at its default, so a plain link stays short.
+// drag selection and its Broker summary's sort and segment (spec apinrdw/kumora#437, "Dashboard: the stock page"),
+// and the Insider tab's page (spec apinrdw/kumora#1150). Each is left out at
+// its default, so a plain link stays short.
 import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
 
 import { Month, SplitOrigin } from "@/domain/holdings"
 import { stringifySearch } from "@/lib/search-url"
+import { DisclosureKey } from "@/server/disclosures/key"
 import {
   BrokerPair,
   type Chip,
@@ -46,10 +48,11 @@ export type ChartView = typeof ChartView.Type | "bars"
 const SizeBase = Schema.Literals(["scripless"])
 export type SizeBase = typeof SizeBase.Type | "outstanding"
 
-// The open tab; absent for Broker inventory, the page's first.
+// The open tab; absent for Broker inventory, the page's first. The Insider
+// tab is named after its data, ownership changes.
 // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
 // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
-const Tab = Schema.Literals(["holdings"])
+const Tab = Schema.Literals(["holdings", "ownership-changes"])
 export type Tab = typeof Tab.Type | "brokers"
 
 // A range preset; absent for the default, 3M.
@@ -70,6 +73,7 @@ const ScaleParam = Schema.Literals(["shared"])
 const SegmentParam = Schema.Literals(["buyers", "sellers"])
 
 const decodeGroup = Schema.decodeUnknownOption(ChipGroup)
+const decodeKey = Schema.decodeUnknownOption(DisclosureKey)
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
 const decodePair = Schema.decodeUnknownOption(BrokerPair)
 
@@ -115,6 +119,10 @@ export interface StockSearch {
   readonly sort?: SummaryColumn | undefined
   readonly sortDir?: SortDir | undefined
   readonly segment?: typeof SegmentParam.Type | undefined
+  // The Insider tab's page: the ownership changes older, or newer, than the
+  // one keyed; neither for the newest. Only with the tab.
+  readonly older?: DisclosureKey | undefined
+  readonly newer?: DisclosureKey | undefined
 }
 
 const decodeDate = Schema.decodeUnknownOption(WibDate)
@@ -187,15 +195,18 @@ export const parseStockSearch = (
     const custom = yield* customRange(raw.from, raw.to)
     const selection = yield* datePair(raw.selFrom, raw.selTo)
     const holdings = yield* holdingsParams(raw)
+    // A Holdings panel's param opens Holdings: a link to a panel, or one from
+    // before Broker inventory opened first.
+    // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+    // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+    const tab = Object.values(holdings).some((param) => param !== undefined)
+      ? "holdings"
+      : Option.getOrUndefined(Schema.decodeUnknownOption(Tab)(raw.tab))
     return {
-      // First, so it leads the URL. A Holdings panel's param opens Holdings:
-      // a link to a panel, or one from before Broker inventory opened first.
-      // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
-      // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
-      tab: Object.values(holdings).some((param) => param !== undefined)
-        ? "holdings"
-        : Option.getOrUndefined(Schema.decodeUnknownOption(Tab)(raw.tab)),
+      // First, so it leads the URL.
+      tab,
       ...holdings,
+      ...(yield* insiderPage(tab === "ownership-changes" ? raw : {})),
       range:
         custom.to === undefined
           ? Option.getOrUndefined(
@@ -220,6 +231,19 @@ export const parseStockSearch = (
         Schema.decodeUnknownOption(SegmentParam)(raw.segment)
       ),
     }
+  })
+
+// The Insider tab's page key that parses, Older before Newer.
+const insiderPage = (raw: Record<string, unknown>) =>
+  Effect.sync(() => {
+    const older = Option.getOrUndefined(decodeKey(raw.older))
+    return {
+      older,
+      newer:
+        older === undefined
+          ? Option.getOrUndefined(decodeKey(raw.newer))
+          : undefined,
+    } satisfies StockSearch
   })
 
 // A raw sort and direction as the sort they name: no column for the default
@@ -304,13 +328,16 @@ const holdingsParams = Effect.fnUntraced(function* (
 export const legacyHoldings = (raw: Record<string, unknown>) =>
   Effect.sync(() => LEGACY.some((key) => raw[key] !== undefined))
 
-// The `tab` param that opens `tab`. Broker inventory leaves the Holdings
-// panels' params behind, since any of them opens Holdings.
+// The `tab` param that opens `tab`. Another tab leaves the Holdings panels'
+// params behind, since any of them opens Holdings, and each leaves the
+// Insider tab's page.
 export const tabSearch = Effect.fnUntraced(function* (tab: Tab) {
-  if (tab === "holdings") return { tab } satisfies StockSearch
+  const page = yield* insiderPage({})
+  if (tab === "holdings") return { tab, ...page } satisfies StockSearch
   return {
-    tab: undefined,
+    tab: tab === "brokers" ? undefined : tab,
     ...(yield* holdingsParams({})),
+    ...page,
   } satisfies StockSearch
 })
 

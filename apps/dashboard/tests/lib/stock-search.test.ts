@@ -738,3 +738,90 @@ describe("the Broker inventory Scale in the URL", () => {
     })
   )
 })
+
+describe("the Insider tab's search params", () => {
+  const KEY = "20261124230949-02894/FMS/OPS-BTIM/XI/26"
+
+  it.effect(
+    "opens at ?tab=ownership-changes, Broker inventory still first",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          (yield* parseStockSearch({ tab: "ownership-changes" })).tab
+        ).toBe("ownership-changes")
+        expect(yield* strayTab({ tab: "ownership-changes" })).toBe(false)
+        expect((yield* parseStockSearch({})).tab).toBeUndefined()
+        expect(yield* stockHref("BBCA", "ownership-changes")).toBe(
+          "/stocks/BBCA?tab=ownership-changes"
+        )
+      })
+  )
+
+  it.effect(
+    "keeps an Older or a Newer page key with the tab, and drops a stray one",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* parseStockSearch({ tab: "ownership-changes", older: KEY })
+        ).toMatchObject({ older: KEY, newer: undefined })
+        expect(
+          yield* parseStockSearch({ tab: "ownership-changes", newer: KEY })
+        ).toMatchObject({ older: undefined, newer: KEY })
+        // Both: Older is kept.
+        expect(
+          yield* parseStockSearch({
+            tab: "ownership-changes",
+            older: KEY,
+            newer: KEY,
+          })
+        ).toMatchObject({ older: KEY, newer: undefined })
+        for (const key of ["", "BBCA", "2026-11-24", "20261324230949-1", 1])
+          expect(
+            yield* parseStockSearch({ tab: "ownership-changes", older: key })
+          ).toMatchObject({ older: undefined })
+        // Another tab's page doesn't hold them.
+        for (const tab of [undefined, "holdings"])
+          expect(yield* parseStockSearch({ tab, older: KEY })).toMatchObject({
+            older: undefined,
+            newer: undefined,
+          })
+        // The newest page leaves both out; a page key reads back from its URL.
+        expect(
+          stringifySearch(yield* parseStockSearch({ tab: "ownership-changes" }))
+        ).toBe("?tab=ownership-changes")
+        const url = stringifySearch(
+          yield* parseStockSearch({ tab: "ownership-changes", older: KEY })
+        )
+        expect((yield* parseStockSearch(defaultParseSearch(url))).older).toBe(
+          KEY
+        )
+      })
+  )
+
+  it.effect(
+    "leaves the Holdings panels' params and its page behind between tabs",
+    () =>
+      Effect.gen(function* () {
+        const holdings = yield* parseStockSearch({
+          tab: "holdings",
+          month: "2026-03",
+          range: "1Y",
+        })
+        const insider = {
+          ...holdings,
+          ...(yield* tabSearch("ownership-changes")),
+        }
+        expect(stringifySearch(insider)).toBe("?tab=ownership-changes&range=1Y")
+        const paged = yield* parseStockSearch({ ...insider, older: KEY })
+        for (const tab of ["brokers", "holdings"] as const) {
+          const next = { ...paged, ...(yield* tabSearch(tab)) }
+          expect(next).toMatchObject({ older: undefined, newer: undefined })
+        }
+        // The picker carries the tab, not the stock's own page.
+        expect(yield* pickerSearch(paged)).toMatchObject({
+          tab: "ownership-changes",
+        })
+        expect(yield* pickerSearch(paged)).not.toHaveProperty("older")
+      })
+  )
+})
