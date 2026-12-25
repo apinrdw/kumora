@@ -126,6 +126,8 @@ export function InsiderTab({
             aria-label="Ownership changes"
             className={cn("grid gap-3 @min-[40rem]:grid-cols-2", NARROW)}
           >
+            {/* Decision: a page renders a list of stored rows through BoundedRows
+                (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
             <BoundedRows rows={page.rows}>
               {(row) => (
                 <InsiderCard
