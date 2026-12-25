@@ -102,9 +102,10 @@ describe("the parse cron", () => {
 
       yield* setParsing({ category: "ownership-change", parsing: true })
       yield* scheduledParseRuns(firing)
+      // Named by its hour, as the catch-up cron's runs are.
       assert.deepStrictEqual(
         [...ownershipChange.instances.keys()],
-        ["cron-2026-11-14"]
+        ["cron-2026-11-14T14"]
       )
     }).pipe(Effect.provide(layer))
   })

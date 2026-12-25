@@ -56,9 +56,10 @@ export const categoryParseRunsOf = <
     byId: (id: RunId) => onOwn(runRead(source, id)),
     start: (id: RunId, trigger: "cron" | "admin") =>
       onParseWorkflow(startRunOf(source, id, trigger)),
-    // What each parse cron firing runs (../shareholding/parse-runs.ts): one
-    // run a day, named after its scheduled date (UTC), unless a run is still
-    // in progress or an admin turned parsing the category off.
+    // What each parse cron firing runs (../shareholding/parse-runs.ts), and
+    // the ownership-change catch-up cron's: a run named by the source's
+    // runIdAt from the scheduled time, unless a run is still in progress or
+    // an admin turned parsing the category off.
     scheduled: Effect.fnUntraced(function* (scheduledTime: number) {
       if (!(yield* isParsing(category)))
         return yield* Effect.logInfo(

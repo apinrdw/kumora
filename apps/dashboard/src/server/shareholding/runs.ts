@@ -5,7 +5,12 @@ import { type DateTime, Effect, Schema } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
 import type { Rows } from "../archive/page-read.ts"
-import { type ArchiveSource, type RunId, RUNS_PREFIX } from "../archive/run.ts"
+import {
+  type ArchiveSource,
+  hourlyRunIdAt,
+  type RunId,
+  RUNS_PREFIX,
+} from "../archive/run.ts"
 import { importedKind } from "../archive/run-import.ts"
 import {
   lastRunsRead,
@@ -17,7 +22,6 @@ import { isDone, lastDoneStatement, writeRunRow } from "../archive/run-rows.ts"
 import {
   ArchiveRunResult,
   ArchiveTrigger,
-  runIdAt,
   runningResult,
   RunSummary,
 } from "./run-result.ts"
@@ -28,7 +32,7 @@ const SHAREHOLDING_RUNS = {
   runKind: "archive",
   runsPrefix: RUNS_PREFIX,
   triggers: ArchiveTrigger.literals,
-  runIdAt,
+  runIdAt: hourlyRunIdAt,
   result: ArchiveRunResult,
   summary: RunSummary,
   summaryCounts: { notStoredCount: "notStored" },

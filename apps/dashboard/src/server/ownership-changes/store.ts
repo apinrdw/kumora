@@ -1,13 +1,16 @@
 // The ownership changes read by rules or Workers AI, in HoldingsDb
 // (holdings-migrations/0021_ownership_change.sql): a disclosure with its
-// holders and their transactions, and what the last read of each found.
+// holders and their transactions, what the last read of each found, and
+// which went over the day's cap (0023_ownership_change_over_cap.sql).
 //
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
-import { Effect } from "effect"
+import type { WibDate } from "@workspace/relay"
+import { Effect, Schema } from "effect"
 
-import { jsonChunks, type SqlValue, type Statement } from "../d1.ts"
+import { decodeRows, jsonChunks, type SqlValue, type Statement } from "../d1.ts"
 import type { OwnershipChange } from "../disclosures/disclosure-index.ts"
+import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { readAtVersion } from "../holdings/read-at-version.ts"
 import { holderKey } from "../holdings/holder-key.ts"
@@ -158,4 +161,39 @@ export const storeFailed = Effect.fnUntraced(function* (
   yield* (yield* HoldingsDb).batch([
     yield* readStatement(change, "failed", message, costTicks, readAt),
   ])
+})
+
+// Records that `change` went over the cap on the WIB day `day`
+// (holdings-migrations/0023_ownership_change_over_cap.sql).
+export const storeOverCap = Effect.fnUntraced(function* (
+  change: OwnershipChange,
+  day: WibDate
+) {
+  yield* (yield* HoldingsDb).batch([
+    {
+      sql:
+        "INSERT OR REPLACE INTO ownership_change_over_cap " +
+        "(disclosure_key, day) VALUES (?, ?)",
+      params: [change.disclosure, day],
+    },
+  ])
+})
+
+// Those of `disclosures` that went over the cap on the WIB day `day`.
+export const overCapOn = Effect.fnUntraced(function* (
+  day: WibDate,
+  disclosures: ReadonlyArray<DisclosureKey>
+) {
+  const [rows = []] = yield* (yield* HoldingsDb).batch([
+    {
+      sql:
+        "SELECT disclosure_key FROM ownership_change_over_cap WHERE " +
+        "disclosure_key IN (SELECT value FROM json_each(?)) AND day = ?",
+      params: [JSON.stringify(disclosures), day],
+    },
+  ])
+  const over = yield* decodeRows(
+    Schema.Struct({ disclosure_key: DisclosureKey })
+  )(rows)
+  return new Set(over.map(({ disclosure_key }) => disclosure_key))
 })

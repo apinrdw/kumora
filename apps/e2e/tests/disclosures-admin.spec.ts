@@ -1608,17 +1608,19 @@ test.describe.serial("an admin's ownership changes", () => {
       changesOverCap: 2,
       refusalError: null,
       failures: [],
-      costTicks: 30_010_000_000,
+      costTicks: 1_110_000_000,
       more: false,
       error: null,
     } as const
     seedRunRow("disclosure", "parse-ownership-change", run, { latest: true })
-    replaceWorkersAiSpend(12_500_000_000)
+    replaceWorkersAiSpend(1_150_000_000)
     await page.goto(DISCLOSURES)
     const row = ownershipChanges(page)
-    await expect(row).toContainText("at most $3.00 of Workers AI a day")
     await expect(row).toContainText(
-      "Workers AI cost $3.00 this run, and $1.25 today."
+      "at most 10,000 neurons ($0.1100) of Workers AI a day"
+    )
+    await expect(row).toContainText(
+      "Workers AI cost $0.1110 this run, and $0.1150 today."
     )
     await expect(row).toContainText(
       "2 ownership changes wait for tomorrow: Workers AI spend reached the daily cap."
@@ -1636,7 +1638,7 @@ test.describe.serial("an admin's ownership changes", () => {
     const detail = log.getByRole("region", {
       name: `Ownership-change parse run ${run.id} detail`,
     })
-    await expect(detail).toContainText(/Workers AI spent\s*\$3\.00/)
+    await expect(detail).toContainText(/Workers AI spent\s*\$0\.1110/)
     await expect(detail).toContainText(
       /Over the cap\s*2 ownership changes wait for tomorrow/
     )
