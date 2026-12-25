@@ -1445,11 +1445,12 @@ describe("the ownership-change parse run's plan and cap", () => {
           ["ASHA", "JSMR"]
         )
 
-        // 23:59 WIB, the same day.
+        // 23:59 WIB, the same day: HMSP, over the day's cap, is passed over.
         assert.deepInclude(yield* w.parseAt("2026-12-01T16:59:00Z"), {
-          outcome: "partial",
+          outcome: "complete",
           changesParsed: 0,
-          changesOverCap: 1,
+          changesOverCap: 0,
+          more: false,
         })
         assert.strictEqual(w.ai.requests.length, 1)
 
