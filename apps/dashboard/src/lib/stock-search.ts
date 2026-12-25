@@ -8,10 +8,10 @@
 // and the Insider tab's page and filters (spec apinrdw/kumora#1150). Each is
 // left out at its default, so a plain link stays short.
 import { BrokerCode, WibDate } from "@workspace/relay"
-import { Effect, Option, Schema } from "effect"
+import { Effect, Option, Schema, Struct } from "effect"
 
 import { Month, SplitOrigin } from "@/domain/holdings"
-import { InsiderFilter } from "@/domain/ownership-changes"
+import { InsiderFilter, NO_INSIDER_FILTER } from "@/domain/ownership-changes"
 import { stringifySearch } from "@/lib/search-url"
 import { DisclosureKey } from "@/server/disclosures/key"
 import {
@@ -75,16 +75,14 @@ const SegmentParam = Schema.Literals(["buyers", "sellers"])
 
 const decodeGroup = Schema.decodeUnknownOption(ChipGroup)
 const decodeKey = Schema.decodeUnknownOption(DisclosureKey)
-const decodeFilter = {
-  role: Schema.decodeUnknownOption(InsiderFilter.fields.role),
-  hasBuy: Schema.decodeUnknownOption(InsiderFilter.fields.hasBuy),
-  hasSell: Schema.decodeUnknownOption(InsiderFilter.fields.hasSell),
-  holder: Schema.decodeUnknownOption(InsiderFilter.fields.holder),
-}
+const decodeFilter = Schema.decodeUnknownOption(InsiderFilter)
+const FILTER_KEYS = Struct.keys(InsiderFilter.fields)
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
 const decodePair = Schema.decodeUnknownOption(BrokerPair)
 
-export interface StockSearch {
+// With the Insider tab's filters (InsiderFilter), each absent when off. Only
+// with the tab.
+export interface StockSearch extends InsiderFilter {
   // The Holdings month; absent for the newest month any panel's report has.
   // Decision: the Holdings tab's monthly panels share one month and one origin
   // (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
@@ -130,12 +128,6 @@ export interface StockSearch {
   // one keyed; neither for the newest. Only with the tab.
   readonly older?: DisclosureKey | undefined
   readonly newer?: DisclosureKey | undefined
-  // The Insider tab's filters (InsiderFilter), each absent when off. Only
-  // with the tab.
-  readonly role?: InsiderFilter["role"]
-  readonly hasBuy?: InsiderFilter["hasBuy"]
-  readonly hasSell?: InsiderFilter["hasSell"]
-  readonly holder?: InsiderFilter["holder"]
 }
 
 const decodeDate = Schema.decodeUnknownOption(WibDate)
@@ -247,22 +239,29 @@ export const parseStockSearch = (
   })
 
 // The Insider tab's page key that parses, Older before Newer, and each of
-// its filters that parses.
+// its filters that parses, the others `undefined`.
 const insiderPage = (raw: Record<string, unknown>) =>
   Effect.sync(() => {
     const older = Option.getOrUndefined(decodeKey(raw.older))
+    const filter = { ...NO_INSIDER_FILTER }
+    for (const key of FILTER_KEYS)
+      Object.assign(
+        filter,
+        Option.getOrUndefined(decodeFilter({ [key]: raw[key] }))
+      )
     return {
       older,
       newer:
         older === undefined
           ? Option.getOrUndefined(decodeKey(raw.newer))
           : undefined,
-      role: Option.getOrUndefined(decodeFilter.role(raw.role)),
-      hasBuy: Option.getOrUndefined(decodeFilter.hasBuy(raw.hasBuy)),
-      hasSell: Option.getOrUndefined(decodeFilter.hasSell(raw.hasSell)),
-      holder: Option.getOrUndefined(decodeFilter.holder(raw.holder)),
+      ...filter,
     } satisfies StockSearch
   })
+
+// The Insider tab's filters `search` holds.
+export const insiderFilterOf = (search: StockSearch) =>
+  Effect.succeed<InsiderFilter>(Struct.pick(search, FILTER_KEYS))
 
 // The search that sets or clears the Insider tab's filters in `change`: the
 // newest page of the rows they keep.
@@ -510,10 +509,7 @@ export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
     sort: search.sort,
     sortDir: search.sortDir,
     segment: search.segment,
-    ...(search.tab === "ownership-changes" && {
-      role: search.role,
-      hasBuy: search.hasBuy,
-      hasSell: search.hasSell,
-    }),
+    ...(search.tab === "ownership-changes" &&
+      Struct.omit(yield* insiderFilterOf(search), ["holder"])),
   } satisfies StockSearch
 })

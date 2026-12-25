@@ -3,7 +3,7 @@ import { clientRuntime } from "@workspace/client"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 import type { StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
 import { StockCodePicker } from "@/components/market-live/stock-code-picker"
@@ -18,6 +18,7 @@ import { ShareholdersComposition } from "@/components/stocks/shareholders-compos
 import { StockHeader } from "@/components/stocks/stock-header"
 import { useStockList } from "@/components/stocks/use-stock-list"
 import type { Month } from "@/domain/holdings"
+import { PageKey } from "@/domain/ownership-changes"
 import { headerQuote } from "@/lib/broker-inventory"
 import {
   holdingsMonth,
@@ -28,6 +29,7 @@ import { rememberStock } from "@/lib/last-stock"
 import {
   chipsOf,
   chipsSearch,
+  insiderFilterOf,
   inventoryWindow,
   legacyHoldings,
   lensOf,
@@ -74,6 +76,8 @@ type StockPageData = {
     }
 )
 
+const decodePageKey = Schema.decodeUnknownSync(PageKey)
+
 const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
   { value: "brokers", label: "Broker inventory" },
   { value: "holdings", label: "Holdings" },
@@ -119,14 +123,9 @@ export const Route = createFileRoute("/_app/stocks/$code")({
       : search.tab === "ownership-changes"
         ? {
             tab: search.tab,
-            older: search.older,
-            newer: search.newer,
-            filter: {
-              role: search.role,
-              hasBuy: search.hasBuy,
-              hasSell: search.hasSell,
-              holder: search.holder,
-            },
+            // The search holds Older or Newer, never both.
+            page: decodePageKey({ older: search.older, newer: search.newer }),
+            filter: Effect.runSync(insiderFilterOf(search)),
           }
         : {
             tab: "brokers" as const,
@@ -154,12 +153,7 @@ export const Route = createFileRoute("/_app/stocks/$code")({
                 ownershipChangesFn({
                   data: {
                     code: params.code,
-                    page:
-                      deps.older !== undefined
-                        ? { older: deps.older }
-                        : deps.newer !== undefined
-                          ? { newer: deps.newer }
-                          : undefined,
+                    page: deps.page,
                     filter: deps.filter,
                   },
                 })
@@ -342,12 +336,7 @@ function StockPageView() {
             code={code}
             page={data.changes}
             admin={data.admin}
-            filter={{
-              role: search.role,
-              hasBuy: search.hasBuy,
-              hasSell: search.hasSell,
-              holder: search.holder,
-            }}
+            filter={Effect.runSync(insiderFilterOf(search))}
             setSearch={setSearch}
           />
         )

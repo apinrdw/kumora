@@ -5,7 +5,7 @@ import { StockCode, type WibDate } from "@workspace/relay"
 import { NotFound } from "@workspace/server"
 import { Effect, Option, Schema } from "effect"
 
-import type { InsiderFilter } from "@/domain/ownership-changes"
+import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import type { InventoryWindow } from "@/lib/broker-inventory"
 import { stockHref } from "@/lib/stock-search"
 import { Auth } from "@/server/auth/auth"
@@ -23,10 +23,7 @@ import { investorHarborSearchList } from "@/server/holdings/investor-harbor-sear
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { issuerName, stockList, stockPage } from "@/server/holdings/stock-page"
 import { marketToday } from "@/server/market-live/market-clock"
-import {
-  type PageKey,
-  stockOwnershipChanges,
-} from "@/server/ownership-changes/stock-page"
+import { stockOwnershipChanges } from "@/server/ownership-changes/stock-page"
 
 // The account, once the policy lets it view stocks.
 const authorize = Effect.fnUntraced(function* (headers: Headers, href: string) {

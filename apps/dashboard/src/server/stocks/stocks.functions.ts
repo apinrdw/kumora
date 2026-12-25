@@ -5,13 +5,12 @@ import { WibDate } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 
 import { InvestorHarborQuery, Month, MovesSelection } from "@/domain/holdings"
-import { InsiderFilter } from "@/domain/ownership-changes"
+import { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { RANGE_PRESETS } from "@/lib/broker-inventory"
 import { safeRedirect } from "@/lib/redirect"
 import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"
 import { brokerTotalsDbD1 } from "@/server/broker-totals/db"
-import { DisclosureKey } from "@/server/disclosures/key"
 import { holdingsDbD1 } from "@/server/holdings/db"
 
 import {
@@ -73,12 +72,7 @@ export const brokerInventoryFn = createServerFn({ method: "GET" })
 const decodeOwnershipChanges = Schema.decodeUnknownSync(
   Schema.Struct({
     code: Schema.String,
-    page: Schema.UndefinedOr(
-      Schema.Union([
-        Schema.Struct({ older: DisclosureKey }),
-        Schema.Struct({ newer: DisclosureKey }),
-      ])
-    ),
+    page: PageKey,
     filter: InsiderFilter,
   })
 )

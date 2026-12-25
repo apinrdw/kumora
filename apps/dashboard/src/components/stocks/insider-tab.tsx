@@ -28,13 +28,16 @@ import { changeText, CHANGE_TONE, direction, NONE, plain } from "@/lib/format"
 import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
 import { dayDateLabel } from "@/lib/stock-page-display"
 import { insiderFilterSearch, type StockSearch } from "@/lib/stock-search"
-import type { InsiderFilter } from "@/domain/ownership-changes"
+import {
+  type InsiderFilter,
+  NO_INSIDER_FILTER,
+  type PageKey,
+} from "@/domain/ownership-changes"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
   InsiderCatchUp,
   InsiderRow,
   OwnershipChangesPage,
-  PageKey,
 } from "@/server/ownership-changes/stock-page"
 
 const NOT_ADDING_UP =
@@ -107,14 +110,7 @@ export function InsiderTab({
           code={code}
           catchUp={page.catchUp}
           filtered={Object.values(filter).some((set) => set !== undefined)}
-          clearFilters={() =>
-            setFilter({
-              role: undefined,
-              hasBuy: undefined,
-              hasSell: undefined,
-              holder: undefined,
-            })
-          }
+          clearFilters={() => setFilter(NO_INSIDER_FILTER)}
         />
       ) : (
         <>

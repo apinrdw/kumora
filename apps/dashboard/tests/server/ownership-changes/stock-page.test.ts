@@ -7,10 +7,9 @@ import { Effect, Layer } from "effect"
 
 import { DisclosureKey } from "@/server/disclosures/key"
 import { HolderKey } from "@/domain/holdings"
-import type { InsiderFilter } from "@/domain/ownership-changes"
+import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import {
   type OwnershipChangesPage,
-  type PageKey,
   stockOwnershipChanges,
 } from "@/server/ownership-changes/stock-page"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"

@@ -1,9 +1,23 @@
-// The Insider tab's filters (spec apinrdw/kumora#1150, ticket #1152), apart
-// from its read (server/ownership-changes/stock-page.ts), so the page's
-// search params parse them without the server's bindings.
+// The Insider tab's page keys and filters (spec apinrdw/kumora#1150, tickets
+// #1151 and #1152), apart from its read (server/ownership-changes/
+// stock-page.ts), so the page's search params parse them without the
+// server's bindings.
 import { Schema } from "effect"
 
+import { DisclosureKey } from "@/server/disclosures/key"
+
 import { HolderKey } from "./holdings.ts"
+
+const Neither = Schema.optional(Schema.Undefined)
+
+// A page of the tab: the changes older or newer than the one keyed, or with
+// neither the newest page.
+export const PageKey = Schema.Union([
+  Schema.Struct({ older: DisclosureKey, newer: Neither }),
+  Schema.Struct({ newer: DisclosureKey, older: Neither }),
+  Schema.Struct({ older: Neither, newer: Neither }),
+])
+export type PageKey = typeof PageKey.Type
 
 // The rows the tab keeps: each filter set keeps a row that passes it, and a
 // page holds the changes with a row kept. A filter picks rows, never
@@ -17,3 +31,11 @@ export const InsiderFilter = Schema.Struct({
   holder: Schema.optional(HolderKey),
 })
 export type InsiderFilter = typeof InsiderFilter.Type
+
+// Every filter off, each named so a search laid over the URL clears it.
+export const NO_INSIDER_FILTER = InsiderFilter.make({
+  role: undefined,
+  hasBuy: undefined,
+  hasSell: undefined,
+  holder: undefined,
+})

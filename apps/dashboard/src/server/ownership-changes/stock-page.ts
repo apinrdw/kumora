@@ -7,7 +7,7 @@ import { type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { HolderKey } from "@/domain/holdings"
-import type { InsiderFilter } from "@/domain/ownership-changes"
+import { type InsiderFilter, PageKey } from "@/domain/ownership-changes"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
@@ -21,77 +21,84 @@ import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 // page has a row for each holder of its changes.
 const PAGE_SIZE = 50
 
-// A page other than the newest: the changes older or newer than the one
-// keyed. Neither is the newest page.
-export type PageKey =
-  | { readonly older: DisclosureKey; readonly newer?: undefined }
-  | { readonly newer: DisclosureKey; readonly older?: undefined }
-  | { readonly older?: undefined; readonly newer?: undefined }
-
 // What the filing says of the holder: a director or commissioner of the
 // company, neither, or nothing.
-export type InsiderRole = "director-or-commissioner" | "neither" | "not-stated"
+const InsiderRole = Schema.Literals([
+  "director-or-commissioner",
+  "neither",
+  "not-stated",
+])
+type InsiderRole = typeof InsiderRole.Type
 
 // A link to a file a row was read from, named by its source.
-export interface InsiderSource {
-  readonly label: string
-  readonly url: string
-}
+const InsiderSource = Schema.Struct({
+  label: Schema.String,
+  url: Schema.String,
+})
+
+const Stated = Schema.UndefinedOr(Schema.Number)
 
 // Shares and prices are as filed, never adjusted for corporate actions: they
 // match the PDF a member checks them against. Undefined where the filing
 // states none.
-export interface InsiderRow {
-  readonly disclosure: DisclosureKey
+const InsiderRow = Schema.Struct({
+  disclosure: DisclosureKey,
   // The holder's number in the change, 1 to N.
-  readonly number: number
-  readonly day: WibDate
-  readonly publishedAt: string
-  readonly holder: string
-  readonly holderKey: HolderKey
-  readonly role: InsiderRole
-  readonly sharesBefore: number | undefined
-  readonly sharesAfter: number | undefined
+  number: Schema.Number,
+  day: WibDate,
+  publishedAt: Schema.String,
+  holder: Schema.String,
+  holderKey: HolderKey,
+  role: InsiderRole,
+  sharesBefore: Stated,
+  sharesAfter: Stated,
   // Percent of the voting rights, as 3.44 for 3,44%.
-  readonly percentBefore: number | undefined
-  readonly percentAfter: number | undefined
+  percentBefore: Stated,
+  percentAfter: Stated,
   // After − before, as filed; undefined when either is unstated.
-  readonly netChange: number | undefined
-  readonly buys: number
-  readonly sells: number
-  readonly others: number
+  netChange: Stated,
+  buys: Schema.Number,
+  sells: Schema.Number,
+  others: Schema.Number,
   // Weighted by shares, over the kind's transactions stating both.
-  readonly averageBuyPrice: number | undefined
-  readonly averageSellPrice: number | undefined
+  averageBuyPrice: Stated,
+  averageSellPrice: Stated,
   // The first and last day a transaction states.
-  readonly firstDay: string | undefined
-  readonly lastDay: string | undefined
+  firstDay: Schema.UndefinedOr(Schema.String),
+  lastDay: Schema.UndefinedOr(Schema.String),
   // Each distinct purpose as filed, in the filing's order.
-  readonly purposes: ReadonlyArray<string>
-  readonly indirect: boolean
+  purposes: Schema.Array(Schema.String),
+  indirect: Schema.Boolean,
   // False when the holder's shares or dates don't add up; its figures are
   // shown as filed.
-  readonly addsUp: boolean
+  addsUp: Schema.Boolean,
   // The change's disclosure is a correction; what it corrects stays listed.
-  readonly correction: boolean
-  readonly sources: ReadonlyArray<InsiderSource>
-}
+  correction: Schema.Boolean,
+  sources: Schema.Array(InsiderSource),
+})
+export type InsiderRow = typeof InsiderRow.Type
 
 // How far back the current parser version has read, over every stock: a
 // short list is a quiet stock only once it is caught up.
-export type InsiderCatchUp =
-  | { readonly caughtUp: true }
+const InsiderCatchUp = Schema.Union([
+  Schema.Struct({ caughtUp: Schema.Literal(true) }),
   // The oldest day read, undefined before any read.
-  | { readonly caughtUp: false; readonly readBack: WibDate | undefined }
+  Schema.Struct({
+    caughtUp: Schema.Literal(false),
+    readBack: Schema.UndefinedOr(WibDate),
+  }),
+])
+export type InsiderCatchUp = typeof InsiderCatchUp.Type
 
-export interface OwnershipChangesPage {
-  readonly rows: ReadonlyArray<InsiderRow>
+const OwnershipChangesPage = Schema.Struct({
+  rows: Schema.Array(InsiderRow),
   // The page keys of the older and the newer page, `{}` the newest; none
   // where there is no such page.
-  readonly older: PageKey | undefined
-  readonly newer: PageKey | undefined
-  readonly catchUp: InsiderCatchUp
-}
+  older: Schema.UndefinedOr(PageKey),
+  newer: Schema.UndefinedOr(PageKey),
+  catchUp: InsiderCatchUp,
+})
+export type OwnershipChangesPage = typeof OwnershipChangesPage.Type
 
 const Change = Schema.Struct({
   disclosure: DisclosureKey,
@@ -131,10 +138,12 @@ const OldestRead = Schema.Struct({ day: Schema.NullOr(WibDate) })
 // first day. A parse run reads a month at a time, newest first, back to that
 // day (parse-run.ts), and a new version reads every change again, so the
 // oldest day it read is how far back the tab's list goes for every stock.
-const catchUpOf = (oldest: WibDate | null): InsiderCatchUp =>
-  oldest !== null && oldest <= FIRST_DISCLOSURE_DAY
-    ? { caughtUp: true }
-    : { caughtUp: false, readBack: oldest ?? undefined }
+const catchUpOf = (oldest: WibDate | undefined) =>
+  Effect.succeed<InsiderCatchUp>(
+    oldest !== undefined && oldest <= FIRST_DISCLOSURE_DAY
+      ? { caughtUp: true }
+      : { caughtUp: false, readBack: oldest }
+  )
 
 const Title = Schema.Struct({
   disclosure: Schema.String,
@@ -143,35 +152,37 @@ const Title = Schema.Struct({
 
 // A holder row `h` that `filter` keeps, as SQL and its params, `1` with no
 // filter set; `exists` keeps a change `c` with such a row, empty with none.
-const keptOf = (filter: InsiderFilter) => {
-  const terms: Array<string> = []
-  const params: Array<string> = []
-  if (filter.role !== undefined) terms.push("h.director_or_commissioner = 1")
-  if (filter.holder !== undefined) {
-    terms.push("h.holder_key = ?")
-    params.push(filter.holder)
-  }
-  for (const [kind, set] of [
-    ["buy", filter.hasBuy],
-    ["sell", filter.hasSell],
-  ] as const)
-    if (set !== undefined)
-      terms.push(
-        "EXISTS (SELECT 1 FROM ownership_change_transaction t " +
-          "WHERE t.disclosure_key = h.disclosure_key " +
-          `AND t.holder_number = h.number AND t.kind = '${kind}')`
-      )
-  const sql = terms.length === 0 ? "1" : terms.join(" AND ")
-  return {
-    sql,
-    params,
-    exists:
-      terms.length === 0
-        ? ""
-        : "AND EXISTS (SELECT 1 FROM ownership_change_holder h " +
-          `WHERE h.disclosure_key = c.disclosure_key AND ${sql})`,
-  }
-}
+const keptOf = (filter: InsiderFilter) =>
+  Effect.sync(() => {
+    const terms: Array<string> = []
+    const params: Array<string> = []
+    if (filter.role !== undefined) terms.push("h.director_or_commissioner = 1")
+    if (filter.holder !== undefined) {
+      terms.push("h.holder_key = ?")
+      params.push(filter.holder)
+    }
+    for (const [kind, set] of [
+      ["buy", filter.hasBuy],
+      ["sell", filter.hasSell],
+    ] as const)
+      if (set !== undefined)
+        terms.push(
+          "EXISTS (SELECT 1 FROM ownership_change_transaction t " +
+            "WHERE t.disclosure_key = h.disclosure_key " +
+            `AND t.holder_number = h.number AND t.kind = '${kind}')`
+        )
+    const sql = terms.length === 0 ? "1" : terms.join(" AND ")
+    return {
+      sql,
+      params,
+      exists:
+        terms.length === 0
+          ? ""
+          : "AND EXISTS (SELECT 1 FROM ownership_change_holder h " +
+            `WHERE h.disclosure_key = c.disclosure_key AND ${sql})`,
+    }
+  })
+type Kept = Effect.Success<ReturnType<typeof keptOf>>
 
 // The page's changes with a row `kept`, and one more, which says a further
 // page is there: newest first, or for a newer page oldest first. Ties on
@@ -180,7 +191,7 @@ const keptOf = (filter: InsiderFilter) => {
 const pageOf = Effect.fnUntraced(function* (
   code: StockCode,
   page: PageKey | undefined,
-  kept: ReturnType<typeof keptOf>
+  kept: Kept
 ) {
   const key = page?.older ?? page?.newer
   const [than, order] = page?.newer === undefined ? ["<", "DESC"] : [">", "ASC"]
@@ -200,26 +211,31 @@ const pageOf = Effect.fnUntraced(function* (
   }
 })
 
-const roleOf = (director: number | null): InsiderRole =>
-  director === null
-    ? "not-stated"
-    : director === 1
-      ? "director-or-commissioner"
-      : "neither"
+const roleOf = (director: number | null) =>
+  Effect.succeed<InsiderRole>(
+    director === null
+      ? "not-stated"
+      : director === 1
+        ? "director-or-commissioner"
+        : "neither"
+  )
 
 // Weighted by shares over `transactions` stating both shares and a price.
-const averagePrice = (transactions: ReadonlyArray<Transaction>) => {
-  let shares = 0
-  let value = 0
-  for (const each of transactions)
-    if (each.shares !== null && each.price !== null && each.shares > 0) {
-      shares += each.shares
-      value += each.shares * each.price
-    }
-  return shares === 0 ? undefined : value / shares
-}
+const averagePrice = (transactions: ReadonlyArray<Transaction>) =>
+  Effect.sync(() => {
+    let shares = 0
+    let value = 0
+    for (const each of transactions)
+      if (each.shares !== null && each.price !== null && each.shares > 0) {
+        shares += each.shares
+        value += each.shares * each.price
+      }
+    return shares === 0 ? undefined : value / shares
+  })
 
-const sums = (transactions: ReadonlyArray<Transaction>) => {
+const sums = Effect.fnUntraced(function* (
+  transactions: ReadonlyArray<Transaction>
+) {
   const of = (kind: Transaction["kind"]) =>
     transactions.filter((each) => each.kind === kind)
   const buys = of("buy")
@@ -229,8 +245,8 @@ const sums = (transactions: ReadonlyArray<Transaction>) => {
     buys: buys.length,
     sells: sells.length,
     others: of("other").length,
-    averageBuyPrice: averagePrice(buys),
-    averageSellPrice: averagePrice(sells),
+    averageBuyPrice: yield* averagePrice(buys),
+    averageSellPrice: yield* averagePrice(sells),
     firstDay: days[0],
     lastDay: days.at(-1),
     purposes: [
@@ -242,32 +258,31 @@ const sums = (transactions: ReadonlyArray<Transaction>) => {
     ],
     indirect: transactions.some(({ ownership }) => ownership === "indirect"),
   }
-}
+})
 
 // `items` by `keyOf`, each group in their order.
-const groupBy = <A>(items: ReadonlyArray<A>, keyOf: (item: A) => string) => {
-  const groups = new Map<string, Array<A>>()
-  for (const item of items) {
-    const key = keyOf(item)
-    const group = groups.get(key)
-    if (group === undefined) groups.set(key, [item])
-    else group.push(item)
-  }
-  return groups
-}
-
-const orUndefined = <A>(value: A | null) => value ?? undefined
+const groupBy = <A>(items: ReadonlyArray<A>, keyOf: (item: A) => string) =>
+  Effect.sync(() => {
+    const groups = new Map<string, Array<A>>()
+    for (const item of items) {
+      const key = keyOf(item)
+      const group = groups.get(key)
+      if (group === undefined) groups.set(key, [item])
+      else group.push(item)
+    }
+    return groups
+  })
 
 // A holder's row of `change`, `transactions` its own.
-const rowOf = (
+const rowOf = Effect.fnUntraced(function* (
   change: typeof Change.Type,
   holder: typeof Holder.Type,
   transactions: ReadonlyArray<Transaction>,
-  sources: ReadonlyArray<InsiderSource>,
+  sources: ReadonlyArray<typeof InsiderSource.Type>,
   correction: boolean
-): InsiderRow => {
-  const before = orUndefined(holder.sharesBefore)
-  const after = orUndefined(holder.sharesAfter)
+) {
+  const before = holder.sharesBefore ?? undefined
+  const after = holder.sharesAfter ?? undefined
   return {
     disclosure: change.disclosure,
     number: holder.number,
@@ -275,19 +290,19 @@ const rowOf = (
     publishedAt: change.publishedAt,
     holder: holder.holder,
     holderKey: holder.holderKey,
-    role: roleOf(holder.director),
+    role: yield* roleOf(holder.director),
     sharesBefore: before,
     sharesAfter: after,
-    percentBefore: orUndefined(holder.percentBefore),
-    percentAfter: orUndefined(holder.percentAfter),
+    percentBefore: holder.percentBefore ?? undefined,
+    percentAfter: holder.percentAfter ?? undefined,
     netChange:
       before === undefined || after === undefined ? undefined : after - before,
-    ...sums(transactions),
+    ...(yield* sums(transactions)),
     addsUp: holder.addsUp === 1,
     correction,
     sources,
   }
-}
+})
 
 // The older and newer pages' keys around `changes`, newest first, read
 // toward older or newer changes; `more` when a further one was there. A
@@ -298,24 +313,25 @@ const linksOf = (
   toward: "older" | "newer",
   keyed: boolean,
   more: boolean
-): Pick<OwnershipChangesPage, "older" | "newer"> => {
-  const newest = changes[0]
-  const oldest = changes.at(-1)
-  if (newest === undefined || oldest === undefined)
-    return { older: undefined, newer: keyed ? {} : undefined }
-  const further = (side: typeof toward) => (toward === side ? more : keyed)
-  return {
-    older: further("older") ? { older: oldest.disclosure } : undefined,
-    newer: further("newer") ? { newer: newest.disclosure } : undefined,
-  }
-}
+) =>
+  Effect.sync((): Pick<OwnershipChangesPage, "older" | "newer"> => {
+    const newest = changes[0]
+    const oldest = changes.at(-1)
+    if (newest === undefined || oldest === undefined)
+      return { older: undefined, newer: keyed ? {} : undefined }
+    const further = (side: typeof toward) => (toward === side ? more : keyed)
+    return {
+      older: further("older") ? { older: oldest.disclosure } : undefined,
+      newer: further("newer") ? { newer: newest.disclosure } : undefined,
+    }
+  })
 
 const readPage = Effect.fnUntraced(function* (
   code: StockCode,
   page: PageKey | undefined,
   filter: InsiderFilter
 ) {
-  const kept = keptOf(filter)
+  const kept = yield* keptOf(filter)
   const { sql: withPage, params } = yield* pageOf(code, page, kept)
   const [changes = [], holders = [], transactions = [], oldest = []] =
     yield* (yield* HoldingsDb).batch([
@@ -353,13 +369,13 @@ const readPage = Effect.fnUntraced(function* (
     ])
   const [read] = yield* decodeRows(OldestRead)(oldest)
   return {
-    catchUp: catchUpOf(read?.day ?? null),
+    catchUp: yield* catchUpOf(read?.day ?? undefined),
     changes: yield* decodeRows(Change)(changes),
-    holders: groupBy(
+    holders: yield* groupBy(
       yield* decodeRows(Holder)(holders),
       ({ disclosure }) => disclosure
     ),
-    transactions: groupBy(
+    transactions: yield* groupBy(
       yield* decodeRows(Transaction)(transactions),
       ({ disclosure, holderNumber }) => `${disclosure} ${holderNumber}`
     ),
@@ -410,7 +426,7 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
     const sources = [{ label: "IDX", url: yield* attachmentUrl(change.path) }]
     for (const holder of read.holders.get(change.disclosure) ?? [])
       rows.push(
-        rowOf(
+        yield* rowOf(
           change,
           holder,
           read.transactions.get(`${change.disclosure} ${holder.number}`) ?? [],
@@ -419,14 +435,14 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
         )
       )
   }
-  return {
+  return OwnershipChangesPage.make({
     rows,
-    ...linksOf(
+    ...(yield* linksOf(
       changes,
       toward,
       page?.older !== undefined || page?.newer !== undefined,
       read.changes.length > PAGE_SIZE
-    ),
+    )),
     catchUp: read.catchUp,
-  } satisfies OwnershipChangesPage as OwnershipChangesPage
+  })
 })
