@@ -54,11 +54,14 @@ type Tip = TooltipController<string>
 export function InsiderTab({
   code,
   page,
+  admin,
 }: {
   code: StockCode
   page: OwnershipChangesPage
+  admin: boolean
 }) {
   const [tip] = useState(() => createTooltipController<string>())
+  const adminStock = admin ? code : undefined
   return (
     <section
       aria-labelledby="insider"
@@ -74,13 +77,20 @@ export function InsiderTab({
         </p>
       ) : (
         <>
-          <InsiderTable rows={page.rows} tip={tip} />
+          <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
           <ul
             aria-label="Ownership changes"
             className="grid gap-3 @min-[40rem]:grid-cols-2 @min-[60rem]:grid-cols-3 @min-[78rem]:hidden"
           >
             <BoundedRows rows={page.rows}>
-              {(row) => <InsiderCard key={rowKey(row)} row={row} tip={tip} />}
+              {(row) => (
+                <InsiderCard
+                  key={rowKey(row)}
+                  row={row}
+                  tip={tip}
+                  adminStock={adminStock}
+                />
+              )}
             </BoundedRows>
           </ul>
         </>
@@ -134,8 +144,8 @@ const ROLE = {
   "not-stated": "Role not stated",
 } as const
 
-// The holder's tags: its role, an indirect transaction, and a mark when its
-// figures don't add up.
+// The holder's tags: its role, an indirect transaction, a correction, and a
+// mark when its figures don't add up.
 function Tags({ row, tip }: { row: InsiderRow; tip: Tip }) {
   return (
     <span className="flex flex-wrap gap-1">
@@ -148,6 +158,7 @@ function Tags({ row, tip }: { row: InsiderRow; tip: Tip }) {
         </KBadge>
       )}
       {row.indirect && <KBadge icon={false}>Indirect</KBadge>}
+      {row.correction && <KBadge icon={false}>Correction</KBadge>}
       {!row.addsUp && (
         <TooltipTrigger
           controller={tip}
@@ -208,10 +219,18 @@ function Purposes({
   )
 }
 
-// Each file the row was read from, named by its source.
-function Sources({ row }: { row: InsiderRow }) {
+// Each file the row was read from, named by its source, then for an admin
+// its disclosure in the Disclosure list: `adminStock`'s ownership changes
+// published that day.
+function Sources({
+  row,
+  adminStock,
+}: {
+  row: InsiderRow
+  adminStock: StockCode | undefined
+}) {
   return (
-    <span className="flex flex-wrap gap-2">
+    <span className="flex flex-wrap gap-x-2">
       {row.sources.map(({ label, url }) => (
         <a
           key={url}
@@ -224,6 +243,21 @@ function Sources({ row }: { row: InsiderRow }) {
           {label}
         </a>
       ))}
+      {adminStock !== undefined && (
+        <Link
+          to="/admin/disclosures/list"
+          search={{
+            stockCode: adminStock,
+            category: "ownership-change",
+            from: row.day,
+            through: row.day,
+          }}
+          aria-label={`Disclosure of ${row.holder}, ${day(row.day)}, in the Disclosure list`}
+          className={cn("text-info rounded-xs", kFocus)}
+        >
+          Disclosure
+        </Link>
+      )}
     </span>
   )
 }
@@ -233,9 +267,11 @@ const COUNTS = ["buys", "sells", "others"] as const
 function InsiderTable({
   rows,
   tip,
+  adminStock,
 }: {
   rows: ReadonlyArray<InsiderRow>
   tip: Tip
+  adminStock: StockCode | undefined
 }) {
   return (
     <div className="hidden overflow-x-auto @min-[78rem]:block">
@@ -320,7 +356,7 @@ function InsiderTable({
                   <Purposes purposes={row.purposes} tip={tip} />
                 </td>
                 <td>
-                  <Sources row={row} />
+                  <Sources row={row} adminStock={adminStock} />
                 </td>
               </tr>
             )}
@@ -342,7 +378,15 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 // A row as a card: holder and tags, stake before → after and net change,
 // then the rest in two columns.
-function InsiderCard({ row, tip }: { row: InsiderRow; tip: Tip }) {
+function InsiderCard({
+  row,
+  tip,
+  adminStock,
+}: {
+  row: InsiderRow
+  tip: Tip
+  adminStock: StockCode | undefined
+}) {
   return (
     <li
       aria-label={`${row.holder}, ${day(row.day)}`}
@@ -371,7 +415,7 @@ function InsiderCard({ row, tip }: { row: InsiderRow; tip: Tip }) {
         </Field>
         <Field label="Transactions">{days(row)}</Field>
         <Field label="Source">
-          <Sources row={row} />
+          <Sources row={row} adminStock={adminStock} />
         </Field>
         <div className="col-span-2 min-w-0">
           <Field label="Purpose">

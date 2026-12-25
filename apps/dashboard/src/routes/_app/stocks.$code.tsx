@@ -69,6 +69,8 @@ type StockPageData = {
   | {
       readonly tab: "ownership-changes"
       readonly changes: OwnershipChangesPage
+      // The viewer may open the admin Disclosure list.
+      readonly admin: boolean
     }
 )
 
@@ -151,11 +153,12 @@ export const Route = createFileRoute("/_app/stocks/$code")({
                   },
                 })
               ),
-              ({ code, read, issuerName }) => ({
+              ({ code, read, issuerName, admin }) => ({
                 code,
                 issuerName,
                 tab: "ownership-changes",
                 changes: read,
+                admin,
               })
             )
           : Effect.map(
@@ -324,7 +327,7 @@ function StockPageView() {
         <Holdings page={data.page} setSearch={setSearch} />
       ) : (
         data.tab === "ownership-changes" && (
-          <InsiderTab code={code} page={data.changes} />
+          <InsiderTab code={code} page={data.changes} admin={data.admin} />
         )
       )}
     </div>
