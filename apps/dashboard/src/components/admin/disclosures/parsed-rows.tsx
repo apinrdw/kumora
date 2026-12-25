@@ -132,6 +132,11 @@ function Change({
 
 const KIND = { buy: "Buy", sell: "Sell", other: "Other" } as const
 
+function NotAddingUpReason({ reason }: { reason: string | null }) {
+  if (reason === null) return null
+  return <span className="text-warning [overflow-wrap:anywhere]">{reason}</span>
+}
+
 function Holder({ holder }: { holder: ParsedHolder }) {
   return (
     <li
@@ -148,6 +153,7 @@ function Holder({ holder }: { holder: ParsedHolder }) {
           </KBadge>
         )}
       </span>
+      <NotAddingUpReason reason={holder.notAddingUp} />
       <span className="text-secondary-text flex flex-wrap gap-x-4">
         <span>
           Shares{" "}

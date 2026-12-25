@@ -7,9 +7,10 @@
 //
 // Decision: each parsed category has a parse run of its own
 // (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
-import { StockCode } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import { notAddingUp } from "../../domain/not-adding-up.ts"
 import { decodeRows, type Statement } from "../d1.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import type { StoredCategory } from "./disclosure-category.ts"
@@ -131,6 +132,8 @@ const Transaction = Schema.Struct({
   purpose: Schema.NullOr(Schema.String),
 })
 
+const ChangeRow = Schema.Struct({ day: WibDate })
+
 const HolderRow = Schema.Struct({
   number: Schema.Number,
   holder: Schema.String,
@@ -166,6 +169,8 @@ export interface ParsedHolder extends Omit<
   "number" | "addsUp"
 > {
   readonly addsUp: boolean
+  // Why it doesn't add up; null when it does.
+  readonly notAddingUp: string | null
   readonly transactions: ReadonlyArray<typeof Transaction.Type>
 }
 
@@ -195,7 +200,7 @@ export const parsedRows = Effect.fn("parsedRows")(function* (
     owners = [],
   ] = yield* (yield* HoldingsDb).batch([
     {
-      sql: "SELECT 1 AS stored FROM ownership_change WHERE disclosure_key = ?",
+      sql: "SELECT day FROM ownership_change WHERE disclosure_key = ?",
       params: [disclosure],
     },
     {
@@ -232,17 +237,27 @@ export const parsedRows = Effect.fn("parsedRows")(function* (
     transactions
   ))
     byHolder.set(holder, [...(byHolder.get(holder) ?? []), transaction])
+  const change = (yield* decodeRows(ChangeRow)(changes))[0]
   const report = (yield* decodeRows(ReportRow)(reports))[0]
   return {
     ownershipChange:
-      changes.length === 0
+      change === undefined
         ? null
         : {
-            holders: (yield* decodeRows(HolderRow)(holders)).map(
-              ({ number, addsUp, ...holder }): ParsedHolder => ({
-                ...holder,
-                addsUp: addsUp === 1,
-                transactions: byHolder.get(number) ?? [],
+            holders: yield* Effect.forEach(
+              yield* decodeRows(HolderRow)(holders),
+              Effect.fnUntraced(function* ({ number, addsUp, ...stored }) {
+                const holder = {
+                  ...stored,
+                  addsUp: addsUp === 1,
+                  transactions: byHolder.get(number) ?? [],
+                }
+                return {
+                  ...holder,
+                  notAddingUp: holder.addsUp
+                    ? null
+                    : yield* notAddingUp(holder, change.day),
+                } satisfies ParsedHolder
               })
             ),
           },

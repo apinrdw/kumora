@@ -2,11 +2,8 @@ import { assert, describe, it } from "@effect/vitest"
 import { WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import {
-  checked,
-  MAX_OTHERS_SIGNED,
-  type Report,
-} from "@/server/ownership-changes/answer"
+import { MAX_OTHERS_SIGNED } from "@/domain/not-adding-up"
+import { checked, type Report } from "@/server/ownership-changes/answer"
 
 const DAY = WibDate.make("2026-11-24")
 

@@ -11,6 +11,7 @@ A run reads at most 400 changes. The parse cron starts one each day at 14:00 UTC
 Sites:
 
 - `apps/dashboard/alchemy.run.ts`
+- `apps/dashboard/src/domain/not-adding-up.ts`
 - `apps/dashboard/src/lib/disclosure-run-log.ts`
 - `apps/dashboard/src/server/admin/disclosures.ts`
 - `apps/dashboard/src/server/disclosures/disclosure-index.ts`

@@ -781,6 +781,20 @@ _Avoid_: Parse coverage, which is of a kind's archived months
 For each period, the companies whose register report is **parsed**, **failed** or **missing**. Of a company's several reports of a period, the last published counts. Missing is a stock in the period's investor-classification report with no register report read, whether it wasn't filed, isn't archived or waits for a run, and isn't known until that report is parsed. A failed report whose period couldn't be read counts in the month before its publish day's.
 _Avoid_: Parse coverage, which is of a kind's archived months
 
+**Not adding up**:
+The mark on a holder's report in an ownership change whose own figures contradict each other, with the reason, a short phrase of what they show. A report has the mark exactly when it has a reason, and shows the first that fits, its shares' before a date's:
+
+- **Unchanged holding**: the shares before and after are the same, but the transactions listed don't cancel out.
+- **No transaction**: the holding changed, but none is listed.
+- **Reversed**: the shares bought or sold are exactly the change, the other way.
+- **Whole holding**: the amount listed equals the holding before or after, not the change.
+- **10 or 100 times**: the amount listed is exactly that many times more or less than the change, the same way.
+- **Gap**: any other difference, in shares. An other transaction doesn't say which way it goes, so when that leaves several gaps the smallest shows, as "at least".
+- **Date**: a transaction's date isn't a real date, or is after the disclosure's.
+
+The reason states what the figures show, never why the filer wrote them. It is worked out from the stored rows when shown (`src/domain/not-adding-up.ts`).
+_Avoid_: Invalid, wrong; parse failure, which stores no rows
+
 **Ownership-change parse run**:
 The same pass as a register-report parse run, for ownership changes, on its own schedule and in its own progress, while ownership change is a parsed category. Plain rules read the text of the two machine-made forms, KSEI's AKSes form and IDX's e-reporting form, each table cell by the column it sits under, and Workers AI the text of any other layout, or of a form whose fields the rules can't tell apart, that lacks a field they read or that states a value they can't read; a file with no text, a scan, isn't read, nor one our reader can't read or that holds more text than it takes. A disclosure waits until each of its attachments is stored or unavailable. Its other files are read too when the main one holds no figures. An answer whose shares or dates don't add up keeps its rows, marked as not adding up, since a disclosure can itself be wrong, while shares left unstated are taken as adding up; an answer that can't be read, or files that hold no figures, are a failure of that one disclosure, and Workers AI that can't be reached, or that refuses in its answer, leaves it for the next run. A run reads at most 400 changes: the parse cron starts one each day, and while the last ended leaving more it could read that day, another starts each hour. A daily spend cap on Workers AI of 10,000 neurons, its free daily allowance, counted by WIB day across runs, leaves the changes that need it for the next day, and the day's later runs pass over them; the rules read on. An ownership change is read again once its current revision has a different main file from the one read, as a register report is. It ends **complete**, **partial** or **failed** as a register-report parse run does.
 _Avoid_: Disclosure run, which stores disclosures

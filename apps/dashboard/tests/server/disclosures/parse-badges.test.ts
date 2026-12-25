@@ -466,47 +466,56 @@ describe("a row's parse badge", () => {
 })
 
 describe("a parsed row, opened", () => {
-  it.effect("shows each holder before and after, with its transactions", () =>
-    Effect.gen(function* () {
-      const world = parseWorld()
-      const budi: Holder = {
-        holder: "Budi",
-        sharesBefore: null,
-        sharesAfter: 200,
-        percentBefore: null,
-        percentAfter: 0.02,
-        addsUp: false,
-        transactions: [
-          {
-            kind: "sell",
-            ownership: null,
-            shares: null,
-            price: null,
-            date: null,
-            purpose: null,
-          },
-          {
-            kind: "other",
-            ownership: "indirect",
-            shares: 50,
-            price: 120.5,
-            date: "2026-11-06",
-            purpose: "Hibah",
-          },
-        ],
-      }
-      world.ownershipChange(nth(1), {
-        outcome: "parsed",
-        holders: [HOLDER, budi],
-      })
+  it.effect(
+    "shows each holder before and after, with its transactions and why it doesn't add up",
+    () =>
+      Effect.gen(function* () {
+        const world = parseWorld()
+        const budi: Holder = {
+          holder: "Budi",
+          sharesBefore: null,
+          sharesAfter: 200,
+          percentBefore: null,
+          percentAfter: 0.02,
+          addsUp: false,
+          transactions: [
+            {
+              kind: "sell",
+              ownership: null,
+              shares: null,
+              price: null,
+              date: null,
+              purpose: null,
+            },
+            {
+              kind: "other",
+              ownership: "indirect",
+              shares: 50,
+              price: 120.5,
+              date: "2026-11-16",
+              purpose: "Hibah",
+            },
+          ],
+        }
+        world.ownershipChange(nth(1), {
+          outcome: "parsed",
+          holders: [HOLDER, budi],
+        })
 
-      const rows = yield* world.rowsOf(nth(1))
+        const rows = yield* world.rowsOf(nth(1))
 
-      assert.isNull(rows.registerReport)
-      assert.deepStrictEqual(rows.ownershipChange, {
-        holders: [HOLDER, budi],
+        assert.isNull(rows.registerReport)
+        assert.deepStrictEqual(rows.ownershipChange, {
+          holders: [
+            { ...HOLDER, notAddingUp: null },
+            {
+              ...budi,
+              notAddingUp:
+                "A transaction is dated 2026-11-16, after the disclosure on 2026-11-10",
+            },
+          ],
+        })
       })
-    })
   )
 
   it.effect("shows a register report's period and owners", () =>
