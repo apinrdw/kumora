@@ -14,7 +14,8 @@ const MODEL = "gpt-oss-120b"
 export const WORKERS_AI_MODEL = `@cf/openai/${MODEL}` as const
 
 // Raised whenever PROMPT or SCHEMA (./workers-ai.ts) changes what an answer
-// holds.
+// holds, or the check of its share figures against the text
+// (./figures-in-text.ts) what it lets through.
 const PROMPT_VERSION = 1
 
 // A new one reads every ownership change again, as rules/1+gpt-oss-120b/1.

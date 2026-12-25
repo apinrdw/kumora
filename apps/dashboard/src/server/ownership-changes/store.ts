@@ -158,7 +158,7 @@ export const storeChange = Effect.fnUntraced(function* (
 })
 
 // Records an ownership change no answer could be read for. It keeps its
-// earlier rows.
+// earlier rows, unless its answer was rejected (storeRejected).
 export const storeFailed = Effect.fnUntraced(function* (
   change: OwnershipChange,
   message: string,
