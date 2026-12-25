@@ -120,11 +120,12 @@ describe("an empty tab says why", () => {
     expect(text).not.toContain(NOTE)
   })
 
-  test("nothing filed since the archive's first month, once caught up", async () => {
+  // Not that there is none: a stock whose every ownership change failed to
+  // parse has none read either.
+  test("nothing read since the archive's first month, once caught up", async () => {
     const { text } = await show({ catchUp: { caughtUp: true } })
-    expect(text).toContain(
-      "No ownership changes filed for BBCA since July 2023"
-    )
+    expect(text).toContain("No ownership changes read for BBCA since July 2023")
+    expect(text).not.toContain("No director")
     expect(text).not.toContain("still being read")
   })
 
