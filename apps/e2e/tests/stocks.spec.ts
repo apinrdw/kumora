@@ -12,6 +12,7 @@ import {
   type SeededCorporateAction,
   seedCorporateActions,
 } from "../support/corporate-actions"
+import { seedListedDisclosures } from "../support/disclosures"
 import {
   seedClassificationMonths,
   seedAbove1Months,
@@ -4313,5 +4314,107 @@ test.describe("the Insider tab", () => {
           table.parentElement!.scrollWidth <= table.parentElement!.clientWidth
       )
     ).toBe(true)
+  })
+})
+
+// E2CR's ownership changes, one a day from 3 Nov 2026, each titled in
+// ArchiveDb: an original, its correction, a company's own two kinds of
+// correction, and IDX's (Publish), which marks none. The newest first.
+const CORRECTED = [
+  ["Sari Wijaya", "Laporan Kepemilikan Saham"],
+  ["Sari Wijaya", "Laporan Kepemilikan Saham (KOREKSI)"],
+  ["Agus Pratama", "Ralat Laporan Perubahan Kepemilikan Saham"],
+  ["Dewi Lestiani", "Koreksi atas Laporan Kepemilikan Saham"],
+  ["PT Investama Contoh", "Laporan Kepemilikan Saham (Publish)"],
+].map(([filer = "", title = ""], index) => ({
+  key: `202611${String(3 + index).padStart(2, "0")}090000-0000${index + 1}/E2E/CORRECTED`,
+  filer,
+  title,
+}))
+
+test.describe("the Insider tab's corrections and the admin's Disclosure link", () => {
+  test.beforeAll(() => {
+    seedOwnershipChanges(
+      CORRECTED.map(({ key, filer }) => ({
+        key,
+        stock: "E2CR",
+        publishedAt: `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}T02:00:00.000Z`,
+        path: `/StaticData/E2CR/${key.slice(15, 20)}.pdf`,
+        holders: [
+          {
+            holder: filer,
+            director: 1,
+            sharesBefore: 100,
+            sharesAfter: 200,
+            percentBefore: 1,
+            percentAfter: 2,
+            addsUp: true,
+            transactions: [],
+          },
+        ],
+      }))
+    )
+    seedListedDisclosures(
+      CORRECTED.map(({ key, title }) => ({
+        key,
+        stockCode: "E2CR",
+        title,
+        category: "ownership-change",
+      }))
+    )
+  })
+
+  test.use({ viewport: { width: 1920, height: 1080 } })
+
+  test.describe("for a member", () => {
+    test.use({ storageState: MEMBER.storageState })
+
+    test("tags each correction, the original still listed, and shows no admin link", async ({
+      page,
+    }) => {
+      await page.goto(`${DASHBOARD}/stocks/E2CR?tab=ownership-changes`)
+      const rows = insiderTable(page).getByRole("row")
+      await expect(rows).toHaveCount(6)
+      const tagged = [
+        ["PT Investama Contoh", false],
+        ["Dewi Lestiani", true],
+        ["Agus Pratama", true],
+        ["Sari Wijaya", true],
+        ["Sari Wijaya", false],
+      ] as const
+      for (const [index, [filer, correction]] of tagged.entries()) {
+        const row = rows.nth(index + 1)
+        await expect(row).toContainText(filer)
+        if (correction) await expect(row).toContainText("Correction")
+        else await expect(row).not.toContainText("Correction")
+      }
+      await expect(
+        insiderTable(page).getByRole("link", { name: /Disclosure list$/ })
+      ).toHaveCount(0)
+      await expect(rows.nth(1).getByRole("cell").last()).toHaveText("IDX")
+    })
+  })
+
+  test.describe("for an admin", () => {
+    test.use({ storageState: ADMIN.storageState })
+
+    test("links each row to its disclosure in the Disclosure list", async ({
+      page,
+    }) => {
+      await page.goto(`${DASHBOARD}/stocks/E2CR?tab=ownership-changes`)
+      const corrected = insiderTable(page).getByRole("row").nth(4)
+      await expect(corrected).toContainText("Correction")
+      const link = corrected.getByRole("link", {
+        name: "Disclosure of Sari Wijaya, 4 Nov 2026, in the Disclosure list",
+      })
+      await expect(link).toHaveText("Disclosure")
+      await link.click()
+      await expect(page).toHaveURL(
+        /\/admin\/disclosures\/list\?(?=.*stockCode=E2CR)(?=.*category=ownership-change)(?=.*from=2026-11-04)(?=.*through=2026-11-04)/
+      )
+      const list = page.getByRole("table", { name: "Disclosures" })
+      await expect(list).toContainText("Laporan Kepemilikan Saham (KOREKSI)")
+      await expect(list).not.toContainText("Ralat")
+    })
   })
 })
