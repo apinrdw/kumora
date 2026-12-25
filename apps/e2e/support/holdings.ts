@@ -456,15 +456,17 @@ export function seedRegisterReportReads(
   })
 }
 
-// Reads of ownership changes under the dashboard's parser version, each
-// parsed one with its change row, for the ownership-change coverage card.
-export function seedOwnershipChangeReads(
-  reads: ReadonlyArray<{
-    readonly stock: string
-    readonly addsUp: boolean
-    readonly failure: string | null
-  }>
-) {
+// The suite's only reads under the dashboard's parser version, all on
+// 10 November 2026: the ownership-change coverage card counts them, and the
+// Insider tab reads back to their day. Seeding them again changes neither.
+const CURRENT_OWNERSHIP_CHANGE_READS = [
+  { stock: "JSMR", addsUp: true, failure: null },
+  { stock: "BJTM", addsUp: false, failure: null },
+  { stock: "TRIS", addsUp: true, failure: "No figures found in its files" },
+] as const
+
+// Those reads, each parsed one with its change row.
+export function seedOwnershipChangeReads() {
   writeTo("HoldingsDb", (db) => {
     const read = db.prepare(
       "INSERT OR REPLACE INTO ownership_change_read (disclosure_key, day, " +
@@ -478,7 +480,7 @@ export function seedOwnershipChangeReads(
         "parsed_at) VALUES (?, ?, '2026-11-10', '2026-11-10T09:00:00.000Z', " +
         "?, 'e2e', ?, ?, '2026-11-10T14:00:00.000Z')"
     )
-    for (const { stock, addsUp, failure } of reads) {
+    for (const { stock, addsUp, failure } of CURRENT_OWNERSHIP_CHANGE_READS) {
       const key = `20261110090000-E2E/OWNERSHIP/${stock}`
       read.run(
         key,
@@ -637,6 +639,101 @@ export function seedParsedDisclosures(
           owner.percentage
         )
       )
+    }
+  })
+}
+
+/** A transaction an ownership change reports, as the parse run stores it. */
+export interface SeededInsiderTransaction {
+  readonly kind: "buy" | "sell" | "other"
+  readonly ownership: "direct" | "indirect" | null
+  readonly shares: number | null
+  readonly price: number | null
+  readonly date: string | null
+  readonly purpose: string | null
+}
+
+/** An ownership change of the Insider tab, each holder with its transactions. */
+export interface SeededInsiderChange {
+  readonly key: string
+  readonly stock: string
+  readonly publishedAt: string
+  readonly path: string
+  readonly holders: ReadonlyArray<{
+    readonly holder: string
+    readonly director: 0 | 1 | null
+    readonly sharesBefore: number | null
+    readonly sharesAfter: number | null
+    readonly percentBefore: number | null
+    readonly percentAfter: number | null
+    readonly addsUp: boolean
+    readonly transactions: ReadonlyArray<SeededInsiderTransaction>
+  }>
+}
+
+/**
+ * Ownership changes as the parse run stores them, each replaced whole, for
+ * the stock page's Insider tab. Their parser version is none of the
+ * dashboard's, so the admin's coverage counts leave them out.
+ */
+export function seedOwnershipChanges(
+  changes: ReadonlyArray<SeededInsiderChange>
+) {
+  writeTo("HoldingsDb", (db) => {
+    const run = (
+      sql: string,
+      ...params: ReadonlyArray<string | number | null>
+    ) => db.prepare(sql).run(...params)
+    for (const { key, stock, publishedAt, path, holders } of changes) {
+      for (const table of [
+        "ownership_change_transaction",
+        "ownership_change_holder",
+        "ownership_change",
+      ])
+        run(`DELETE FROM ${table} WHERE disclosure_key = ?`, key)
+      run(
+        "INSERT INTO ownership_change (disclosure_key, stock_code, day, " +
+          "published_at, path, sha256, adds_up, parser_version, parsed_at) " +
+          "VALUES (?, ?, ?, ?, ?, 'e2e', ?, 'e2e/insider', ?)",
+        key,
+        stock,
+        `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`,
+        publishedAt,
+        path,
+        holders.every(({ addsUp }) => addsUp) ? 1 : 0,
+        publishedAt
+      )
+      holders.forEach((holder, index) => {
+        run(
+          "INSERT INTO ownership_change_holder VALUES " +
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          key,
+          index + 1,
+          holder.holder,
+          holder.holder.toLowerCase(),
+          holder.director,
+          holder.sharesBefore,
+          holder.sharesAfter,
+          holder.percentBefore,
+          holder.percentAfter,
+          holder.addsUp ? 1 : 0
+        )
+        holder.transactions.forEach((each, number) =>
+          run(
+            "INSERT INTO ownership_change_transaction VALUES " +
+              "(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            key,
+            index + 1,
+            number + 1,
+            each.kind,
+            each.ownership,
+            each.shares,
+            each.price,
+            each.date,
+            each.purpose
+          )
+        )
+      })
     }
   })
 }

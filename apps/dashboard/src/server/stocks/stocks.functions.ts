@@ -5,6 +5,7 @@ import { WibDate } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 
 import { InvestorHarborQuery, Month, MovesSelection } from "@/domain/holdings"
+import { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { RANGE_PRESETS } from "@/lib/broker-inventory"
 import { safeRedirect } from "@/lib/redirect"
 import { archiveDbD1 } from "@/server/archive/archive-db"
@@ -17,6 +18,7 @@ import {
   investorHarborPageView,
   investorHarborSearchListView,
   investorTidesPageView,
+  ownershipChangesView,
   stockListView,
   stockPageView,
 } from "./stocks.ts"
@@ -64,6 +66,29 @@ export const brokerInventoryFn = createServerFn({ method: "GET" })
       brokerInventoryView(getRequest().headers, data.code, data.window).pipe(
         Effect.provide(services)
       )
+    )
+  )
+
+const decodeOwnershipChanges = Schema.decodeUnknownSync(
+  Schema.Struct({
+    code: Schema.String,
+    page: PageKey,
+    filter: InsiderFilter,
+  })
+)
+
+// The Insider tab's read, in /stocks/$CODE's loader: the newest page, or the
+// one older or newer than a change, of the rows its filters keep.
+export const ownershipChangesFn = createServerFn({ method: "GET" })
+  .validator(decodeOwnershipChanges)
+  .handler(({ data }) =>
+    runServerEffect(
+      ownershipChangesView(
+        getRequest().headers,
+        data.code,
+        data.page,
+        data.filter
+      ).pipe(Effect.provide(services))
     )
   )
 

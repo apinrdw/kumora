@@ -64,7 +64,12 @@ export const EMPTY = {
   { Icon: TablerIcon; title: string; description: string; iconClass: string }
 >
 
-export type KAction = { label: string; onClick: () => void }
+export type KAction = {
+  label: string
+  onClick: () => void
+  /** Until it can act, as before hydration. */
+  disabled?: boolean
+}
 
 export type KEmptyStateProps = {
   kind?: KEmptyKind
@@ -114,7 +119,12 @@ export function KEmptyState({
       {(action || secondaryAction) && (
         <EmptyContent className="mt-2 flex-row justify-center gap-2">
           {action && (
-            <KButton variant="secondary" size="sm" onClick={action.onClick}>
+            <KButton
+              variant="secondary"
+              size="sm"
+              disabled={action.disabled}
+              onClick={action.onClick}
+            >
               {action.label}
             </KButton>
           )}
@@ -122,6 +132,7 @@ export function KEmptyState({
             <KButton
               variant="ghost"
               size="sm"
+              disabled={secondaryAction.disabled}
               onClick={secondaryAction.onClick}
             >
               {secondaryAction.label}

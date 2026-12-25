@@ -597,7 +597,7 @@ _Avoid_: LBRE in text, monthly report; report, which is a file of the shareholdi
 
 **Ownership change**:
 A disclosure in which a holder, or a company's director or commissioner, reports buying or selling a listed company's shares: what it held before and after, when, at what price and why. It is what the holder reported, separate from the above-5% holders IDX reports each day.
-_Avoid_: Insider trade, transaction report, LK; holder move, which Investor Harbor draws
+_Avoid_: Insider trade for the disclosure (the Insider tab lists them), transaction report, LK; holder move, which Investor Harbor draws
 
 **Disclosure archive**:
 Every disclosure the dashboard has kept, both versions, every revision of each and every attachment of each revision. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
@@ -816,7 +816,7 @@ Scripless shares are a stock's shares held electronically in KSEI accounts, the 
 _Avoid_: Free float, which is a different measure
 
 **Stock page**:
-The page of one stock, `/stocks/<code>`, open to every signed-in member: its broker inventory first, then who holds the stock, from parsed holdings.
+The page of one stock, `/stocks/<code>`, open to every signed-in member: its broker inventory first, then who holds the stock, from parsed holdings, then its Insider tab.
 _Avoid_: Ownership page, stock detail
 
 **Holdings month**:
@@ -833,7 +833,7 @@ _Avoid_: Ownership concentration, block holders
 
 **≥5% holders / <5% holders**:
 A ≥5% holder is one investor holding at least 5% of a stock's shares outstanding in scripless form; every other holder is a <5% holder. IDX's investor-type report splits each investor type's holding between the two. A large holder's stake spread over several types can count partly as <5%, so the split by type is approximate.
-_Avoid_: Minor holders, insiders, block holders
+_Avoid_: Minor holders, insiders (the holders the Insider tab lists, who may hold less), block holders
 
 **Major holders**:
 The stock page's panel that lists a stock's ≥1% holders for one above-1% report month, each against the month before, with the stock's listed shares split among them, and every holder's share across every month the stock has. Every earlier ≥1% holder of the stock stays listed below them as Off list since the month it left. A calendar month with two above-1% reports shows the newer one that lists the stock.
@@ -842,6 +842,10 @@ _Avoid_: Shareholder list, top holders, ≥5% holders (Holder size's band)
 **Daily holders**:
 The stock page's panel that lists a stock's above-5% holders for one trading day, each against the trading day before, with every securities account each holds through, the stock's listed shares split among them, and the holder moves of each over the last 20 trading days. Every earlier above-5% holder of the stock stays listed below them as Off list since the day it left.
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
+
+**Insider tab**:
+The stock page's tab that lists the stock's parsed ownership changes, newest published first, one row for each holder an ownership change reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source it was read from, named by its source, such as IDX. Shares and prices are as filed, never adjusted for corporate actions. "Insider" here covers every holder an ownership change reports: directors and commissioners, and holders above 5% who are neither. A director's or commissioner's row is marked as one, and a row whose ownership change doesn't say is marked as not stated. An ownership change that doesn't add up is listed with a mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
+_Avoid_: Ownership changes tab; insider meaning only a director or commissioner; Daily holders (IDX's own daily above-5% list)
 
 **Investor Tides**:
 The page that shows, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). It leads with a tape of the last periods' tides, then lists the stocks by stock code with their holders' moves, beside the shown stocks' tides ranked and their largest holder moves, brokers, stake changes and crossings. A broker there counts the whole value of each move whose largest account change went through it. Each daily holder move names the brokers it went through.

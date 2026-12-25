@@ -5,6 +5,7 @@ import { StockCode, type WibDate } from "@workspace/relay"
 import { NotFound } from "@workspace/server"
 import { Effect, Option, Schema } from "effect"
 
+import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import type { InventoryWindow } from "@/lib/broker-inventory"
 import { stockHref } from "@/lib/stock-search"
 import { Auth } from "@/server/auth/auth"
@@ -22,13 +23,15 @@ import { investorHarborSearchList } from "@/server/holdings/investor-harbor-sear
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { issuerName, stockList, stockPage } from "@/server/holdings/stock-page"
 import { marketToday } from "@/server/market-live/market-clock"
+import { stockOwnershipChanges } from "@/server/ownership-changes/stock-page"
 
+// The account, once the policy lets it view stocks.
 const authorize = Effect.fnUntraced(function* (headers: Headers, href: string) {
   const session = yield* (yield* Auth).getSession(headers)
-  const decision = yield* decide(yield* accountOf(session), "stocks.view", {
-    feature: "stocks",
-  })
+  const account = yield* accountOf(session)
+  const decision = yield* decide(account, "stocks.view", { feature: "stocks" })
   if (decision._tag === "Deny") return yield* refusal(decision.reason, href)
+  return account
 })
 
 // A code that isn't a stock code is not found, so a typo never reads as a
@@ -69,6 +72,40 @@ export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
   )
   return { code: stock, read, issuerName: name }
 })
+
+// The Insider tab's page of the stock's ownership changes, the rows `filter`
+// keeps, the stock's code and issuer name for the page's header, and whether
+// the viewer may open the admin Disclosure list, which each row then links.
+export const ownershipChangesView = Effect.fn("ownershipChangesView")(
+  function* (
+    headers: Headers,
+    code: string,
+    page: PageKey | undefined,
+    filter: InsiderFilter
+  ) {
+    // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+    // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+    const account = yield* authorize(
+      headers,
+      yield* stockHref(code, "ownership-changes")
+    )
+    const stock = yield* stockCode(code)
+    const [read, name, admin] = yield* Effect.all(
+      [
+        stockOwnershipChanges(stock, page, filter),
+        issuerName(stock),
+        decide(account, "admin.view-disclosure-archive", { feature: "admin" }),
+      ],
+      { concurrency: "unbounded" }
+    )
+    return {
+      code: stock,
+      read,
+      issuerName: name,
+      admin: admin._tag === "Allow",
+    }
+  }
+)
 
 export const stockListView = Effect.fn("stockListView")(function* (
   headers: Headers,

@@ -51,6 +51,8 @@ export type KColumn<TRow extends object> = {
    * `columns` hold, so anything else it reads shows stale.
    */
   cell?: CellKind | ((row: TRow) => ReactNode)
+  /** Classes for its header and cells, such as a width in rem. */
+  className?: string
 }
 
 export type KDataTableProps<TRow extends object> = {
@@ -303,7 +305,8 @@ function HeaderCell<TRow extends object>({
         dir && "text-foreground",
         ALIGN[align],
         "font-sans",
-        sticky && "sticky left-0 z-[2]"
+        sticky && "sticky left-0 z-[2]",
+        c.className
       )}
     >
       <HeaderLabel column={c} align={align} dir={dir} onToggle={onToggle} />
@@ -352,7 +355,8 @@ function DataRow<TRow extends object>({
             rowHeight,
             "bg-surface group-hover/row:bg-elevated group-aria-selected/row:bg-selected border-b border-border px-3 py-0 group-last/row:border-b-0",
             ALIGN[Effect.runSync(alignOf(c))],
-            ci === 0 && stickyFirst && "sticky left-0 z-[1]"
+            ci === 0 && stickyFirst && "sticky left-0 z-[1]",
+            c.className
           )}
         >
           {Effect.runSync(renderCell(c, row))}
