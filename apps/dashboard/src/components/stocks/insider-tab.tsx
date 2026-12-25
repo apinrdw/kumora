@@ -1,7 +1,7 @@
 // The stock page's Insider tab (spec apinrdw/kumora#1150, ticket #1151): the
 // stock's ownership changes, newest published first, a row for each holder
-// a change reports, in pages with Older and Newer. A wide table from 64rem,
-// a card for each row below it.
+// a change reports, in pages with Older and Newer. A wide table where the
+// tab is 78rem wide, below it a card for each row, in one to three columns.
 import { Link } from "@tanstack/react-router"
 import type { StockCode } from "@workspace/relay"
 import {
@@ -62,7 +62,7 @@ export function InsiderTab({
   return (
     <section
       aria-labelledby="insider"
-      className={cn(kCard, "flex flex-col gap-3")}
+      className={cn(kCard, "@container flex flex-col gap-3")}
     >
       <div className="flex flex-col gap-1">
         <PanelHead id="insider" title="Insider" notes={NOTES} />
@@ -77,7 +77,7 @@ export function InsiderTab({
           <InsiderTable rows={page.rows} tip={tip} />
           <ul
             aria-label="Ownership changes"
-            className="flex flex-col gap-3 min-[64rem]:hidden"
+            className="grid gap-3 @min-[40rem]:grid-cols-2 @min-[60rem]:grid-cols-3 @min-[78rem]:hidden"
           >
             <BoundedRows rows={page.rows}>
               {(row) => <InsiderCard key={rowKey(row)} row={row} tip={tip} />}
@@ -117,6 +117,18 @@ const days = (row: InsiderRow) =>
     ? day(row.firstDay)
     : `${day(row.firstDay)} – ${day(row.lastDay)}`
 
+// The first and last transaction days, one a line.
+function TransactionDays({ row }: { row: InsiderRow }) {
+  if (row.firstDay === undefined || row.firstDay === row.lastDay)
+    return day(row.firstDay)
+  return (
+    <span className="flex flex-col">
+      <span>{day(row.firstDay)} –</span>
+      <span>{day(row.lastDay)}</span>
+    </span>
+  )
+}
+
 const ROLE = {
   "director-or-commissioner": "Director/commissioner",
   "not-stated": "Role not stated",
@@ -149,9 +161,9 @@ function Tags({ row, tip }: { row: InsiderRow; tip: Tip }) {
   )
 }
 
-function Stake({ row }: { row: InsiderRow }) {
+function Stake({ row, end }: { row: InsiderRow; end: boolean }) {
   return (
-    <span className="flex flex-col items-end">
+    <span className={cn("flex flex-col", end ? "items-end" : "items-start")}>
       <span className="num">
         {percent(row.percentBefore)} → {percent(row.percentAfter)}
       </span>
@@ -226,47 +238,47 @@ function InsiderTable({
   tip: Tip
 }) {
   return (
-    <div className="hidden overflow-x-auto min-[64rem]:block">
+    <div className="hidden overflow-x-auto @min-[78rem]:block">
       <table
         aria-label="Ownership changes"
         className="w-full text-[13px] [&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top [&_th]:px-2 [&_th]:py-1.5 [&_th]:align-bottom"
       >
         <thead className="border-b border-border [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:text-muted-foreground">
           <tr>
-            <th scope="col" className="w-[7rem] text-left">
+            <th scope="col" className="text-left">
               Published
             </th>
-            <th scope="col" className="min-w-[14rem] text-left">
+            <th scope="col" className="min-w-[12rem] text-left">
               Holder
             </th>
-            <th scope="col" className="w-[13rem] text-right">
+            <th scope="col" className="text-right">
               Stake before → after
             </th>
-            <th scope="col" className="w-[9rem] text-right">
+            <th scope="col" className="text-right">
               Net change
             </th>
-            <th scope="col" className="w-[4rem] text-right">
+            <th scope="col" className="text-right">
               Buys
             </th>
-            <th scope="col" className="w-[4rem] text-right">
+            <th scope="col" className="text-right">
               Sells
             </th>
-            <th scope="col" className="w-[4rem] text-right">
+            <th scope="col" className="text-right">
               Other
             </th>
-            <th scope="col" className="w-[6rem] text-right">
+            <th scope="col" className="text-right">
               Avg buy
             </th>
-            <th scope="col" className="w-[6rem] text-right">
+            <th scope="col" className="text-right">
               Avg sell
             </th>
-            <th scope="col" className="w-[13rem] text-left">
+            <th scope="col" className="text-left">
               Transactions
             </th>
-            <th scope="col" className="w-[16rem] max-w-[24rem] text-left">
+            <th scope="col" className="w-full min-w-[12rem] text-left">
               Purpose
             </th>
-            <th scope="col" className="w-[5rem] text-left">
+            <th scope="col" className="text-left">
               Source
             </th>
           </tr>
@@ -285,7 +297,7 @@ function InsiderTable({
                   </span>
                 </th>
                 <td className="text-right whitespace-nowrap">
-                  <Stake row={row} />
+                  <Stake row={row} end />
                 </td>
                 <td className="text-right whitespace-nowrap">
                   <NetChange change={row.netChange} />
@@ -299,8 +311,12 @@ function InsiderTable({
                 <td className="num text-right">
                   {price(row.averageSellPrice)}
                 </td>
-                <td className="num whitespace-nowrap">{days(row)}</td>
-                <td className="max-w-[24rem]">
+                <td className="num whitespace-nowrap">
+                  <TransactionDays row={row} />
+                </td>
+                {/* Width 0 with the header's full width: the purposes take
+                    what the other columns leave, cut to it. */}
+                <td className="max-w-0">
                   <Purposes purposes={row.purposes} tip={tip} />
                 </td>
                 <td>
@@ -337,7 +353,7 @@ function InsiderCard({ row, tip }: { row: InsiderRow; tip: Tip }) {
         <Tags row={row} tip={tip} />
       </div>
       <div className="flex items-start justify-between gap-3">
-        <Stake row={row} />
+        <Stake row={row} end={false} />
         <NetChange change={row.netChange} />
       </div>
       <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2">
