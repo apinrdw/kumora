@@ -4122,6 +4122,15 @@ const insiderTable = (page: Page) =>
 const insiderRow = (page: Page, name: string) =>
   insiderTable(page).getByRole("row").filter({ hasText: name })
 
+// An ownership change indexed on a day before any read, so the tab is still
+// catching up.
+const UNREAD_CHANGE = {
+  key: "20261102090000-00001/E2E/UNREAD",
+  stockCode: "E2UN",
+  title: "Laporan Kepemilikan Saham",
+  category: "ownership-change",
+}
+
 // The Insider tab, which reads only ownership changes: it seeds none of the
 // other tabs' data.
 test.describe("the Insider tab", () => {
@@ -4320,10 +4329,17 @@ test.describe("the Insider tab", () => {
   }) => {
     const NOTE =
       "Read back to 10 November 2026; older ownership changes are still being read."
-    await page.goto(`${DASHBOARD}/stocks/E2IN?tab=ownership-changes`)
+    // Seeded and opened until it shows: disclosures-admin.spec.ts empties
+    // the disclosure index once, at any moment.
+    const openCatchingUp = (code: string, shown: string) =>
+      expect(async () => {
+        seedListedDisclosures([UNREAD_CHANGE])
+        await page.goto(`${DASHBOARD}/stocks/${code}?tab=ownership-changes`)
+        await expect(page.getByText(shown)).toBeVisible({ timeout: 2000 })
+      }).toPass()
+    await openCatchingUp("E2IN", NOTE)
     const rows = insiderTable(page).getByRole("row")
     await expect(rows).toHaveCount(3)
-    await expect(page.getByText(NOTE)).toBeVisible()
 
     await page.goto(
       `${DASHBOARD}/stocks/E2IN?tab=ownership-changes&hasBuy=true&holder=nobody`
@@ -4342,12 +4358,10 @@ test.describe("the Insider tab", () => {
     ).toHaveAttribute("aria-pressed", "false")
 
     // A stock with none, while older ones are still being read.
-    await page.goto(`${DASHBOARD}/stocks/E2NO?tab=ownership-changes`)
-    await expect(
-      page.getByText(
-        "No ownership changes read for E2NO back to 10 November 2026"
-      )
-    ).toBeVisible()
+    await openCatchingUp(
+      "E2NO",
+      "No ownership changes read for E2NO back to 10 November 2026"
+    )
     await expect(page.getByText(NOTE)).toHaveCount(0)
   })
 

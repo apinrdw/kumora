@@ -12,7 +12,6 @@ import { type InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
 import { isCorrection } from "../disclosures/disclosure-category.ts"
-import { FIRST_DISCLOSURE_DAY } from "../disclosures/disclosure-day.ts"
 import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
@@ -132,17 +131,23 @@ const Transaction = Schema.Struct({
 })
 type Transaction = typeof Transaction.Type
 
-const OldestRead = Schema.Struct({ day: Schema.NullOr(WibDate) })
+const Oldest = Schema.Struct({ day: Schema.NullOr(WibDate) })
 
-// Caught up once the current parser version has read back to the archive's
-// first day. A parse run reads a month at a time, newest first, back to that
-// day (parse-run.ts), and a new version reads every change again, so the
-// oldest day it read is how far back the tab's list goes for every stock.
-const catchUpOf = (oldest: WibDate | undefined) =>
+// Caught up once the current parser version has read back to the day of the
+// oldest ownership change the disclosure index holds, or while it holds
+// none. A parse run reads newest first (parse-run.ts), and a new version
+// reads every change again, so the oldest day it read is how far back the
+// tab's list goes for every stock. The archive's own first day would not do:
+// with no ownership change published on it, no read would ever reach it.
+const catchUpOf = (
+  oldestRead: WibDate | undefined,
+  oldestChange: WibDate | undefined
+) =>
   Effect.succeed<InsiderCatchUp>(
-    oldest !== undefined && oldest <= FIRST_DISCLOSURE_DAY
+    oldestChange === undefined ||
+      (oldestRead !== undefined && oldestRead <= oldestChange)
       ? { caughtUp: true }
-      : { caughtUp: false, readBack: oldest }
+      : { caughtUp: false, readBack: oldestRead }
   )
 
 const Title = Schema.Struct({
@@ -367,9 +372,9 @@ const readPage = Effect.fnUntraced(function* (
         params: [OWNERSHIP_PARSER_VERSION],
       },
     ])
-  const [read] = yield* decodeRows(OldestRead)(oldest)
+  const [read] = yield* decodeRows(Oldest)(oldest)
   return {
-    catchUp: yield* catchUpOf(read?.day ?? undefined),
+    oldestRead: read?.day ?? undefined,
     changes: yield* decodeRows(Change)(changes),
     holders: yield* groupBy(
       yield* decodeRows(Holder)(holders),
@@ -382,17 +387,18 @@ const readPage = Effect.fnUntraced(function* (
   }
 })
 
-// Which of `keys` are corrections. HoldingsDb keeps no title, so each is
-// told from its disclosure's Indonesian title in ArchiveDb, by the markers
-// the categorizer strips (disclosure-category.ts): no column to migrate or
-// backfill, and a title read later tags its change at once. One statement
-// by primary key for the page's ≤50.
-const correctionsOf = Effect.fnUntraced(function* (
+// What the disclosure index in ArchiveDb says for a page: which of `keys` are
+// corrections, and the day of the oldest ownership change of any stock.
+// HoldingsDb keeps no title, so a correction is told from its disclosure's
+// Indonesian title, by the markers the categorizer strips
+// (disclosure-category.ts): no column to migrate or backfill, and a title
+// read later tags its change at once. The titles are read by primary key for
+// the page's ≤50, and MIN takes the first entry of
+// disclosure_version_category_day (archive-migrations/0025_parsed_category.sql).
+const indexedOf = Effect.fnUntraced(function* (
   keys: ReadonlyArray<DisclosureKey>
 ) {
-  const corrections = new Set<string>()
-  if (keys.length === 0) return corrections
-  const [titles = []] = yield* (yield* ArchiveDb).batch([
+  const [titles = [], oldest = []] = yield* (yield* ArchiveDb).batch([
     {
       sql:
         "SELECT disclosure_key AS disclosure, title FROM disclosure_version " +
@@ -400,15 +406,23 @@ const correctionsOf = Effect.fnUntraced(function* (
         "(SELECT value FROM json_each(?))",
       params: [JSON.stringify(keys)],
     },
+    {
+      sql:
+        "SELECT MIN(day) AS day FROM disclosure_version " +
+        "WHERE language = 'id' AND category = 'ownership-change'",
+      params: [],
+    },
   ])
+  const corrections = new Set<string>()
   for (const { disclosure, title } of yield* decodeRows(Title)(titles))
     if (yield* isCorrection(title)) corrections.add(disclosure)
-  return corrections
+  const [change] = yield* decodeRows(Oldest)(oldest)
+  return { corrections, oldestChange: change?.day ?? undefined }
 })
 
 // One page of `code`'s ownership changes, `page` the newest when undefined,
 // the rows `filter` keeps. One HoldingsDb batch, so a change a parse run
-// replaces meanwhile reads whole, then its titles from ArchiveDb.
+// replaces meanwhile reads whole, then one of ArchiveDb.
 export const stockOwnershipChanges = Effect.fnUntraced(function* (
   code: StockCode,
   page: PageKey | undefined,
@@ -418,7 +432,7 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
   const toward = page?.newer === undefined ? "older" : "newer"
   const kept = read.changes.slice(0, PAGE_SIZE)
   const changes = toward === "older" ? kept : kept.reverse()
-  const corrections = yield* correctionsOf(
+  const { corrections, oldestChange } = yield* indexedOf(
     changes.map(({ disclosure }) => disclosure)
   )
   const rows: Array<InsiderRow> = []
@@ -443,6 +457,6 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
       page?.older !== undefined || page?.newer !== undefined,
       read.changes.length > PAGE_SIZE
     )),
-    catchUp: read.catchUp,
+    catchUp: yield* catchUpOf(read.oldestRead, oldestChange),
   })
 })
