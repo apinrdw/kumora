@@ -4453,12 +4453,23 @@ test.describe("the Insider tab", () => {
     await expect(card).toContainText("▲ 2,500")
     await expect(card).toContainText("Buys · Sells · Other2 · 1 · 1")
     await expect(card.getByRole("link", { name: /^IDX file/ })).toBeVisible()
-    // Nothing scrolls sideways.
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth
-      )
-    ).toBe(true)
+    // Nothing scrolls sideways, and the filters end where the cards do.
+    const filters = page.getByRole("group", {
+      name: "Filter ownership changes",
+    })
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 844 })
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true)
+      const right = async (locator: Locator) => {
+        const box = (await locator.boundingBox())!
+        return box.x + box.width
+      }
+      expect(await right(filters)).toBeLessThanOrEqual(await right(card))
+    }
 
     // Beside the Shell's sidebar on a 1280 px screen, and wider.
     for (const width of [1280, 1440, 5120]) {
@@ -4508,6 +4519,25 @@ const CORRECTED = [
   title,
 }))
 
+// Seeded and opened until a tag shows: disclosures-admin.spec.ts empties the
+// disclosure index once, at any moment.
+const openCorrected = (page: Page) =>
+  expect(async () => {
+    seedListedDisclosures(
+      CORRECTED.map(({ key, title }) => ({
+        key,
+        stockCode: "E2CR",
+        title,
+        category: "ownership-change",
+      }))
+    )
+    await page.goto(`${DASHBOARD}/stocks/E2CR?tab=ownership-changes`)
+    await expect(insiderTable(page).getByRole("row").nth(4)).toContainText(
+      "Correction",
+      { timeout: 2000 }
+    )
+  }).toPass()
+
 test.describe("the Insider tab's corrections and the admin's Disclosure link", () => {
   test.beforeAll(() => {
     seedOwnershipChanges(
@@ -4530,14 +4560,6 @@ test.describe("the Insider tab's corrections and the admin's Disclosure link", (
         ],
       }))
     )
-    seedListedDisclosures(
-      CORRECTED.map(({ key, title }) => ({
-        key,
-        stockCode: "E2CR",
-        title,
-        category: "ownership-change",
-      }))
-    )
   })
 
   test.describe("for a member", () => {
@@ -4546,7 +4568,7 @@ test.describe("the Insider tab's corrections and the admin's Disclosure link", (
     test("tags each correction, the original still listed, and shows no admin link", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/E2CR?tab=ownership-changes`)
+      await openCorrected(page)
       const rows = insiderTable(page).getByRole("row")
       await expect(rows).toHaveCount(6)
       const tagged = [
@@ -4575,7 +4597,7 @@ test.describe("the Insider tab's corrections and the admin's Disclosure link", (
     test("links each row to its disclosure in the Disclosure list", async ({
       page,
     }) => {
-      await page.goto(`${DASHBOARD}/stocks/E2CR?tab=ownership-changes`)
+      await openCorrected(page)
       const corrected = insiderTable(page).getByRole("row").nth(4)
       await expect(corrected).toContainText("Correction")
       const link = corrected.getByRole("link", {
