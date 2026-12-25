@@ -16,7 +16,10 @@ import {
 } from "@/server/ownership-changes/runs"
 
 import { fakeWorkflow } from "../archive/fake-workflow.ts"
-import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import {
+  type MemoryArchiveDb,
+  memoryArchiveDb,
+} from "../archive/memory-archive-db.ts"
 import { memoryBucket } from "../archive/memory-bucket.ts"
 import { OWNERSHIP_CHANGE_PARSE, seedRun } from "../archive/runs.ts"
 
@@ -40,6 +43,20 @@ const LEFT_MORE: OwnershipChangeResult = {
   more: true,
   error: null,
 }
+
+// Seeds LEFT_MORE, changed by `changes`, as the last run.
+const seedLast = (
+  db: MemoryArchiveDb,
+  changes: Partial<OwnershipChangeResult> = {}
+) =>
+  seedRun(
+    db,
+    OWNERSHIP_CHANGE_PARSE,
+    { ...LEFT_MORE, ...changes },
+    {
+      latest: true,
+    }
+  )
 
 const catchUp = () => {
   const db = memoryArchiveDb()
@@ -67,7 +84,7 @@ describe("the catch-up cron", () => {
     "starts an ownership-change parse run the hour after one left more, named by its hour",
     () => {
       const { db, layer, ownershipChange } = catchUp()
-      seedRun(db, OWNERSHIP_CHANGE_PARSE, LEFT_MORE, { latest: true })
+      seedLast(db)
       return Effect.gen(function* () {
         yield* parsing
         yield* TestClock.setTime(hour("15:00"))
@@ -82,12 +99,7 @@ describe("the catch-up cron", () => {
 
   it.effect("starts none once the last run left nothing more", () => {
     const { db, layer, ownershipChange } = catchUp()
-    seedRun(
-      db,
-      OWNERSHIP_CHANGE_PARSE,
-      { ...LEFT_MORE, more: false },
-      { latest: true }
-    )
+    seedLast(db, { more: false })
     return Effect.gen(function* () {
       yield* parsing
       yield* TestClock.setTime(hour("15:00"))
@@ -108,7 +120,7 @@ describe("the catch-up cron", () => {
 
   it.effect("starts none while ownership change isn't parsed", () => {
     const { db, layer, ownershipChange } = catchUp()
-    seedRun(db, OWNERSHIP_CHANGE_PARSE, LEFT_MORE, { latest: true })
+    seedLast(db)
     return Effect.gen(function* () {
       yield* TestClock.setTime(hour("15:00"))
       yield* catchUpOwnershipChangeRun(hour("15:00"))
@@ -120,7 +132,7 @@ describe("the catch-up cron", () => {
     "starts none while one is in progress, and the next hour after it left more",
     () => {
       const { db, layer, ownershipChange } = catchUp()
-      seedRun(db, OWNERSHIP_CHANGE_PARSE, LEFT_MORE, { latest: true })
+      seedLast(db)
       return Effect.gen(function* () {
         yield* parsing
         yield* TestClock.setTime(hour("15:00"))
@@ -137,17 +149,11 @@ describe("the catch-up cron", () => {
         )
 
         running.status = "complete"
-        seedRun(
-          db,
-          OWNERSHIP_CHANGE_PARSE,
-          {
-            ...LEFT_MORE,
-            id: RunId.make("cron-2026-11-14T15"),
-            startedAt: "2026-11-14T15:00:00.000Z",
-            finishedAt: "2026-11-14T16:10:00.000Z",
-          },
-          { latest: true }
-        )
+        seedLast(db, {
+          id: RunId.make("cron-2026-11-14T15"),
+          startedAt: "2026-11-14T15:00:00.000Z",
+          finishedAt: "2026-11-14T16:10:00.000Z",
+        })
         yield* TestClock.setTime(hour("17:00"))
         yield* catchUpOwnershipChangeRun(hour("17:00"))
         assert.deepStrictEqual(
@@ -162,17 +168,11 @@ describe("the catch-up cron", () => {
     "and the parse cron start one run between them when both fire at 14:00",
     () => {
       const { db, layer, ownershipChange } = catchUp()
-      seedRun(
-        db,
-        OWNERSHIP_CHANGE_PARSE,
-        {
-          ...LEFT_MORE,
-          id: RunId.make("cron-2026-11-14T13"),
-          startedAt: "2026-11-14T13:00:00.000Z",
-          finishedAt: "2026-11-14T13:20:00.000Z",
-        },
-        { latest: true }
-      )
+      seedLast(db, {
+        id: RunId.make("cron-2026-11-14T13"),
+        startedAt: "2026-11-14T13:00:00.000Z",
+        finishedAt: "2026-11-14T13:20:00.000Z",
+      })
       return Effect.gen(function* () {
         yield* parsing
         yield* TestClock.setTime(hour("14:00"))

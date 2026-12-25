@@ -23,8 +23,9 @@ import { PARSE_CRON } from "./shareholding/schedule.ts"
 import { runSpecialBoardCron } from "./special-board/cron.ts"
 import { SPECIAL_BOARD_CRON } from "./special-board/schedule.ts"
 
-// The archive crons, the parse crons, the sector, logo, board, disclosure,
-// profile snapshot and corporate-action check crons, on Production only, and the broker totals reconcile, on every stage
+// The archive crons, the parse crons, the ownership-change catch-up, sector,
+// logo, board, disclosure, profile snapshot and corporate-action check
+// crons, on Production only, and the broker totals reconcile, on every stage
 // (stage-crons.ts). Each firing names its expression, which picks its
 // handler here; any other expression is the shareholding archive's.
 const HANDLERS = new Map([

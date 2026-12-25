@@ -59,6 +59,22 @@ export const dailyRunIdAt = Effect.fnUntraced(function* (
   )
 })
 
+// The id of a run `trigger` starts at `epochMs`, for runs a cron may start
+// every hour (the shareholding archive run, the ownership-change parse run):
+// `cron-<YYYY-MM-DDTHH>` from the cron's scheduled time, or
+// `<trigger>-<epoch ms>`. Ids of one trigger sort as their starts do (epoch
+// ms keep 13 digits until 2286), and after a daily id of the same day.
+export const hourlyRunIdAt = Effect.fnUntraced(function* (
+  trigger: string,
+  epochMs: number
+) {
+  return RunId.make(
+    trigger === "cron"
+      ? `cron-${new Date(epochMs).toISOString().slice(0, 13)}`
+      : `${trigger}-${epochMs}`
+  )
+})
+
 // A run as its Workflow starts it: its instance's id and start, and the
 // trigger `create` passed.
 export interface Run<Trigger extends string = string> {

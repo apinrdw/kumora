@@ -62,8 +62,9 @@ type ParseRun = Run<OwnershipChangeTrigger>
 type StepServices = ArchiveBucket | ArchiveDb | HoldingsDb | WorkersAi
 
 // Ownership changes one run reads, newest first; the rest wait for the next.
-// A usual day brings ~12, and history ~10,500, nearly all of them forms the
-// rules read: history takes about four weeks of daily runs.
+// A usual day brings ~12, and history ~10,900, nearly all of them forms the
+// rules read: history takes about 28 runs, a day and a bit of the catch-up
+// cron's hourly ones (schedule.ts).
 export const MAX_CHANGES_PER_RUN = 400
 
 // Files of one ownership change read at most: its main file and two more,

@@ -17,6 +17,7 @@ import { parseNow, startNow } from "@/server/admin/start-now"
 import { timePart } from "@/server/admin/part-timing"
 import { sectorTable } from "@/server/admin/sectors"
 import { readPage } from "@/server/archive/page-read"
+import { hourlyRunIdAt } from "@/server/archive/run"
 import type { Action } from "@/server/auth/policy"
 import {
   lastProfileSnapshotRuns,
@@ -46,7 +47,6 @@ import {
   loggedRuns,
   type OpenedRun,
 } from "@/server/shareholding/logged-runs"
-import { runIdAt } from "@/server/shareholding/run-result"
 import { scheduledLeftToday } from "@/server/shareholding/schedule"
 import { runsSchedule } from "@/server/stage"
 
@@ -229,7 +229,7 @@ export const runArchiveNow = Effect.fn("runArchiveNow")(function* (
   headers: Headers
 ) {
   yield* authorize(headers, "admin.run-shareholding-archive")
-  return yield* startNow({ runIdAt, start: startRun }, "admin")
+  return yield* startNow({ runIdAt: hourlyRunIdAt, start: startRun }, "admin")
 })
 
 export const parseClassificationNow = Effect.fn("parseClassificationNow")(
