@@ -21,12 +21,14 @@ describe("the ownership changes Workers AI read before the figure check", () => 
   it.effect("are read again, their rows gone, and no other is", () =>
     Effect.gen(function* () {
       const { database } = memoryD1(migrations((name) => name <= BEFORE))
-      // Read by the rules; by Workers AI; and one Workers AI found no figures
-      // in, which has no figure to check.
-      for (const [key, outcome, costTicks] of [
-        ["RULES", "parsed", 0],
-        ["AI", "parsed", 16_500_000],
-        ["LETTER", "failed", 3_505_484],
+      // Read by the rules; by Workers AI; one Workers AI found no figures in,
+      // which has no figure to check; and one whose later read failed, which
+      // kept the rows of an earlier one that may be Workers AI's.
+      for (const [key, outcome, costTicks, stored] of [
+        ["RULES", "parsed", 0, true],
+        ["AI", "parsed", 16_500_000, true],
+        ["LETTER", "failed", 3_505_484, false],
+        ["KEPT", "failed", 0, true],
       ] as const) {
         database
           .prepare(
@@ -36,7 +38,7 @@ describe("the ownership changes Workers AI read before the figure check", () => 
               "?, '')"
           )
           .run(key, outcome, costTicks)
-        if (outcome === "failed") continue
+        if (!stored) continue
         database
           .prepare(
             "INSERT INTO ownership_change (disclosure_key, stock_code, day, " +
