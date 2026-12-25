@@ -45,7 +45,8 @@ export const runError = Effect.fnUntraced(function* (error: string) {
 })
 
 // The id of a run `trigger` starts at `epochMs`, for runs whose cron fires
-// once a day (the KSEI archive run, every parse run): `cron-<YYYY-MM-DD>`
+// once a day (the KSEI archive run, every parse run but the
+// ownership-change one): `cron-<YYYY-MM-DD>`
 // from the cron's scheduled time, or `<trigger>-<epoch ms>`. Ids of one
 // trigger sort as their starts do.
 export const dailyRunIdAt = Effect.fnUntraced(function* (
