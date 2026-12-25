@@ -41,6 +41,10 @@ const atMidnight = (date: string) =>
 export const disclosureDayName = (date: WibDate) =>
   Effect.map(atMidnight(date), (at) => DAY_NAME.format(at))
 
+/** July 2023 */
+export const disclosureMonthName = (date: WibDate) =>
+  Effect.map(atMidnight(date), (at) => MONTH_NAME.format(at))
+
 export interface DisclosureMonth {
   // YYYY-MM.
   readonly month: string

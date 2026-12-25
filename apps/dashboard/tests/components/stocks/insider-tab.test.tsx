@@ -1,0 +1,166 @@
+// @vitest-environment happy-dom
+// The Insider tab's catch-up note and empty states (spec apinrdw/kumora#1150,
+// ticket #1153).
+import { StockCode, WibDate } from "@workspace/relay"
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { describe, expect, onTestFinished, test, vi } from "vitest"
+
+import { InsiderTab } from "@/components/stocks/insider-tab"
+import { HolderKey } from "@/domain/holdings"
+import type { InsiderFilter } from "@/domain/ownership-changes"
+import { DisclosureKey } from "@/server/disclosures/key"
+import type {
+  InsiderCatchUp,
+  InsiderRow,
+} from "@/server/ownership-changes/stock-page"
+import type { StockSearch } from "@/lib/stock-search"
+
+import { mountAt } from "../../support/render-at.tsx"
+
+// React's `act` warns outside a test environment that declares itself.
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+const BBCA = StockCode.make("BBCA")
+
+const ROW: InsiderRow = {
+  disclosure: DisclosureKey.make("20261110093000-0001"),
+  number: 1,
+  day: WibDate.make("2026-11-10"),
+  publishedAt: "2026-11-10T02:30:00.000Z",
+  holder: "Budi Santoso",
+  holderKey: HolderKey.make("budi santoso"),
+  role: "director-or-commissioner",
+  sharesBefore: 1000,
+  sharesAfter: 1500,
+  percentBefore: 1,
+  percentAfter: 1.5,
+  netChange: 500,
+  buys: 1,
+  sells: 0,
+  others: 0,
+  averageBuyPrice: 9000,
+  averageSellPrice: undefined,
+  firstDay: "2026-11-05",
+  lastDay: "2026-11-05",
+  purposes: ["Investasi"],
+  indirect: false,
+  addsUp: true,
+  correction: false,
+  sources: [{ label: "IDX", url: "https://www.idx.id/a.pdf" }],
+}
+
+const CATCHING_UP: InsiderCatchUp = {
+  caughtUp: false,
+  readBack: WibDate.make("2024-03-05"),
+}
+
+const show = async ({
+  rows = [],
+  catchUp = CATCHING_UP,
+  filter = {},
+}: {
+  rows?: ReadonlyArray<InsiderRow>
+  catchUp?: InsiderCatchUp
+  filter?: InsiderFilter
+}) => {
+  const setSearch = vi.fn<(change: StockSearch) => void>()
+  const container = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(container)
+  await mountAt(root, "/stocks/BBCA?tab=ownership-changes", () => (
+    <InsiderTab
+      code={BBCA}
+      page={{ rows, older: undefined, newer: undefined, catchUp }}
+      admin={false}
+      filter={filter}
+      setSearch={setSearch}
+    />
+  ))
+  onTestFinished(async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  })
+  const button = (name: string) =>
+    [...container.querySelectorAll("button")].find(
+      (each) => each.textContent === name
+    )
+  return { text: container.textContent, setSearch, button }
+}
+
+const NOTE =
+  "Read back to 5 March 2024; older ownership changes are still being read."
+
+describe("the catch-up note", () => {
+  test("says how far back the list is read while catching up", async () => {
+    expect((await show({ rows: [ROW] })).text).toContain(NOTE)
+  })
+
+  test("is gone once caught up", async () => {
+    const { text } = await show({ rows: [ROW], catchUp: { caughtUp: true } })
+    expect(text).not.toContain("still being read")
+  })
+
+  test("names no day before any read", async () => {
+    const { text } = await show({
+      rows: [ROW],
+      catchUp: { caughtUp: false, readBack: undefined },
+    })
+    expect(text).toContain("Ownership changes are still being read.")
+    expect(text).not.toContain("Read back to")
+  })
+})
+
+describe("an empty tab says why", () => {
+  test("nothing read back to the day read so far, while catching up", async () => {
+    const { text } = await show({})
+    expect(text).toContain(
+      "No ownership changes read for BBCA back to 5 March 2024"
+    )
+    // Said once, by the empty state.
+    expect(text).not.toContain(NOTE)
+  })
+
+  test("nothing filed since the archive's first month, once caught up", async () => {
+    const { text } = await show({ catchUp: { caughtUp: true } })
+    expect(text).toContain(
+      "No ownership changes filed for BBCA since July 2023"
+    )
+    expect(text).not.toContain("still being read")
+  })
+
+  test("nothing read yet, before any read", async () => {
+    const { text } = await show({
+      catchUp: { caughtUp: false, readBack: undefined },
+    })
+    expect(text).toContain("No ownership changes read for BBCA yet")
+  })
+
+  test("no report matching the filters, which Clear filters clears", async () => {
+    for (const catchUp of [CATCHING_UP, { caughtUp: true } as const]) {
+      const { text, button, setSearch } = await show({
+        catchUp,
+        filter: {
+          role: "director-or-commissioner",
+          hasBuy: true,
+          hasSell: true,
+          holder: HolderKey.make("budi santoso"),
+        },
+      })
+      expect(text).toContain("No report matches these filters")
+      expect(text).not.toContain("No ownership changes")
+      await act(async () => button("Clear filters")?.click())
+      expect(setSearch).toHaveBeenCalledWith({
+        role: undefined,
+        hasBuy: undefined,
+        hasSell: undefined,
+        holder: undefined,
+        older: undefined,
+        newer: undefined,
+      })
+    }
+  })
+
+  test("no Clear filters without a filter", async () => {
+    expect((await show({})).button("Clear filters")).toBeUndefined()
+  })
+})

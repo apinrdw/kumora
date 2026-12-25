@@ -1,8 +1,9 @@
-// The stock page's Insider tab (spec apinrdw/kumora#1150, tickets #1151 and
-// #1152): the stock's ownership changes, newest published first, a row for
+// The stock page's Insider tab (spec apinrdw/kumora#1150, tickets #1151 to
+// #1153): the stock's ownership changes, newest published first, a row for
 // each holder a change reports, in pages with Older and Newer, filtered by
-// role, a buy, a sell or a holder. A wide table where the tab is 78rem wide,
-// below it a card for each row, in one to three columns.
+// role, a buy, a sell or a holder, with how far back they are read so far.
+// A wide table where the tab is 78rem wide, below it a card for each row,
+// in one to three columns.
 import { IconX } from "@tabler/icons-react"
 import { Link, useHydrated } from "@tanstack/react-router"
 import type { StockCode } from "@workspace/relay"
@@ -19,14 +20,18 @@ import { Effect } from "effect"
 import { type ReactNode, useState } from "react"
 
 import { KBadge } from "@/components/k/badge"
+import { KEmptyState } from "@/components/k/empty-state"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
 import { PanelHead } from "@/components/stocks/panel-head"
 import { changeText, CHANGE_TONE, direction, NONE, plain } from "@/lib/format"
+import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
 import { dayDateLabel } from "@/lib/stock-page-display"
 import { insiderFilterSearch, type StockSearch } from "@/lib/stock-search"
 import type { InsiderFilter } from "@/domain/ownership-changes"
+import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
+  InsiderCatchUp,
   InsiderRow,
   OwnershipChangesPage,
   PageKey,
@@ -95,11 +100,22 @@ export function InsiderTab({
           }
         />
         <p className="text-[13px] text-muted-foreground">{AS_FILED}</p>
+        {page.rows.length > 0 && <CatchUpNote catchUp={page.catchUp} />}
       </div>
       {page.rows.length === 0 ? (
-        <p className="text-muted-foreground">
-          No ownership changes read for {code}.
-        </p>
+        <Empty
+          code={code}
+          catchUp={page.catchUp}
+          filtered={Object.values(filter).some((set) => set !== undefined)}
+          clearFilters={() =>
+            setFilter({
+              role: undefined,
+              hasBuy: undefined,
+              hasSell: undefined,
+              holder: undefined,
+            })
+          }
+        />
       ) : (
         <>
           <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
@@ -130,6 +146,72 @@ export function InsiderTab({
         </TooltipContent>
       </Tooltip>
     </section>
+  )
+}
+
+// While the current parser version reads its way back, the list stops at
+// the oldest day it read, not at the stock's first filing: said, so a short
+// list isn't taken for a quiet stock.
+function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
+  if (catchUp.caughtUp) return null
+  return (
+    <p className="text-info text-[13px]">
+      {catchUp.readBack === undefined
+        ? "Ownership changes are still being read."
+        : `Read back to ${Effect.runSync(disclosureDayName(catchUp.readBack))}; older ownership changes are still being read.`}
+    </p>
+  )
+}
+
+// Why the tab is empty: filters that keep no row, cleared by its button; no
+// change read back to the day read so far; or none filed since the
+// archive's first day.
+function Empty({
+  code,
+  catchUp,
+  filtered,
+  clearFilters,
+}: {
+  code: StockCode
+  catchUp: InsiderCatchUp
+  filtered: boolean
+  clearFilters: () => void
+}) {
+  const hydrated = useHydrated()
+  if (filtered)
+    return (
+      <KEmptyState
+        bare
+        kind="no-result"
+        title="No report matches these filters"
+        description={`Clear them to see every ownership change read for ${code}.`}
+        action={{
+          label: "Clear filters",
+          onClick: clearFilters,
+          disabled: !hydrated,
+        }}
+      />
+    )
+  if (!catchUp.caughtUp)
+    return (
+      <KEmptyState
+        bare
+        kind="no-data"
+        title={
+          catchUp.readBack === undefined
+            ? `No ownership changes read for ${code} yet`
+            : `No ownership changes read for ${code} back to ${Effect.runSync(disclosureDayName(catchUp.readBack))}`
+        }
+        description="Older ownership changes are still being read."
+      />
+    )
+  return (
+    <KEmptyState
+      bare
+      kind="no-data"
+      title={`No ownership changes filed for ${code} since ${Effect.runSync(disclosureMonthName(FIRST_DISCLOSURE_DAY))}`}
+      description="No director, commissioner or holder above 5% reported a change to IDX."
+    />
   )
 }
 
