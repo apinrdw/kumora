@@ -111,8 +111,8 @@ const Transaction = Schema.Struct({
 })
 type Transaction = typeof Transaction.Type
 
-// A holder row `h` that `filter` keeps, as SQL and its params; `1` with no
-// filter set.
+// A holder row `h` that `filter` keeps, as SQL and its params, `1` with no
+// filter set; `exists` keeps a change `c` with such a row, empty with none.
 const keptOf = (filter: InsiderFilter) => {
   const terms: Array<string> = []
   const params: Array<string> = []
@@ -131,45 +131,42 @@ const keptOf = (filter: InsiderFilter) => {
           "WHERE t.disclosure_key = h.disclosure_key " +
           `AND t.holder_number = h.number AND t.kind = '${kind}')`
       )
-  return { sql: terms.length === 0 ? "1" : terms.join(" AND "), params }
+  const sql = terms.length === 0 ? "1" : terms.join(" AND ")
+  return {
+    sql,
+    params,
+    exists:
+      terms.length === 0
+        ? ""
+        : "AND EXISTS (SELECT 1 FROM ownership_change_holder h " +
+          `WHERE h.disclosure_key = c.disclosure_key AND ${sql})`,
+  }
 }
 
-// The page's changes with a row `filter` keeps, and one more, which says a
-// further page is there: newest first, or for a newer page oldest first.
-// Ties on published_at go by disclosure key, so a page boundary inside a tie
-// skips and repeats none.
+// The page's changes with a row `kept`, and one more, which says a further
+// page is there: newest first, or for a newer page oldest first. Ties on
+// published_at go by disclosure key, so a page boundary inside a tie skips
+// and repeats none.
 const pageOf = Effect.fnUntraced(function* (
   code: StockCode,
   page: PageKey | undefined,
   kept: ReturnType<typeof keptOf>
 ) {
-  const cursor =
-    "(published_at, disclosure_key) %s (SELECT published_at, disclosure_key " +
-    "FROM ownership_change WHERE disclosure_key = ?)"
-  const [where, order] =
-    page?.older !== undefined
-      ? [`AND ${cursor.replace("%s", "<")}`, "DESC"]
-      : page?.newer !== undefined
-        ? [`AND ${cursor.replace("%s", ">")}`, "ASC"]
-        : ["", "DESC"]
-  const filtered =
-    kept.sql === "1"
-      ? ""
-      : "AND EXISTS (SELECT 1 FROM ownership_change_holder h " +
-        `WHERE h.disclosure_key = c.disclosure_key AND ${kept.sql})`
   const key = page?.older ?? page?.newer
+  const [than, order] = page?.newer === undefined ? ["<", "DESC"] : [">", "ASC"]
+  const where =
+    key === undefined
+      ? ""
+      : `AND (published_at, disclosure_key) ${than} (SELECT published_at, ` +
+        "disclosure_key FROM ownership_change WHERE disclosure_key = ?)"
   return {
     sql: `WITH page AS (
       SELECT disclosure_key, day, published_at, path FROM ownership_change c
-      WHERE stock_code = ? ${where} ${filtered}
+      WHERE stock_code = ? ${where} ${kept.exists}
       ORDER BY published_at ${order}, disclosure_key ${order}
       LIMIT ${PAGE_SIZE + 1}
     )`,
-    params: [
-      code,
-      ...(key === undefined ? [] : [key]),
-      ...(filtered === "" ? [] : kept.params),
-    ],
+    params: [code, ...(key === undefined ? [] : [key]), ...kept.params],
   }
 })
 
