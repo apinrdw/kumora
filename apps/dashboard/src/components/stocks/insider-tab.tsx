@@ -13,7 +13,7 @@ import {
   TooltipTrigger,
   type TooltipController,
 } from "@ui-sdk/react/tooltip"
-import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle"
+import { Toggle } from "@ui-sdk/react/toggle"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { type ReactNode, useState } from "react"
@@ -25,8 +25,8 @@ import { PanelHead } from "@/components/stocks/panel-head"
 import { changeText, CHANGE_TONE, direction, NONE, plain } from "@/lib/format"
 import { dayDateLabel } from "@/lib/stock-page-display"
 import { insiderFilterSearch, type StockSearch } from "@/lib/stock-search"
+import type { InsiderFilter } from "@/domain/ownership-changes"
 import type {
-  InsiderFilter,
   InsiderRow,
   OwnershipChangesPage,
   PageKey,
@@ -160,28 +160,26 @@ function Filters({
           </button>
         </span>
       )}
-      <ToggleGroup
-        multiple
+      {/* Toggles of their own, each changing only its param. */}
+      <div
+        role="group"
         aria-label="Filter ownership changes"
-        disabled={!hydrated}
-        value={FILTERS.flatMap(({ value }) =>
-          filter[value] === undefined ? [] : [value]
-        )}
-        onValueChange={(pressed) => {
-          const on = (value: (typeof FILTERS)[number]["value"]) =>
-            pressed.includes(value)
-          setFilter({
-            role: on("role") ? "director-or-commissioner" : undefined,
-            hasBuy: on("hasBuy") || undefined,
-            hasSell: on("hasSell") || undefined,
-          })
-        }}
         className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
       >
         {FILTERS.map(({ value, label }) => (
           <Toggle
             key={value}
-            value={value}
+            disabled={!hydrated}
+            pressed={filter[value] !== undefined}
+            onPressedChange={(pressed) =>
+              setFilter({
+                [value]: !pressed
+                  ? undefined
+                  : value === "role"
+                    ? "director-or-commissioner"
+                    : true,
+              })
+            }
             className={cn(
               "text-secondary-text hover:bg-elevated border-strong data-pressed:bg-selected m-0 h-8 cursor-pointer rounded-none border-0 bg-transparent px-3 text-[13px] leading-[18px] font-medium whitespace-nowrap not-first:border-l data-pressed:text-foreground",
               kFocus,
@@ -191,7 +189,7 @@ function Filters({
             {label}
           </Toggle>
         ))}
-      </ToggleGroup>
+      </div>
     </>
   )
 }

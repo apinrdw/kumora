@@ -7,6 +7,7 @@ import { type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { HolderKey } from "@/domain/holdings"
+import type { InsiderFilter } from "@/domain/ownership-changes"
 
 import { decodeRows } from "../d1.ts"
 import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
@@ -26,19 +27,6 @@ export type PageKey =
 // What the filing says of the holder: a director or commissioner of the
 // company, neither, or nothing.
 export type InsiderRole = "director-or-commissioner" | "neither" | "not-stated"
-
-// The rows the tab keeps: each filter set keeps a row that passes it, and a
-// page holds the changes with a row kept. A filter picks rows, never
-// transactions: a kept row is summed whole.
-export const InsiderFilter = Schema.Struct({
-  // Directors and commissioners only.
-  role: Schema.optional(Schema.Literal("director-or-commissioner")),
-  // A holder with a buy, or a sell, of its own in the change.
-  hasBuy: Schema.optional(Schema.Literal(true)),
-  hasSell: Schema.optional(Schema.Literal(true)),
-  holder: Schema.optional(HolderKey),
-})
-export type InsiderFilter = typeof InsiderFilter.Type
 
 // A link to a file a row was read from, named by its source.
 export interface InsiderSource {

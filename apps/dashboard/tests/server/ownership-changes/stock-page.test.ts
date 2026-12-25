@@ -7,8 +7,8 @@ import { Effect } from "effect"
 
 import { DisclosureKey } from "@/server/disclosures/key"
 import { HolderKey } from "@/domain/holdings"
+import type { InsiderFilter } from "@/domain/ownership-changes"
 import {
-  type InsiderFilter,
   type OwnershipChangesPage,
   type PageKey,
   stockOwnershipChanges,

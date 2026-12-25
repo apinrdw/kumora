@@ -11,9 +11,9 @@ import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
 
 import { Month, SplitOrigin } from "@/domain/holdings"
+import { InsiderFilter } from "@/domain/ownership-changes"
 import { stringifySearch } from "@/lib/search-url"
 import { DisclosureKey } from "@/server/disclosures/key"
-import { InsiderFilter } from "@/server/ownership-changes/stock-page"
 import {
   BrokerPair,
   type Chip,

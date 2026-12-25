@@ -4100,7 +4100,8 @@ const PAGED_CHANGES: ReadonlyArray<SeededInsiderChange> = Array.from(
       holders: [
         {
           holder: `Holder ${index + 1}`,
-          director: 0,
+          // All but the oldest are directors, so the role filter pages too.
+          director: index === 0 ? 0 : 1,
           sharesBefore: 100,
           sharesAfter: 200,
           percentBefore: 1,
@@ -4257,6 +4258,93 @@ test.describe("the Insider tab", () => {
     // Back returns to the older page.
     await page.goBack()
     await expect(rows).toHaveCount(6)
+  })
+
+  test("filters to directors and commissioners, a buy or a sell, each in the URL and kept on reload", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}/stocks/E2IN?tab=ownership-changes`)
+    const rows = insiderTable(page).getByRole("row")
+    await expect(rows).toHaveCount(3)
+    const filters = page.getByRole("group", {
+      name: "Filter ownership changes",
+    })
+    const toggle = (name: string) => filters.getByRole("button", { name })
+    await expect(async () => {
+      await toggle("Directors and commissioners").click()
+      await expect(page).toHaveURL(/[?&]role=director-or-commissioner/, {
+        timeout: 1000,
+      })
+    }).toPass()
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(1)).toContainText("Budi Santoso")
+    await expect(toggle("Directors and commissioners")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+
+    await toggle("Directors and commissioners").click()
+    await toggle("Has sell").click()
+    await expect(page).toHaveURL(/\?tab=ownership-changes&hasSell=true$/)
+    await expect(rows).toHaveCount(3)
+    await toggle("Has buy").click()
+    await expect(page).toHaveURL(/[?&]hasBuy=true/)
+    await expect(page).toHaveURL(/[?&]hasSell=true/)
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(1)).toContainText("Budi Santoso")
+
+    await page.reload()
+    await expect(rows).toHaveCount(2)
+    await expect(toggle("Has buy")).toHaveAttribute("aria-pressed", "true")
+    await expect(toggle("Has sell")).toHaveAttribute("aria-pressed", "true")
+  })
+
+  test("a holder's name filters to its holder key, shown as a chip that clears it", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}/stocks/E2IN?tab=ownership-changes`)
+    const rows = insiderTable(page).getByRole("row")
+    await expect(rows).toHaveCount(3)
+    await insiderRow(page, "PT Dana Lestari")
+      .getByRole("link", { name: "PT Dana Lestari", exact: true })
+      .click()
+    await expect(page).toHaveURL(/[?&]holder=pt\+dana\+lestari/)
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(1)).toContainText("PT Dana Lestari")
+    await expect(page.getByText("Holder: PT Dana Lestari")).toBeVisible()
+    await page.getByRole("button", { name: "Clear holder filter" }).click()
+    await expect(page).toHaveURL(/\/stocks\/E2IN\?tab=ownership-changes$/)
+    await expect(rows).toHaveCount(3)
+    await expect(page.getByText("Holder: PT Dana Lestari")).toHaveCount(0)
+  })
+
+  test("pages keep the filters, and a filter opens the newest page", async ({
+    page,
+  }) => {
+    await page.goto(
+      `${DASHBOARD}/stocks/E2PG?tab=ownership-changes&role=director-or-commissioner`
+    )
+    const rows = insiderTable(page).getByRole("row")
+    await expect(rows).toHaveCount(51)
+    const pages = page.getByRole("navigation", {
+      name: "Ownership change pages",
+    })
+    await expect(async () => {
+      await pages.getByRole("link", { name: "Older" }).click()
+      await expect(page).toHaveURL(/[?&]older=/, { timeout: 1000 })
+    }).toPass()
+    await expect(page).toHaveURL(/[?&]role=director-or-commissioner/)
+    // Holder 1 is not a director.
+    await expect(rows).toHaveCount(5)
+    await expect(rows.nth(4)).toContainText("Holder 2")
+
+    await page
+      .getByRole("group", { name: "Filter ownership changes" })
+      .getByRole("button", { name: "Directors and commissioners" })
+      .click()
+    await expect(page).toHaveURL(/\/stocks\/E2PG\?tab=ownership-changes$/)
+    await expect(rows).toHaveCount(51)
+    await expect(rows.nth(1)).toContainText("Holder 55")
   })
 
   test("on a phone each row is a card; at 5120 px the table shows every column with no scrolling", async ({

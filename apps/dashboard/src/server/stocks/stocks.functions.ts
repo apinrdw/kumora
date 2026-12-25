@@ -5,6 +5,7 @@ import { WibDate } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 
 import { InvestorHarborQuery, Month, MovesSelection } from "@/domain/holdings"
+import { InsiderFilter } from "@/domain/ownership-changes"
 import { RANGE_PRESETS } from "@/lib/broker-inventory"
 import { safeRedirect } from "@/lib/redirect"
 import { archiveDbD1 } from "@/server/archive/archive-db"
@@ -12,7 +13,6 @@ import { Auth } from "@/server/auth/auth"
 import { brokerTotalsDbD1 } from "@/server/broker-totals/db"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { holdingsDbD1 } from "@/server/holdings/db"
-import { InsiderFilter } from "@/server/ownership-changes/stock-page"
 
 import {
   brokerInventoryView,
