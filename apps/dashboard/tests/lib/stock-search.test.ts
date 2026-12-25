@@ -887,7 +887,7 @@ describe("the Insider tab's filters in the URL", () => {
           yield* parseStockSearch({ ...ALL, older: KEY })
         )
         expect(url).toBe(
-          "?tab=ownership-changes&older=20261124230949-02894%2FFMS%2FOPS-BTIM%2FXI%2F26&role=director-or-commissioner&hasBuy=true&hasSell=true&holder=BUDI%20SANTOSO"
+          "?tab=ownership-changes&older=20261124230949-02894%2FFMS%2FOPS-BTIM%2FXI%2F26&role=director-or-commissioner&hasBuy=true&hasSell=true&holder=BUDI+SANTOSO"
         )
         expect(yield* parseStockSearch(defaultParseSearch(url))).toMatchObject({
           ...ALL,
