@@ -5,6 +5,7 @@ import { StockCode, type WibDate } from "@workspace/relay"
 import { NotFound } from "@workspace/server"
 import { Effect, Option, Schema } from "effect"
 
+import type { InsiderFilter } from "@/domain/ownership-changes"
 import type { InventoryWindow } from "@/lib/broker-inventory"
 import { stockHref } from "@/lib/stock-search"
 import { Auth } from "@/server/auth/auth"
@@ -75,11 +76,16 @@ export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
   return { code: stock, read, issuerName: name }
 })
 
-// The Insider tab's page of the stock's ownership changes, the stock's code
-// and issuer name for the page's header, and whether the viewer may open
-// the admin Disclosure list, which each row then links.
+// The Insider tab's page of the stock's ownership changes, the rows `filter`
+// keeps, the stock's code and issuer name for the page's header, and whether
+// the viewer may open the admin Disclosure list, which each row then links.
 export const ownershipChangesView = Effect.fn("ownershipChangesView")(
-  function* (headers: Headers, code: string, page: PageKey | undefined) {
+  function* (
+    headers: Headers,
+    code: string,
+    page: PageKey | undefined,
+    filter: InsiderFilter
+  ) {
     // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
     // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
     const account = yield* authorize(
@@ -89,7 +95,7 @@ export const ownershipChangesView = Effect.fn("ownershipChangesView")(
     const stock = yield* stockCode(code)
     const [read, name, admin] = yield* Effect.all(
       [
-        stockOwnershipChanges(stock, page),
+        stockOwnershipChanges(stock, page, filter),
         issuerName(stock),
         decide(account, "admin.view-disclosure-archive", { feature: "admin" }),
       ],

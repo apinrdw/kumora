@@ -5,12 +5,13 @@
 // day (apinrdw/kumora#677), and the open tab and the
 // Broker inventory tab's range, measure, investor filter, chips, Scale,
 // drag selection and its Broker summary's sort and segment (spec apinrdw/kumora#437, "Dashboard: the stock page"),
-// and the Insider tab's page (spec apinrdw/kumora#1150). Each is left out at
-// its default, so a plain link stays short.
+// and the Insider tab's page and filters (spec apinrdw/kumora#1150). Each is
+// left out at its default, so a plain link stays short.
 import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema } from "effect"
 
 import { Month, SplitOrigin } from "@/domain/holdings"
+import { InsiderFilter } from "@/domain/ownership-changes"
 import { stringifySearch } from "@/lib/search-url"
 import { DisclosureKey } from "@/server/disclosures/key"
 import {
@@ -74,6 +75,12 @@ const SegmentParam = Schema.Literals(["buyers", "sellers"])
 
 const decodeGroup = Schema.decodeUnknownOption(ChipGroup)
 const decodeKey = Schema.decodeUnknownOption(DisclosureKey)
+const decodeFilter = {
+  role: Schema.decodeUnknownOption(InsiderFilter.fields.role),
+  hasBuy: Schema.decodeUnknownOption(InsiderFilter.fields.hasBuy),
+  hasSell: Schema.decodeUnknownOption(InsiderFilter.fields.hasSell),
+  holder: Schema.decodeUnknownOption(InsiderFilter.fields.holder),
+}
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
 const decodePair = Schema.decodeUnknownOption(BrokerPair)
 
@@ -123,6 +130,12 @@ export interface StockSearch {
   // one keyed; neither for the newest. Only with the tab.
   readonly older?: DisclosureKey | undefined
   readonly newer?: DisclosureKey | undefined
+  // The Insider tab's filters (InsiderFilter), each absent when off. Only
+  // with the tab.
+  readonly role?: InsiderFilter["role"]
+  readonly hasBuy?: InsiderFilter["hasBuy"]
+  readonly hasSell?: InsiderFilter["hasSell"]
+  readonly holder?: InsiderFilter["holder"]
 }
 
 const decodeDate = Schema.decodeUnknownOption(WibDate)
@@ -233,7 +246,8 @@ export const parseStockSearch = (
     }
   })
 
-// The Insider tab's page key that parses, Older before Newer.
+// The Insider tab's page key that parses, Older before Newer, and each of
+// its filters that parses.
 const insiderPage = (raw: Record<string, unknown>) =>
   Effect.sync(() => {
     const older = Option.getOrUndefined(decodeKey(raw.older))
@@ -243,8 +257,21 @@ const insiderPage = (raw: Record<string, unknown>) =>
         older === undefined
           ? Option.getOrUndefined(decodeKey(raw.newer))
           : undefined,
+      role: Option.getOrUndefined(decodeFilter.role(raw.role)),
+      hasBuy: Option.getOrUndefined(decodeFilter.hasBuy(raw.hasBuy)),
+      hasSell: Option.getOrUndefined(decodeFilter.hasSell(raw.hasSell)),
+      holder: Option.getOrUndefined(decodeFilter.holder(raw.holder)),
     } satisfies StockSearch
   })
+
+// The search that sets or clears the Insider tab's filters in `change`: the
+// newest page of the rows they keep.
+export const insiderFilterSearch = (change: Partial<InsiderFilter>) =>
+  Effect.succeed({
+    ...change,
+    older: undefined,
+    newer: undefined,
+  } satisfies StockSearch)
 
 // A raw sort and direction as the sort they name: no column for the default
 // order, a direction that doesn't parse at the column's first. A direction
@@ -466,8 +493,9 @@ export const chipsOf = (search: StockSearch) =>
 
 // What the Stock picker carries to the next stock: the tab, the range, the
 // measure, the filter, the group chips, the Scale and the summary's sort
-// and segment. Single brokers, the selection and the holdings panels'
-// months are the stock's own.
+// and segment, and the Insider tab's filters but its holder. Single brokers,
+// the selection, the holdings panels' months, the Insider tab's page and its
+// holder are the stock's own.
 export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
   const groups = (yield* chipsOf(search)).filter(isGroup)
   return {
@@ -482,5 +510,10 @@ export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
     sort: search.sort,
     sortDir: search.sortDir,
     segment: search.segment,
+    ...(search.tab === "ownership-changes" && {
+      role: search.role,
+      hasBuy: search.hasBuy,
+      hasSell: search.hasSell,
+    }),
   } satisfies StockSearch
 })

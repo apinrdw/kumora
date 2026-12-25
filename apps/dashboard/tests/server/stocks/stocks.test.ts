@@ -114,7 +114,8 @@ describe("the stock page", () => {
         const tab = yield* ownershipChangesView(
           headers(cookie),
           "BBCA",
-          undefined
+          undefined,
+          {}
         )
         assert.strictEqual(tab.code, "BBCA")
         assert.strictEqual(tab.admin, admin)
