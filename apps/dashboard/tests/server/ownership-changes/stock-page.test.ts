@@ -194,7 +194,7 @@ describe("the Insider tab's read", () => {
             day: WibDate.make("2026-11-10"),
             publishedAt: "2026-11-10T02:30:00.000Z",
             holder: "Budi Santoso",
-            holderKey: "budi santoso",
+            holderKey: HolderKey.make("budi santoso"),
             role: "director-or-commissioner",
             sharesBefore: 10_000,
             sharesAfter: 12_500,

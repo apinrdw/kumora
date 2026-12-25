@@ -75,6 +75,12 @@ const SegmentParam = Schema.Literals(["buyers", "sellers"])
 
 const decodeGroup = Schema.decodeUnknownOption(ChipGroup)
 const decodeKey = Schema.decodeUnknownOption(DisclosureKey)
+const decodeFilter = {
+  role: Schema.decodeUnknownOption(InsiderFilter.fields.role),
+  hasBuy: Schema.decodeUnknownOption(InsiderFilter.fields.hasBuy),
+  hasSell: Schema.decodeUnknownOption(InsiderFilter.fields.hasSell),
+  holder: Schema.decodeUnknownOption(InsiderFilter.fields.holder),
+}
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
 const decodePair = Schema.decodeUnknownOption(BrokerPair)
 
@@ -245,20 +251,16 @@ export const parseStockSearch = (
 const insiderPage = (raw: Record<string, unknown>) =>
   Effect.sync(() => {
     const older = Option.getOrUndefined(decodeKey(raw.older))
-    const filter = (key: keyof InsiderFilter) =>
-      Option.getOrUndefined(
-        Schema.decodeUnknownOption(InsiderFilter.fields[key])(raw[key])
-      )
     return {
       older,
       newer:
         older === undefined
           ? Option.getOrUndefined(decodeKey(raw.newer))
           : undefined,
-      role: filter("role"),
-      hasBuy: filter("hasBuy"),
-      hasSell: filter("hasSell"),
-      holder: filter("holder"),
+      role: Option.getOrUndefined(decodeFilter.role(raw.role)),
+      hasBuy: Option.getOrUndefined(decodeFilter.hasBuy(raw.hasBuy)),
+      hasSell: Option.getOrUndefined(decodeFilter.hasSell(raw.hasSell)),
+      holder: Option.getOrUndefined(decodeFilter.holder(raw.holder)),
     } satisfies StockSearch
   })
 

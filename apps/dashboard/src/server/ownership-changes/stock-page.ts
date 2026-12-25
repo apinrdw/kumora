@@ -56,7 +56,7 @@ export interface InsiderRow {
   readonly day: WibDate
   readonly publishedAt: string
   readonly holder: string
-  readonly holderKey: string
+  readonly holderKey: HolderKey
   readonly role: InsiderRole
   readonly sharesBefore: number | undefined
   readonly sharesAfter: number | undefined
@@ -102,7 +102,7 @@ const Holder = Schema.Struct({
   disclosure: Schema.String,
   number: Schema.Number,
   holder: Schema.String,
-  holderKey: Schema.String,
+  holderKey: HolderKey,
   director: Schema.NullOr(Schema.Number),
   sharesBefore: Schema.NullOr(Schema.Number),
   sharesAfter: Schema.NullOr(Schema.Number),
