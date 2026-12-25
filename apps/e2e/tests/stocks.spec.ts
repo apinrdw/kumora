@@ -2234,7 +2234,7 @@ test.describe.serial("the Broker inventory tab", () => {
     const tabs = page
       .getByRole("tablist", { name: "Stock views" })
       .getByRole("tab")
-    await expect(tabs).toHaveText(["Broker inventory", "Holdings"])
+    await expect(tabs).toHaveText(["Broker inventory", "Holdings", "Insider"])
     await expect(tabs.first()).toHaveAttribute("aria-selected", "true")
     await expect(page).toHaveURL(/\/stocks\/BBCA$/)
     // The issuer name, without the holdings read, in the first render.
@@ -4126,7 +4126,11 @@ test.describe("the Insider tab", () => {
     seedOwnershipChanges([...INSIDER_CHANGES, ...PAGED_CHANGES])
   })
 
-  test.use({ storageState: MEMBER.storageState })
+  // Wide enough for the table, which shows where the tab is 78rem wide.
+  test.use({
+    storageState: MEMBER.storageState,
+    viewport: { width: 1920, height: 1080 },
+  })
 
   test("opens from its tab at ?tab=ownership-changes, reading neither other tab, a row for each holder with its transactions summed and its tags", async ({
     page,

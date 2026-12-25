@@ -123,7 +123,7 @@ function TransactionDays({ row }: { row: InsiderRow }) {
     return day(row.firstDay)
   return (
     <span className="flex flex-col">
-      <span>{day(row.firstDay)} –</span>
+      <span>{day(row.firstDay)} – </span>
       <span>{day(row.lastDay)}</span>
     </span>
   )
