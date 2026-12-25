@@ -5,6 +5,7 @@ import { Effect, Layer } from "effect"
 
 import {
   brokerInventoryView,
+  ownershipChangesView,
   stockListView,
   stockPageView,
 } from "@/server/stocks/stocks"
@@ -100,6 +101,26 @@ describe("the stock page", () => {
       assert.isUndefined(issuerName)
     }).pipe(Effect.provide(layer))
   })
+
+  it.effect.each([
+    ["ayu@example.com", false],
+    [ADMIN_EMAIL, true],
+  ] as const)(
+    "gives %s the admin's Disclosure-list link on the Insider tab: %s",
+    ([email, admin]) => {
+      const { layer, mails } = stocks()
+      return Effect.gen(function* () {
+        const cookie = yield* signedUp(mails, email)
+        const tab = yield* ownershipChangesView(
+          headers(cookie),
+          "BBCA",
+          undefined
+        )
+        assert.strictEqual(tab.code, "BBCA")
+        assert.strictEqual(tab.admin, admin)
+      }).pipe(Effect.provide(layer))
+    }
+  )
 
   it.effect("answers not found to a code that isn't a stock code", () => {
     const { layer, mails } = stocks()
