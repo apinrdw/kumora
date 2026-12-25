@@ -3,12 +3,16 @@ import { Effect, Layer, Option } from "effect"
 import { TestClock } from "effect/testing"
 
 import { ArchiveDb } from "@/server/archive/archive-db"
-import { type ArchiveSource, RUNS_PREFIX, RunId } from "@/server/archive/run"
+import {
+  type ArchiveSource,
+  hourlyRunIdAt,
+  RUNS_PREFIX,
+  RunId,
+} from "@/server/archive/run"
 import { startRunOf } from "@/server/archive/runs"
 import {
   ArchiveRunResult,
   ArchiveTrigger,
-  runIdAt,
   runningResult,
   RunSummary,
 } from "@/server/shareholding/run-result"
@@ -391,7 +395,7 @@ describe("starting a run by hand", () => {
           runKind: "archive",
           runsPrefix: RUNS_PREFIX,
           triggers: ArchiveTrigger.literals,
-          runIdAt,
+          runIdAt: hourlyRunIdAt,
           result: ArchiveRunResult,
           summary: RunSummary,
           summaryCounts: { notStoredCount: "notStored" },
