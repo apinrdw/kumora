@@ -4232,6 +4232,50 @@ test.describe("the Insider tab", () => {
     await expect(source).toHaveAttribute("target", "_blank")
   })
 
+  test("a purpose and the Not adding up badge are plain text and a plain badge, in the table and on a card, with a focus ring by keyboard", async ({
+    page,
+  }) => {
+    for (const { width, rowOf } of [
+      { width: 1440, rowOf: insiderRow },
+      {
+        width: 390,
+        rowOf: (on: Page, name: string) =>
+          on
+            .getByRole("list", { name: "Ownership changes" })
+            .getByRole("listitem", { name }),
+      },
+    ]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto(`${DASHBOARD}/stocks/E2IN?tab=ownership-changes`)
+      const row = rowOf(page, "PT Dana Lestari")
+      const badge = row.getByRole("button", { name: "Not adding up" })
+      const purpose = row.getByRole("button", { name: "Divestasi" })
+      for (const trigger of [purpose, badge]) {
+        // ui-sdk marks its triggers once hydrated, and draws them as buttons.
+        await expect(trigger).toHaveAttribute("data-slot", "tooltip-trigger")
+        await expect(trigger).toHaveCSS("border-top-width", "0px")
+        await expect(trigger).toHaveCSS("padding-left", "0px")
+        await expect(trigger).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+      }
+      // The Tab key goes from the holder's name to the badge, and to the
+      // purpose after it.
+      await row
+        .getByRole("link", { name: "PT Dana Lestari", exact: true })
+        .focus()
+      await page.keyboard.press("Tab")
+      await expect(badge).toBeFocused()
+      await expect(badge).toHaveCSS("outline-style", "solid")
+      await expect(badge).toHaveCSS("outline-width", "2px")
+      await expect(page.getByRole("tooltip")).toBeVisible()
+      await expect(async () => {
+        await page.keyboard.press("Tab")
+        await expect(purpose).toBeFocused({ timeout: 100 })
+      }).toPass()
+      await expect(purpose).toHaveCSS("outline-style", "solid")
+      await expect(purpose).toHaveCSS("outline-width", "2px")
+    }
+  })
+
   test("pages 50 changes at a time, Older and Newer in the URL and kept on reload", async ({
     page,
   }) => {
