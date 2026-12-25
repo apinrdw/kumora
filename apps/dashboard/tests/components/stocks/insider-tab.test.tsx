@@ -165,3 +165,27 @@ describe("an empty tab says why", () => {
     expect((await show({})).button("Clear filters")).toBeUndefined()
   })
 })
+
+// The parser keeps a date that isn't real as filed, its row not adding up.
+test("a transaction day that isn't a real date shows as filed", async () => {
+  const { text } = await show({
+    rows: [
+      { ...ROW, firstDay: "2026-13-05", lastDay: "not a date", addsUp: false },
+    ],
+  })
+  expect(text).toContain("2026-13-05 – not a date")
+  expect(text).not.toMatch(/undefined|NaN/)
+})
+
+test("the info tip says an ownership change waiting to be read, or that couldn't be, isn't listed", async () => {
+  await show({ rows: [ROW], catchUp: { caughtUp: true } })
+  const about = document.querySelector<HTMLButtonElement>(
+    'button[aria-label^="About"]'
+  )
+  await act(async () => about?.click())
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain(
+      "One still waiting to be read, or whose figures couldn't be read, isn't listed."
+    )
+  )
+})
