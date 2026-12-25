@@ -2121,6 +2121,7 @@ test.describe("the Disclosure list", () => {
             percentBefore: 0.02,
             percentAfter: 0.01,
             addsUp: false,
+            shares: 10,
             purpose: "Kebutuhan pribadi",
           },
         ],
@@ -2180,9 +2181,15 @@ test.describe("the Disclosure list", () => {
     ).toContainText(
       "Buy · direct · 500,000 shares · at Rp1,000 · 2024-03-04 · Investasi"
     )
-    await expect(
-      holders.getByRole("listitem").filter({ hasText: "Budi Santoso" }).first()
-    ).toContainText("Not adding up")
+    const budi = holders
+      .getByRole("listitem")
+      .filter({ hasText: "Budi Santoso" })
+      .first()
+    await expect(budi).toContainText("Not adding up")
+    await expect(budi).toContainText(
+      "Holding falls 1,000; 10 sold, 100 times less"
+    )
+    await expect(induk).not.toContainText("Holding rises")
 
     await open(report)
     const read = page.getByRole("region", {

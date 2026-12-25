@@ -507,6 +507,8 @@ interface SeededChangeHolder {
   readonly percentBefore: number
   readonly percentAfter: number
   readonly addsUp: boolean
+  /** The transaction's shares, when not the holding's change. */
+  readonly shares?: number
   readonly purpose: string
 }
 
@@ -592,7 +594,7 @@ export function seedParsedDisclosures(
             key,
             index + 1,
             holder.sharesAfter > holder.sharesBefore ? "buy" : "sell",
-            Math.abs(holder.sharesAfter - holder.sharesBefore),
+            holder.shares ?? Math.abs(holder.sharesAfter - holder.sharesBefore),
             day,
             holder.purpose
           )
