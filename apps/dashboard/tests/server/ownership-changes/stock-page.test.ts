@@ -1,12 +1,14 @@
 // The Insider tab's read: a stock's ownership changes in HoldingsDb, newest
 // published first, a row for each holder with its transactions summed, in
-// pages of 50 (spec apinrdw/kumora#1150, ticket #1151).
+// pages of 50 (spec apinrdw/kumora#1150, tickets #1151 and #1152).
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import { DisclosureKey } from "@/server/disclosures/key"
+import { HolderKey } from "@/domain/holdings"
 import {
+  type InsiderFilter,
   type OwnershipChangesPage,
   type PageKey,
   stockOwnershipChanges,
@@ -97,8 +99,10 @@ const world = (changes: ReadonlyArray<SeededChange>) => {
 const read = (
   changes: ReadonlyArray<SeededChange>,
   page?: PageKey,
-  code: StockCode = BBCA
-) => stockOwnershipChanges(code, page).pipe(Effect.provide(world(changes)))
+  code: StockCode = BBCA,
+  filter: InsiderFilter = {}
+) =>
+  stockOwnershipChanges(code, page, filter).pipe(Effect.provide(world(changes)))
 
 const keyOf = (text: string) => DisclosureKey.make(text)
 
@@ -355,7 +359,7 @@ describe("the Insider tab's read", () => {
           changes.flatMap((_, index) => changes[(index * 37) % 130] ?? [])
         )
         const at = (page?: PageKey) =>
-          stockOwnershipChanges(BBCA, page).pipe(Effect.provide(layer))
+          stockOwnershipChanges(BBCA, page, {}).pipe(Effect.provide(layer))
         const expected = [...changes]
           .sort((a, b) =>
             a.publishedAt === b.publishedAt
@@ -409,6 +413,203 @@ describe("the Insider tab's read", () => {
             older: undefined,
             newer: {},
           })
+      })
+  )
+})
+
+describe("the Insider tab's filters", () => {
+  const trade = (
+    kind: SeededTransaction["kind"],
+    date = "2026-11-05"
+  ): SeededTransaction => ({
+    kind,
+    shares: 100,
+    price: 9000,
+    date,
+    purpose: null,
+  })
+
+  // Two changes, each holder a row: a director who bought, one who sold, a
+  // holder who is neither and both bought and sold, one of unstated role
+  // with only an other transaction, and the buyer again in the older one.
+  const CHANGES: ReadonlyArray<SeededChange> = [
+    {
+      key: "20261110090000-0002",
+      stock: "BBCA",
+      publishedAt: "2026-11-10T02:00:00.000Z",
+      holders: [
+        { holder: "Budi", director: 1, transactions: [trade("buy")] },
+        { holder: "Sari", director: 1, transactions: [trade("sell")] },
+        {
+          holder: "Dana Fund",
+          director: 0,
+          transactions: [trade("buy"), trade("sell")],
+        },
+        { holder: "Anon", director: null, transactions: [trade("other")] },
+      ],
+    },
+    {
+      key: "20261101090000-0001",
+      stock: "BBCA",
+      publishedAt: "2026-11-01T02:00:00.000Z",
+      holders: [
+        { holder: "Budi", director: 1, transactions: [trade("sell")] },
+        { holder: "Rina", director: 0 },
+      ],
+    },
+    // Another stock's holder of the same key.
+    {
+      key: "20261111090000-0003",
+      stock: "BBRI",
+      publishedAt: "2026-11-11T02:00:00.000Z",
+      holders: [{ holder: "Budi", director: 1, transactions: [trade("buy")] }],
+    },
+  ]
+
+  const rowsOf = (filter: InsiderFilter) =>
+    read(CHANGES, undefined, BBCA, filter).pipe(
+      Effect.map((page) =>
+        page.rows.map(({ disclosure, holder }) => `${disclosure} ${holder}`)
+      )
+    )
+
+  const NEW = "20261110090000-0002"
+  const OLD = "20261101090000-0001"
+
+  it.effect(
+    "keeps only the rows of directors and commissioners, of holders with a buy, or with a sell",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* rowsOf({}), [
+          `${NEW} Budi`,
+          `${NEW} Sari`,
+          `${NEW} Dana Fund`,
+          `${NEW} Anon`,
+          `${OLD} Budi`,
+          `${OLD} Rina`,
+        ])
+        assert.deepStrictEqual(
+          yield* rowsOf({ role: "director-or-commissioner" }),
+          [`${NEW} Budi`, `${NEW} Sari`, `${OLD} Budi`]
+        )
+        assert.deepStrictEqual(yield* rowsOf({ hasBuy: true }), [
+          `${NEW} Budi`,
+          `${NEW} Dana Fund`,
+        ])
+        assert.deepStrictEqual(yield* rowsOf({ hasSell: true }), [
+          `${NEW} Sari`,
+          `${NEW} Dana Fund`,
+          `${OLD} Budi`,
+        ])
+      })
+  )
+
+  it.effect("keeps only a holder key's rows, of this stock", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* rowsOf({ holder: HolderKey.make("budi") }),
+        [`${NEW} Budi`, `${OLD} Budi`]
+      )
+      assert.deepStrictEqual(
+        yield* rowsOf({ holder: HolderKey.make("nobody") }),
+        []
+      )
+    })
+  )
+
+  it.effect(
+    "combines filters: a row passes each, its own transactions counted",
+    () =>
+      Effect.gen(function* () {
+        // Budi's buy and Sari's sell are not one director's buy and sell.
+        assert.deepStrictEqual(yield* rowsOf({ hasBuy: true, hasSell: true }), [
+          `${NEW} Dana Fund`,
+        ])
+        assert.deepStrictEqual(
+          yield* rowsOf({ role: "director-or-commissioner", hasSell: true }),
+          [`${NEW} Sari`, `${OLD} Budi`]
+        )
+        assert.deepStrictEqual(
+          yield* rowsOf({
+            role: "director-or-commissioner",
+            hasBuy: true,
+            hasSell: true,
+          }),
+          []
+        )
+        assert.deepStrictEqual(
+          yield* rowsOf({ holder: HolderKey.make("budi"), hasSell: true }),
+          [`${OLD} Budi`]
+        )
+        assert.deepStrictEqual(
+          yield* rowsOf({ holder: HolderKey.make("rina"), role: undefined }),
+          [`${OLD} Rina`]
+        )
+      })
+  )
+
+  it.effect(
+    "sums a kept row as unfiltered: a filter picks rows, never transactions",
+    () =>
+      Effect.gen(function* () {
+        const page = yield* read(CHANGES, undefined, BBCA, { hasBuy: true })
+        assert.deepInclude(page.rows[1], {
+          holder: "Dana Fund",
+          buys: 1,
+          sells: 1,
+        })
+      })
+  )
+
+  it.effect(
+    "pages 50 matching changes at a time, Older to the end and Newer back",
+    () =>
+      Effect.gen(function* () {
+        // Every other change has a buy; the others none.
+        const changes = many(130).map((change, index) =>
+          index % 2 === 0
+            ? {
+                ...change,
+                holders: [{ holder: "Buyer", transactions: [trade("buy")] }],
+              }
+            : change
+        )
+        const layer = world(changes)
+        const at = (page?: PageKey) =>
+          stockOwnershipChanges(BBCA, page, { hasBuy: true }).pipe(
+            Effect.provide(layer)
+          )
+        const expected = changes
+          .filter((_, index) => index % 2 === 0)
+          .sort((a, b) =>
+            a.publishedAt === b.publishedAt
+              ? a.key < b.key
+                ? 1
+                : -1
+              : a.publishedAt < b.publishedAt
+                ? 1
+                : -1
+          )
+          .map(({ key }) => key)
+        assert.lengthOf(expected, 65)
+
+        const first = yield* at()
+        assert.deepStrictEqual(keys(first), expected.slice(0, 50))
+        assert.isUndefined(first.newer)
+        assert.deepStrictEqual(first.older, {
+          older: keyOf(expected[49] ?? ""),
+        })
+
+        const second = yield* at(first.older)
+        assert.deepStrictEqual(keys(second), expected.slice(50))
+        assert.isUndefined(second.older)
+        assert.deepStrictEqual(second.newer, {
+          newer: keyOf(expected[50] ?? ""),
+        })
+
+        const back = yield* at(second.newer)
+        assert.deepStrictEqual(keys(back), expected.slice(0, 50))
+        assert.isUndefined(back.newer)
       })
   )
 })
