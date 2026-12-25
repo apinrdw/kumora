@@ -56,11 +56,20 @@ interface SeededRead {
   readonly version?: string
 }
 
+// A disclosure the index holds, published on `day`: an ownership change's
+// Indonesian version unless it says otherwise.
+interface SeededDisclosure {
+  readonly day: string
+  readonly category?: string | null
+  readonly language?: "id" | "en"
+}
+
 const BBCA = StockCode.make("BBCA")
 
 const world = (
   changes: ReadonlyArray<SeededChange>,
-  reads: ReadonlyArray<SeededRead> = []
+  reads: ReadonlyArray<SeededRead> = [],
+  indexed: ReadonlyArray<SeededDisclosure> = []
 ) => {
   const holdings = memoryHoldingsDb()
   const archive = memoryArchiveDb()
@@ -76,6 +85,19 @@ const world = (
       each.outcome ?? "parsed",
       each.version ?? OWNERSHIP_PARSER_VERSION
     )
+  )
+  indexed.forEach((each, index) =>
+    archive.database
+      .prepare(
+        "INSERT INTO disclosure_version (disclosure_key, language, day, " +
+          "object_key, stored_at, category) VALUES (?, ?, ?, 'x', 'y', ?)"
+      )
+      .run(
+        `${each.day.replaceAll("-", "")}090000-I${String(index).padStart(5, "0")}`,
+        each.language ?? "id",
+        each.day,
+        each.category === undefined ? "ownership-change" : each.category
+      )
   )
   for (const change of changes) {
     run(
@@ -157,7 +179,7 @@ const many = (n: number): ReadonlyArray<SeededChange> =>
     }
   })
 
-// A world with no read: still catching up, back to no day.
+// Ownership changes indexed and none read: catching up, back to no day.
 const NOTHING_READ = { caughtUp: false, readBack: undefined } as const
 
 // The keys of a page's rows, in order.
@@ -379,7 +401,7 @@ describe("the Insider tab's read", () => {
   )
 
   it.effect(
-    "reads a page's titles from ArchiveDb in one statement, and none for an empty page",
+    "reads a page's titles and the oldest ownership change from ArchiveDb in one batch",
     () =>
       Effect.gen(function* () {
         const layer = world(
@@ -389,13 +411,13 @@ describe("the Insider tab's read", () => {
           Effect.provide(layer)
         )
         assert.strictEqual(layer.archive.batches, 1)
-        assert.strictEqual(layer.archive.statements.length, 1)
+        assert.strictEqual(layer.archive.statements.length, 2)
         yield* stockOwnershipChanges(
           StockCode.make("BBRI"),
           undefined,
           {}
         ).pipe(Effect.provide(layer))
-        assert.strictEqual(layer.archive.batches, 1)
+        assert.strictEqual(layer.archive.batches, 2)
       })
   )
 
@@ -445,7 +467,7 @@ describe("the Insider tab's read", () => {
         rows: [],
         older: undefined,
         newer: undefined,
-        catchUp: NOTHING_READ,
+        catchUp: { caughtUp: true },
       })
     })
   )
@@ -513,7 +535,7 @@ describe("the Insider tab's read", () => {
             rows: [],
             older: undefined,
             newer: {},
-            catchUp: NOTHING_READ,
+            catchUp: { caughtUp: true },
           })
       })
   )
@@ -717,18 +739,31 @@ describe("the Insider tab's filters", () => {
 })
 
 describe("the Insider tab's catch-up", () => {
+  // The disclosure index's oldest ownership change, a day after the archive's
+  // first: older disclosures are of another category, not categorized yet, or
+  // an English version's.
+  const OLDEST = "2023-07-04"
+  const INDEXED: ReadonlyArray<SeededDisclosure> = [
+    { day: "2026-11-10" },
+    { day: OLDEST },
+    { day: FIRST_DISCLOSURE_DAY, category: "register-report" },
+    { day: FIRST_DISCLOSURE_DAY, category: null },
+    { day: FIRST_DISCLOSURE_DAY, language: "en" },
+  ]
+
   const catchUpOf = (
     reads: ReadonlyArray<SeededRead>,
+    indexed: ReadonlyArray<SeededDisclosure> = INDEXED,
     code: StockCode = BBCA,
     filter: InsiderFilter = {}
   ) =>
     stockOwnershipChanges(code, undefined, filter).pipe(
-      Effect.provide(world(many(3), reads)),
+      Effect.provide(world(many(3), reads, indexed)),
       Effect.map(({ catchUp }) => catchUp)
     )
 
   it.effect(
-    "reads back to the oldest day the current parser version read, while it is later than the archive's first day",
+    "reads back to the oldest day the current parser version read, while an older ownership change is indexed",
     () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(
@@ -738,7 +773,7 @@ describe("the Insider tab's catch-up", () => {
             { day: "2024-03-05", outcome: "failed" },
             { day: "2026-11-10" },
             // Another version's reads are read again.
-            { day: FIRST_DISCLOSURE_DAY, version: "rules/0+old/0" },
+            { day: OLDEST, version: "rules/0+old/0" },
           ]),
           { caughtUp: false, readBack: WibDate.make("2024-03-05") }
         )
@@ -746,14 +781,14 @@ describe("the Insider tab's catch-up", () => {
   )
 
   it.effect(
-    "is caught up once the current parser version read the archive's first day, whatever the stock or filter",
+    "is caught up once the current parser version read back to the oldest ownership change indexed, whatever the stock or filter",
     () =>
       Effect.gen(function* () {
-        const reads = [{ day: "2025-02-11" }, { day: FIRST_DISCLOSURE_DAY }]
+        const reads = [{ day: "2025-02-11" }, { day: OLDEST }]
         assert.deepStrictEqual(yield* catchUpOf(reads), { caughtUp: true })
         // The reads run over every stock: one with none is caught up too.
         assert.deepStrictEqual(
-          yield* catchUpOf(reads, StockCode.make("BBRI"), {
+          yield* catchUpOf(reads, INDEXED, StockCode.make("BBRI"), {
             role: "director-or-commissioner",
           }),
           { caughtUp: true }
@@ -764,9 +799,56 @@ describe("the Insider tab's catch-up", () => {
   it.effect("is still catching up, back to no day, before any read", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(
-        yield* catchUpOf([{ day: FIRST_DISCLOSURE_DAY, version: "old" }]),
+        yield* catchUpOf([{ day: OLDEST, version: "old" }]),
         NOTHING_READ
       )
     })
+  )
+
+  it.effect("is caught up while no ownership change is indexed", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* catchUpOf(
+          [],
+          INDEXED.filter(({ category }) => category !== undefined)
+        ),
+        { caughtUp: true }
+      )
+    })
+  )
+
+  it.effect(
+    "finds the oldest ownership change first in its category's index by day, with the planner's statistics or without",
+    () =>
+      Effect.gen(function* () {
+        const layer = world(
+          many(3),
+          [],
+          Array.from({ length: 2000 }, (_, index) => ({
+            day: `2026-${String(1 + (index % 12)).padStart(2, "0")}-01`,
+            category: index % 20 === 0 ? "ownership-change" : "press",
+          }))
+        )
+        yield* stockOwnershipChanges(BBCA, undefined, {}).pipe(
+          Effect.provide(layer)
+        )
+        const { database, statements } = layer.archive
+        const oldest = statements.filter(({ sql }) => sql.includes("MIN(day)"))
+        assert.lengthOf(oldest, 1)
+        const plans = () =>
+          oldest.flatMap(({ sql, params }) =>
+            database
+              .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+              .all(...(params as Array<string>))
+              .map(({ detail }) => String(detail))
+          )
+        // MIN stops at the first entry.
+        const plan = [
+          "SEARCH disclosure_version USING COVERING INDEX disclosure_version_category_day (category=?)",
+        ]
+        assert.deepStrictEqual(plans(), plan)
+        database.exec("ANALYZE")
+        assert.deepStrictEqual(plans(), plan)
+      })
   )
 })
