@@ -66,6 +66,13 @@ const NOTES = (
 
 type Tip = TooltipController<string>
 
+// A tooltip trigger drawn as its own text or badge, with the focus ring:
+// once hydrated, ui-sdk styles every trigger as a bordered button.
+const PLAIN_TRIGGER = cn(
+  "h-auto cursor-default rounded-xs border-0 bg-transparent p-0 text-inherit [font:inherit]",
+  kFocus
+)
+
 // Where the tab is wide enough for the table's 56.25rem, as beside the
 // Shell's sidebar on a 1280 px screen; a card for each row below.
 const WIDE = "@min-[57rem]:block"
@@ -359,7 +366,7 @@ function Tags({ row, tip }: { row: InsiderRow; tip: Tip }) {
         <TooltipTrigger
           controller={tip}
           payload={NOT_ADDING_UP}
-          className={cn("rounded-xs", kFocus)}
+          className={PLAIN_TRIGGER}
         >
           <KBadge tone="warning">Not adding up</KBadge>
         </TooltipTrigger>
@@ -410,7 +417,7 @@ function Purposes({
     <TooltipTrigger
       controller={tip}
       payload={purposes.join("\n")}
-      className={cn("block max-w-full truncate rounded-xs text-left", kFocus)}
+      className={cn(PLAIN_TRIGGER, "block max-w-full truncate text-left")}
     >
       {text}
     </TooltipTrigger>
