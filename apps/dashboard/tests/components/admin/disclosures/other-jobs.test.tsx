@@ -44,7 +44,7 @@ const row = async (
           nextRun: null,
           parsing: false,
           spentToday: 0,
-          capTicks: 3e10,
+          capTicks: 1_100_000_000,
         }}
         attachmentMigrationRun={{
           lastRun:
@@ -126,7 +126,7 @@ test("disables Parse now while parsing register reports is off, and says so", as
         nextRun: null,
         parsing: false,
         spentToday: 0,
-        capTicks: 3e10,
+        capTicks: 1_100_000_000,
       }}
       attachmentMigrationRun={{ lastRun: undefined }}
       now="2026-12-01T14:00:48.000Z"
@@ -179,7 +179,7 @@ test("shows the last ownership-change parse run, its spend against the daily cap
           nextRun: null,
           parsing,
           spentToday: 30_120_000_000,
-          capTicks: 3e10,
+          capTicks: 1_100_000_000,
         }}
         attachmentMigrationRun={{ lastRun: undefined }}
         now="2026-12-01T14:30:00.000Z"
@@ -190,7 +190,7 @@ test("shows the last ownership-change parse run, its spend against the daily cap
   expect(text).toContain("Ownership changes")
   expect(text).toContain("398 parsed, 12 not adding up, 1 failed, 1 waiting")
   expect(text).toContain("More ownership changes wait for the next run")
-  expect(text).toContain("at most $3.00 of Workers AI a day")
+  expect(text).toContain("at most 10,000 neurons ($0.1100) of Workers AI a day")
   expect(text).toContain("Workers AI cost $2.98 this run, and $3.01 today")
   expect(text).toContain(
     "2 ownership changes wait for tomorrow: Workers AI spend reached the daily cap."
