@@ -6,12 +6,11 @@ import { TestClock } from "effect/testing"
 import { ArchiveDb, ArchiveDbError } from "@/server/archive/archive-db"
 import { ArchiveBucket } from "@/server/archive/bucket"
 import { IMPORT_BATCHES, RECORDS_AT_ONCE } from "@/server/archive/run-import"
-import { RunId } from "@/server/archive/run"
+import { hourlyRunIdAt, RunId } from "@/server/archive/run"
 import { lastRecordedRead } from "@/server/archive/runs"
 import {
   ArchiveRunResult,
   ArchiveTrigger,
-  runIdAt,
   runningResult,
   RunSummary,
 } from "@/server/shareholding/run-result"
@@ -44,7 +43,7 @@ const lastRecorded = readAlone(
     runName: "Archive run",
     runsPrefix: "runs/",
     triggers: ArchiveTrigger.literals,
-    runIdAt,
+    runIdAt: hourlyRunIdAt,
     result: ArchiveRunResult,
     summary: RunSummary,
     summaryCounts: { notStoredCount: "notStored" },
@@ -441,7 +440,7 @@ describe("the cutover import", () => {
             ...COMPLETE,
             trigger,
             startedAt,
-            id: yield* runIdAt(trigger, Date.parse(startedAt)),
+            id: yield* hourlyRunIdAt(trigger, Date.parse(startedAt)),
             ...run,
           }
           inR2(archive, started)

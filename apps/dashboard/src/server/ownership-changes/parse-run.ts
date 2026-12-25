@@ -14,7 +14,7 @@
 //
 // Decision: each parsed category has a parse run of its own
 // (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
-import type { WibDate } from "@workspace/relay"
+import { type WibDate, wibDateAt } from "@workspace/relay"
 import type { StepFailed, WorkflowSteps } from "@workspace/server"
 import { DateTime, Effect, Option, Result } from "effect"
 
@@ -54,7 +54,13 @@ import {
   spentInRun,
   spentTodayBesides,
 } from "./spend.ts"
-import { readChanges, storeChange, storeFailed } from "./store.ts"
+import {
+  overCapOn,
+  readChanges,
+  storeChange,
+  storeFailed,
+  storeOverCap,
+} from "./store.ts"
 import { WorkersAi } from "./workers-ai.ts"
 
 type ParseRun = Run<OwnershipChangeTrigger>
@@ -62,8 +68,9 @@ type ParseRun = Run<OwnershipChangeTrigger>
 type StepServices = ArchiveBucket | ArchiveDb | HoldingsDb | WorkersAi
 
 // Ownership changes one run reads, newest first; the rest wait for the next.
-// A usual day brings ~12, and history ~10,500, nearly all of them forms the
-// rules read: history takes about four weeks of daily runs.
+// A usual day brings ~12, and history ~10,900, nearly all of them forms the
+// rules read: history takes about 28 runs, a day and a bit of the catch-up
+// cron's hourly ones (schedule.ts).
 export const MAX_CHANGES_PER_RUN = 400
 
 // Files of one ownership change read at most: its main file and two more,
@@ -79,20 +86,29 @@ const MAX_FAILURES_SHOWN = 100
 
 // The newest of the month's ownership changes not read yet, or whose current
 // main file is another than the one read, newest first: one more than a run
-// reads at most.
+// reads at most. Those that went over the cap on today's WIB day are passed
+// over, so the forms behind them are read on the day's next runs, and
+// planned again the next day.
 // Decision: a disclosure version keeps every revision IDX lists
 // (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+//
+// Decision: ownership changes are read by rules, other layouts by Workers AI
+// (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
 const waitingOf = Effect.fnUntraced(function* (
   from: WibDate,
   through: WibDate
 ) {
+  const today = yield* wibDateAt(yield* DateTime.now)
   let waiting: Array<OwnershipChange> = []
   let page = yield* ownershipChanges(from, through)
   while (page.length > 0) {
-    const reads = yield* readChanges(page.map(({ disclosure }) => disclosure))
+    const keys = page.map(({ disclosure }) => disclosure)
+    const reads = yield* readChanges(keys)
+    const overCap = yield* overCapOn(today, keys)
     const unread: Array<OwnershipChange> = []
     for (const change of page)
-      if (!(yield* isRead(reads, change))) unread.push(change)
+      if (!overCap.has(change.disclosure) && !(yield* isRead(reads, change)))
+        unread.push(change)
     waiting = [...waiting, ...unread]
       .sort((a, b) => (a.disclosure < b.disclosure ? 1 : -1))
       .slice(0, MAX_CHANGES_PER_RUN + 1)
@@ -104,8 +120,10 @@ const waitingOf = Effect.fnUntraced(function* (
   return waiting
 })
 
-// The ownership changes to read, newest first, and whether more wait, a
-// month a step back to IDX's first disclosure day.
+// The ownership changes to read, newest first, and whether more wait that a
+// run could read today, a month a step back to IDX's first disclosure day:
+// those over today's cap don't, so the catch-up cron stops once only they
+// are left.
 const plan = Effect.fnUntraced(function* (
   steps: WorkflowSteps<StepServices>,
   run: ParseRun
@@ -348,8 +366,10 @@ const readChange = Effect.fnUntraced(function* (
   if (rules.read !== undefined) return yield* parsed(rules.read)
   const ai = yield* byWorkersAi(step, rules.forAi)
   if (ai.outcome === "read") return yield* parsed(ai.read)
-  if (ai.outcome === "over-cap")
+  if (ai.outcome === "over-cap") {
+    yield* storeOverCap(change, yield* wibDateAt(yield* DateTime.now))
     return { outcome: "over-cap" } satisfies StepRead
+  }
   if (ai.outcome === "refused")
     return yield* waitingRead(change, ai.message, true)
   return yield* failed(

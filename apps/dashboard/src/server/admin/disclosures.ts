@@ -42,8 +42,10 @@ import {
 import { stuckDays, stuckPaths } from "@/server/disclosures/stuck"
 import {
   lastOwnershipChangeRuns,
+  moreWait,
   recentOwnershipChangeRuns,
 } from "@/server/ownership-changes/runs"
+import { nextOwnershipChangeRun } from "@/server/ownership-changes/schedule"
 import { workersAiSpendRead } from "@/server/ownership-changes/spend"
 import {
   lastRegisterReportRuns,
@@ -93,11 +95,17 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
       read.parsing.some(({ category, parsing }) => category === on && parsing)
     const registerReportsParsing = parsingOn("register-report")
     const ownershipChangesParsing = parsingOn("ownership-change")
+    const ownershipChangesWait = yield* moreWait(
+      read.lastOwnershipChangeRuns.last
+    )
     // An ISO instant, null where no schedule runs or parsing is off.
-    const nextParse = (on: boolean) =>
+    const nextParse = (
+      on: boolean,
+      next: (now: Date) => Effect.Effect<Date> = nextParseRun
+    ) =>
       scheduled && on
-        ? nextParseRun(DateTime.toDateUtc(now)).pipe(
-            Effect.map((next) => next.toISOString())
+        ? next(DateTime.toDateUtc(now)).pipe(
+            Effect.map((at) => at.toISOString())
           )
         : Effect.succeed(null)
     return {
@@ -137,7 +145,12 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
       recentRegisterReportRuns: read.recentRegisterReportRuns,
       ownershipChangeRun: {
         lastRun: read.lastOwnershipChangeRuns.last,
-        nextRun: yield* nextParse(ownershipChangesParsing),
+        // Within the hour while more wait.
+        // Decision: ownership changes are read by rules, other layouts by Workers AI
+        // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
+        nextRun: yield* nextParse(ownershipChangesParsing, (at) =>
+          nextOwnershipChangeRun(at, ownershipChangesWait)
+        ),
         parsing: ownershipChangesParsing,
         // The WIB day's Workers AI spend, against the daily cap.
         spentToday: read.workersAiSpend.spentToday,

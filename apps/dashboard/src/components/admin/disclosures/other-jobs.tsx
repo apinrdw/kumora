@@ -20,6 +20,7 @@ import {
   REGISTER_REPORT_JOB,
   REGISTER_REPORTS_OFF,
   spendDollars,
+  spendNeurons,
 } from "@/lib/disclosure-run-log"
 import { migrateAttachmentsNowFn } from "@/server/admin/attachment-migration.functions"
 import { parseOwnershipChangesNowFn } from "@/server/admin/ownership-changes.functions"
@@ -129,7 +130,7 @@ export function DisclosureOtherJobs({
       />
       <JobRow
         name={OWNERSHIP_CHANGE_JOB}
-        description={`Reads each holder's trades by rules, other layouts with Workers AI, at most ${Effect.runSync(spendDollars(ownershipChangeRun.capTicks))} of Workers AI a day`}
+        description={`Reads each holder's trades by rules, other layouts with Workers AI, at most ${Effect.runSync(spendNeurons(ownershipChangeRun.capTicks))} of Workers AI a day`}
         lastRun={ownershipChangeRun.lastRun}
         nextRun={ownershipChangeRun.nextRun}
         now={now}

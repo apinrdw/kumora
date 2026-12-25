@@ -9,6 +9,7 @@ import { CORPORATE_ACTION_CHECK_CRON } from "./corporate-actions/schedule.ts"
 import { DISCLOSURE_CRON } from "./disclosures/schedule.ts"
 import { KSEI_CRON, KSEI_PARSE_CRON } from "./ksei/schedule.ts"
 import { LOGO_CRON } from "./logos/schedule.ts"
+import { OWNERSHIP_CHANGE_CATCH_UP_CRON } from "./ownership-changes/schedule.ts"
 import { PROFILE_SNAPSHOT_CRON } from "./profile-snapshots/schedule.ts"
 import { SECTOR_CRON } from "./sectors/schedule.ts"
 import { ARCHIVE_CRON, PARSE_CRON } from "./shareholding/schedule.ts"
@@ -39,6 +40,9 @@ export const stageCrons = (runsSources: boolean) => [
         // Decision: crons that call outside sources run on Production only
         // (apps/dashboard/docs/adr/0007-crons-that-read-outside-sources-run-on-production-only.md)
         PARSE_CRON,
+        // Decision: crons that call outside sources run on Production only
+        // (apps/dashboard/docs/adr/0007-crons-that-read-outside-sources-run-on-production-only.md)
+        OWNERSHIP_CHANGE_CATCH_UP_CRON,
         // Decision: crons that call outside sources run on Production only
         // (apps/dashboard/docs/adr/0007-crons-that-read-outside-sources-run-on-production-only.md)
         SECTOR_CRON,

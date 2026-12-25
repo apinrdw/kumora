@@ -119,7 +119,7 @@ const pageOf = (outcome: RunOutcome, inProgress: boolean): Page => ({
     nextRun: null,
     parsing: false,
     spentToday: 0,
-    capTicks: 3e10,
+    capTicks: 1_100_000_000,
   },
   recentOwnershipChangeRuns: [],
   attachmentMigrationRun: { lastRun: undefined },

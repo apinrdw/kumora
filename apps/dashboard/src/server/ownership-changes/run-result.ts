@@ -57,7 +57,8 @@ export const OwnershipChangeResult = Schema.Struct({
   // ones' included.
   costTicks: Schema.Number,
   // Whether it left ownership changes for the next run, past
-  // MAX_CHANGES_PER_RUN.
+  // MAX_CHANGES_PER_RUN, that a run could read on its WIB day: not those
+  // over that day's cap (parse-run.ts).
   more: Schema.Boolean,
   // At most MAX_RUN_ERROR_LENGTH characters.
   error: Schema.NullOr(Schema.String),

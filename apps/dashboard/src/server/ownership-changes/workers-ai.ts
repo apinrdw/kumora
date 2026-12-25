@@ -12,7 +12,7 @@
 import { WorkerEnv } from "@workspace/server"
 import { Context, Effect, Layer, Schema } from "effect"
 
-import { TICKS_PER_DOLLAR } from "../../lib/disclosure-run-log.ts"
+import { TICKS_PER_NEURON } from "../../lib/disclosure-run-log.ts"
 import { WORKERS_AI_MODEL } from "./version.ts"
 
 // The probe's prompt, and the sentence the Workers AI probe added: its
@@ -175,9 +175,6 @@ const Reply = Schema.Struct({
     })
   ),
 })
-
-// Workers AI's price, $0.011 for 1,000 neurons, in ticks.
-const TICKS_PER_NEURON = (0.011 * TICKS_PER_DOLLAR) / 1000
 
 // WORKERS_AI_MODEL's neurons a million tokens in and out, on Workers AI's
 // price list: what a reply without its neurons is counted at, so the daily
