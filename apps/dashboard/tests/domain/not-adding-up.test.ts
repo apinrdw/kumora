@@ -175,6 +175,16 @@ describe("why a holder's report doesn't add up", () => {
         ),
         "Holding rises 50,000; as much bought as sold, a gap of 50,000 shares"
       )
+      // 10 times less, but the other way.
+      assert.strictEqual(
+        yield* reasonOf(5000, 4000, ["buy", 100]),
+        "Holding falls 1,000; 100 bought, a gap of 1,100 shares"
+      )
+      // An empty holding is no likeness for an amount of nothing.
+      assert.strictEqual(
+        yield* reasonOf(0, 100, ["buy", 50], ["sell", 50]),
+        "Holding rises 100; as much bought as sold, a gap of 100 shares"
+      )
       // AMOR: one other transaction can only be nearer one way.
       assert.strictEqual(
         yield* reasonOf(120_000_000, 125_463_600, ["other", 463_600]),
@@ -192,7 +202,7 @@ describe("why a holder's report doesn't add up", () => {
           yield* reasonOf(0, 1, ["buy", 1], ["other", 1]),
           "Holding rises 1; 1 bought, 1 listed as other, a gap of at least 1 share"
         )
-        // 100 in and 30 out leave 20 short; both in are 80 over.
+        // 100 in and 30 out are 20 over; both in are 80 over.
         assert.strictEqual(
           yield* reasonOf(100, 150, ["other", 100], ["other", 30]),
           "Holding rises 50; 130 listed as other, a gap of at least 20 shares"
