@@ -176,8 +176,8 @@ function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
 }
 
 // Why the tab is empty: filters that keep no row, cleared by its button; no
-// change read back to the day read so far; or none filed since the
-// archive's first day.
+// change read back to the day read so far; or none read since the
+// archive's first day, where one that failed to parse isn't told apart.
 function Empty({
   code,
   catchUp,
@@ -221,8 +221,8 @@ function Empty({
     <KEmptyState
       bare
       kind="no-data"
-      title={`No ownership changes filed for ${code} since ${Effect.runSync(disclosureMonthName(FIRST_DISCLOSURE_DAY))}`}
-      description="No director, commissioner or holder above 5% reported a change to IDX."
+      title={`No ownership changes read for ${code} since ${Effect.runSync(disclosureMonthName(FIRST_DISCLOSURE_DAY))}`}
+      description="An ownership change whose figures couldn't be read isn't listed."
     />
   )
 }
