@@ -3,7 +3,7 @@
 // pages of 50 (spec apinrdw/kumora#1150, ticket #1151).
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import { DisclosureKey } from "@/server/disclosures/key"
 import {
@@ -12,6 +12,7 @@ import {
   stockOwnershipChanges,
 } from "@/server/ownership-changes/stock-page"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
 interface SeededTransaction {
@@ -39,6 +40,8 @@ interface SeededChange {
   readonly stock: string | null
   readonly publishedAt: string
   readonly path?: string
+  // Its Indonesian version's title in ArchiveDb; no version when undefined.
+  readonly title?: string | null
   readonly holders: ReadonlyArray<SeededHolder>
 }
 
@@ -46,6 +49,7 @@ const BBCA = StockCode.make("BBCA")
 
 const world = (changes: ReadonlyArray<SeededChange>) => {
   const holdings = memoryHoldingsDb()
+  const archive = memoryArchiveDb()
   const run = (sql: string, ...params: ReadonlyArray<string | number | null>) =>
     holdings.database.prepare(sql).run(...params)
   for (const change of changes) {
@@ -59,6 +63,13 @@ const world = (changes: ReadonlyArray<SeededChange>) => {
       Number(change.holders.every(({ addsUp = true }) => addsUp)),
       change.publishedAt
     )
+    if (change.title !== undefined)
+      archive.database
+        .prepare(
+          "INSERT INTO disclosure_version (disclosure_key, language, day, " +
+            "object_key, stored_at, title) VALUES (?, 'id', ?, 'x', 'y', ?)"
+        )
+        .run(change.key, change.publishedAt.slice(0, 10), change.title)
     change.holders.forEach((holder, index) => {
       run(
         "INSERT INTO ownership_change_holder VALUES " +
@@ -91,7 +102,9 @@ const world = (changes: ReadonlyArray<SeededChange>) => {
       )
     })
   }
-  return holdings.layer
+  return Object.assign(Layer.merge(holdings.layer, archive.layer), {
+    archive,
+  })
 }
 
 const read = (
@@ -208,6 +221,7 @@ describe("the Insider tab's read", () => {
             purposes: ["Investasi", "Repo", "Hibah"],
             indirect: true,
             addsUp: true,
+            correction: false,
             sources: [
               {
                 label: "IDX",
@@ -293,6 +307,64 @@ describe("the Insider tab's read", () => {
         ]
       )
     })
+  )
+
+  it.effect(
+    "tags a correction by its Indonesian title's correction markers, and keeps the original listed",
+    () =>
+      Effect.gen(function* () {
+        const titled = (key: string, title: string | null | undefined) => ({
+          key: `202611100900${key}`,
+          stock: "BBCA",
+          publishedAt: `2026-11-10T02:00:${key.slice(0, 2)}.000Z`,
+          title,
+          holders: [{ holder: String(title) }],
+        })
+        const page = yield* read([
+          titled("00-0001", "Laporan Kepemilikan Saham"),
+          titled("01-0002", "Laporan Kepemilikan Saham (KOREKSI)"),
+          titled("02-0003", "Ralat Laporan Kepemilikan Saham"),
+          titled("03-0004", "Koreksi atas Laporan Kepemilikan Saham"),
+          titled("04-0005", "Revisi: Laporan Kepemilikan Saham"),
+          // IDX's own mark of a published listing, no correction.
+          titled("05-0006", "Laporan Kepemilikan Saham (Publish)"),
+          // No title read, or no Indonesian version stored.
+          titled("06-0007", null),
+          titled("07-0008", undefined),
+        ])
+        assert.deepStrictEqual(
+          page.rows.map(({ holder, correction }) => [holder, correction]),
+          [
+            ["undefined", false],
+            ["null", false],
+            ["Laporan Kepemilikan Saham (Publish)", false],
+            ["Revisi: Laporan Kepemilikan Saham", true],
+            ["Koreksi atas Laporan Kepemilikan Saham", true],
+            ["Ralat Laporan Kepemilikan Saham", true],
+            ["Laporan Kepemilikan Saham (KOREKSI)", true],
+            ["Laporan Kepemilikan Saham", false],
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "reads a page's titles from ArchiveDb in one statement, and none for an empty page",
+    () =>
+      Effect.gen(function* () {
+        const layer = world(
+          many(60).map((change) => ({ ...change, title: "Laporan" }))
+        )
+        yield* stockOwnershipChanges(BBCA, undefined).pipe(
+          Effect.provide(layer)
+        )
+        assert.strictEqual(layer.archive.batches, 1)
+        assert.strictEqual(layer.archive.statements.length, 1)
+        yield* stockOwnershipChanges(StockCode.make("BBRI"), undefined).pipe(
+          Effect.provide(layer)
+        )
+        assert.strictEqual(layer.archive.batches, 1)
+      })
   )
 
   it.effect(

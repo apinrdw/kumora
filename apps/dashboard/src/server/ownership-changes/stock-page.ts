@@ -5,7 +5,9 @@
 import { type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
+import { isCorrection } from "../disclosures/disclosure-category.ts"
 import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 
@@ -64,6 +66,8 @@ export interface InsiderRow {
   // False when the holder's shares or dates don't add up; its figures are
   // shown as filed.
   readonly addsUp: boolean
+  // The change's disclosure is a correction; what it corrects stays listed.
+  readonly correction: boolean
   readonly sources: ReadonlyArray<InsiderSource>
 }
 
@@ -106,6 +110,11 @@ const Transaction = Schema.Struct({
   purpose: Schema.NullOr(Schema.String),
 })
 type Transaction = typeof Transaction.Type
+
+const Title = Schema.Struct({
+  disclosure: Schema.String,
+  title: Schema.NullOr(Schema.String),
+})
 
 // The page's changes and one more, which says a further page is there:
 // newest first, or for a newer page oldest first. Ties on published_at go by
@@ -191,7 +200,8 @@ const rowOf = (
   change: typeof Change.Type,
   holder: typeof Holder.Type,
   transactions: ReadonlyArray<Transaction>,
-  sources: ReadonlyArray<InsiderSource>
+  sources: ReadonlyArray<InsiderSource>,
+  correction: boolean
 ): InsiderRow => {
   const before = orUndefined(holder.sharesBefore)
   const after = orUndefined(holder.sharesAfter)
@@ -211,6 +221,7 @@ const rowOf = (
       before === undefined || after === undefined ? undefined : after - before,
     ...sums(transactions),
     addsUp: holder.addsUp === 1,
+    correction,
     sources,
   }
 }
@@ -283,8 +294,33 @@ const readPage = Effect.fnUntraced(function* (
   }
 })
 
+// Which of `keys` are corrections. HoldingsDb keeps no title, so each is
+// told from its disclosure's Indonesian title in ArchiveDb, by the markers
+// the categorizer strips (disclosure-category.ts): no column to migrate or
+// backfill, and a title read later tags its change at once. One statement
+// by primary key for the page's ≤50.
+const correctionsOf = Effect.fnUntraced(function* (
+  keys: ReadonlyArray<DisclosureKey>
+) {
+  const corrections = new Set<string>()
+  if (keys.length === 0) return corrections
+  const [titles = []] = yield* (yield* ArchiveDb).batch([
+    {
+      sql:
+        "SELECT disclosure_key AS disclosure, title FROM disclosure_version " +
+        "WHERE language = 'id' AND disclosure_key IN " +
+        "(SELECT value FROM json_each(?))",
+      params: [JSON.stringify(keys)],
+    },
+  ])
+  for (const { disclosure, title } of yield* decodeRows(Title)(titles))
+    if (yield* isCorrection(title)) corrections.add(disclosure)
+  return corrections
+})
+
 // One page of `code`'s ownership changes, `page` the newest when undefined.
-// One batch, so a change a parse run replaces meanwhile reads whole.
+// One HoldingsDb batch, so a change a parse run replaces meanwhile reads
+// whole, then its titles from ArchiveDb.
 export const stockOwnershipChanges = Effect.fnUntraced(function* (
   code: StockCode,
   page: PageKey | undefined
@@ -293,6 +329,9 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
   const toward = page?.newer === undefined ? "older" : "newer"
   const kept = read.changes.slice(0, PAGE_SIZE)
   const changes = toward === "older" ? kept : kept.reverse()
+  const corrections = yield* correctionsOf(
+    changes.map(({ disclosure }) => disclosure)
+  )
   const rows: Array<InsiderRow> = []
   for (const change of changes) {
     const sources = [{ label: "IDX", url: yield* attachmentUrl(change.path) }]
@@ -302,7 +341,8 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
           change,
           holder,
           read.transactions.get(`${change.disclosure} ${holder.number}`) ?? [],
-          sources
+          sources,
+          corrections.has(change.disclosure)
         )
       )
   }
