@@ -76,8 +76,10 @@ const readingOf = Effect.fnUntraced(function* (
 
 // Hands `each` every reading of the pieces from `from` on as one number, and
 // the piece after it. Readings are handed over, never held: a page full of
-// digits has a million
-// (docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md).
+// digits has a million.
+//
+// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 const eachReading = Effect.fnUntraced(function* (
   pieces: ReadonlyArray<string>,
   from: number,
