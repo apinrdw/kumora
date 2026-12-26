@@ -77,6 +77,7 @@ const show = async (rows: ReadonlyArray<InsiderTabRow>) => {
         older: undefined,
         newer: undefined,
         catchUp: { caughtUp: true },
+        brokers: [],
       }}
       built={{ earliest: null, newest: null }}
       admin={false}

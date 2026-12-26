@@ -524,6 +524,7 @@ describe("the Insider tab's read", () => {
         older: undefined,
         newer: undefined,
         catchUp: { caughtUp: true },
+        brokers: [],
       })
     })
   )
@@ -592,6 +593,7 @@ describe("the Insider tab's read", () => {
             older: undefined,
             newer: {},
             catchUp: { caughtUp: true },
+            brokers: [],
           })
       })
   )

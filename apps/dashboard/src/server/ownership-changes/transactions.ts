@@ -5,7 +5,7 @@ import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { InferredBroker, UnnamedReason } from "../inferred-brokers/read.ts"
-import { ReportedBrokers } from "./ksei-moves.ts"
+import { ReportedBrokers, type ReportedOfRow } from "./ksei-moves.ts"
 
 // What names a transaction's broker, or says why nothing does.
 const TransactionBroker = Schema.Union([
@@ -71,18 +71,8 @@ interface Filed {
 
 // What is known of the brokers of a row's trades.
 interface Evidence {
-  // KSEI's record of the row, where it agrees with it: every broker, and
-  // those of each day it tells apart. An `undivided` day is one the record
-  // agrees with too, through several brokers it can't be told among.
-  readonly reported:
-    | {
-        // The newest day of the record's moves.
-        readonly day: WibDate
-        readonly all: ReportedBrokers
-        readonly byDay: ReadonlyMap<string, ReportedBrokers>
-        readonly undivided: ReadonlySet<string>
-      }
-    | undefined
+  // KSEI's, where its record agrees with the row.
+  readonly reported: ReportedOfRow | undefined
   readonly inferred: (
     side: "buy" | "sell",
     day: string
@@ -96,6 +86,19 @@ interface TradeDay {
 }
 
 const isRealDay = Schema.is(WibDate)
+
+// What names the broker of a trade day: a reported one stands over what is
+// `inferred`.
+const tradeBroker = (
+  day: string,
+  reported: Evidence["reported"],
+  inferred: Effect.Effect<InferredBroker>
+): Effect.Effect<TransactionBroker> => {
+  const brokers = reported?.byDay.get(day)
+  return brokers === undefined
+    ? inferred
+    : Effect.succeed({ _tag: "Reported", brokers })
+}
 
 // The brokers the shares of a trade day went through, each with the day it was
 // matched on: the filed one where KSEI reports it. KSEI's all count for an
@@ -156,12 +159,14 @@ const withTrades = (
     }
   })
 
-// A reported broker stands over an inferred one: on its day, and on the row,
-// where a broker with both is shown as reported.
+// The brokers a row lists, KSEI's and those of its trade days, each with the
+// shares of the days that went through it and the first and last day they were
+// matched on; the days with one; and why the
+// others have none.
 //
 // Which broker of several moved how much isn't told, so a day's shares count
-// for each, and brokers with as many keep KSEI's order.
-const rowBrokers = Effect.fnUntraced(function* (
+// for each.
+const brokersThrough = Effect.fnUntraced(function* (
   tradeDays: ReadonlyArray<TradeDay>,
   reported: Evidence["reported"]
 ) {
@@ -181,6 +186,35 @@ const rowBrokers = Effect.fnUntraced(function* (
     for (const [broker, day] of through)
       found.set(broker, yield* withTrades(found.get(broker), day, each.shares))
   }
+  return { found, named, reasons }
+})
+
+// The brokers a filed row's Brokers cell lists, in no order, from its
+// `reported` ones and the `answers` that name one inferred: the broker filter
+// keeps the rows by it.
+export const listedBrokers = Effect.fnUntraced(function* (
+  answers: ReadonlyArray<{
+    readonly day: string
+    readonly broker: InferredBroker
+  }>,
+  reported: Evidence["reported"]
+) {
+  const tradeDays = yield* Effect.forEach(answers, ({ day, broker }) =>
+    Effect.map(
+      tradeBroker(day, reported, Effect.succeed(broker)),
+      (named): TradeDay => ({ day, broker: named, shares: 0 })
+    )
+  )
+  return [...(yield* brokersThrough(tradeDays, reported)).found.keys()]
+})
+
+// A row's brokers. One both reported and inferred is shown as reported, and
+// brokers of as many shares keep KSEI's order.
+const rowBrokers = Effect.fnUntraced(function* (
+  tradeDays: ReadonlyArray<TradeDay>,
+  reported: Evidence["reported"]
+) {
+  const { found, named, reasons } = yield* brokersThrough(tradeDays, reported)
   const mostFirst = [...found].sort(([, a], [, b]) => b.shares - a.shares)
   return {
     brokers: yield* Effect.forEach(
@@ -223,11 +257,7 @@ export const insiderTransactions = Effect.fnUntraced(function* (
       held.shares += shares
       return held.broker
     }
-    const brokers = reported?.byDay.get(day)
-    const broker: TransactionBroker =
-      brokers !== undefined
-        ? { _tag: "Reported", brokers }
-        : yield* inferred(side, day)
+    const broker = yield* tradeBroker(day, reported, inferred(side, day))
     tradeDays.set(key, { day, broker, shares })
     return broker
   })

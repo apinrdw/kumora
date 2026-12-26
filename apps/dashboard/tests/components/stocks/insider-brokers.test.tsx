@@ -99,6 +99,7 @@ const showRow = async (row: InsiderTabRow, built = BUILT) => {
         older: undefined,
         newer: undefined,
         catchUp: { caughtUp: true },
+        brokers: [],
       }}
       built={built}
       admin={false}

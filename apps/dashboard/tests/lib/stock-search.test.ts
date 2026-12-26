@@ -860,6 +860,7 @@ describe("the Insider tab's filters in the URL", () => {
     hasBuy: true,
     hasSell: true,
     holder: "BUDI SANTOSO",
+    broker: "YP",
   }
   const NONE = {
     source: undefined,
@@ -867,6 +868,7 @@ describe("the Insider tab's filters in the URL", () => {
     hasBuy: undefined,
     hasSell: undefined,
     holder: undefined,
+    broker: undefined,
   }
 
   it.effect("keeps each filter that parses, with the tab", () =>
@@ -878,6 +880,7 @@ describe("the Insider tab's filters in the URL", () => {
         "hasBuy",
         "hasSell",
         "holder",
+        "broker",
       ] as const)
         expect(
           yield* parseStockSearch({ tab: ALL.tab, [key]: ALL[key] })
@@ -901,6 +904,12 @@ describe("the Insider tab's filters in the URL", () => {
         ["holder", "   "],
         ["holder", 7],
         ["holder", "X".repeat(1000)],
+        ["broker", ""],
+        ["broker", "yp"],
+        ["broker", "custodian"],
+        ["broker", "YP,CC"],
+        ["broker", ["YP"]],
+        ["broker", 7],
       ] as const)
         expect(
           yield* parseStockSearch({ tab: ALL.tab, [key]: value })
@@ -921,7 +930,7 @@ describe("the Insider tab's filters in the URL", () => {
           yield* parseStockSearch({ ...ALL, older: KEY })
         )
         expect(url).toBe(
-          "?tab=ownership-changes&older=20261124230949-02894%2FFMS%2FOPS-BTIM%2FXI%2F26&source=ksei&role=director-or-commissioner&hasBuy=true&hasSell=true&holder=BUDI+SANTOSO"
+          "?tab=ownership-changes&older=20261124230949-02894%2FFMS%2FOPS-BTIM%2FXI%2F26&source=ksei&role=director-or-commissioner&hasBuy=true&hasSell=true&holder=BUDI+SANTOSO&broker=YP"
         )
         expect(yield* parseStockSearch(defaultParseSearch(url))).toMatchObject({
           ...ALL,
@@ -947,7 +956,7 @@ describe("the Insider tab's filters in the URL", () => {
   )
 
   it.effect(
-    "another tab leaves the filters; the picker carries all but the holder",
+    "another tab leaves the filters; the picker carries all but the holder and the broker",
     () =>
       Effect.gen(function* () {
         const filtered = yield* parseStockSearch(ALL)
@@ -964,6 +973,7 @@ describe("the Insider tab's filters in the URL", () => {
           hasSell: true,
         })
         expect(picked).not.toHaveProperty("holder")
+        expect(picked).not.toHaveProperty("broker")
       })
   )
 })

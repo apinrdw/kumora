@@ -4938,48 +4938,53 @@ test.describe("the Insider tab's inferred brokers", () => {
     viewport: INSIDER_TABLE_VIEWPORT,
   })
 
+  const FAST = { timeout: 2000 }
+  const seed = () => {
+    seedBuiltDays([
+      // A month and more either side, so no broker's link is cut.
+      "2026-04-28",
+      "2026-05-29",
+      "2026-06-02",
+      "2026-06-03",
+      "2026-06-04",
+      "2026-06-05",
+      "2026-07-06",
+    ])
+    seedKseiLines([
+      {
+        day: "2026-06-04",
+        stock: "E2IB",
+        name: "DANA LESTARI",
+        holderKey: "DANA LESTARI",
+        move: "up",
+        change: 1_500_000,
+        stake: [600, 650],
+        custodians: ["MANDIRI SEKURITAS", "PT BANK CONTOH"],
+      },
+      // Both days together through two brokers, neither day alone.
+      ...(
+        [
+          ["2026-06-04", 1_400_000, "MANDIRI SEKURITAS"],
+          ["2026-06-05", 1_600_000, "BCA SEKURITAS"],
+        ] as const
+      ).map(([day, change, custodian]) => ({
+        day,
+        stock: "E2IB",
+        name: "EKO PRASETYO",
+        holderKey: "EKO PRASETYO",
+        move: "up" as const,
+        change,
+        stake: [600, 650] as const,
+        custodians: [custodian],
+      })),
+    ])
+  }
+
   // Seeded and opened until the matches show: the spec's other tests replace
   // every built day, and the above-5% parse runs KSEI's lines.
   const open = (page: Page) =>
     expect(async () => {
-      seedBuiltDays([
-        // A month and more either side, so no broker's link is cut.
-        "2026-04-28",
-        "2026-05-29",
-        "2026-06-02",
-        "2026-06-03",
-        "2026-06-04",
-        "2026-06-05",
-        "2026-07-06",
-      ])
-      seedKseiLines([
-        {
-          day: "2026-06-04",
-          stock: "E2IB",
-          name: "DANA LESTARI",
-          holderKey: "DANA LESTARI",
-          move: "up",
-          change: 1_500_000,
-          stake: [600, 650],
-          custodians: ["MANDIRI SEKURITAS", "PT BANK CONTOH"],
-        },
-        // Both days together through two brokers, neither day alone.
-        ...(
-          [
-            ["2026-06-04", 1_400_000, "MANDIRI SEKURITAS"],
-            ["2026-06-05", 1_600_000, "BCA SEKURITAS"],
-          ] as const
-        ).map(([day, change, custodian]) => ({
-          day,
-          stock: "E2IB",
-          name: "EKO PRASETYO",
-          holderKey: "EKO PRASETYO",
-          move: "up" as const,
-          change,
-          stake: [600, 650] as const,
-          custodians: [custodian],
-        })),
-      ])
+      seed()
       await page.goto(`${DASHBOARD}/stocks/E2IB?tab=ownership-changes`)
       const brokers = (name: string) =>
         insiderRow(page, name).getByRole("cell").nth(5)
@@ -5086,6 +5091,79 @@ test.describe("the Insider tab's inferred brokers", () => {
       .getByRole("link", { name: "CC in Broker inventory" })
       .click()
     await opened("CC", "2026-05-02", "2026-07-02")
+  })
+
+  test("filters to a broker found for the stock, reported or inferred, in the URL and kept on reload, shown as a chip that clears it", async ({
+    page,
+  }) => {
+    const rows = insiderTable(page).getByRole("row")
+    const select = page.getByRole("combobox", { name: "Broker" })
+    const options = page.getByRole("option")
+    const clear = page.getByRole("button", { name: "Clear broker filter" })
+    // Seeded and opened until `shown` holds, as `open` is: each pick reads
+    // the tab again.
+    const opened = (search: string, shown: () => Promise<void>) =>
+      expect(async () => {
+        seed()
+        await page.goto(
+          `${DASHBOARD}/stocks/E2IB?tab=ownership-changes${search}`
+        )
+        await expect(select).toBeEnabled(FAST)
+        await shown()
+      }).toPass()
+
+    await opened("", async () => {
+      await expect(rows).toHaveCount(9, FAST)
+      await select.click(FAST)
+      await expect(options).toHaveText(
+        ["All brokers", "AK", "CC", "PD", "SQ", "YP"],
+        FAST
+      )
+      await options.filter({ hasText: "YP" }).click(FAST)
+      await expect(page).toHaveURL(/\?tab=ownership-changes&broker=YP$/, FAST)
+      // KSEI's record overrides Dana Lestari's YP.
+      await expect(rows).toHaveCount(2, FAST)
+      await expect(rows.nth(1)).toContainText("Budi Santoso", FAST)
+      await expect(rows.nth(1)).toContainText("~PD~YP2 of 5 days", FAST)
+      await expect(page.getByText("Broker: YP")).toBeVisible(FAST)
+    })
+
+    await opened("&broker=YP", async () => {
+      await select.click(FAST)
+      await options.filter({ hasText: "CC" }).click(FAST)
+      await expect(page).toHaveURL(/[?&]broker=CC$/, FAST)
+      await expect(rows).toHaveCount(3, FAST)
+      await expect(rows.nth(1)).toContainText("CCCustodian~AK2 of 3 days", FAST)
+      await expect(rows.nth(2)).toContainText("Eko Prasetyo", FAST)
+      await page.reload()
+      await expect(rows).toHaveCount(3, FAST)
+      await clear.click(FAST)
+      await expect(page).toHaveURL(
+        /\/stocks\/E2IB\?tab=ownership-changes$/,
+        FAST
+      )
+      await expect(rows).toHaveCount(9, FAST)
+      await expect(page.getByText("Broker: ")).toHaveCount(0, FAST)
+    })
+
+    await page.goto(
+      `${DASHBOARD}/stocks/E2IB?tab=ownership-changes&source=ksei&broker=PD`
+    )
+    await expect(
+      page.getByText("No KSEI move matches these filters")
+    ).toBeVisible()
+    for (const width of [390, 1280, 1366, 5120]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(clear).toBeInViewport()
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true)
+    }
+    await page.getByRole("button", { name: "Clear filters" }).click()
+    await expect(page).toHaveURL(/\/stocks\/E2IB\?tab=ownership-changes$/)
+    await expect(rows).toHaveCount(9)
   })
 
   test("a phone's card shows the same", async ({ page }) => {

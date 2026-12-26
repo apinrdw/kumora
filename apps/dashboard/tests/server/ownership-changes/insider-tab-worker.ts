@@ -11,7 +11,7 @@
 // migrations.
 import { parentPort, workerData } from "node:worker_threads"
 
-import { StockCode, WibDate } from "@workspace/relay"
+import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import { INFERRED_BROKER_VERSION } from "@/server/inferred-brokers/version"
@@ -32,6 +32,7 @@ export interface InsiderTabSeed extends WorkerMigrations {
   readonly tradeDays: number
   readonly purpose: string
   readonly source: "ksei" | undefined
+  readonly broker: string | undefined
 }
 
 const seed = workerData as InsiderTabSeed
@@ -95,7 +96,11 @@ parentPort?.postMessage(
     insiderTab(
       StockCode.make("CAPS"),
       undefined,
-      { source: seed.source },
+      {
+        source: seed.source,
+        broker:
+          seed.broker === undefined ? undefined : BrokerCode.make(seed.broker),
+      },
       WibDate.make("2026-12-26")
     ).pipe(
       Effect.map((answer) => {

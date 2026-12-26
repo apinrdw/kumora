@@ -526,9 +526,9 @@ export const chipsOf = (search: StockSearch) =>
 
 // What the Stock picker carries to the next stock: the tab, the range, the
 // measure, the filter, the group chips, the Scale and the summary's sort
-// and segment, and the Insider tab's filters but its holder. Single brokers,
-// the selection, the holdings panels' months, the Insider tab's page and its
-// holder are the stock's own.
+// and segment, and the Insider tab's filters but its holder and broker. Single
+// brokers, the selection, the holdings panels' months, the Insider tab's page,
+// its holder and its broker are the stock's own.
 export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
   const groups = (yield* chipsOf(search)).filter(isGroup)
   return {
@@ -544,6 +544,6 @@ export const pickerSearch = Effect.fnUntraced(function* (search: StockSearch) {
     sortDir: search.sortDir,
     segment: search.segment,
     ...(search.tab === "ownership-changes" &&
-      Struct.omit(yield* insiderFilterOf(search), ["holder"])),
+      Struct.omit(yield* insiderFilterOf(search), ["holder", "broker"])),
   } satisfies StockSearch
 })
