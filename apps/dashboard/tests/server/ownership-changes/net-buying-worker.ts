@@ -88,7 +88,7 @@ parentPort?.postMessage(
     stockNetBuying(StockCode.make("CAPS"), WibDate.make("2026-12-26")).pipe(
       Effect.map(
         (net) =>
-          `${net?.figures.unread} unread, ${net?.figures.rows[0]?.year.unvalued} with no value`
+          `${net?.figures.unread} unread, ${net?.figures.rows[0]?.year.unvalued} with no value, ${net?.figures.leftOut.find(({ reason }) => reason === "replaced")?.reports ?? 0} replaced`
       ),
       Effect.provide(
         Layer.mergeAll(
