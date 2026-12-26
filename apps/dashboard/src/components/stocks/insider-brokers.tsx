@@ -18,6 +18,10 @@ import {
   type Tip,
 } from "@/components/stocks/insider-cells"
 import type { BuiltSpan } from "@/lib/broker-inventory"
+import {
+  type InferredSide,
+  OpenTrades,
+} from "@/components/stocks/insider-trades"
 import { NONE } from "@/lib/format"
 import { type BrokerDays, brokerInventorySearch } from "@/lib/stock-search"
 import type { UnnamedReason } from "@/server/inferred-brokers/read"
@@ -188,34 +192,38 @@ function Reason({ reason, tip }: { reason: UnnamedReason; tip: Tip }) {
   )
 }
 
+// `filed` is the transaction's side of its day; none for one with neither.
 export function TransactionBrokers({
-  filedDay,
+  filed,
   broker,
   tip,
 }: {
-  filedDay: string | undefined
+  filed: InferredSide["filed"] | undefined
   broker: TransactionBroker | undefined
   tip: Tip
 }) {
-  if (broker === undefined || filedDay === undefined) return NONE
+  if (broker === undefined || filed === undefined) return NONE
   switch (broker._tag) {
     case "Reported":
-      return <KseiBrokers brokers={broker.brokers} on={filedDay} tip={tip} />
+      return <KseiBrokers brokers={broker.brokers} on={filed.day} tip={tip} />
     case "Inferred":
       return (
-        <Broker
-          broker={broker.broker}
-          days={{ first: broker.matchedDay, last: broker.matchedDay }}
-          inferred
-          explained={Effect.runSync(
-            inferredText(
-              broker.matchedDay === filedDay
-                ? []
-                : [{ day: filedDay, matchedDay: broker.matchedDay }]
-            )
-          )}
-          tip={tip}
-        />
+        <span className="flex flex-wrap items-center gap-x-1">
+          <Broker
+            broker={broker.broker}
+            days={{ first: broker.matchedDay, last: broker.matchedDay }}
+            inferred
+            explained={Effect.runSync(
+              inferredText(
+                broker.matchedDay === filed.day
+                  ? []
+                  : [{ day: filed.day, matchedDay: broker.matchedDay }]
+              )
+            )}
+            tip={tip}
+          />
+          <OpenTrades side={{ ...broker, filed }} tip={tip} />
+        </span>
       )
     case "Unnamed":
       return <Reason reason={broker.reason} tip={tip} />

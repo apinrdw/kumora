@@ -5,6 +5,7 @@
 // (#1182).
 import { defaultParseSearch } from "@tanstack/react-router"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import { Effect } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, onTestFinished, test, vi } from "vitest"
@@ -103,6 +104,7 @@ const showRow = async (row: InsiderTabRow, built = BUILT) => {
       }}
       built={built}
       admin={false}
+      readTrades={() => Effect.never}
       filter={{}}
       holder={undefined}
       setSearch={() => {}}

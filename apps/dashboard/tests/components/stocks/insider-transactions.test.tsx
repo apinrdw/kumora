@@ -3,6 +3,7 @@
 // apinrdw/kumora#1178), in the table and on the card, which share which rows
 // are open.
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import { Effect } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, onTestFinished, test, vi } from "vitest"
@@ -81,6 +82,7 @@ const show = async (rows: ReadonlyArray<InsiderTabRow>) => {
       }}
       built={{ earliest: null, newest: null }}
       admin={false}
+      readTrades={() => Effect.never}
       filter={{}}
       holder={undefined}
       setSearch={() => {}}
