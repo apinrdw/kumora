@@ -561,8 +561,8 @@ const accountInTurn = Effect.fnUntraced(function* <
 //
 // `replaced` gives the later report that states one again
 // (replaced-reports.ts). The two state the same trades, so the
-// earlier accounts only for moves of the one that stands for it, where its own
-// figures agree with them (accountInTurn).
+// earlier accounts only for moves the later does, where its own figures agree
+// with them, unless the later accounts for none (accountInTurn).
 //
 // `moves` are all the stock's after `cutThrough`, or all it has.
 //

@@ -223,9 +223,10 @@ export function InsiderTab({
   )
 }
 
-// While the current parser version reads its way back, the list stops at
-// the oldest day it read, not at the stock's first change: said, so a short
-// list isn't taken for a quiet stock. An empty unfiltered list says it itself.
+// While the current parser version reads its way back, the list's ownership
+// changes stop at the oldest day it read, not at the stock's first change:
+// said, so a short list isn't taken for a quiet stock. An empty unfiltered
+// list says it itself.
 function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
   if (catchUp.caughtUp) return null
   return (
