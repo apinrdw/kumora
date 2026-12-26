@@ -1,10 +1,17 @@
 // Which purposes make a buy or sell no insider trade: most as filed on
 // Production by 26 December 2026, some shortened, and a few not filed by then,
 // a word or a language away from one that was.
-import { assert, describe, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 
 import { purposeGroup } from "@/domain/insider-purpose"
+
+import filed from "./fixtures/insider-purposes.tsv?raw"
+
+// Every distinct purpose stated on a buy or sell filed on Production by 26
+// December 2026, as filed, after its group and a tab. Those alike but for case
+// and marks are one line, as the most filed spells it.
+const FILED = "./fixtures/insider-purposes.tsv"
 
 describe("a purpose's group", () => {
   it.effect.each([
@@ -52,6 +59,22 @@ describe("a purpose's group", () => {
     ["Reorganisasi internal yang dilakukan oleh Grup", "restructuring"],
     [
       "Konsolidasi internal saham ke PT Bakrie Kalila Investment",
+      "restructuring",
+    ],
+    ["Konsolidasi Perusahaan", "restructuring"],
+    ["Konsolidai Perusahaan", "restructuring"],
+    ["Konsolidasi kepemilikan mayoritas", "restructuring"],
+    [
+      "Penyesuaian portofolio antar pengendali dengan mempertahankan pengendalian",
+      "restructuring",
+    ],
+    [
+      "Mempertahankan posisi kepemilikan saham dalam kelompok pihak terafiliasi",
+      "restructuring",
+    ],
+    ["Penyelesaian Penurunan Modal", "restructuring"],
+    [
+      "Penyesuaian kepemilikan saham sebagai portofolio investasi sehubungan dengan diselenggarakannya Penggabungan Usaha",
       "restructuring",
     ],
     ["Program MESOP", "pay-in-shares"],
@@ -118,6 +141,8 @@ describe("a purpose's group", () => {
     "Portfolio restructuring",
     "Restructuring of the investment portfolio",
     "Reorganisasi portofolio",
+    "Konsolidasi portofolio",
+    "Penyelesaian Hutang kepada Pihak Ketiga yang tidak terafiliasi dengan Perseroan.",
     "Investasi lainnya",
     "Trading",
     "Penjualan saham",
@@ -145,6 +170,26 @@ describe("a purpose's group", () => {
   ])("%s is a trade", (purpose) =>
     Effect.gen(function* () {
       assert.isUndefined(yield* purposeGroup(purpose))
+    })
+  )
+
+  // A change of keyword that moves a purpose fails here, with its line under
+  // the old group and the new; `-u` writes the new groups to the file.
+  it.effect("each purpose filed is in the group the list gives it", () =>
+    Effect.gen(function* () {
+      const purposes = filed
+        .trimEnd()
+        .split("\n")
+        .map((line) => line.slice(line.indexOf("\t") + 1))
+      const lines = yield* Effect.forEach(purposes, (purpose) =>
+        Effect.map(
+          purposeGroup(purpose),
+          (group) => `${group ?? "trade"}\t${purpose}\n`
+        )
+      )
+      yield* Effect.promise(() =>
+        expect(lines.sort().join("")).toMatchFileSnapshot(FILED)
+      )
     })
   )
 })
