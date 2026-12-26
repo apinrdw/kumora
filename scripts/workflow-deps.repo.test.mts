@@ -593,7 +593,7 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
   )
 
   it.effect(
-    "a Release tag's wait outlasts a full e2e run, and its job outlasts the wait",
+    "a Release tag's wait outlasts a full run of CI and of e2e, and its job outlasts the wait",
     () =>
       Effect.gen(function* () {
         // The tagged commit's push, which waits for no other run.

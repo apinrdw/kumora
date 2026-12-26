@@ -15,8 +15,8 @@ interface Suite {
   readonly workflow: string
   // The job that carries the suite's result on a commit.
   readonly job: string
-  // Names the jobs that run the suite, with their project and shard count,
-  // since a PR can turn `job` green without them.
+  // Names the jobs that run the suite, since a PR can turn `job` green without
+  // them. Its groups are what a job is a shard of, then that one's shard count.
   readonly shards: RegExp
   // The files that can change the suite's result. Without it, any file can.
   readonly sees?: ReadonlyArray<RegExp>

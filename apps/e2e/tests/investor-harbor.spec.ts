@@ -131,7 +131,7 @@ async function pick(page: Page, typed: string, option: Locator) {
 // In order, on the config's one worker for this spec: the last test seeds
 // closes, and the maps before it show no values. Not serial, so CI's shards can
 // split it.
-// Decision: tests, not files, run in parallel; a sequence uses a serial describe
+// Decision: tests, not files, run in parallel; a sequence is one group or has one worker
 // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
 test.describe("Investor Harbor", () => {
   test.use({ storageState: MEMBER.storageState })

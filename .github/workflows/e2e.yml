@@ -161,8 +161,9 @@ jobs:
       # of its own. relay-load times the CPU, so it runs after cold-day, never
       # beside it.
       # A shard gets a share of the tests, not of their time, so the counts come
-      # from CI's timings. They keep a full run of this and ci.yml near 20 jobs
-      # at once, so that two fit the account's 40 (apinrdw/kumora#1185).
+      # from CI's timings. A full run of this and ci.yml starts 22
+      # jobs, 20 after its first minute, so two fill the account's 40: a shard
+      # more here makes the second wait (apinrdw/kumora#1185).
       matrix:
         include:
           - { projects: chromium, index: 1, total: 3 }

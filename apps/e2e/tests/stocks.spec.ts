@@ -2291,7 +2291,7 @@ const BROKER_MATCHES: ReadonlyArray<SeededBrokerMatch> = [
 // Its tag puts it in the config's broker-inventory project, whose one worker
 // runs it a test at a time: the last cases build days the charts before them
 // must not show. No mode ties the tests together, so CI's shards can split them.
-// Decision: tests, not files, run in parallel; a sequence uses a serial describe
+// Decision: tests, not files, run in parallel; a sequence is one group or has one worker
 // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
 test.describe("the Broker inventory tab", { tag: BROKER_INVENTORY }, () => {
   test.beforeAll(() => {

@@ -85,6 +85,8 @@ const projects = [
   // charts before them must not show. A project of its own, not a serial
   // describe, because --shard never splits one, and as one it took 8 minutes
   // (apinrdw/kumora#1185).
+  // Decision: tests, not files, run in parallel; a sequence is one group or has one worker
+  // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
   {
     name: "broker-inventory",
     dependencies: ["setup"],
@@ -136,8 +138,10 @@ const projects = [
     name: "investor-harbor",
     dependencies: ["setup", ...afterChromium, "holdings-setup"],
     testMatch: INVESTOR_HARBOR_SPEC,
-    // In order, for its last test's closes, but split by --shard like the two
-    // above.
+    // In order, for its last test's closes, but split by --shard as
+    // broker-inventory is.
+    // Decision: tests, not files, run in parallel; a sequence is one group or has one worker
+    // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
     workers: 1,
     ...(recorded.investorHarbor ? { use: { video } } : {}),
   },
@@ -168,7 +172,7 @@ function selected<P extends { readonly name: string }>(all: ReadonlyArray<P>) {
 
 const config = defineConfig({
   testDir: "tests",
-  // Decision: tests, not files, run in parallel; a sequence uses a serial describe
+  // Decision: tests, not files, run in parallel; a sequence is one group or has one worker
   // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
   fullyParallel: true,
   // No retries, so a flake the parallelism brings shows up and gets
