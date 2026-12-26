@@ -1,0 +1,266 @@
+// Insider net buying (GLOSSARY.md), counted from a stock's ownership-change
+// reports: the lots each group bought and sold in each period, and for each
+// report what was left out and why. One answer, so the Net buying table and
+// what the list says of a report can't disagree. Pure: its read is
+// server/ownership-changes/net-buying.ts.
+//
+// Decision: insider net buying counts insider trades alone, each once, on read
+// (apps/dashboard/docs/adr/0199-insider-net-buying-counts-insider-trades-alone-each-once-on-read.md)
+import { SHARES_PER_LOT, WibDate } from "@workspace/relay"
+import { Effect, Schema } from "effect"
+
+import { rangeStart } from "../lib/broker-inventory.ts"
+import { insiderIsPerson } from "./insider-person.ts"
+import { purposeGroup } from "./insider-purpose.ts"
+import { misfitOf } from "./not-adding-up.ts"
+import { type FiledReport, replacements } from "./replaced-reports.ts"
+
+// Why a transaction isn't counted. The first two leave its whole report out;
+// "unstated" is a buy or sell that states no shares.
+const LeftOutReason = Schema.Literals([
+  "not-adding-up",
+  "replaced",
+  "repo",
+  "share-lending",
+  "restructuring",
+  "pay-in-shares",
+  "corporate-action",
+  "other-transaction",
+  "unstated",
+])
+export type LeftOutReason = typeof LeftOutReason.Type
+
+// A group's insider trades of a period, in today's lots.
+const Figures = Schema.Struct({
+  bought: Schema.Number,
+  sold: Schema.Number,
+  // Bought less sold.
+  net: Schema.Number,
+  // The holders who bought, and who sold.
+  buyers: Schema.Number,
+  sellers: Schema.Number,
+})
+export type Figures = typeof Figures.Type
+
+const Row = Schema.Struct({
+  group: Schema.Literals(["directors", "others"]),
+  threeMonths: Figures,
+  year: Figures,
+})
+export type NetBuyingRow = typeof Row.Type
+
+const NetBuying = Schema.Struct({
+  rows: Schema.Array(Row),
+  // The reports of the last year with something left out, by each reason
+  // they have, reasons with none left out.
+  leftOut: Schema.Array(
+    Schema.Struct({ reason: LeftOutReason, reports: Schema.Number })
+  ),
+  // The stock's ownership changes published in the last year that aren't
+  // read into the figures yet.
+  unread: Schema.Number,
+})
+export type NetBuying = typeof NetBuying.Type
+
+// A holder's report in an ownership change, its figures as filed.
+export interface InsiderReport extends FiledReport {
+  // The holder's number in the change, 1 to N.
+  readonly number: number
+  // The WIB date it was published on.
+  readonly day: WibDate
+  readonly holder: string
+  // Marked a director or commissioner; null when not stated.
+  readonly director: boolean | null
+  readonly addsUp: boolean
+  readonly transactions: ReadonlyArray<{
+    readonly kind: "buy" | "sell" | "other"
+    readonly shares: number | null
+    readonly date: string | null
+    readonly purpose: string | null
+  }>
+}
+
+// A split or reverse split that adjusts: `factor` multiplies a price before
+// its ex-date, and divides lots.
+export interface Split {
+  readonly exDate: WibDate
+  readonly factor: number
+}
+
+// What was counted of a report: `reasons` each once, none when all of it
+// was, and `counted` how many of its transactions were.
+interface CountedReport {
+  readonly report: InsiderReport
+  readonly reasons: ReadonlyArray<LeftOutReason>
+  readonly counted: number
+  // The later report that states it again.
+  readonly replacedBy: InsiderReport | undefined
+}
+
+interface Trade {
+  readonly kind: "buy" | "sell"
+  readonly day: WibDate
+  readonly lots: number
+}
+
+// A report's insider trades, and the days it has something left out on, by
+// reason.
+interface Judged {
+  readonly report: InsiderReport
+  readonly group: NetBuyingRow["group"]
+  readonly trades: ReadonlyArray<Trade>
+  readonly leftOut: ReadonlyMap<LeftOutReason, ReadonlyArray<WibDate>>
+}
+
+const isDate = Schema.is(WibDate)
+
+// The day a transaction counts on: its own, or its report's published day
+// when it states none, one no calendar has, or one still to come then.
+const dayOf = (date: string | null, published: WibDate) =>
+  Effect.sync(() =>
+    date !== null && date <= published && isDate(date) ? date : published
+  )
+
+// Why all of `report` is out; undefined when it isn't. A report marked only
+// for a date counts: its shares are right.
+const wholeReason = Effect.fnUntraced(function* (
+  report: InsiderReport,
+  replaced: boolean
+): Effect.fn.Return<LeftOutReason | undefined> {
+  if (!report.addsUp && (yield* misfitOf(report, report.day))?.of === "shares")
+    return "not-adding-up"
+  return replaced ? "replaced" : undefined
+})
+
+// Decision: corporate actions adjust on read, to today's basis
+// (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
+//
+// `shares` of `day` in today's lots.
+const lotsOn = (shares: number, day: WibDate, splits: ReadonlyArray<Split>) =>
+  Effect.sync(() =>
+    splits.reduce(
+      (lots, { exDate, factor }) => (exDate > day ? lots / factor : lots),
+      shares / SHARES_PER_LOT
+    )
+  )
+
+// The insider trade a transaction of `day` is, or why it is none.
+const tradeOf = Effect.fnUntraced(function* (
+  { kind, shares, purpose }: InsiderReport["transactions"][number],
+  day: WibDate,
+  splits: ReadonlyArray<Split>
+): Effect.fn.Return<Trade | LeftOutReason> {
+  if (kind === "other") return "other-transaction"
+  const group = yield* purposeGroup(purpose)
+  if (group !== undefined) return group
+  if (shares === null || shares <= 0) return "unstated"
+  return { kind, day, lots: yield* lotsOn(shares, day, splits) }
+})
+
+const groupOf = Effect.fnUntraced(function* (report: InsiderReport) {
+  return report.director === true && (yield* insiderIsPerson(report.holder))
+    ? ("directors" as const)
+    : ("others" as const)
+})
+
+const judge = Effect.fnUntraced(function* (
+  report: InsiderReport,
+  replaced: boolean,
+  splits: ReadonlyArray<Split>
+): Effect.fn.Return<Judged> {
+  const group = yield* groupOf(report)
+  const whole = yield* wholeReason(report, replaced)
+  const days = yield* Effect.forEach(report.transactions, ({ date }) =>
+    dayOf(date, report.day)
+  )
+  // With no transaction, it is out on its published day.
+  if (whole !== undefined)
+    return {
+      report,
+      group,
+      trades: [],
+      leftOut: new Map([[whole, days.length === 0 ? [report.day] : days]]),
+    }
+  const trades: Array<Trade> = []
+  const leftOut = new Map<LeftOutReason, Array<WibDate>>()
+  for (const [index, transaction] of report.transactions.entries()) {
+    const day = days[index] ?? report.day
+    const judged = yield* tradeOf(transaction, day, splits)
+    if (typeof judged !== "string") trades.push(judged)
+    else if (leftOut.get(judged)?.push(day) === undefined)
+      leftOut.set(judged, [day])
+  }
+  return { report, group, trades, leftOut }
+})
+
+// Lots to their hundredths, a share.
+const rounded = (lots: number) =>
+  Effect.succeed(Math.round(lots * SHARES_PER_LOT) / SHARES_PER_LOT)
+
+// The trades of `reports` on or after `from`.
+const figuresOf = Effect.fnUntraced(function* (
+  reports: ReadonlyArray<Judged>,
+  from: WibDate
+): Effect.fn.Return<Figures> {
+  const lots = { buy: 0, sell: 0 }
+  const holders = { buy: new Set<string>(), sell: new Set<string>() }
+  for (const { report, trades } of reports)
+    for (const trade of trades)
+      if (trade.day >= from) {
+        lots[trade.kind] += trade.lots
+        holders[trade.kind].add(report.holderKey)
+      }
+  return {
+    bought: yield* rounded(lots.buy),
+    sold: yield* rounded(lots.sell),
+    net: yield* rounded(lots.buy - lots.sell),
+    buyers: holders.buy.size,
+    sellers: holders.sell.size,
+  }
+})
+
+// The first day of the last year ending on `today`, the longer period.
+export const yearStart = (today: WibDate) => rangeStart("1Y", today)
+
+// The net buying of `reports`, all of one stock published up to `today`, and
+// what was left out of each. Reports from before the last year are matched
+// and judged with the rest, and are in no figure.
+export const countNetBuying = Effect.fnUntraced(function* (
+  reports: ReadonlyArray<InsiderReport>,
+  splits: ReadonlyArray<Split>,
+  today: WibDate
+) {
+  const replacedBy = yield* replacements(reports)
+  const judged = yield* Effect.forEach(reports, (report) =>
+    judge(report, replacedBy.has(report), splits)
+  )
+  const year = yield* yearStart(today)
+  const threeMonths = yield* rangeStart("3M", today)
+  const rows = yield* Effect.forEach(
+    ["directors", "others"] as const,
+    Effect.fnUntraced(function* (group) {
+      const own = judged.filter((each) => each.group === group)
+      return {
+        group,
+        threeMonths: yield* figuresOf(own, threeMonths),
+        year: yield* figuresOf(own, year),
+      } satisfies NetBuyingRow
+    })
+  )
+  const leftOut = LeftOutReason.literals.flatMap((reason) => {
+    const left = judged.filter((each) =>
+      each.leftOut.get(reason)?.some((day) => day >= year)
+    )
+    return left.length === 0 ? [] : [{ reason, reports: left.length }]
+  })
+  return {
+    rows,
+    leftOut,
+    reports: judged.map(({ report, trades, leftOut: left }): CountedReport => ({
+      report,
+      reasons: [...left.keys()],
+      counted: trades.length,
+      replacedBy: replacedBy.get(report),
+    })),
+  }
+})

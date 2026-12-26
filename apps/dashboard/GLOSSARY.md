@@ -844,7 +844,7 @@ The stock page's panel that lists a stock's above-5% holders for one trading day
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
 
 **Insider tab**:
-The stock page's tab that lists the stock's parsed ownership changes, newest published first, one row for each holder an ownership change reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source it was read from, named by its source, such as IDX. Shares and prices are as filed, never adjusted for corporate actions. "Insider" here covers every holder an ownership change reports: directors and commissioners, and holders above 5% who are neither. A director's or commissioner's row is marked as one, and a row whose ownership change doesn't say is marked as not stated. An ownership change that doesn't add up is listed with a mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
+The stock page's tab that lists the stock's parsed ownership changes and the KSEI moves none of them accounts for, newest first, an ownership change by the day it was published and a KSEI move by its trading day. An ownership change has one row for each holder it reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source: **IDX** for the file as filed, and **KSEI** for the stock's Daily holders on the day of a KSEI move the ownership change accounts for, whose brokers the row then names. Shares, shown in lots, and prices are as filed, never adjusted for corporate actions. Insider net buying stands above the list and counts ownership changes alone, and a row it leaves something out of is marked **Not counted**, with the reason. "Insider" here covers every holder an ownership change or a KSEI move reports: directors and commissioners, and holders above 5% who are neither, nominees and custodians among them. A director's or commissioner's row is marked as one, and a row whose ownership change doesn't say is marked as not stated. An ownership change that doesn't add up is listed with a mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
 _Avoid_: Ownership changes tab; insider meaning only a director or commissioner; Daily holders (IDX's own daily above-5% list)
 
 **Reported broker**:
@@ -854,6 +854,24 @@ _Avoid_: Confirmed broker, account broker
 **Inferred broker**:
 The one broker code the running trades point to for a holder's buys, or its sells, of one stock on one transaction day, where there is no reported broker: it alone traded at least the filed lots at every filed price, or its whole day equals them in lots and value. When no broker fits the filed day, only the second counts two trading days earlier, as some ownership changes state the settlement day. It can be wrong, so the Insider tab marks it with a `~`. Where several brokers fit, or none, none is named.
 _Avoid_: Matched broker, likely broker, insider's broker
+
+||||||| 0ba057ef44
+
+**KSEI move**:
+A Daily holder move of an above-5% holder, Up, Down, New or Off list, as the Insider tab lists it. It is called KSEI's because the above-5% report IDX publishes is KSEI's record of securities accounts, where an ownership change is what the holder reported. It names the brokers the holder moved through, and states no price, purpose or role. A Transfer is none, nor is a change of shares that leaves the holder's percentage as it was, which is a stock split or the like. An ownership change accounts for a KSEI move when the stock, the holder key and the shares agree, on a trading day from its transaction day to three trading days later; that move has no row of its own. A New or Off list one shows the side KSEI doesn't list as below 5%, and no net change.
+_Avoid_: KSEI report (a monthly file of the KSEI archive), KSEI filing, transaction (a move may be a gift, a repo or a transfer)
+
+**Insider net buying**:
+The lots a stock's insiders bought less those they sold, in insider trades of the last 3 months and of the last year, for two groups apart, never summed: directors and commissioners who are people, and every other holder, a company a report marks as a director or commissioner and a holder whose role isn't stated among them. It stands above the Insider tab's list with its share of the listed shares, its net value, the lots bought and sold, and how many holders bought and sold. A trade falls in a period by its transaction day, or by the day its report was published when it has no usable date. Lots are adjusted for splits, unlike the list's. Its net value leaves out a trade whose price can't be a price per share, unless that price reads as the trade's total. It says what it left out, and how many of the stock's ownership changes aren't read yet.
+_Avoid_: Insider summary, insider flow; Net buyers (those are brokers); net change (a row's, between its shares before and after)
+
+**Insider trade**:
+A buy or sell an ownership change reports that insider net buying counts. A repo, share lending, a restructuring within a group, pay in shares, and a tender offer, rights issue or other corporate action are none, told by the purpose as filed; nor is an other transaction, nor any of a report whose shares don't add up, or of a replaced report.
+_Avoid_: Market trade (one may be negotiated off the market)
+
+**Replaced report**:
+A holder's report in an ownership change that a later one of the same holder and stock states again: a correction of it, or a report of the same transactions that isn't marked as a correction. The later one stands for it in insider net buying, and the Insider tab lists both. A report that carries on from the holding another ends at doesn't replace it, even with the same transactions.
+_Avoid_: Duplicate, superseded, revised (which a disclosure with an earlier revision is)
 
 **Investor Tides**:
 The page that shows, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). It leads with a tape of the last periods' tides, then lists the stocks by stock code with their holders' moves, beside the shown stocks' tides ranked and their largest holder moves, brokers, stake changes and crossings. A broker there counts the whole value of each move whose largest account change went through it. Each daily holder move names the brokers it went through.
