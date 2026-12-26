@@ -271,7 +271,8 @@ const closesOf = Effect.fnUntraced(function* (
 // `code`'s insider net buying as of `today`, or `holder`'s alone, its unread
 // count the stock's: whose reports those hold isn't known. With it, what was
 // counted of each report read, whoever's. Undefined while no report of the
-// stock is read, which the tab's list says.
+// stock is read and none of the last year's is parsed, which the tab's list
+// says.
 export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
   code: StockCode,
   today: WibDate,
@@ -286,7 +287,6 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     ],
     { concurrency: "unbounded" }
   )
-  if (stored.length === 0) return undefined
   const [corrections, parsed, closes] = yield* Effect.all(
     [
       correctionsOf([...new Set(stored.map(({ disclosure }) => disclosure))]),
@@ -297,6 +297,7 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     ],
     { concurrency: "unbounded" }
   )
+  if (stored.length === 0 && parsed.size === 0) return undefined
   const { rows, leftOut, reports } = yield* countNetBuying(
     stored.map((report): InsiderReport => ({
       ...report,

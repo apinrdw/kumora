@@ -13,7 +13,7 @@ const REASON: Record<LeftOutReason, string> = {
   "share-lending": "share lending",
   restructuring: "restructuring",
   "pay-in-shares": "pay in shares",
-  "share-offer": "tender, rights or buyback",
+  "share-offer": "tender, rights, buyback or similar",
   "other-transaction": "other transaction",
   unstated: "zero or unstated shares",
 }
