@@ -864,7 +864,7 @@ A buy or sell an ownership change reports that insider net buying counts. A repo
 _Avoid_: Market trade (one may be negotiated off the market)
 
 **Replaced report**:
-A holder's report in an ownership change that a later one of the same holder and stock states again: a correction of it, or a report of the same transactions that isn't marked as a correction. The later one stands for it in insider net buying, and the Insider tab lists both. A report of the same transactions with other holdings that starts from the holding the earlier one ends at is the holder's next, and doesn't replace it.
+A holder's report in an ownership change that a later one of the same holder and stock states again: a correction of it, or a report of the same transactions that isn't marked as a correction. The later one stands for it in insider net buying, and the Insider tab lists both. A report not marked as a correction, of the same transactions with other holdings, that starts from the holding the earlier one ends at is the holder's next, and doesn't replace it.
 _Avoid_: Duplicate, superseded, revised (which a disclosure with an earlier revision is)
 
 **Investor Tides**:
