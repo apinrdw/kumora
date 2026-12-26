@@ -791,7 +791,7 @@ describe("a KSEI move no report accounts for", () => {
 })
 
 describe("a filed trade and the moves of its size", () => {
-  // Each filed row's KSEI day, newest published first, then the days of the
+  // Each filed row's KSEI day, newest published first, then the page keys of the
   // moves listed as filed by nobody.
   const days = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) =>
     stockOwnershipChanges(BSML, undefined, {}).pipe(
@@ -1277,6 +1277,37 @@ describe("a filed trade and the moves of its size", () => {
             ]
           ),
           { filed: ["2026-11-09", undefined, "2026-11-06"], unfiled: [] }
+        )
+      })
+  )
+
+  it.effect(
+    "is one trade in a chain of corrections whose last agrees with no move",
+    () =>
+      Effect.gen(function* () {
+        const chain = [
+          boughtOn("2026-11-05", { day: "2026-11-11", before: 5_000 }),
+          boughtOn("2026-11-06", {
+            day: "2026-11-12",
+            before: 5_000,
+            correction: true,
+          }),
+          {
+            day: "2026-11-13",
+            before: 5_000,
+            correction: true,
+            transactions: [["buy", 1_001, "2026-11-06"]],
+          } satisfies Report,
+        ]
+        assert.deepStrictEqual(
+          yield* days(chain, [
+            { day: "2026-11-09", change: 1_000 },
+            { day: "2026-11-10", change: 1_000 },
+          ]),
+          {
+            filed: [undefined, "2026-11-09", "2026-11-09"],
+            unfiled: [key("2026-11-10")],
+          }
         )
       })
   )
