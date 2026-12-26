@@ -60,7 +60,7 @@ export const notCounted = Effect.fnUntraced(function* (
     detail:
       counted === 0
         ? `Net buying doesn't count this report: ${why}.`
-        : `Net buying counts ${yield* plain(counted)} of this report's ${yield* plain(transactions)} transactions. Not counted: ${why}.`,
+        : `Insider trades: ${yield* plain(counted)} of this report's ${yield* plain(transactions)} transactions. Not counted: ${why}.`,
   }
 })
 
