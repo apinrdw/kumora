@@ -487,6 +487,66 @@ const accountWithin = Effect.fnUntraced(function* <M extends KseiLine>(
   } satisfies Accounted<M>
 })
 
+// What each of `turn` accounts for: within what the report that stands for it
+// does, or matched together where none does yet.
+const accountTurn = Effect.fnUntraced(function* <
+  M extends KseiLine,
+  R extends FiledTrades,
+>(
+  turn: ReadonlyArray<Stated<R>>,
+  standsFor: ReadonlyMap<R, Accounted<M>>,
+  showing: Showing<M>,
+  claims: Claims<M>
+) {
+  const alone = turn
+    .filter(({ report }) => !standsFor.has(report))
+    .sort((a, b) => (a.days[0] ?? "").localeCompare(b.days[0] ?? ""))
+  const accounted = yield* accountTogether(alone, showing, claims)
+  for (const each of turn) {
+    const standing = standsFor.get(each.report)
+    if (standing === undefined) continue
+    const own = yield* accountWithin(each, showing, standing)
+    if (own.moves.size + own.days.size > 0) accounted.push([each.report, own])
+  }
+  return accounted
+})
+
+// What each of `reports` accounts for, by the report, in turns: first those
+// nothing replaces, then those they replaced, and so on back. The first of
+// such a chain to account for a move stands for every report before it; until
+// one does, each is matched as if nothing replaced it.
+const accountInTurn = Effect.fnUntraced(function* <
+  M extends KseiLine,
+  R extends FiledTrades,
+>(
+  reports: ReadonlyArray<Stated<R>>,
+  replaced: ReadonlyMap<R, R>,
+  showing: Showing<M>,
+  claims: Claims<M>
+) {
+  const before = yield* groupBy(reports, ({ report }) => replaced.get(report))
+  const byReport = new Map<R, Accounted<M>>()
+  const standsFor = new Map<R, Accounted<M>>()
+  let turn = before.get(undefined) ?? []
+  while (turn.length > 0) {
+    for (const [report, own] of yield* accountTurn(
+      turn,
+      standsFor,
+      showing,
+      claims
+    ))
+      byReport.set(report, own)
+    turn = turn.flatMap(({ report }) => {
+      const earlier = before.get(report) ?? []
+      const stands = standsFor.get(report) ?? byReport.get(report)
+      if (stands !== undefined)
+        for (const each of earlier) standsFor.set(each.report, stands)
+      return earlier
+    })
+  }
+  return byReport as ReadonlyMap<R, Accounted<M>>
+})
+
 // The moves each of a stock's `reports` accounts for, and `filed`, those any
 // does; a report that accounts for none isn't in `byReport`. `moves` are the
 // stock's KSEI moves, so one not in `filed` is a move nobody filed. Shares
@@ -502,7 +562,7 @@ const accountWithin = Effect.fnUntraced(function* <M extends KseiLine>(
 // `replaced` gives the later report that states one again
 // (replaced-reports.ts). The two state the same trades, so the
 // earlier accounts only for moves of the one that stands for it, where its own
-// figures agree with them, unless that one has none.
+// figures agree with them (accountInTurn).
 //
 // `moves` are all the stock's after `cutThrough`, or all it has.
 //
@@ -523,53 +583,17 @@ export const accountedMoves = Effect.fnUntraced(function* <
 ) {
   const showing = yield* showingOf(moves)
   const claims = yield* makeClaims<M>()
-  const stated = (yield* Effect.forEach(reports, (each) =>
+  const stated = yield* Effect.forEach(reports, (each) =>
     statedOf(each, cutThrough)
-  )).sort((a, b) => (a.days[0] ?? "").localeCompare(b.days[0] ?? ""))
-  const standsFor = (report: R) => {
-    let last = report
-    for (let next = replaced.get(last); next !== undefined;) {
-      last = next
-      next = replaced.get(last)
-    }
-    return last
-  }
-  const standing = new Map(
-    yield* accountTogether(
-      stated.filter(({ report }) => !replaced.has(report)),
-      showing,
-      claims
-    )
   )
-  const earlier = stated.filter(({ report }) => replaced.has(report))
-  const alone = yield* accountTogether(
-    earlier.filter(({ report }) => !standing.has(standsFor(report))),
-    showing,
-    claims
-  )
-  const within = yield* Effect.forEach(
-    earlier,
-    Effect.fnUntraced(function* (each) {
-      const own = standing.get(standsFor(each.report))
-      if (own === undefined) return []
-      const has = yield* accountWithin(each, showing, own)
-      return has.moves.size + has.days.size === 0
-        ? []
-        : [[each.report, has] as const]
-    })
-  )
-  const byReport = new Map<R, Accounted<M>>([
-    ...standing,
-    ...alone,
-    ...within.flat(),
-  ])
+  const byReport = yield* accountInTurn(stated, replaced, showing, claims)
   const summed = new Set(
     [...byReport.values()].flatMap(({ days }) => [...days])
   )
   const filed = new Set(claims.taken)
   for (const day of summed) for (const move of day.moves) filed.add(move)
   return {
-    byReport: byReport as ReadonlyMap<R, Accounted<M>>,
+    byReport,
     filed: filed as ReadonlySet<M>,
   }
 })
