@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Market Ocean's Code bar: the tabs it offers, in order, the one a link
-// opens, and where the arrow keys move.
+// opens, where the arrow keys move, and a pick made before the last one shows.
 import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, expect, test } from "vitest"
@@ -23,7 +23,16 @@ afterEach(() => {
 
 // The layout with a stock's panes, or an index's (no Sweeps, no All codes),
 // its picks written back to the URL's tabs as the route does.
-function Layout({ initial, index }: { initial: BarTabs; index: boolean }) {
+function Layout({
+  initial,
+  index,
+  onPick,
+}: {
+  initial: BarTabs
+  index: boolean
+  // In place of the write back: the URL's tabs stay as they are.
+  onPick?: (picked: BarTabs) => void
+}) {
   const [tabs, setTabs] = useState(initial)
   return (
     <OceanLayout
@@ -44,15 +53,23 @@ function Layout({ initial, index }: { initial: BarTabs; index: boolean }) {
       }}
       tabs={tabs}
       event={false}
-      onPick={(picked) => setTabs({ ...tabs, ...picked })}
+      onPick={onPick ?? ((picked) => setTabs({ ...tabs, ...picked }))}
     />
   )
 }
 
-const mount = (tabs: BarTabs, { index = false } = {}) => {
+const mount = (
+  tabs: BarTabs,
+  {
+    index = false,
+    onPick,
+  }: { index?: boolean; onPick?: (picked: BarTabs) => void } = {}
+) => {
   const container = document.body.appendChild(document.createElement("div"))
   root = createRoot(container)
-  act(() => root!.render(<Layout initial={tabs} index={index} />))
+  act(() =>
+    root!.render(<Layout initial={tabs} index={index} onPick={onPick} />)
+  )
   const bar = container.querySelector('[role="tablist"][aria-label="Code"]')!
   const names = () =>
     [...bar.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)
@@ -102,4 +119,38 @@ test("an index's Code bar offers Watchlist sweeps alone", () => {
   const { names, selected } = mount({ pane: "allCodes" }, { index: true })
   expect(names()).toEqual(["Watchlist sweeps"])
   expect(selected()).toBe("Watchlist sweeps")
+})
+
+// The router shows a pick a moment after it is made: until then the bar
+// still has the old tab, and a pick of that tab is a switch back.
+const pickedWhilePending = (switches: (bar: Element) => void) => {
+  const picks: Array<BarTabs> = []
+  const { bar } = mount(
+    { pane: "watchlistSweeps" },
+    { onPick: (picked) => picks.push(picked) }
+  )
+  act(() => switches(bar))
+  return picks
+}
+
+test("a click back to the tab still shown is picked", () => {
+  expect(
+    pickedWhilePending((bar) => {
+      const [, watchlist, all] = bar.querySelectorAll<HTMLElement>("[role=tab]")
+      all!.click()
+      watchlist!.click()
+    })
+  ).toEqual([{ pane: "allCodes" }, { pane: "watchlistSweeps" }])
+})
+
+test("an arrow key back to the tab still shown is picked", () => {
+  expect(
+    pickedWhilePending((bar) => {
+      bar.querySelectorAll<HTMLElement>("[role=tab]")[1]!.focus()
+      for (const key of ["ArrowRight", "ArrowLeft"])
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+        )
+    })
+  ).toEqual([{ pane: "allCodes" }, { pane: "watchlistSweeps" }])
 })
