@@ -662,6 +662,25 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
     })
   )
 
+  // A job stopped at its own limit is cancelled whatever its steps carry, and
+  // turns the run red. A step stopped at its limit is one that broke.
+  it.effect("e2e.yml's reuse job ends before its own limit", () =>
+    Effect.gen(function* () {
+      const { reuse } = (yield* e2eWorkflow).jobs
+      for (const event of askers) {
+        // An action's cleanup after the job has its step's limit again.
+        const steps = (reuse?.steps ?? []).map(
+          (step) => minutes(step, event) * (step.uses === undefined ? 1 : 2)
+        )
+        // 1 for the runner's own setup.
+        assert.isAtMost(
+          steps.reduce((sum, limit) => sum + limit, 1),
+          minutes(reuse, event)
+        )
+      }
+    })
+  )
+
   it.effect(
     "the suite runs unless the PR has no app code or a reuse was judged",
     () =>
