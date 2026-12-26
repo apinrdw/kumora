@@ -31,7 +31,8 @@ describe("insider net buying of the most rows read", () => {
       corrections: true,
       expected: "1 unread, 0 with no value, 6665 replaced",
     },
-    // Its one buy states again that of the change 330 before it.
+    // Their buys share 330 days, so all but the last of each day are stated
+    // again by a later one.
     {
       of: "the most changes, of the longest name",
       changes: 6_667,

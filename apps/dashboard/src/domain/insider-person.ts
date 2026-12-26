@@ -24,7 +24,7 @@ const plain = (name: string) =>
       .toUpperCase()
       .replace(/[,/()]/g, " ")
       .trim()
-      .replace(/(?<=\p{L}\s.*)\sNEGARA$/u, "")
+      .replace(/(?<=\p{L}.*)\sNEGARA$/u, "")
   )
 
 export const insiderIsPerson = Effect.fnUntraced(function* (name: string) {

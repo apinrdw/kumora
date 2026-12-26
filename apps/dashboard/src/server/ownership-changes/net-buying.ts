@@ -46,7 +46,7 @@ import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 export const NET_BUYING_ROWS = 20_000
 
 // The most characters of a purpose and of a transaction's date, whose length
-// no parse bounds. The longest purpose filed by 26 Dec 2026 had under 800.
+// no parse bounds. The longest purpose filed by 26 Dec 2026 had 844.
 export const PURPOSE_LENGTH = 1_000
 const DATE_LENGTH = 32
 
@@ -74,6 +74,8 @@ const Transaction = Schema.Struct({
 })
 
 const Keyed = Schema.Struct({ disclosure: DisclosureKey })
+
+const Unread = Schema.Struct({ unread: Schema.Number })
 
 // The stock's newest changes whose rows fit the budget. One with a text too
 // long to read, or a holder of a blank key, counts as not read yet. No text is
@@ -105,26 +107,33 @@ const KEPT = `WITH sized AS (
     ) WHERE total <= ${NET_BUYING_ROWS}
   )`
 
+// The reports of those; undefined for a stock with no ownership change.
 const readReports = Effect.fnUntraced(function* (code: StockCode) {
-  const [reports = [], transactions = []] = yield* (yield* HoldingsDb).batch([
-    {
-      sql: `${KEPT} SELECT h.disclosure_key AS disclosure, h.number,
+  const [reports = [], transactions = [], any = []] =
+    yield* (yield* HoldingsDb).batch([
+      {
+        sql: `${KEPT} SELECT h.disclosure_key AS disclosure, h.number,
         k.published_at AS publishedAt, k.day, h.holder,
         h.holder_key AS holderKey, h.director_or_commissioner AS director,
         h.shares_before AS sharesBefore, h.shares_after AS sharesAfter,
         h.adds_up AS addsUp
         FROM kept k CROSS JOIN ownership_change_holder h USING (disclosure_key)`,
-      params: [code],
-    },
-    {
-      sql: `${KEPT} SELECT t.disclosure_key AS disclosure,
+        params: [code],
+      },
+      {
+        sql: `${KEPT} SELECT t.disclosure_key AS disclosure,
         t.holder_number AS holderNumber, t.kind, t.shares, t.price, t.date,
         t.purpose
         FROM kept k
         CROSS JOIN ownership_change_transaction t USING (disclosure_key)`,
-      params: [code],
-    },
-  ])
+        params: [code],
+      },
+      {
+        sql: "SELECT 1 FROM ownership_change WHERE stock_code = ? LIMIT 1",
+        params: [code],
+      },
+    ])
+  if (any.length === 0) return undefined
   const ofReport = yield* groupBy(
     yield* decodeRows(Transaction)(transactions),
     ({ disclosure, holderNumber }) =>
@@ -140,26 +149,7 @@ const readReports = Effect.fnUntraced(function* (code: StockCode) {
   )
 })
 
-// The ownership changes the disclosure index lists for `code` since `from`.
-// A disclosure key starts with the day it was published on, so the stock's
-// index reads that range alone.
-const listedSince = Effect.fnUntraced(function* (
-  code: StockCode,
-  from: WibDate
-) {
-  const [listed = []] = yield* (yield* ArchiveDb).batch([
-    {
-      sql:
-        "SELECT disclosure_key AS disclosure FROM disclosure_version " +
-        "WHERE language = 'id' AND stock_code = ? AND disclosure_key >= ? " +
-        `AND category = 'ownership-change' LIMIT ${NET_BUYING_ROWS}`,
-      params: [code, from.replaceAll("-", "")],
-    },
-  ])
-  return (yield* decodeRows(Keyed)(listed)).map(({ disclosure }) => disclosure)
-})
-
-// Those of `disclosures` the current parser version parsed, by key: without
+// Those of `disclosures` the current parser version parsed: without
 // the +, D1 can read every stock's reads of the version instead.
 const parsedOf = Effect.fnUntraced(function* (
   disclosures: ReadonlyArray<DisclosureKey>
@@ -173,9 +163,31 @@ const parsedOf = Effect.fnUntraced(function* (
       params: [JSON.stringify(disclosures), OWNERSHIP_PARSER_VERSION],
     },
   ])
-  return new Set(
-    (yield* decodeRows(Keyed)(parsed)).map(({ disclosure }) => disclosure)
-  )
+  return (yield* decodeRows(Keyed)(parsed)).map(({ disclosure }) => disclosure)
+})
+
+// How many of the ownership changes the disclosure index lists for `code`
+// since `from` aren't among `read` as the current parser version parsed them.
+// A disclosure key starts with the day it was published on, so the stock's
+// index reads that range alone.
+const unreadSince = Effect.fnUntraced(function* (
+  code: StockCode,
+  from: WibDate,
+  read: ReadonlyArray<DisclosureKey>
+) {
+  const since = from.replaceAll("-", "")
+  const parsed = yield* parsedOf(read.filter((key) => key >= since))
+  const [rows = []] = yield* (yield* ArchiveDb).batch([
+    {
+      sql:
+        "SELECT COUNT(*) AS unread FROM disclosure_version " +
+        "WHERE language = 'id' AND stock_code = ? AND disclosure_key >= ? " +
+        "AND category = 'ownership-change' " +
+        "AND disclosure_key NOT IN (SELECT value FROM json_each(?))",
+      params: [code, since, JSON.stringify(parsed)],
+    },
+  ])
+  return (yield* decodeRows(Unread)(rows))[0]?.unread ?? 0
 })
 
 // `code`'s splits and reverse splits that adjust.
@@ -207,20 +219,13 @@ const listedOf = Effect.fnUntraced(function* (code: StockCode) {
 
 const Closed = Schema.Struct({ day: WibDate, close: Schema.Number })
 
-// The built day nearest a price window's own day, on the side `where` names:
-// a seek of the code's candles that ends at the first built one. A day
-// without its built-days row reads as a gap, whatever candles it holds.
-const nearest = (where: string, order: "ASC" | "DESC") =>
-  `(SELECT c.day FROM candles c WHERE c.code = ?1 AND ${where}
-    AND EXISTS (SELECT 1 FROM built_days b WHERE b.day = c.day)
-    ORDER BY c.day ${order} LIMIT 1)`
-
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 //
 // The close of the built day nearest each window's own, the earlier of two as
 // near. At most a row for each day of a year, and two seeks of the code's
-// candles for each.
+// candles for each, which end at the first built one. A day without its
+// built-days row reads as a gap, whatever candles it holds.
 const CLOSES = `WITH price_window AS (
     SELECT value ->> 0 AS day, value ->> 1 AS since, value ->> 2 AS until
     FROM json_each(?2)
@@ -229,9 +234,19 @@ const CLOSES = `WITH price_window AS (
   FROM price_window w CROSS JOIN candles near
     ON near.code = ?1 AND near.day = (
       SELECT day FROM (
-        SELECT ${nearest("c.day BETWEEN w.since AND w.day", "DESC")} AS day
+        SELECT (
+          SELECT c.day FROM candles c
+          WHERE c.code = ?1 AND c.day BETWEEN w.since AND w.day
+          AND EXISTS (SELECT 1 FROM built_days b WHERE b.day = c.day)
+          ORDER BY c.day DESC LIMIT 1
+        ) AS day
         UNION ALL
-        SELECT ${nearest("c.day > w.day AND c.day < w.until", "ASC")}
+        SELECT (
+          SELECT c.day FROM candles c
+          WHERE c.code = ?1 AND c.day > w.day AND c.day < w.until
+          AND EXISTS (SELECT 1 FROM built_days b WHERE b.day = c.day)
+          ORDER BY c.day LIMIT 1
+        )
       ) WHERE day IS NOT NULL
       ORDER BY abs(julianday(day) - julianday(w.day)), day LIMIT 1
     )`
@@ -261,27 +276,23 @@ const closesOf = Effect.fnUntraced(function* (
 
 // `code`'s insider net buying as of `today`, or `holder`'s alone, its unread
 // count the stock's: whose reports those hold isn't known. With it, what was
-// counted of each report read, whoever's. Undefined while no report of the
-// stock is read, which the tab's list says.
+// counted of each report read, whoever's. Undefined while none of the
+// stock's ownership changes is parsed, which the tab's list says.
 export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
   code: StockCode,
   today: WibDate,
   holder?: HolderKey
 ) {
-  const [stored, listed, splits, listedShares] = yield* Effect.all(
-    [
-      readReports(code),
-      Effect.flatMap(yearStart(today), (from) => listedSince(code, from)),
-      splitsOf(code, today),
-      listedOf(code),
-    ],
+  const [stored, splits, listedShares] = yield* Effect.all(
+    [readReports(code), splitsOf(code, today), listedOf(code)],
     { concurrency: "unbounded" }
   )
-  if (stored.length === 0) return undefined
-  const [corrections, parsed, closes] = yield* Effect.all(
+  if (stored === undefined) return undefined
+  const read = [...new Set(stored.map(({ disclosure }) => disclosure))]
+  const [corrections, unread, closes] = yield* Effect.all(
     [
-      correctionsOf(stored.map(({ disclosure }) => disclosure)),
-      parsedOf(listed),
+      correctionsOf(read),
+      Effect.flatMap(yearStart(today), (from) => unreadSince(code, from, read)),
       Effect.flatMap(priceWindows(stored, splits, today), (windows) =>
         closesOf(code, windows)
       ),
@@ -298,12 +309,10 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     today,
     holder
   )
-  const read = new Set(stored.map(({ disclosure }) => disclosure))
   const figures = {
     rows,
     leftOut,
-    unread: listed.filter((each) => !(parsed.has(each) && read.has(each)))
-      .length,
+    unread,
   } satisfies NetBuying
   return { figures, reports }
 })
