@@ -1,12 +1,17 @@
-// The Insider tab's page keys and filters (spec apinrdw/kumora#1150, tickets
+// The Insider tab's report keys, page keys and filters (spec apinrdw/kumora#1150, tickets
 // #1151 and #1152), apart from its read (server/ownership-changes/
 // stock-page.ts), so the page's search params parse them without the
 // server's bindings.
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 import { DisclosureKey } from "@/server/disclosures/key"
 
 import { HolderKey } from "./holdings.ts"
+
+// One holder's report in an ownership change, among every change's: the
+// change's disclosure and the holder's number in it.
+export const reportKey = (disclosure: DisclosureKey, number: number) =>
+  Effect.succeed(`${disclosure} ${number}`)
 
 const Neither = Schema.optional(Schema.Undefined)
 
