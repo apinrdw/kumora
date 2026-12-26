@@ -709,10 +709,12 @@ describe("a filed trade and the moves of its size", () => {
     stockOwnershipChanges(BSML, undefined, {}).pipe(
       Effect.provide(world(reports, moves)),
       Effect.map(({ rows }) => ({
-        filed: rows.flatMap((row) =>
+        filed: rows.flatMap((row): ReadonlyArray<string | undefined> =>
           row.kind === "filed" ? [row.ksei?.day] : []
         ),
-        unfiled: rows.flatMap((row) => (row.kind === "ksei" ? [row.key] : [])),
+        unfiled: rows.flatMap((row): ReadonlyArray<string> =>
+          row.kind === "ksei" ? [row.key] : []
+        ),
       }))
     )
   const key = (day: string, identity = 1) =>
@@ -828,6 +830,17 @@ describe("a filed trade and the moves of its size", () => {
             filed: ["2026-11-06", "2026-11-06"],
             unfiled: [key("2026-11-10")],
           })
+        // Each day reaches a move of its own: the corrected one is the trade's.
+        assert.deepStrictEqual(
+          yield* days(corrected("2026-11-05", "2026-11-09"), [
+            { day: "2026-11-06", change: 1_000 },
+            { day: "2026-11-11", change: 1_000 },
+          ]),
+          {
+            filed: ["2026-11-11", undefined],
+            unfiled: [key("2026-11-06")],
+          }
+        )
         // Only the correction's day reaches the move, or only the other's.
         assert.deepStrictEqual(
           yield* days(corrected("2026-10-05", "2026-11-05"), both),
@@ -837,6 +850,34 @@ describe("a filed trade and the moves of its size", () => {
           yield* days(corrected("2026-11-05", "2026-10-05"), both),
           { filed: [undefined, "2026-11-06"], unfiled: [key("2026-11-10")] }
         )
+      })
+  )
+
+  it.effect(
+    "has the size a correction states, and the first one where only that agrees",
+    () =>
+      Effect.gen(function* () {
+        const reports: ReadonlyArray<Report> = [
+          BOUGHT,
+          {
+            day: "2026-11-13",
+            correction: true,
+            transactions: [
+              ["buy", 1_000, "2026-11-05"],
+              ["buy", 500, "2026-11-05"],
+            ],
+          },
+        ]
+        const small = { day: "2026-11-06", change: 1_000 }
+        const large = { day: "2026-11-09", change: 1_500 }
+        assert.deepStrictEqual(yield* days(reports, [small, large]), {
+          filed: ["2026-11-09", undefined],
+          unfiled: [key("2026-11-06")],
+        })
+        assert.deepStrictEqual(yield* days(reports, [small]), {
+          filed: [undefined, "2026-11-06"],
+          unfiled: [],
+        })
       })
   )
 
@@ -858,7 +899,8 @@ describe("a filed trade and the moves of its size", () => {
           filed: ["2026-11-06"],
           unfiled: [key("2026-11-09")],
         })
-        // A correction that no longer states the holding.
+        // A correction states no holding, so it goes by its trade alone, and
+        // what it corrects goes with it.
         assert.deepStrictEqual(
           yield* days(
             [
@@ -868,8 +910,8 @@ describe("a filed trade and the moves of its size", () => {
             [joined, up]
           ),
           {
-            filed: ["2026-11-06", "2026-11-06"],
-            unfiled: [key("2026-11-09")],
+            filed: ["2026-11-09", "2026-11-09"],
+            unfiled: [key("2026-11-06")],
           }
         )
         // Off the list for a day, and back at the same holding.
@@ -896,6 +938,25 @@ describe("a filed trade and the moves of its size", () => {
             ]
           ),
           { filed: ["2026-11-06"], unfiled: [key("2026-11-09")] }
+        )
+      })
+  )
+
+  it.effect(
+    "leaves none unlisted where all the holder's moves it can show come to it",
+    () =>
+      Effect.gen(function* () {
+        // The spec's rule for a sum holds beside the one for a day.
+        assert.deepStrictEqual(
+          yield* days(
+            [BOUGHT],
+            [
+              { day: "2026-11-06", change: 1_000 },
+              { day: "2026-11-09", change: 300 },
+              { day: "2026-11-10", change: -300 },
+            ]
+          ),
+          { filed: ["2026-11-10"], unfiled: [] }
         )
       })
   )

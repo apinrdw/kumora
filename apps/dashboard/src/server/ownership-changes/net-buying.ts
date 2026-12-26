@@ -33,7 +33,7 @@ import { readMarkedActions } from "../corporate-actions/store.ts"
 import { decodeRows } from "../d1.ts"
 import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
-import { correctionsIn, titlesOf } from "./corrections.ts"
+import { correctionsOf } from "./corrections.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The most rows read of a stock: its ownership changes, their holders and
@@ -138,15 +138,6 @@ const readReports = Effect.fnUntraced(function* (code: StockCode) {
       transactions: ofReport.get(key) ?? [],
     }))
   )
-})
-
-const correctionsOf = Effect.fnUntraced(function* (
-  disclosures: ReadonlyArray<DisclosureKey>
-) {
-  const [titles = []] = yield* (yield* ArchiveDb).batch([
-    yield* titlesOf(disclosures),
-  ])
-  return yield* correctionsIn(titles)
 })
 
 // The ownership changes the disclosure index lists for `code` since `from`.
@@ -289,7 +280,7 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
   if (stored.length === 0) return undefined
   const [corrections, parsed, closes] = yield* Effect.all(
     [
-      correctionsOf([...new Set(stored.map(({ disclosure }) => disclosure))]),
+      correctionsOf(stored.map(({ disclosure }) => disclosure)),
       parsedOf(listed),
       Effect.flatMap(priceWindows(stored, splits, today), (windows) =>
         closesOf(code, windows)

@@ -7,20 +7,25 @@ import { BrokerCode, type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import {
+  type Accounted,
   accountedMoves,
-  type FiledTrades,
   isKseiMove,
+  type KseiDay,
   type KseiLine,
+  KseiMoveKind,
   unfiledMoves,
 } from "@/domain/ksei-moves"
 import { HolderKey } from "@/domain/holdings"
 import { KseiMoveKey, kseiMoveKey, reportKey } from "@/domain/ownership-changes"
+import { replacements } from "@/domain/replaced-reports"
 import { throughOf } from "@/lib/daily-holders"
+import { groupBy } from "@/lib/group-by"
 
 import { decodeRows } from "../d1.ts"
 import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { holderKey } from "../holdings/holder-key.ts"
+import { correctionsOf } from "./corrections.ts"
 
 // The most lines read of a stock's KSEI record, Transfers left out, and the most rows of its
 // holders' reports, a report's own and its transactions', the newest that
@@ -39,7 +44,7 @@ const Line = Schema.Struct({
   // Its holder's identity within the stock, one line a day.
   identity: Schema.String,
   name: Schema.String,
-  move: Schema.Literals(["new", "up", "down", "off list"]),
+  move: KseiMoveKind,
   change: Schema.Number,
   stakeBefore: Schema.NullOr(Schema.Number),
   stakeNow: Schema.NullOr(Schema.Number),
@@ -69,7 +74,8 @@ export interface UnfiledMove extends StockMove {
 const Report = Schema.Struct({
   disclosure: DisclosureKey,
   number: Schema.Number,
-  holderKey: Schema.String,
+  publishedAt: Schema.String,
+  holderKey: HolderKey,
   sharesBefore: Schema.NullOr(Schema.Number),
   sharesAfter: Schema.NullOr(Schema.Number),
 })
@@ -108,7 +114,7 @@ export const KseiMoveRow = Schema.Struct({
   holderKey: Schema.UndefinedOr(HolderKey),
   // As its newest ownership change states it: KSEI states none.
   role: StatedRole,
-  move: Schema.Literals(["new", "up", "down", "off list"]),
+  move: KseiMoveKind,
   percentBefore: Stated,
   percentAfter: Stated,
   // Shares as KSEI lists them, never adjusted for corporate actions.
@@ -118,6 +124,8 @@ export const KseiMoveRow = Schema.Struct({
   ksei: KseiRecord,
 })
 export type KseiMoveRow = typeof KseiMoveRow.Type
+
+const isHolderKey = Schema.is(HolderKey)
 
 // The stock's KSEI moves. A line's identity is keyed by the name it was first
 // listed under, so its holder key is taken from the day's name, as a
@@ -140,14 +148,15 @@ const kseiMovesOf = Effect.fnUntraced(function* (code: StockCode) {
   ])
   const moves: Array<StockMove> = []
   for (const line of yield* decodeRows(Line)(rows)) {
-    const move = { ...line, holderKey: yield* holderKey(line.name) }
+    const key = yield* holderKey(line.name)
+    const move = { ...line, holderKey: isHolderKey(key) ? key : undefined }
     if (yield* isKseiMove(move)) moves.push(move)
   }
   return moves
 })
 
 const REPORTED = `WITH sized AS (
-    SELECT c.day, h.disclosure_key, h.number, h.holder_key,
+    SELECT c.day, c.published_at, h.disclosure_key, h.number, h.holder_key,
       h.shares_before, h.shares_after, SUM(1 + (
         SELECT COUNT(*) FROM ownership_change_transaction t
         WHERE t.disclosure_key = h.disclosure_key
@@ -165,7 +174,7 @@ const REPORTED = `WITH sized AS (
   ), reported AS (SELECT * FROM sized WHERE total <= ${FILED_ROWS})`
 
 const Reporter = Schema.Struct({
-  holderKey: Schema.String,
+  holderKey: HolderKey,
   director: Schema.NullOr(Schema.Number),
   unreadThrough: Schema.NullOr(WibDate),
 })
@@ -177,13 +186,14 @@ const Reporter = Schema.Struct({
 // none.
 const reportsOf = Effect.fnUntraced(function* (
   code: StockCode,
-  keys: ReadonlyArray<string>
+  keys: ReadonlyArray<HolderKey>
 ) {
   const params = [code, JSON.stringify(keys)]
   const [reports = [], transactions = [], reporters = []] =
     yield* (yield* HoldingsDb).batch([
       {
         sql: `${REPORTED} SELECT disclosure_key AS disclosure, number,
+        published_at AS publishedAt,
         holder_key AS holderKey, shares_before AS sharesBefore,
         shares_after AS sharesAfter FROM reported`,
         params,
@@ -203,15 +213,25 @@ const reportsOf = Effect.fnUntraced(function* (
         params,
       },
     ])
-  const own = new Map<string, Array<typeof Transaction.Type>>()
-  for (const each of yield* decodeRows(Transaction)(transactions)) {
-    const key = yield* reportKey(each.disclosure, each.holderNumber)
-    const held = own.get(key)
-    if (held === undefined) own.set(key, [each])
-    else held.push(each)
-  }
-  const unreadThrough = new Map<string, WibDate>()
-  const roles = new Map<string, StatedRole>()
+  const own = yield* groupBy(
+    yield* decodeRows(Transaction)(transactions),
+    ({ disclosure, holderNumber }) =>
+      Effect.runSync(reportKey(disclosure, holderNumber))
+  )
+  const read = yield* decodeRows(Report)(reports)
+  const corrections = yield* correctionsOf(
+    read.map(({ disclosure }) => disclosure)
+  )
+  const filed = yield* Effect.forEach(read, (report) =>
+    Effect.map(reportKey(report.disclosure, report.number), (row) => ({
+      ...report,
+      row,
+      correction: corrections.has(report.disclosure),
+      transactions: own.get(row) ?? [],
+    }))
+  )
+  const unreadThrough = new Map<HolderKey, WibDate>()
+  const roles = new Map<HolderKey, StatedRole>()
   for (const each of yield* decodeRows(Reporter)(reporters)) {
     if (each.unreadThrough !== null)
       unreadThrough.set(each.holderKey, each.unreadThrough)
@@ -222,36 +242,70 @@ const reportsOf = Effect.fnUntraced(function* (
       )
   }
   return {
-    reports: (yield* Effect.forEach(
-      yield* decodeRows(Report)(reports),
-      (report) =>
-        Effect.map(reportKey(report.disclosure, report.number), (row) => ({
-          ...report,
-          row,
-          transactions: own.get(row) ?? [],
-        }))
-    )) satisfies ReadonlyArray<FiledTrades>,
+    reports: filed,
     unreadThrough,
     roles,
   }
 })
 
-const recordOf = Effect.fnUntraced(function* (moves: ReadonlyArray<StockMove>) {
-  const largestFirst = [...moves].sort(
-    (a, b) => Math.abs(b.change) - Math.abs(a.change)
-  )
-  return {
-    day: moves.map(({ day }) => day).reduce((a, b) => (a > b ? a : b)),
-    brokers: yield* throughOf(
-      largestFirst.flatMap(({ custodians }) => custodians)
-    ),
-  } satisfies KseiRecord
+// A KSEI record whose brokers have the largest change that went through each,
+// buy or sell, that one first.
+interface Part {
+  readonly day: WibDate
+  readonly through: ReadonlyArray<
+    readonly [broker: KseiRecord["brokers"][number], size: number]
+  >
+}
+
+const partOfMove = ({ day, change, custodians }: StockMove) =>
+  Effect.map(throughOf(custodians), (brokers): Part => ({
+    day,
+    through: brokers.map((broker) => [broker, Math.abs(change)]),
+  }))
+
+const merged = (parts: ReadonlyArray<Part>) =>
+  Effect.sync((): Part | undefined => {
+    const [newest] = parts
+      .map(({ day }) => day)
+      .sort((a, b) => (a < b ? 1 : -1))
+    if (newest === undefined) return undefined
+    const through = new Map<KseiRecord["brokers"][number], number>()
+    for (const [broker, size] of parts
+      .flatMap((part) => part.through)
+      .sort(([, a], [, b]) => b - a))
+      if (!through.has(broker)) through.set(broker, size)
+    return { day: newest, through: [...through] }
+  })
+
+// The record of what a report accounts for. One day's moves can be in the sum
+// of every report, so they are merged once.
+const makeRecordOf = Effect.sync(() => {
+  const ofDay = new Map<KseiDay<StockMove>, Part | undefined>()
+  const partOfDay = Effect.fnUntraced(function* (day: KseiDay<StockMove>) {
+    const known = ofDay.get(day)
+    if (known !== undefined) return known
+    const part = yield* merged(yield* Effect.forEach(day.moves, partOfMove))
+    ofDay.set(day, part)
+    return part
+  })
+  return Effect.fnUntraced(function* ({ moves, days }: Accounted<StockMove>) {
+    const all = yield* merged([
+      ...(yield* Effect.forEach([...moves], partOfMove)),
+      ...(yield* Effect.forEach([...days], partOfDay)).flatMap(
+        (part) => part ?? []
+      ),
+    ])
+    return (
+      all && {
+        day: all.day,
+        brokers: all.through.map(([broker]) => broker),
+      }
+    )
+  })
 })
 
 const percentOf = (hundredths: number | null) =>
   Effect.succeed(hundredths === null ? undefined : hundredths / 100)
-
-const isHolderKey = Schema.is(HolderKey)
 
 // `unfiled` as the tab lists it.
 export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
@@ -266,7 +320,7 @@ export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
     move,
     percentBefore: yield* percentOf(unfiled.stakeBefore),
     percentAfter: yield* percentOf(unfiled.stakeNow),
-    ksei: yield* recordOf([unfiled]),
+    ksei: { day, brokers: yield* throughOf(unfiled.custodians) },
   }
   if (move === "new" || move === "off list")
     return KseiMoveRow.make({
@@ -292,24 +346,34 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
   code: StockCode
 ) {
   const moves = yield* kseiMovesOf(code)
-  const records = new Map<string, KseiRecord>()
+  const accountedBy = new Map<string, Accounted<StockMove>>()
   let unfiled: ReadonlyArray<UnfiledMove> = []
   if (moves.length > 0) {
     const { reports, unreadThrough, roles } = yield* reportsOf(code, [
-      ...new Set(moves.map((move) => move.holderKey)),
+      ...new Set(moves.flatMap((move) => move.holderKey ?? [])),
     ])
-    const accounted = yield* accountedMoves(moves, reports)
-    for (const [report, own] of accounted)
-      records.set(report.row, yield* recordOf(own))
-    unfiled = (yield* unfiledMoves(
+    const { byReport, filed } = yield* accountedMoves(
       moves,
-      accounted.values(),
-      unreadThrough
-    )).map((move) => ({ ...move, role: roles.get(move.holderKey) }))
+      reports,
+      yield* replacements(reports)
+    )
+    for (const [{ row }, own] of byReport) accountedBy.set(row, own)
+    unfiled = (yield* unfiledMoves(moves, filed, unreadThrough)).map(
+      (move) => ({
+        ...move,
+        role: move.holderKey && roles.get(move.holderKey),
+      })
+    )
   }
+  const recordOf = yield* makeRecordOf
   return {
-    recordOf: (disclosure: DisclosureKey, number: number) =>
-      Effect.map(reportKey(disclosure, number), (row) => records.get(row)),
+    recordOf: Effect.fnUntraced(function* (
+      disclosure: DisclosureKey,
+      number: number
+    ) {
+      const own = accountedBy.get(yield* reportKey(disclosure, number))
+      return own && (yield* recordOf(own))
+    }),
     unfiled,
   }
 })
