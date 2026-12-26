@@ -277,7 +277,7 @@ const closesOf = Effect.fnUntraced(function* (
 // `code`'s insider net buying as of `today`, or `holder`'s alone, its unread
 // count the stock's: whose reports those hold isn't known. With it, what was
 // counted of each report read, whoever's. Undefined while none of the
-// stock's ownership changes is parsed, which the tab's list says.
+// stock's ownership changes is parsed.
 export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
   code: StockCode,
   today: WibDate,

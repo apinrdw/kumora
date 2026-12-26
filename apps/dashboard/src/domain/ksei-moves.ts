@@ -178,7 +178,8 @@ export interface Accounted<M> {
 }
 
 // A claim is one trade, a day's buys less sells, or one holding, the shares
-// before or after, as filed, however many reports state it. It has one move of
+// before or after with its report's transaction days, as filed, however many
+// reports state it. It has one move of
 // its own at most: the earliest that agrees with it and that no other claim
 // has. Where others have them all it shares the earliest: KSEI's record still
 // agrees with it, and no other move is left out of the list for it. A trade
