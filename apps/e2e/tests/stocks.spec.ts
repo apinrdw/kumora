@@ -4016,7 +4016,7 @@ const INSIDER_CHANGES: ReadonlyArray<SeededInsiderChange> = [
         holder: "Budi Santoso",
         director: 1,
         sharesBefore: 10_000,
-        sharesAfter: 12_500,
+        sharesAfter: 12_554,
         percentBefore: 3.44,
         percentAfter: 4.3,
         addsUp: true,
@@ -4049,7 +4049,7 @@ const INSIDER_CHANGES: ReadonlyArray<SeededInsiderChange> = [
           {
             kind: "other",
             ownership: null,
-            shares: 500,
+            shares: 554,
             price: null,
             date: "2026-11-06",
             purpose: "Hibah",
@@ -4181,7 +4181,7 @@ test.describe("the Insider tab", () => {
     await expect(budi.getByRole("cell")).toHaveText([
       "10 Nov 20263 Nov 2026 – 6 Nov 2026",
       "Budi SantosoDirector/commissionerIndirect",
-      "3.44% → 4.30%10,000 → 12,500▲ 2,500",
+      "3.44% → 4.30%100 → 125.54 lots▲ 25.54 lots",
       "2 · 1 · 1",
       "9,3009,600",
       "Investasi; Repo dengan PT Sekuritas Contoh untuk kebutuhan pendanaan; Hibah",
@@ -4197,13 +4197,13 @@ test.describe("the Insider tab", () => {
 
     const lestari = insiderRow(page, "PT Dana Lestari")
     await expect(lestari).toContainText("Role not stated")
-    await expect(lestari).toContainText("▼ 1,000,000")
+    await expect(lestari).toContainText("▼ 10,000 lots")
     await expect(lestari).not.toContainText("Indirect")
     await lestari.getByRole("button", { name: "Not adding up" }).hover()
     await expect(page.getByRole("tooltip")).toHaveText(
       "The ownership change's shares or dates don't reconcile. Its figures are shown as filed."
     )
-    await expect(page.getByText("Shares and prices as filed")).toBeVisible()
+    await expect(page.getByText("Lots and prices as filed")).toBeVisible()
 
     // Kept on reload.
     await page.reload()
@@ -4232,7 +4232,7 @@ test.describe("the Insider tab", () => {
     await expect(source).toHaveAttribute("target", "_blank")
   })
 
-  test("a purpose and the Not adding up badge are plain text and a plain badge, in the table and on a card, with a focus ring by keyboard", async ({
+  test("a row's lots, its purpose and its Not adding up badge are plain text and a plain badge, in the table and on a card, with a focus ring by keyboard, and the lots show the shares as filed on hover and on focus", async ({
     page,
   }) => {
     for (const { width, rowOf } of [
@@ -4250,15 +4250,25 @@ test.describe("the Insider tab", () => {
       const row = rowOf(page, "PT Dana Lestari")
       const badge = row.getByRole("button", { name: "Not adding up" })
       const purpose = row.getByRole("button", { name: "Divestasi" })
-      for (const trigger of [purpose, badge]) {
+      const lots = row.getByRole("button", { name: /50,000 → 40,000 lots/ })
+      const shares = page.getByRole("tooltip").filter({
+        hasText: "5,000,000 → 4,000,000 shares as filed",
+      })
+      for (const trigger of [purpose, lots, badge]) {
         // ui-sdk marks its triggers once hydrated, and draws them as buttons.
         await expect(trigger).toHaveAttribute("data-slot", "tooltip-trigger")
         await expect(trigger).toHaveCSS("border-top-width", "0px")
         await expect(trigger).toHaveCSS("padding-left", "0px")
         await expect(trigger).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
       }
-      // The Tab key goes from the holder's name to the badge, and to the
-      // purpose after it.
+      await lots.hover()
+      await expect(shares).toHaveText(
+        "5,000,000 → 4,000,000 shares as filed\nNet change ▼ 1,000,000 shares"
+      )
+      await page.mouse.move(0, 0)
+      await expect(shares).toBeHidden()
+      // The Tab key goes from the holder's name to the badge, to the lots,
+      // one stop for all three figures, and on to the purpose.
       await row
         .getByRole("link", { name: "PT Dana Lestari", exact: true })
         .focus()
@@ -4267,6 +4277,11 @@ test.describe("the Insider tab", () => {
       await expect(badge).toHaveCSS("outline-style", "solid")
       await expect(badge).toHaveCSS("outline-width", "2px")
       await expect(page.getByRole("tooltip")).toBeVisible()
+      await page.keyboard.press("Tab")
+      await expect(lots).toBeFocused()
+      await expect(lots).toHaveCSS("outline-style", "solid")
+      await expect(lots).toHaveCSS("outline-width", "2px")
+      await expect(shares).toBeVisible()
       await expect(async () => {
         await page.keyboard.press("Tab")
         await expect(purpose).toBeFocused({ timeout: 100 })
@@ -4450,7 +4465,8 @@ test.describe("the Insider tab", () => {
     await expect(card).toBeVisible()
     await expect(card).toContainText("Director/commissioner")
     await expect(card).toContainText("3.44% → 4.30%")
-    await expect(card).toContainText("▲ 2,500")
+    await expect(card).toContainText("100 → 125.54 lots")
+    await expect(card).toContainText("▲ 25.54 lots")
     await expect(card).toContainText("Buys · Sells · Other2 · 1 · 1")
     await expect(card.getByRole("link", { name: /^IDX file/ })).toBeVisible()
     // Nothing scrolls sideways, and the filters end where the cards do.
