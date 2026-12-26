@@ -1062,6 +1062,35 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
+    "gives trades the moves of their size, not a later New move with the holding they end at",
+    () =>
+      Effect.gen(function* () {
+        // As NSSS's record of June 2026: off the list a day, and back.
+        assert.deepStrictEqual(
+          yield* days(
+            [
+              {
+                before: 10_000,
+                after: 9_100,
+                transactions: [
+                  ["sell", 1_000, "2026-11-05"],
+                  ["buy", 100, "2026-11-06"],
+                ],
+              },
+            ],
+            [
+              { day: "2026-11-05", change: -1_000 },
+              { day: "2026-11-06", change: 100 },
+              { day: "2026-11-09", move: "off list", change: -9_100 },
+              { day: "2026-11-10", move: "new", change: 9_100 },
+            ]
+          ),
+          { filed: ["2026-11-10"], unfiled: [key("2026-11-09")] }
+        )
+      })
+  )
+
+  it.effect(
     "sums a filing's trades where one of them has no move of its own",
     () =>
       Effect.gen(function* () {
