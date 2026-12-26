@@ -4228,7 +4228,13 @@ test.describe("the Insider tab", () => {
   }) => {
     await page.goto(`${DASHBOARD}/stocks/E2IN?tab=ownership-changes`)
     const budi = insiderRow(page, "Budi Santoso")
-    await budi.getByRole("button", { name: /^Investasi/ }).hover()
+    const purpose = budi.getByRole("button", { name: /^Investasi/ })
+    // ui-sdk marks its triggers once hydrated, which a browser's first stock
+    // page can take over 5 s to do. A hover before that opens nothing.
+    await expect(purpose).toHaveAttribute("data-slot", "tooltip-trigger", {
+      timeout: 20_000,
+    })
+    await purpose.hover()
     await expect(page.getByRole("tooltip")).toHaveText(
       "Investasi\nRepo dengan PT Sekuritas Contoh untuk kebutuhan pendanaan\nHibah"
     )
@@ -4265,7 +4271,9 @@ test.describe("the Insider tab", () => {
       })
       for (const trigger of [purpose, lots, badge]) {
         // ui-sdk marks its triggers once hydrated, and draws them as buttons.
-        await expect(trigger).toHaveAttribute("data-slot", "tooltip-trigger")
+        await expect(trigger).toHaveAttribute("data-slot", "tooltip-trigger", {
+          timeout: 20_000,
+        })
         await expect(trigger).toHaveCSS("border-top-width", "0px")
         await expect(trigger).toHaveCSS("padding-left", "0px")
         await expect(trigger).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")

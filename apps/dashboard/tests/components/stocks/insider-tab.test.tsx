@@ -549,7 +549,7 @@ describe("what net buying left out of a row", () => {
       "some of its transactions",
       { ...counting(2, ["repo", "pay-in-shares"]), buys: 3, sells: 1 },
       "Some not counted Repo, pay in shares",
-      "Net buying counts 2 of this report's 4 transactions. Not counted: repo, pay in shares.",
+      "Insider trades: 2 of this report's 4 transactions. Not counted: repo, pay in shares.",
     ],
   ])(
     "%s: a tag with the reason, the detail on focus",

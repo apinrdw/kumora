@@ -114,7 +114,8 @@ const NOTES = (
     </p>
     <p className="m-0">
       A row net buying left something out of says so, with the reason, whatever
-      its age, though net buying covers only the last year.
+      its age, though net buying covers only the last year. A row it
+      couldn&apos;t read says nothing.
     </p>
   </>
 )

@@ -4,7 +4,8 @@ import { Effect, Fiber, FileSystem, Path } from "effect"
 import { TestClock } from "effect/testing"
 
 import { CheckFailed } from "./lib/check.mts"
-import { awaitCi, markRefusal } from "./release-ci.mts"
+import { recordingSpawner } from "./lib/testing.mts"
+import { awaitRun, awaitStagingRuns, markRefusal } from "./release-ci.mts"
 
 const run = (status: string, conclusion: string | null = null) => ({
   status,
@@ -21,7 +22,7 @@ const judged = Effect.fnUntraced(function* (answers: ReadonlyArray<Run>) {
     () => answers[Math.min(polls++, answers.length - 1)]
   )
   const fiber = yield* Effect.forkChild(
-    Effect.result(awaitCi("c0ffee", latest))
+    Effect.result(awaitRun("e2e", "c0ffee", latest))
   )
   yield* TestClock.adjust("1 hour")
   const result = yield* Fiber.join(fiber)
@@ -30,8 +31,8 @@ const judged = Effect.fnUntraced(function* (answers: ReadonlyArray<Run>) {
   return result.failure.summary
 })
 
-describe("awaitCi", () => {
-  it.effect("takes a commit whose CI run passed", () =>
+describe("awaitRun", () => {
+  it.effect("takes a commit whose run passed", () =>
     Effect.gen(function* () {
       assert.strictEqual(yield* judged([run("completed", "success")]), "passes")
     })
@@ -62,9 +63,9 @@ describe("awaitCi", () => {
       })
   )
 
-  it.effect("refuses a commit CI never ran on", () =>
+  it.effect("refuses a commit the workflow never ran on", () =>
     Effect.gen(function* () {
-      assert.match(yield* judged([undefined]), /never ran/)
+      assert.match(yield* judged([undefined]), /e2e never ran/)
     })
   )
 
@@ -74,6 +75,97 @@ describe("awaitCi", () => {
     })
   )
 })
+
+// Judges a commit whose staging push has these runs, by their workflow.
+const stagingJudged = Effect.fnUntraced(function* (
+  runs: Readonly<Record<string, Run>>
+) {
+  const spawner = recordingSpawner(({ args }) => {
+    const line = args.map(String).join(" ")
+    const [workflow, latest] =
+      Object.entries(runs).find(([file]) =>
+        line.includes(
+          `workflows/${file}/runs?head_sha=c0ffee&branch=staging&event=push&`
+        )
+      ) ?? []
+    return workflow === undefined
+      ? { exitCode: 1, stderr: `not faked: ${line}` }
+      : {
+          stdout: JSON.stringify({
+            workflow_runs: latest === undefined ? [] : [latest],
+          }),
+        }
+  })
+  const fiber = yield* Effect.forkChild(
+    Effect.result(awaitStagingRuns("/repo", "c0ffee")).pipe(
+      Effect.provide(spawner.layer)
+    )
+  )
+  yield* TestClock.adjust("1 hour")
+  const result = yield* Fiber.join(fiber)
+  return result._tag === "Success" ? "passes" : result.failure
+})
+
+const green = run("completed", "success")
+const red = run("completed", "failure")
+
+describe("awaitStagingRuns", () => {
+  it.effect("takes a commit whose CI and e2e both passed", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* stagingJudged({ "ci.yml": green, "e2e.yml": green }),
+        "passes"
+      )
+    })
+  )
+
+  it.effect.each([
+    [
+      "CI run failed",
+      { "ci.yml": red, "e2e.yml": green },
+      /CI .*ended failure/,
+    ],
+    [
+      "e2e run failed",
+      { "ci.yml": green, "e2e.yml": red },
+      /e2e .*ended failure/,
+    ],
+    ["e2e never ran", { "ci.yml": green, "e2e.yml": undefined }, /e2e never/],
+    [
+      "CI run failed while e2e's goes on",
+      { "ci.yml": red, "e2e.yml": run("in_progress") },
+      /CI .*ended failure/,
+    ],
+  ] as const)("refuses a commit whose %s", ([, runs, reason]) =>
+    Effect.gen(function* () {
+      const failure = yield* stagingJudged(runs)
+      assert.instanceOf(failure, CheckFailed)
+      assert.match(failure.summary, reason)
+    })
+  )
+
+  // Only a CheckFailed deletes the tag (markRefusal).
+  it.effect("refuses nothing when a result can't be read", () =>
+    Effect.gen(function* () {
+      const failure = yield* stagingJudged({ "ci.yml": green })
+      assert.notStrictEqual(failure, "passes")
+      assert.notInstanceOf(failure, CheckFailed)
+    })
+  )
+})
+
+// CI's slowest path is one job of 15 minutes; e2e's is reuse, suite and e2e.
+it.effect("waits past the 22 minutes e2e's jobs may take in turn", () =>
+  Effect.gen(function* () {
+    let polls = 0
+    const slow = Effect.sync(() =>
+      polls++ < 27 * 4 ? run("in_progress") : green
+    )
+    const fiber = yield* Effect.forkChild(awaitRun("e2e", "c0ffee", slow))
+    yield* TestClock.adjust("1 hour")
+    yield* Fiber.join(fiber)
+  })
+)
 
 describe("markRefusal", () => {
   it.effect.each([

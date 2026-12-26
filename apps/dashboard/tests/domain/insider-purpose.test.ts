@@ -86,6 +86,10 @@ describe("a purpose's group", () => {
     ["Exercise Waran Seri I", "share-offer"],
     ["Buyback", "share-offer"],
     ["BUY BACK PROGRAM", "share-offer"],
+    [
+      "Pembelian kembali saham sehubungan dengan Merger Perseroan.",
+      "share-offer",
+    ],
     ["Pembagian dividen saham kepada pemegang saham", "share-offer"],
     ["Dividen dalam bentuk saham", "share-offer"],
     ["Konversi Efek", "share-offer"],
@@ -107,6 +111,7 @@ describe("a purpose's group", () => {
   it.effect.each([
     "Investasi",
     "Strategi investasi",
+    "Strategi Investasi (Restrukturisasi Portfolio)",
     "Investasi lainnya",
     "Trading",
     "Penjualan saham",

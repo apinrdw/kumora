@@ -1,6 +1,7 @@
-# The Playwright suite, on every ready PR that touches app code, and on every
-# Hotfix that lands on main. The `e2e` job is the one the ruleset requires; the
-# jobs it waits on run the suite.
+# The Playwright suite, on every ready PR that touches app code, on every
+# Hotfix that lands on main, and on every push to staging. A push to staging
+# and a Release bump skip it when an earlier pass covers their files. The `e2e`
+# job is the one the ruleset requires; the jobs it waits on run the suite.
 # A PR's video still comes from `vp run e2e:evidence` and its own
 # e2e-evidence status (e2e-evidence.yml).
 name: e2e
@@ -15,23 +16,31 @@ on:
   # A Hotfix's landing is its Sync PR's head, on which no pull_request run
   # starts unapproved. A Release's push, made with the workflow token, starts
   # nothing. GitHub counts a push's checks on a PR, never a dispatch's (#814).
+  # A push to staging tests what its PRs hold together, and a Release tag is
+  # kept only on a commit whose run here passed.
   push:
-    branches: [main]
+    branches: [main, staging]
 
 concurrency:
-  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  # A push to staging gets a group of its own, since release.yml reads the run
+  # of the one it releases, and the next reuses its pass.
+  # Decision: a Release tag's commit passed CI and e2e on staging
+  # (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
+  group: e2e-${{ github.event.pull_request.number || github.ref == 'refs/heads/staging' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # Whether the PR touches app code (a push has no PR and counts as if it
   # does), by the e2e-evidence gate's rule: a
   # changed or renamed path under apps/{web,dashboard,extension,e2e} or
-  # packages/. Change the two together.
+  # packages/. Change the two together, and appCode in scripts/suite-reuse.mts,
+  # which decides what a push to staging reuses.
   changes:
     if: "!github.event.pull_request.draft"
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
+      contents: read # the two trees
       pull-requests: read
     outputs:
       app: ${{ steps.files.outputs.result }}
@@ -54,13 +63,87 @@ jobs:
                   app.test(f.filename) || app.test(f.previous_filename ?? "")
               )
             )
+      # Whether the suite tests the PR head's own files, for a later merge to
+      # reuse. ci.yml's unit-tests job holds the same two steps and says why.
+      # Decision: a staging commit or a Release bump reuses an earlier pass
+      # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
+      - id: tested
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/github-script@v9
+        with:
+          result-encoding: string
+          script: |
+            const tree = async (commit_sha) =>
+              (await github.rest.git.getCommit({ ...context.repo, commit_sha }))
+                .data.tree.sha
+            const { head } = context.payload.pull_request
+            return String((await tree(context.sha)) === (await tree(head.sha)))
+      - name: The test merge holds the PR head's files
+        if: steps.tested.outputs.result == 'true'
+        run: echo "A later merge with the same files may reuse this run."
+
+  # Whether a push to staging takes an earlier pass: its PR head's, or the
+  # previous staging commit's when e2e can't see what changed. A Release bump
+  # takes that of the staging commit it sits on, waiting for it. `reused` is set
+  # only by a yes, so a step that breaks runs the suite. No step turns the job
+  # red, since a Release tag waits for the whole run (scripts/release-ci.mts).
+  # The suite waits for this job, so the event's own counts keep every other PR
+  # out of it: a Release bump changes one line in each of three files, and the
+  # script then judges by those lines.
+  # Decision: a staging commit or a Release bump reuses an earlier pass
+  # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
+  reuse:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/staging') ||
+      (!github.event.pull_request.draft && github.base_ref == 'staging' &&
+      github.event.pull_request.changed_files == 3 &&
+      github.event.pull_request.additions == 3)
+    runs-on: ubuntu-latest
+    # Its steps' limits together, each action's twice for its cleanup, and 1 for
+    # the runner's setup: a job stopped by its own limit is red.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 41 || 8 }}
+    permissions:
+      actions: read # the earlier runs
+      contents: read
+    outputs:
+      reused: ${{ steps.judge.outputs.reused }}
+    steps:
+      - uses: actions/checkout@v5
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          # A merge's parents, which the judge compares it with.
+          fetch-depth: 2
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          version: 1.11.1
+          node-version: 24
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+        continue-on-error: true
+        timeout-minutes: 1
+      - id: judge
+        continue-on-error: true
+        # A Release bump waits up to 30 (longestWait in
+        # scripts/lib/staging-run.mts).
+        timeout-minutes: ${{ github.event_name == 'pull_request' && 35 || 2 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/judge-suite-reuse.mts e2e "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"
 
   # Decision: e2e runs on GitHub's free runners; local evidence is video only
   # (docs/adr/0024-e2e-runs-on-github-s-free-runners-and-local-evidence-is-video-only.md)
   suite:
     name: e2e (${{ matrix.projects }} ${{ matrix.index }}/${{ matrix.total }})
-    needs: changes
-    if: needs.changes.outputs.app == 'true'
+    needs: [changes, reuse]
+    # `!cancelled()` lets it run after a reuse job that skipped or broke. The
+    # e2e job below reads the same three answers.
+    if: "!cancelled() && needs.changes.outputs.app == 'true' && !(needs.reuse.result == 'success' && needs.reuse.outputs.reused == 'true')"
     # The free runner: 4 cores on a public repo. Never a larger runner,
     # which bills by the minute even here.
     runs-on: ubuntu-latest
@@ -145,7 +228,7 @@ jobs:
   # (docs/adr/0004-drafts-run-no-checks.md)
   e2e:
     name: ${{ github.event.pull_request.draft && 'e2e (draft)' || 'e2e' }}
-    needs: [changes, suite]
+    needs: [changes, reuse, suite]
     if: always() && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -153,6 +236,8 @@ jobs:
       - env:
           CHANGES: ${{ needs.changes.result }}
           APP: ${{ needs.changes.outputs.app }}
+          REUSE: ${{ needs.reuse.result }}
+          REUSED: ${{ needs.reuse.outputs.reused }}
           SUITE: ${{ needs.suite.result }}
         run: |
           if [ "$CHANGES" != success ]; then
@@ -165,6 +250,10 @@ jobs:
           fi
           if [ "$SUITE" = success ]; then
             echo "Every e2e job passed."
+            exit 0
+          fi
+          if [ "$SUITE" = skipped ] && [ "$REUSE" = success ] && [ "$REUSED" = true ]; then
+            echo "An earlier pass covers these files; the reuse job's log links it."
             exit 0
           fi
           echo "An e2e job ended $SUITE; its log and artifact say which test."

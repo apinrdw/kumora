@@ -173,8 +173,6 @@ const matchTogether = <R extends FiledReport>(
     }
   })
 
-const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-
 // Each of `reports` a later one replaces, with the one that does. A report
 // replaces at most one, and two of one disclosure never replace each other.
 //
@@ -186,11 +184,12 @@ export const replacements = Effect.fnUntraced(function* <R extends FiledReport>(
   reports: ReadonlyArray<R>
 ) {
   const replaced = yield* makeReplaced<R>()
-  const oldestFirst = [...reports].sort(
-    (a, b) =>
-      compare(a.publishedAt, b.publishedAt) ||
-      compare(a.disclosure, b.disclosure)
-  )
+  const oldestFirst = [...reports].sort((a, b) => {
+    if (a.publishedAt !== b.publishedAt)
+      return a.publishedAt < b.publishedAt ? -1 : 1
+    if (a.disclosure === b.disclosure) return 0
+    return a.disclosure < b.disclosure ? -1 : 1
+  })
   const holders = yield* groupBy(oldestFirst, ({ holderKey }) => holderKey)
   for (const all of holders.values()) {
     const earlier: Array<Filed<R>> = []

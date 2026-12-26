@@ -1,4 +1,6 @@
-// Fake service layers for script tests: no real processes or files.
+// Fake service layers for script tests, with no real processes or files, and
+// GitHub's own reading of a workflow's expressions.
+import { data, Evaluator, Lexer, Parser } from "@actions/expressions"
 import { Effect, FileSystem, Layer, PlatformError, Sink, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
@@ -81,4 +83,29 @@ export const memoryFileSystem = (files: Readonly<Record<string, string>>) => {
       return Effect.succeed([...new Set(entries)])
     },
   })
+}
+
+// `text` with each ${{ }} evaluated against `contexts`, such as `github`.
+export const expand = (
+  text: string,
+  contexts: Readonly<Record<string, unknown>>
+) => {
+  const values = new data.Dictionary(
+    ...Object.entries(contexts).map(([key, value]) => ({
+      key,
+      value: JSON.parse(JSON.stringify(value), data.reviver),
+    }))
+  )
+  return text.replace(/\$\{\{(.*?)\}\}/g, (_, expression: string) =>
+    new Evaluator(
+      new Parser(
+        new Lexer(expression).lex().tokens,
+        Object.keys(contexts),
+        []
+      ).parse(),
+      values
+    )
+      .evaluate()
+      .coerceString()
+  )
 }

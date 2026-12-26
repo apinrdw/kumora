@@ -3,12 +3,13 @@
 // green when the PR needs no evidence (apinrdw/kumora#203). The shape tests
 // read the workflow as YAML; the behaviour tests run its github-script against
 // a fake GitHub client and read the status it writes.
-import { data, Evaluator, Lexer, Parser } from "@actions/expressions"
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
 import { Effect, FileSystem, Path, Schema } from "effect"
 import { compileFunction } from "node:vm"
 import { parse } from "yaml"
+
+import { expand as expandWith } from "./lib/testing.mts"
 
 const Workflow = Schema.Struct({
   on: Schema.Record(
@@ -152,32 +153,17 @@ interface Triggered {
   readonly runId: number
 }
 
-// A workflow string with each ${{ }} evaluated for the event by GitHub's own
-// expression library: the workflow runs from the base branch, so a PR that
-// edits it can't try it.
+// A workflow string as GitHub reads it on the event.
 const expand = (
   text: string,
   { action, changes, draft = false, pr, runId }: Triggered
-) => {
-  const github = new data.Dictionary({
-    key: "github",
-    value: JSON.parse(
-      JSON.stringify({
-        run_id: runId,
-        event: { action, changes, pull_request: { number: pr, draft } },
-      }),
-      data.reviver
-    ),
+) =>
+  expandWith(text, {
+    github: {
+      run_id: runId,
+      event: { action, changes, pull_request: { number: pr, draft } },
+    },
   })
-  return text.replace(/\$\{\{(.*?)\}\}/g, (_, expression: string) =>
-    new Evaluator(
-      new Parser(new Lexer(expression).lex().tokens, ["github"], []).parse(),
-      github
-    )
-      .evaluate()
-      .coerceString()
-  )
-}
 
 const push: Triggered = { action: "synchronize", pr: 7, runId: 100 }
 const label: Triggered = { action: "labeled", pr: 7, runId: 101 }

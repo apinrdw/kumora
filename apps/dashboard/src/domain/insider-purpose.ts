@@ -33,7 +33,8 @@ const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
   ],
   [
     "restructuring",
-    /\brestrukturisa|\brestructuring\b|\breorgani[sz]a|\bkonsolidasi internal\b|\bkelompok usaha\b|\bantar afiliasi\b|\bpenyederhanaan struktur\b|\binbreng\b/,
+    // A portfolio restructured is an investor's own trades.
+    /\brestrukturisa(?!\p{L}* (portfolio|portofolio)\b)|\brestructuring\b|\breorgani[sz]a|\bkonsolidasi internal\b|\bkelompok usaha\b|\bantar afiliasi\b|\bpenyederhanaan struktur\b|\binbreng\b/u,
   ],
   [
     "pay-in-shares",
@@ -41,7 +42,8 @@ const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
   ],
   [
     "share-offer",
-    /\btender\b|\bmto\b|\bpelaksanaan to\b|hmetd\b|\bhak memesan efek\b|\brights? issue\b|\bwaran\b|\bwarrants?\b|\bbuy ?back\b|\bdividen (saham|dalam bentuk saham)\b|\b(share|stock) dividend\b|\bkonversi\b|\bconversion\b|\bexchangeable bonds?\b/,
+    // Shares bought back (`pembelian kembali`) with nothing named are a trade.
+    /\btender\b|\bmto\b|\bpelaksanaan to\b|hmetd\b|\bhak memesan efek\b|\brights? issue\b|\bwaran\b|\bwarrants?\b|\bbuy ?back\b|\bpembelian kembali saham\b.*\bmerger\b|\bdividen (saham|dalam bentuk saham)\b|\b(share|stock) dividend\b|\bkonversi\b|\bconversion\b|\bexchangeable bonds?\b/,
   ],
 ]
 

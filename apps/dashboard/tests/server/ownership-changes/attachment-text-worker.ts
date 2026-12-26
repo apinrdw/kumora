@@ -1,17 +1,13 @@
 // A Node worker thread that reads the attachment it is given as the parse run
 // does, its text and then the forms' rules, and posts what it found or why it
-// can't be read. It runs in plain Node, outside Vitest's aliases, as
-// ../holdings/register-report-worker.ts does.
-import "../holdings/src-alias.ts"
-
+// can't be read. Vite bundles it, as it does
+// ../holdings/parse-worker.ts.
 import { parentPort, workerData } from "node:worker_threads"
 
 import { Effect, Option } from "effect"
 
-const { attachmentText } =
-  await import("../../../src/server/ownership-changes/attachment-text.ts")
-const { formReports } =
-  await import("../../../src/server/ownership-changes/forms.ts")
+import { attachmentText } from "@/server/ownership-changes/attachment-text"
+import { formReports } from "@/server/ownership-changes/forms"
 
 Effect.runFork(
   Effect.gen(function* () {
