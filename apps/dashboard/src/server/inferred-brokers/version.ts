@@ -5,5 +5,5 @@
 // filing again, newest days first.
 //
 // Decision: a broker is inferred only when one alone fits the filing
-// (apps/dashboard/docs/adr/0201-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
+// (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
 export const INFERRED_BROKER_VERSION = 2

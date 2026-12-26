@@ -24,7 +24,7 @@ const KSEI_MOVE = /^KSEI:(\d{4}-\d{2}-\d{2}):(.*#\d+)$/s
 // link to it still opens there once a filing accounts for the move.
 //
 // Decision: the Insider tab's page key names a place in either source
-// (apps/dashboard/docs/adr/0200-the-insider-tabs-page-key-names-a-place-in-either-source.md)
+// (apps/dashboard/docs/adr/0201-the-insider-tabs-page-key-names-a-place-in-either-source.md)
 export const KseiMoveKey = Schema.String.check(
   Schema.isPattern(KSEI_MOVE),
   Schema.makeFilter((key) => Schema.is(WibDate)(KSEI_MOVE.exec(key)?.[1]))
@@ -46,7 +46,7 @@ export const kseiPlaceOf = (key: KseiMoveKey) =>
 // move's.
 //
 // Decision: the Insider tab's page key names a place in either source
-// (apps/dashboard/docs/adr/0200-the-insider-tabs-page-key-names-a-place-in-either-source.md)
+// (apps/dashboard/docs/adr/0201-the-insider-tabs-page-key-names-a-place-in-either-source.md)
 export const PlaceKey = Schema.Union([DisclosureKey, KseiMoveKey])
 export type PlaceKey = typeof PlaceKey.Type
 
