@@ -9,7 +9,11 @@ import { describe, expect, onTestFinished, test, vi } from "vitest"
 import { InsiderTab } from "@/components/stocks/insider-tab"
 import { HolderKey } from "@/domain/holdings"
 import type { LeftOutReason } from "@/domain/net-buying"
-import { type InsiderFilter, KseiMoveKey } from "@/domain/ownership-changes"
+import {
+  type InsiderFilter,
+  KseiMoveKey,
+  type PageKey,
+} from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import type { KseiMoveRow } from "@/server/ownership-changes/ksei-moves"
 import type {
@@ -65,10 +69,12 @@ const show = async ({
   rows = [],
   catchUp = CATCHING_UP,
   filter = {},
+  newer,
 }: {
   rows?: ReadonlyArray<InsiderTabRow>
   catchUp?: InsiderCatchUp
   filter?: InsiderFilter
+  newer?: PageKey
 }) => {
   const setSearch = vi.fn<(change: StockSearch) => void>()
   const container = document.body.appendChild(document.createElement("div"))
@@ -76,7 +82,7 @@ const show = async ({
   await mountAt(root, "/stocks/BBCA?tab=ownership-changes", () => (
     <InsiderTab
       code={BBCA}
-      page={{ rows, older: undefined, newer: undefined, catchUp }}
+      page={{ rows, older: undefined, newer, catchUp }}
       admin={false}
       filter={filter}
       holder={filter.holder}
@@ -208,6 +214,29 @@ describe("an empty tab says why", () => {
       })
     }
   })
+
+  // Its last move can have folded into a row on a newer page, and a filter may
+  // keep rows there.
+  test.each([
+    ["caught up", { catchUp: { caughtUp: true } }],
+    ["catching up", {}],
+    ["filtered", { filter: { source: "ksei", hasBuy: true } }],
+  ] as const)(
+    "a link's page with no row: only that, and the way to the newest page, %s",
+    async (_, world) => {
+      const { text, button, setSearch } = await show({ ...world, newer: {} })
+      expect(text).toContain("Nothing on this page")
+      expect(text).not.toMatch(
+        /No ownership change|There is no KSEI move|matches these filters/
+      )
+      expect(button("Clear filters")).toBeUndefined()
+      await act(async () => button("Newest page")?.click())
+      expect(setSearch).toHaveBeenCalledWith({
+        older: undefined,
+        newer: undefined,
+      })
+    }
+  )
 
   test("no Clear filters without a filter", async () => {
     expect((await show({})).button("Clear filters")).toBeUndefined()

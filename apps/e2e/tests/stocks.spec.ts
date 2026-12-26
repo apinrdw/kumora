@@ -4889,6 +4889,22 @@ test.describe("the Insider tab's KSEI moves", () => {
     await expect(page).toHaveURL(/\/stocks\/E2KM\?tab=ownership-changes$/)
   })
 
+  test("a link to a page left without a row says only that, and leads to the newest page with its filters", async ({
+    page,
+  }) => {
+    const rows = insiderTable(page).getByRole("row")
+    // Past the oldest move, as once a filing accounted for a page's last.
+    await opened(page, "&source=ksei&older=KSEI:2026-10-05:EKO%231", () =>
+      expect(page.getByText("Nothing on this page")).toBeVisible(FAST)
+    )
+    await expect(page.getByText("There is no KSEI move since")).toBeHidden()
+    await expect(page.getByText(/^No (KSEI|ownership)/)).toBeHidden()
+    const newest = page.getByRole("button", { name: "Newest page" })
+    await newest.click()
+    await expect(page).toHaveURL(/\?tab=ownership-changes&source=ksei$/)
+    await expect(rows).toHaveCount(5)
+  })
+
   test("tags a director's KSEI moves by the newest filing, says so on hover and focus, and keeps them under the role filter, in the table and on a card", async ({
     page,
   }) => {

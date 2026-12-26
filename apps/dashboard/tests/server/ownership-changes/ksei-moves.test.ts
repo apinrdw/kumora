@@ -1542,6 +1542,17 @@ describe("the pages of both sources", () => {
           "2026-11-12 filed BUDI SANTOSO",
           "2026-11-10 ksei DEWI",
         ])
+        // With nothing past its place, it leads to the newest page.
+        const last = KseiMoveKey.make("KSEI:2026-11-06:EKO#1")
+        const { rows, older, newer } = yield* stockOwnershipChanges(
+          BSML,
+          { older: last },
+          {}
+        ).pipe(Effect.provide(world([BOUGHT], moves)))
+        assert.deepStrictEqual(
+          { rows, older, newer },
+          { rows: [], older: undefined, newer: {} }
+        )
       })
   )
 })
