@@ -63,6 +63,10 @@ interface Move {
   readonly change: number
   readonly stake?: readonly [before: number | null, now: number | null]
   readonly held?: number
+  // The parsed day before, whose record then has its holding of that day, and
+  // its name on it, when renamed since.
+  readonly against?: string
+  readonly renamedFrom?: string
   readonly through?: ReadonlyArray<string>
 }
 
@@ -127,7 +131,8 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
     run(
       "INSERT INTO above_5_move (data_date, stock_code, holder, issuer_name, " +
         "name, aliases, move, through, share_change, stake_before, " +
-        "stake_now, trend) VALUES (?, ?, ?, 'Issuer', ?, '[]', ?, ?, ?, ?, ?, '[]')",
+        "stake_now, trend, renamed_from) " +
+        "VALUES (?, ?, ?, 'Issuer', ?, '[]', ?, ?, ?, ?, ?, '[]', ?)",
       move.day,
       stock,
       `${keyOf(move.firstListedAs ?? holder)}#${move.identity ?? 1}`,
@@ -136,19 +141,31 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
       JSON.stringify(move.through ?? ["MANDIRI SEKURITAS"]),
       move.change,
       before,
-      now
+      now,
+      move.renamedFrom ?? null
     )
-    if (now !== null)
+    const block = (day: string, name: string, shares: number, stake: number) =>
       run(
         "INSERT INTO above_5_holder VALUES (?, ?, ?, 'Issuer', ?, ?, ?, ?)",
-        move.day,
+        day,
         stock,
         index + 1,
-        holder,
-        keyOf(holder),
-        move.held ?? 10_000_000,
-        now
+        name,
+        keyOf(name),
+        shares,
+        stake
       )
+    const held = move.held ?? 10_000_000
+    if (now !== null) block(move.day, holder, held, now)
+    if (move.against !== undefined && before !== null) {
+      const name = move.renamedFrom ?? holder
+      block(move.against, name, held - move.change, before)
+      run(
+        "INSERT OR IGNORE INTO above_5_move_day VALUES (?, ?, 'x')",
+        move.day,
+        move.against
+      )
+    }
   })
   return Layer.merge(holdings.layer, archive.layer)
 }
@@ -628,6 +645,77 @@ describe("a KSEI move no filing accounts for", () => {
         )
       })
   )
+
+  describe("of one of two holders with its name and percentage that day", () => {
+    const first: Move = {
+      day: "2026-11-09",
+      against: "2026-11-06",
+      stake: [600, 600],
+      change: 500,
+      held: 6_000_001,
+    }
+    const second: Move = { ...first, identity: 2, change: 700, held: 6_000_999 }
+    // The shares before and after and the net change of each move listed, by
+    // identity.
+    const holdings = (...moves: ReadonlyArray<Move>) =>
+      stockOwnershipChanges(BSML, undefined, {}).pipe(
+        Effect.provide(world([], moves)),
+        Effect.map(({ rows }) =>
+          rows.map((row) => [row.sharesBefore, row.sharesAfter, row.netChange])
+        )
+      )
+
+    it.effect("has its own holding, by the one it changed from", () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* holdings(first, second), [
+          [5_999_501, 6_000_001, 500],
+          [6_000_299, 6_000_999, 700],
+        ])
+        assert.deepStrictEqual(
+          yield* holdings(first, { ...second, renamedFrom: "BUDI LAMA" }),
+          [
+            [5_999_501, 6_000_001, 500],
+            [6_000_299, 6_000_999, 700],
+          ]
+        )
+        // New's whole holding is its change.
+        const joined: Move = {
+          ...second,
+          move: "new",
+          change: 6_000_999,
+          stake: [null, 600],
+        }
+        assert.deepStrictEqual(yield* holdings(first, joined), [
+          [5_999_501, 6_000_001, 500],
+          [undefined, 6_000_999, undefined],
+        ])
+      })
+    )
+
+    it.effect(
+      "states no holding where the record can't say whose is whose",
+      () =>
+        Effect.gen(function* () {
+          assert.deepStrictEqual(
+            yield* holdings(first, { ...second, change: 500 }),
+            [
+              [undefined, undefined, 500],
+              [undefined, undefined, 500],
+            ]
+          )
+        })
+    )
+
+    it.effect("is no split, or is one, whoever's it is", () =>
+      Effect.gen(function* () {
+        const split = { ...first, change: 4_800_000 }
+        assert.deepStrictEqual(
+          yield* holdings(split, { ...second, change: 4_800_000 }),
+          []
+        )
+      })
+    )
+  })
 
   it.effect("is neither a Transfer nor a split", () =>
     Effect.gen(function* () {

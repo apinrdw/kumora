@@ -324,6 +324,19 @@ describe("a KSEI move's row", () => {
     expect(text).not.toMatch(/Role not stated|Not counted|undefined|NaN/)
   })
 
+  test("with no holding stated shows a dash for it, and the exact net change on focus", async () => {
+    await show({
+      rows: [{ ...MOVE, sharesBefore: undefined, sharesAfter: undefined }],
+    })
+    expect(cells()[2]).toBe("6.11% → 6.12%— → —▲ 10.54 lots")
+    await focusByKey(
+      document.querySelector<HTMLElement>("td:nth-child(3) button") ?? undefined
+    )
+    await vi.waitFor(() =>
+      expect(tooltips()).toContain("Net change ▲ 1,054 shares")
+    )
+  })
+
   test("tags a director or commissioner, and says on focus which filing the role comes from, in the table and on the card", async () => {
     await show({ rows: [{ ...MOVE, role: "director-or-commissioner" }] })
     expect(cells()[1]).toBe("PT Dana LestariUpDirector/commissioner")
