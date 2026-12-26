@@ -4644,6 +4644,213 @@ test.describe("the Insider tab's KSEI links", () => {
   })
 })
 
+// E2TX's one ownership change of 60 transactions: one KSEI's record shows on
+// 9 November 2026, one that states nothing, and buys of a month before it.
+const LONG_CHANGE: SeededInsiderChange = {
+  key: "20261111090000-00001/E2E/LONG",
+  stock: "E2TX",
+  publishedAt: "2026-11-11T02:00:00.000Z",
+  path: "/StaticData/E2TX/1.pdf",
+  holders: [
+    {
+      holder: "PT Dana Lestari",
+      holderKey: "DANA LESTARI",
+      director: 0,
+      sharesBefore: 60_000_000,
+      sharesAfter: 65_000_000,
+      percentBefore: 6,
+      percentAfter: 6.5,
+      addsUp: true,
+      transactions: [
+        {
+          kind: "sell",
+          ownership: "direct",
+          shares: 1_234_567_854,
+          price: 12_350,
+          date: "2026-11-05",
+          purpose:
+            "Repo dengan PT Sekuritas Contoh untuk kebutuhan pendanaan operasional grup",
+        },
+        {
+          kind: "other",
+          ownership: null,
+          shares: null,
+          price: null,
+          date: null,
+          purpose: null,
+        },
+        ...Array.from({ length: 58 }, (_, index) => ({
+          kind: "buy" as const,
+          ownership: "direct" as const,
+          shares: 100_000 + index,
+          price: 500 + index,
+          date: `2026-10-${String(1 + Math.floor(index / 3)).padStart(2, "0")}`,
+          purpose: "Investasi",
+        })),
+      ],
+    },
+  ],
+}
+
+test.describe("the Insider tab's transactions", () => {
+  test.use({
+    storageState: MEMBER.storageState,
+    viewport: INSIDER_TABLE_VIEWPORT,
+  })
+
+  // Seeded and opened until KSEI's record shows, as the KSEI links' test.
+  const open = (page: Page) =>
+    expect(async () => {
+      seedKseiLines([
+        {
+          day: "2026-11-09",
+          stock: "E2TX",
+          name: "DANA LESTARI PT",
+          holderKey: "DANA LESTARI",
+          move: "down",
+          change: -1_234_567_854,
+          stake: [650, 600],
+          custodians: ["MANDIRI SEKURITAS"],
+        },
+      ])
+      await page.goto(`${DASHBOARD}/stocks/E2TX?tab=ownership-changes`)
+      await expect(
+        page.getByRole("link", { name: /^KSEI's record/ })
+      ).toBeVisible({ timeout: 2000 })
+    }).toPass()
+
+  const button = (within: Locator) =>
+    within.getByRole("button", {
+      name: "60 transactions of PT Dana Lestari, 11 Nov 2026",
+    })
+  const list = (within: Locator) =>
+    within.getByRole("group", {
+      name: "Transactions of PT Dana Lestari, 11 Nov 2026",
+    })
+  // Neither the page nor anything in `inside` scrolls or spills sideways.
+  const expectNoSpill = async (page: Page, inside: Locator) => {
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth
+      )
+    ).toBe(true)
+    expect(
+      await inside.evaluate((root) =>
+        [root, ...root.querySelectorAll("*")]
+          .filter((each) => each.scrollWidth > each.clientWidth + 1)
+          .filter((each) => getComputedStyle(each).display !== "inline")
+          .map((each) => each.outerHTML.slice(0, 200))
+      )
+    ).toEqual([])
+  }
+
+  test.beforeAll(() => {
+    seedOwnershipChanges([LONG_CHANGE])
+  })
+
+  test("a row opens by keyboard to every transaction as filed, with its broker where KSEI's record shows one, and leaves the row as it was", async ({
+    page,
+  }) => {
+    await open(page)
+    const table = insiderTable(page)
+    const heads = () =>
+      table
+        .getByRole("columnheader", {
+          name: /^(Holder|Brokers|Purpose|Source)$/,
+        })
+        .evaluateAll((each) =>
+          each
+            .filter((head) => head.closest('[role="group"]') === null)
+            .map((head) => head.getBoundingClientRect().width)
+        )
+    const toggle = button(table)
+    await expect(toggle).toBeEnabled()
+    await expect(toggle).toHaveAttribute("aria-expanded", "false")
+    const before = await heads()
+    expect(before).toHaveLength(4)
+    await toggle.focus()
+    await page.keyboard.press("Enter")
+    await expect(toggle).toHaveAttribute("aria-expanded", "true")
+    const rows = list(table)
+      .getByRole("row")
+      .filter({ has: page.locator("td") })
+    await expect(rows).toHaveCount(60)
+    await expect(rows.nth(0).getByRole("cell")).toHaveText([
+      "5 Nov 2026",
+      "Sell",
+      "12,345,678.54",
+      "12,350",
+      "CC",
+      "Repo dengan PT Sekuritas Contoh untuk kebutuhan pendanaan operasional grup",
+    ])
+    await expect(rows.nth(1).getByRole("cell")).toHaveText([
+      "—",
+      "Other",
+      "—",
+      "—",
+      "—",
+      "—",
+    ])
+    await expect(rows.nth(59).getByRole("cell")).toHaveText([
+      "20 Oct 2026",
+      "Buy",
+      "1,000.57",
+      "557",
+      "—",
+      "Investasi",
+    ])
+    expect(await heads()).toEqual(before)
+
+    // The Tab key goes from the purpose and the sources on to the first lots.
+    const lots = rows.nth(0).getByRole("button", { name: "12,345,678.54" })
+    await expect(async () => {
+      await page.keyboard.press("Tab")
+      await expect(lots).toBeFocused({ timeout: 100 })
+    }).toPass()
+    await expect(
+      page.getByRole("tooltip").filter({ hasText: "shares as filed" })
+    ).toHaveText("1,234,567,854 shares as filed")
+
+    await toggle.focus()
+    await page.keyboard.press("Space")
+    await expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await expect(list(table)).toHaveCount(0)
+  })
+
+  test("60 transactions fit a phone, 1280 px, 1366 px and 5120 px with nothing scrolling sideways, side by side where wide", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page)
+    const card = page
+      .getByRole("list", { name: "Ownership changes" })
+      .getByRole("listitem")
+    await expect(button(card)).toHaveText("60 transactions")
+    await button(card).click()
+    const first = list(card).getByRole("table").first()
+    for (const width of [360, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(list(card)).toBeVisible()
+      await expect(first).toContainText("12,345,678.54")
+      await expectNoSpill(page, list(card))
+    }
+    // The table's row is open too.
+    const table = insiderTable(page)
+    for (const [width, abreast] of [
+      [1366, 1],
+      [5120, 3],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(list(table)).toBeVisible()
+      await expectNoSpill(page, list(table))
+      const tops = await list(table)
+        .getByRole("table")
+        .evaluateAll((each) => each.map((one) => one.getBoundingClientRect().y))
+      expect(tops.filter((top) => top === tops[0])).toHaveLength(abreast)
+    }
+  })
+})
+
 // Seeded and opened until a tag shows: disclosures-admin.spec.ts empties the
 // disclosure index once, at any moment.
 const openCorrected = (page: Page) =>

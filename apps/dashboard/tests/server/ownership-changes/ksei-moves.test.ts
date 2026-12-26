@@ -403,3 +403,155 @@ describe("a filed row KSEI's record agrees with", () => {
       })
   )
 })
+
+// Each transaction of the newest report with the brokers reported for it, `—`
+// for none.
+const reported = (report: Report, moves: ReadonlyArray<Move>) =>
+  stockOwnershipChanges(BSML, undefined, {}).pipe(
+    Effect.provide(world([report], moves)),
+    Effect.map(({ rows }) =>
+      rows[0]?.transactions.map(
+        ({ kind, day, broker }) =>
+          `${kind} ${day ?? "—"} ${broker?.brokers.join(" ") ?? "—"}`
+      )
+    )
+  )
+
+describe("a transaction's reported broker", () => {
+  it.effect(
+    "is the brokers of the move its day agrees with, on every buy and sell of the day, none on an other transaction or another day",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* reported(
+            {
+              transactions: [
+                ["sell", 500, "2026-11-05"],
+                ["buy", 1_500, "2026-11-05"],
+                ["other", 700, "2026-11-05"],
+                ["buy", 400, "2026-11-04"],
+                ["buy", 300, null],
+              ],
+            },
+            [
+              {
+                day: "2026-11-09",
+                change: 1_000,
+                through: ["MANDIRI SEKURITAS", "PT BANK CONTOH"],
+              },
+            ]
+          ),
+          [
+            "sell 2026-11-05 CC custodian",
+            "buy 2026-11-05 CC custodian",
+            "other 2026-11-05 —",
+            "buy 2026-11-04 —",
+            "buy — —",
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "is each day's own where days agree with moves through different brokers",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* reported(
+            {
+              transactions: [
+                ["buy", 1_000, "2026-11-05"],
+                ["buy", 2_000, "2026-11-06"],
+              ],
+            },
+            [
+              { day: "2026-11-09", change: 1_000 },
+              {
+                day: "2026-11-10",
+                change: 2_000,
+                through: ["BCA SEKURITAS"],
+              },
+            ]
+          ),
+          ["buy 2026-11-05 CC", "buy 2026-11-06 SQ"]
+        )
+      })
+  )
+
+  it.effect(
+    "isn't told where a day agrees with two moves through different brokers, and is where both went through one",
+    () =>
+      Effect.gen(function* () {
+        const twice = (through: string) =>
+          reported(BOUGHT, [
+            { day: "2026-11-06", change: 1_000 },
+            { day: "2026-11-09", change: 1_000, through: [through] },
+          ])
+        assert.deepStrictEqual(yield* twice("BCA SEKURITAS"), [
+          "buy 2026-11-05 —",
+        ])
+        assert.deepStrictEqual(yield* twice("MANDIRI SEKURITAS"), [
+          "buy 2026-11-05 CC",
+        ])
+      })
+  )
+
+  it.effect(
+    "is the one broker of all the moves a whole total agrees with, on every buy and sell; none where they went through several",
+    () =>
+      Effect.gen(function* () {
+        const report: Report = {
+          transactions: [
+            ["buy", 1_000, "2026-11-05"],
+            ["sell", 200, "2026-11-06"],
+            ["other", 50, "2026-11-06"],
+            ["buy", 3_000, "2026-11-06"],
+            // In no total: its day isn't stated.
+            ["buy", 70, null],
+          ],
+        }
+        const split = (through: string) =>
+          reported(report, [
+            { day: "2026-11-09", change: 1_900 },
+            { day: "2026-11-10", change: 1_900, through: [through] },
+          ])
+        assert.deepStrictEqual(yield* split("MANDIRI SEKURITAS"), [
+          "buy 2026-11-05 CC",
+          "sell 2026-11-06 CC",
+          "other 2026-11-06 —",
+          "buy 2026-11-06 CC",
+          "buy — —",
+        ])
+        assert.deepStrictEqual(yield* split("BCA SEKURITAS"), [
+          "buy 2026-11-05 —",
+          "sell 2026-11-06 —",
+          "other 2026-11-06 —",
+          "buy 2026-11-06 —",
+          "buy — —",
+        ])
+      })
+  )
+
+  it.effect(
+    "stays with the day that agrees where the whole total doesn't",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* reported(
+            {
+              transactions: [
+                ["buy", 1_000, "2026-11-05"],
+                ["buy", 600, "2026-11-06"],
+                ["sell", 600, "2026-11-06"],
+              ],
+            },
+            [
+              { day: "2026-11-09", change: 1_000 },
+              { day: "2026-11-10", change: 50 },
+            ]
+          ),
+          ["buy 2026-11-05 CC", "buy 2026-11-06 —", "sell 2026-11-06 —"]
+        )
+      })
+  )
+})

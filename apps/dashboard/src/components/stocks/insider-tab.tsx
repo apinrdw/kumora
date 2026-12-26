@@ -7,17 +7,16 @@
 // 1366 px screen, below it a card for each row, in one or two columns.
 import { IconX } from "@tabler/icons-react"
 import { Link, useHydrated } from "@tanstack/react-router"
-import { SHARES_PER_LOT, type StockCode, WibDate } from "@workspace/relay"
+import { SHARES_PER_LOT, type StockCode } from "@workspace/relay"
 import {
   createTooltipController,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  type TooltipController,
 } from "@ui-sdk/react/tooltip"
 import { Toggle } from "@ui-sdk/react/toggle"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { type ReactNode, useState } from "react"
 
 import { KBadge } from "@/components/k/badge"
@@ -27,6 +26,14 @@ import { KEmptyState } from "@/components/k/empty-state"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
 import { lotsChangeSize, ThroughChips } from "@/components/stocks/holder-cells"
+import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
+import {
+  CardTransactions,
+  OpenedRows,
+  Transactions,
+  TransactionsToggle,
+  useIsOpened,
+} from "@/components/stocks/insider-transactions"
 import { PanelHead } from "@/components/stocks/panel-head"
 import {
   changeText,
@@ -38,7 +45,6 @@ import {
 } from "@/lib/format"
 import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
 import { notAddingUpText, notCounted } from "@/lib/left-out-text"
-import { dayDateLabel } from "@/lib/stock-page-display"
 import {
   insiderFilterSearch,
   type StockSearch,
@@ -86,16 +92,13 @@ const NOTES = (
       A row net buying left something out of says so, with the reason, whatever
       its age, though net buying covers only the last year.
     </p>
+    <p className="m-0">
+      A row opens to its transactions, each as filed, in the filing&apos;s
+      order. A buy or sell names the broker its shares moved through in
+      KSEI&apos;s record where that record agrees with its day, or with the
+      whole row through one broker.
+    </p>
   </>
-)
-
-type Tip = TooltipController<string>
-
-// A tooltip trigger drawn as its own text or badge, with the focus ring:
-// once hydrated, ui-sdk styles every trigger as a bordered button.
-const PLAIN_TRIGGER = cn(
-  "h-auto cursor-default rounded-xs border-0 bg-transparent p-0 text-inherit [font:inherit]",
-  kFocus
 )
 
 // Where the tab is wide enough for the table's 62.25rem, as beside the
@@ -148,11 +151,15 @@ export function InsiderTab({
           clearFilters={() => setFilter(NO_INSIDER_FILTER)}
         />
       ) : (
-        <>
+        <OpenedRows>
           <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
           <ul
             aria-label="Ownership changes"
-            className={cn("grid gap-3 @min-[40rem]:grid-cols-2", NARROW)}
+            // An open card leaves the one beside it its own height.
+            className={cn(
+              "grid gap-3 has-aria-expanded:items-start @min-[40rem]:grid-cols-2",
+              NARROW
+            )}
           >
             {/* Decision: a page renders a list of stored rows through BoundedRows
                 (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
@@ -167,7 +174,7 @@ export function InsiderTab({
               )}
             </BoundedRows>
           </ul>
-        </>
+        </OpenedRows>
       )}
       <Paging page={page} />
       <Tooltip controller={tip}>
@@ -367,14 +374,6 @@ const percent = (n: number | undefined) =>
 
 const price = (n: number | undefined) =>
   n === undefined ? Effect.succeed(NONE) : plain(n, Number.isInteger(n) ? 0 : 2)
-
-const isRealDay = Schema.is(WibDate)
-
-// A date that isn't real, which marks its row as not adding up, as filed.
-const day = (date: string | undefined) =>
-  date !== undefined && isRealDay(date)
-    ? dayDateLabel(date)
-    : Effect.succeed(date ?? NONE)
 
 // The first and last transaction days, one a line; one day once.
 function TransactionDays({ row }: { row: InsiderTabRow }) {
@@ -652,7 +651,14 @@ const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
       label: "Buys · Sells · Other",
       align: "right",
       className: cn(CELL, "min-w-[8.75rem]"),
-      cell: (row) => `${row.buys} · ${row.sells} · ${row.others}`,
+      cell: (row) => (
+        <span className="flex items-start justify-end gap-1">
+          {`${row.buys} · ${row.sells} · ${row.others}`}
+          <span className="-my-[3px] flex">
+            <TransactionsToggle row={row} />
+          </span>
+        </span>
+      ),
     },
     {
       key: "averageBuyPrice",
@@ -697,12 +703,16 @@ function InsiderTable({
   tip: Tip
   adminStock: StockCode | undefined
 }) {
+  const isOpened = useIsOpened()
   return (
     <KDataTable
       label="Ownership changes"
       columns={Effect.runSync(columnsOf(tip, adminStock))}
       rows={rows}
       getRowId={(row) => Effect.runSync(rowKey(row))}
+      detail={(row) =>
+        isOpened(row) ? <Transactions row={row} tip={tip} /> : undefined
+      }
       className={cn("hidden", WIDE)}
     />
   )
@@ -775,6 +785,7 @@ function InsiderCard({
           </Field>
         </div>
       </dl>
+      <CardTransactions row={row} tip={tip} />
     </li>
   )
 }
