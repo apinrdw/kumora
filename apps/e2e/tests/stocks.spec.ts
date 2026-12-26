@@ -4136,8 +4136,8 @@ const UNREAD_CHANGE = {
   category: "ownership-change",
 }
 
-// The Insider tab, which reads only ownership changes: it seeds none of the
-// other tabs' data.
+// The Insider tab's ownership changes: no KSEI line is seeded for their stocks,
+// nor any of the other tabs' data.
 test.describe("the Insider tab", () => {
   test.beforeAll(() => {
     seedOwnershipChanges([...INSIDER_CHANGES, ...PAGED_CHANGES])

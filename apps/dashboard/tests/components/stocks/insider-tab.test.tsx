@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The Insider tab's catch-up note and empty states (spec apinrdw/kumora#1150,
-// ticket #1153).
+// ticket #1153), its figures in lots, a KSEI move's row (apinrdw/kumora#1173)
+// and what net buying left out of a row.
 import { StockCode, WibDate } from "@workspace/relay"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
