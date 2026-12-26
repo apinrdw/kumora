@@ -29,12 +29,16 @@ const PAGE = "/market-ocean?market=sonar"
 const sonar = (page: Page) =>
   page.getByRole("region", { name: "Sonar", exact: true })
 
-// The Market group's bar, and its tab `name` picked.
-const marketTab = (page: Page, name: "Sonar" | "Events") =>
-  page
+// The Market group's tab `name` picked and shown. The click changes the URL
+// first, and until that lands the tab's panel can still be inert from the
+// switch away, where a fill types into nothing and still passes.
+const marketTab = async (page: Page, name: "Sonar" | "Events") => {
+  const tab = page
     .getByRole("tablist", { name: "Market", exact: true })
     .getByRole("tab", { name, exact: true })
-    .click()
+  await tab.click()
+  await expect(tab).toHaveAttribute("aria-selected", "true")
+}
 
 // The Sonar's feed, in the Events tab below 2560 px.
 const feedOf = (page: Page) =>
