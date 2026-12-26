@@ -10,6 +10,7 @@ import { type KColumn, KDataTable } from "@/components/k/data-table"
 import { kCard } from "@/components/k/styles"
 import { PanelHead } from "@/components/stocks/panel-head"
 import type { Figures, NetBuying, NetBuyingRow } from "@/domain/net-buying"
+import { PRICE_DAYS, PRICE_RANGE } from "@/domain/trade-value"
 import { figure } from "@/lib/disclosure-run-text"
 import { compactIdr, directionTone, lots, pct, sign } from "@/lib/format"
 import { leftOutOfReports } from "@/lib/left-out-text"
@@ -34,11 +35,11 @@ const NOTES = (
       unlike the list's.
     </p>
     <p className="m-0">
-      The value is the lots at the price filed, never at a close. A price over
-      10 times the stock's close around that day, or under a tenth of it, is
-      read as the trade's total when that fits, and gives no value when it
-      doesn't or there is no close within 30 days. The % is of the newest
-      monthly listed shares.
+      The value is the lots at the price filed, never at a close. A price more
+      than {PRICE_RANGE} times over or under the stock's close around that day
+      is read as the trade's total when that fits, and gives no value when it
+      doesn't or there is no close within {PRICE_DAYS} days. The % is of the
+      newest monthly listed shares.
     </p>
   </>
 )

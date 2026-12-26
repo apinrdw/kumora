@@ -55,7 +55,7 @@ interface Change {
 }
 
 // CYBR's closes and listed shares, by day and by month end.
-interface Market {
+interface ClosesAndListed {
   readonly closes?: Readonly<Record<string, number>>
   // Closes of days with no built-days row.
   readonly unbuilt?: Readonly<Record<string, number>>
@@ -65,7 +65,7 @@ interface Market {
 const world = (
   changes: ReadonlyArray<Change>,
   actions: ReadonlyArray<Omit<SeededCorporateAction, "code">> = [],
-  { closes = {}, unbuilt = {}, listed = {} }: Market = {}
+  { closes = {}, unbuilt = {}, listed = {} }: ClosesAndListed = {}
 ) => {
   const holdings = memoryHoldingsDb()
   const archive = memoryArchiveDb()
@@ -172,10 +172,10 @@ const netBuying = (
   actions?: ReadonlyArray<Omit<SeededCorporateAction, "code">>,
   filter: InsiderFilter = {},
   page?: PageKey,
-  market?: Market
+  stored?: ClosesAndListed
 ) =>
   insiderTab(CYBR, page, filter, TODAY).pipe(
-    Effect.provide(world(changes, actions, market)),
+    Effect.provide(world(changes, actions, stored)),
     Effect.map((tab) => tab.netBuying)
   )
 
@@ -1140,7 +1140,7 @@ describe("the net value", () => {
   // transaction in one report.
   const value = (
     transactions: ReadonlyArray<Transaction>,
-    market: Market,
+    stored: ClosesAndListed,
     actions: ReadonlyArray<Omit<SeededCorporateAction, "code">> = []
   ) =>
     Effect.map(
@@ -1149,7 +1149,7 @@ describe("the net value", () => {
         actions,
         {},
         undefined,
-        market
+        stored
       ),
       (net) => {
         const year = net?.rows[0]?.year
@@ -1165,7 +1165,7 @@ describe("the net value", () => {
   const closes = { "2026-12-01": 200 }
 
   it.effect(
-    "is the shares by the price as filed, within 10 times of the market's either way",
+    "is the shares by the price as filed, within 10 times of the close either way",
     () =>
       Effect.gen(function* () {
         for (const [price, expected] of [
@@ -1234,8 +1234,9 @@ describe("the net value", () => {
     "compares with the nearest built day's close within 30 days, before or after, the earlier of two as near",
     () =>
       Effect.gen(function* () {
-        const on = (market: Market) => value([trade(200, "2026-10-31")], market)
-        const near: ReadonlyArray<Market> = [
+        const on = (stored: ClosesAndListed) =>
+          value([trade(200, "2026-10-31")], stored)
+        const near: ReadonlyArray<ClosesAndListed> = [
           { closes: { "2026-10-01": 200 } },
           { closes: { "2026-11-30": 200 } },
           // Rp200 fits none of the closes further away.
@@ -1247,16 +1248,16 @@ describe("the net value", () => {
             unbuilt: { "2026-10-31": 9_000, "2026-11-01": 9_000 },
           },
         ]
-        for (const market of near)
-          assert.deepStrictEqual(yield* on(market), [200_000, 0])
-        const none: ReadonlyArray<Market> = [
+        for (const stored of near)
+          assert.deepStrictEqual(yield* on(stored), [200_000, 0])
+        const none: ReadonlyArray<ClosesAndListed> = [
           {},
           { closes: { "2026-09-30": 200 } },
           { closes: { "2026-12-01": 200 } },
           { unbuilt: { "2026-10-31": 200 } },
         ]
-        for (const market of none)
-          assert.deepStrictEqual(yield* on(market), [null, 1])
+        for (const stored of none)
+          assert.deepStrictEqual(yield* on(stored), [null, 1])
       })
   )
 
@@ -1264,7 +1265,7 @@ describe("the net value", () => {
     "compares with a close on the trade's own side of a split, nearer ones across it or not, and stays as filed",
     () =>
       Effect.gen(function* () {
-        const market = {
+        const stored = {
           closes: {
             "2026-04-20": 5_000,
             "2026-05-13": 200,
@@ -1272,11 +1273,11 @@ describe("the net value", () => {
           },
         }
         assert.deepStrictEqual(
-          yield* value([trade(5_000, "2026-05-12")], market, [SPLIT]),
+          yield* value([trade(5_000, "2026-05-12")], stored, [SPLIT]),
           [5_000_000, 0]
         )
         assert.deepStrictEqual(
-          yield* value([trade(200, "2026-05-13")], market, [SPLIT]),
+          yield* value([trade(200, "2026-05-13")], stored, [SPLIT]),
           [200_000, 0]
         )
         // Nor one of the other side alone.

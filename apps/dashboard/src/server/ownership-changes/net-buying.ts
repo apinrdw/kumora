@@ -19,11 +19,11 @@ import {
   countNetBuying,
   type InsiderReport,
   type NetBuying,
-  type PriceWindow,
   priceWindows,
   type Split,
   yearStart,
 } from "@/domain/net-buying"
+import type { PriceWindow } from "@/domain/trade-value"
 import { reportKey } from "@/domain/ownership-changes"
 import { groupBy } from "@/lib/group-by"
 
@@ -201,7 +201,7 @@ const listedOf = Effect.fnUntraced(function* (code: StockCode) {
   return (yield* decodeRows(Listed)(rows))[0]
 })
 
-const Priced = Schema.Struct({ day: WibDate, price: Schema.Number })
+const Closed = Schema.Struct({ day: WibDate, close: Schema.Number })
 
 // The built day nearest a price window's own day, on the side `where` names:
 // a seek of the code's candles that ends at the first built one. A day
@@ -217,11 +217,11 @@ const nearest = (where: string, order: "ASC" | "DESC") =>
 // The close of the built day nearest each window's own, the earlier of two as
 // near. At most a row for each day of a year, and two seeks of the code's
 // candles for each.
-const PRICES = `WITH price_window AS (
+const CLOSES = `WITH price_window AS (
     SELECT value ->> 0 AS day, value ->> 1 AS since, value ->> 2 AS until
     FROM json_each(?2)
   )
-  SELECT w.day, near.close AS price
+  SELECT w.day, near.close
   FROM price_window w CROSS JOIN candles near
     ON near.code = ?1 AND near.day = (
       SELECT day FROM (
@@ -232,16 +232,16 @@ const PRICES = `WITH price_window AS (
       ORDER BY abs(julianday(day) - julianday(w.day)), day LIMIT 1
     )`
 
-const pricesOf = Effect.fnUntraced(function* (
+const closesOf = Effect.fnUntraced(function* (
   code: StockCode,
   windows: ReadonlyArray<PriceWindow>
 ) {
   if (windows.length === 0) return new Map<WibDate, number>()
   const {
-    rows: [priced = []],
+    rows: [closes = []],
   } = yield* (yield* BrokerTotalsDb).batch([
     {
-      sql: PRICES,
+      sql: CLOSES,
       params: [
         code,
         JSON.stringify(
@@ -251,7 +251,7 @@ const pricesOf = Effect.fnUntraced(function* (
     },
   ])
   return new Map(
-    (yield* decodeRows(Priced)(priced)).map(({ day, price }) => [day, price])
+    (yield* decodeRows(Closed)(closes)).map(({ day, close }) => [day, close])
   )
 })
 
@@ -274,12 +274,12 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     { concurrency: "unbounded" }
   )
   if (stored.length === 0) return undefined
-  const [corrections, parsed, prices] = yield* Effect.all(
+  const [corrections, parsed, closes] = yield* Effect.all(
     [
       correctionsOf([...new Set(stored.map(({ disclosure }) => disclosure))]),
       parsedOf(listed),
       Effect.flatMap(priceWindows(stored, splits, today), (windows) =>
-        pricesOf(code, windows)
+        closesOf(code, windows)
       ),
     ],
     { concurrency: "unbounded" }
@@ -290,7 +290,7 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
       correction: corrections.has(report.disclosure),
     })),
     splits,
-    { prices, listed: listedShares },
+    { closes, listed: listedShares },
     today,
     holder
   )
