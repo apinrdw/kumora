@@ -1062,6 +1062,90 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
+    "sums a filing's trades where one of them only shares another's move",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* days(
+            [
+              {
+                transactions: [
+                  ["buy", 100, "2026-11-02"],
+                  ["buy", 100, "2026-11-03"],
+                ],
+              },
+            ],
+            [
+              { day: "2026-11-04", change: 100 },
+              { day: "2026-11-05", change: 60 },
+              { day: "2026-11-06", change: 40 },
+            ]
+          ),
+          { filed: ["2026-11-06"], unfiled: [] }
+        )
+      })
+  )
+
+  it.effect(
+    "lists a move of a sale's size made before the holding it starts from",
+    () =>
+      Effect.gen(function* () {
+        // 5,200 to 5,000 with no filing, then the filed sale from 5,000.
+        assert.deepStrictEqual(
+          yield* days(
+            [
+              {
+                before: 5_000,
+                after: 4_800,
+                transactions: [["sell", 200, "2026-11-03"]],
+              },
+            ],
+            [
+              { day: "2026-11-03", change: -200 },
+              { day: "2026-11-05", move: "off list", change: -5_000 },
+            ]
+          ),
+          { filed: ["2026-11-05"], unfiled: [key("2026-11-03")] }
+        )
+      })
+  )
+
+  it.effect(
+    "names on a replaced report no move of another filing's that states the same trade",
+    () =>
+      Effect.gen(function* () {
+        // Newest first: the correction to 1,500, what it corrects, and
+        // another filing that states the 1,000 too.
+        const small = { before: 10_000, after: 11_000 }
+        assert.deepStrictEqual(
+          yield* days(
+            [
+              boughtOn("2026-11-05", { day: "2026-11-11", ...small }),
+              {
+                day: "2026-11-13",
+                correction: true,
+                ...small,
+                transactions: [["buy", 1_500, "2026-11-05"]],
+              },
+              {
+                day: "2026-11-10",
+                transactions: [
+                  ["buy", 1_000, "2026-11-05"],
+                  ["buy", 7, "2026-10-01"],
+                ],
+              },
+            ],
+            [
+              { day: "2026-11-06", change: 1_000 },
+              { day: "2026-11-09", change: 1_500 },
+            ]
+          ),
+          { filed: ["2026-11-09", undefined, "2026-11-06"], unfiled: [] }
+        )
+      })
+  )
+
+  it.effect(
     "gives trades the moves of their size, not a later New move with the holding they end at",
     () =>
       Effect.gen(function* () {
