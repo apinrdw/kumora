@@ -169,27 +169,37 @@ describe("the trades behind an inferred broker", () => {
       })
   )
 
-  it.effect("list the first of a very long list, and count them all", () =>
-    Effect.gen(function* () {
-      const stage = world()
-      const many = TRADES_LISTED + 5
-      yield* stage.build(TUE, [bought("YP", 500, many)])
-      yield* stage.file("A", "CUAN", [[["buy", many * 100, 500, TUE]]])
-      yield* stage.run
-      stage.holdings.database.exec(
-        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${many})
-        INSERT OR REPLACE INTO inferred_broker_trade
-        SELECT disclosure_key, holder_number, kind, day, i, NULL, 500, 1
-        FROM inferred_broker_match, n`
-      )
-      const read = yield* opened(stage)
-      assert.strictEqual(read?.trades.length, TRADES_LISTED)
-      assert.strictEqual(read?.trades[0], "— 500 1")
-      assert.deepInclude(read, {
-        count: many,
-        brokerLots: many,
-        keptLots: many,
+  it.effect(
+    "are the first of a very long list, all counted, with no more stored than are listed and the rest as one",
+    () =>
+      Effect.gen(function* () {
+        const stage = world()
+        const many = TRADES_LISTED + 5
+        const kept = Array.from({ length: many }, (_, index) =>
+          bought("YP", 500, index < TRADES_LISTED ? 1 : 2)
+        )
+        // Three more lots the day's tape lacks.
+        yield* stage.build(TUE, kept)
+        const tape = stage.objects.get(TUE)!
+        yield* stage.build(TUE, [...kept, bought("YP", 500, 3)])
+        stage.objects.set(TUE, tape)
+        const keptLots = TRADES_LISTED + 10
+        yield* stage.file("A", "CUAN", [
+          [["buy", (keptLots + 3) * 100, 500, TUE]],
+          [["buy", 1_000 * 100, 500, TUE]],
+        ])
+        yield* stage.run
+        for (const [number, figures] of [
+          [1, { fit: "exact", brokerLots: keptLots + 3 }],
+          [2, { fit: "price", brokerLots: keptLots }],
+        ] as const) {
+          const read = yield* opened(stage, { number })
+          assert.strictEqual(read?.trades.length, TRADES_LISTED)
+          assert.strictEqual(read?.trades[0], "09:00:00 500 1")
+          assert.strictEqual(read?.trades.at(-1), "09:33:19 500 1")
+          assert.deepInclude(read, { ...figures, count: many, keptLots })
+        }
+        assert.isAtMost(stage.trades("A").length, 2 * (TRADES_LISTED + 1))
       })
-    })
   )
 })
