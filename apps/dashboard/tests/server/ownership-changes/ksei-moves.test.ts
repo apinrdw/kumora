@@ -1031,17 +1031,54 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
-    "leaves none unlisted where all the holder's moves it can show come to it",
+    "lists moves that cancel out beside the one a trade already has, on a filing that also bought and sold as much in a day",
     () =>
       Effect.gen(function* () {
-        // The spec's rule for a sum holds beside the one for a day.
+        const others = [
+          { day: "2026-11-09", change: 300 },
+          { day: "2026-11-10", change: -300 },
+        ]
+        for (const report of [
+          BOUGHT,
+          {
+            transactions: [
+              ["buy", 1_000, "2026-11-05"],
+              ["buy", 70, "2026-11-06"],
+              ["sell", 70, "2026-11-06"],
+            ],
+          } satisfies Report,
+        ])
+          assert.deepStrictEqual(
+            yield* days(
+              [report],
+              [{ day: "2026-11-06", change: 1_000 }, ...others]
+            ),
+            {
+              filed: ["2026-11-06"],
+              unfiled: [key("2026-11-10"), key("2026-11-09")],
+            }
+          )
+      })
+  )
+
+  it.effect(
+    "sums a filing's trades where one of them has no move of its own",
+    () =>
+      Effect.gen(function* () {
         assert.deepStrictEqual(
           yield* days(
-            [BOUGHT],
+            [
+              {
+                transactions: [
+                  ["buy", 1_000, "2026-11-05"],
+                  ["buy", 500, "2026-11-06"],
+                ],
+              },
+            ],
             [
               { day: "2026-11-06", change: 1_000 },
-              { day: "2026-11-09", change: 300 },
-              { day: "2026-11-10", change: -300 },
+              { day: "2026-11-09", change: 200 },
+              { day: "2026-11-10", change: 300 },
             ]
           ),
           { filed: ["2026-11-10"], unfiled: [] }
