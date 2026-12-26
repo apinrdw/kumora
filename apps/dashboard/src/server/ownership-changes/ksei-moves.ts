@@ -341,19 +341,20 @@ const merged = (parts: ReadonlyArray<Part>) =>
 // The reported brokers of each transaction day of a report that has them: its
 // trade's own move's, or with none the one broker of every move its trades sum
 // to. Several of a sum name none, and the day is `undivided`: which of them the
-// day's trades went through isn't told. Nor is a day named by a move that isn't
-// its own.
+// day's trades went through isn't told. A move another filing has names none,
+// alone or in a sum.
 const reportedByDay = Effect.fnUntraced(function* (
-  { byDay }: Accounted<StockMove>,
+  { byDay, isSumItsOwn }: Accounted<StockMove>,
   summed: ReportedBrokers
 ) {
   const reported = new Map<string, ReportedBrokers>()
   const undivided = new Set<string>()
+  const ofSum = isSumItsOwn ? summed : []
   for (const [day, { own }] of byDay) {
     const through = own && (yield* throughOf(own.custodians))
     if (through !== undefined && through.length > 0) reported.set(day, through)
-    else if (summed.length === 1) reported.set(day, summed)
-    else if (summed.length > 1) undivided.add(day)
+    else if (ofSum.length === 1) reported.set(day, ofSum)
+    else if (ofSum.length > 1) undivided.add(day)
   }
   return { byDay: reported, undivided }
 })
