@@ -222,7 +222,7 @@ const movesKept = (moves: ReadonlyArray<UnfiledMove>, filter: InsiderFilter) =>
 // day the filed rows come first (insider-list.ts).
 //
 // Decision: the Insider tab's page key names a place in either source
-// (apps/dashboard/docs/adr/0200-the-insider-tabs-page-key-names-a-place-in-either-source.md)
+// (apps/dashboard/docs/adr/0201-the-insider-tabs-page-key-names-a-place-in-either-source.md)
 const pageOf = Effect.fnUntraced(function* (
   code: StockCode,
   page: PageKey | undefined,

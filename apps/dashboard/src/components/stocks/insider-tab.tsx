@@ -173,7 +173,9 @@ export function InsiderTab({
         <p className="text-[13px] text-muted-foreground">
           {AS_FILED} {KSEI_COVERS}
         </p>
-        {(!empty || keyedEmpty) && <CatchUpNote catchUp={page.catchUp} />}
+        {(!empty || keyedEmpty || isFiltered(filter)) && (
+          <CatchUpNote catchUp={page.catchUp} />
+        )}
       </div>
       {keyedEmpty ? (
         <EmptyKeyedPage openNewest={() => setFilter({})} />
@@ -221,7 +223,7 @@ export function InsiderTab({
 
 // While the current parser version reads its way back, the list stops at
 // the oldest day it read, not at the stock's first change: said, so a short
-// list isn't taken for a quiet stock.
+// list isn't taken for a quiet stock. An empty unfiltered list says it itself.
 function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
   if (catchUp.caughtUp) return null
   return (
@@ -262,6 +264,9 @@ const NONE_MATCHES = {
   ksei: "No KSEI move matches these filters",
 } as const
 
+const isFiltered = (filter: InsiderFilter) =>
+  Object.values(filter).some((set) => set !== undefined)
+
 // Why the newest page is empty: filters that keep no row, cleared by its button; no
 // change read back to the day read so far; or none read since the
 // archive's first day, where one that failed to parse isn't told apart.
@@ -279,7 +284,7 @@ function Empty({
   clearFilters: () => void
 }) {
   const hydrated = useHydrated()
-  if (Object.values(filter).some((set) => set !== undefined))
+  if (isFiltered(filter))
     return (
       <KEmptyState
         bare
