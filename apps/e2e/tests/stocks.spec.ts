@@ -5257,51 +5257,64 @@ test.describe("the Insider tab's inferred brokers", () => {
     const select = page.getByRole("combobox", { name: "Broker" })
     const options = page.getByRole("option")
     const clear = page.getByRole("button", { name: "Clear broker filter" })
-    // Seeded and opened until `shown` holds, as `open` is: each pick reads
-    // the tab again. Its first click waits for the page to hydrate, however
-    // long, since a shorter wait would open the page anew each time.
-    const opened = (search: string, shown: () => Promise<void>) =>
-      expect(async () => {
-        seed()
-        await page.goto(
-          `${DASHBOARD}/stocks/E2IB?tab=ownership-changes${search}`
-        )
-        await shown()
-      }).toPass()
-
-    await opened("", async () => {
-      await expect(rows).toHaveCount(9, FAST)
-      await select.click(HYDRATED)
+    const chosen = async (code: string) => {
+      await expect(page).toHaveURL(
+        new RegExp(`\\?tab=ownership-changes&broker=${code}$`),
+        FAST
+      )
+      await expect(page.getByText(`Broker: ${code}`)).toBeVisible(FAST)
+    }
+    const pick = async (name: string) => {
+      await select.click(FAST)
+      await options.filter({ hasText: name }).click(FAST)
+    }
+    // Each pick reads the tab again, so it is seeded again, but the page isn't
+    // loaded again: it hydrates once, however long that takes. A try starts
+    // from no broker, so its picks read what it seeded.
+    await open(page)
+    await expect(select).toBeEnabled(HYDRATED)
+    await expect(async () => {
+      seed()
+      await select.click(FAST)
       await expect(options).toHaveText(
         ["All brokers", "AK", "CC", "PD", "SQ", "YP"],
         FAST
       )
-      await options.filter({ hasText: "YP" }).click(FAST)
-      await expect(page).toHaveURL(/\?tab=ownership-changes&broker=YP$/, FAST)
+      await options.filter({ hasText: "All brokers" }).click(FAST)
+      await pick("YP")
+      await chosen("YP")
       // KSEI's record overrides Dana Lestari's YP.
       await expect(rows).toHaveCount(2, FAST)
       await expect(rows.nth(1)).toContainText("Budi Santoso", FAST)
       await expect(rows.nth(1)).toContainText("~PD~YP2 of 5 days", FAST)
-      await expect(page.getByText("Broker: YP")).toBeVisible(FAST)
-    })
-
-    await opened("&broker=YP", async () => {
-      await select.click(HYDRATED)
-      await options.filter({ hasText: "CC" }).click(FAST)
-      await expect(page).toHaveURL(/[?&]broker=CC$/, FAST)
+      await pick("CC")
+      await chosen("CC")
       await expect(rows).toHaveCount(3, FAST)
       await expect(rows.nth(1)).toContainText("CCCustodian~AK2 of 3 days", FAST)
       await expect(rows.nth(2)).toContainText("Eko Prasetyo", FAST)
+    }).toPass()
+
+    await expect(async () => {
+      seed()
       await page.reload()
       await expect(rows).toHaveCount(3, FAST)
-      await clear.click(HYDRATED)
+    }).toPass()
+    await chosen("CC")
+    await expect(clear).toBeEnabled(HYDRATED)
+    await expect(async () => {
+      seed()
+      if (await clear.isVisible()) await clear.click(FAST)
+      else {
+        await pick("YP")
+        await clear.click(FAST)
+      }
       await expect(page).toHaveURL(
         /\/stocks\/E2IB\?tab=ownership-changes$/,
         FAST
       )
       await expect(rows).toHaveCount(9, FAST)
       await expect(page.getByText("Broker: ")).toHaveCount(0, FAST)
-    })
+    }).toPass()
 
     await page.goto(
       `${DASHBOARD}/stocks/E2IB?tab=ownership-changes&source=ksei&broker=PD`
