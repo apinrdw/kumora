@@ -33,8 +33,8 @@ import { DATE_LENGTH } from "./net-buying.ts"
 
 // The most lines read of a stock's KSEI record, Transfers left out, and the
 // most rows of its holders' reports, a report's own and its transactions', the
-// newest that fit. In the seven months to 26 Dec 2026 one stock had at most 205 moves
-// nobody filed (BSML), and at most 2,500 filed transactions (CYBR). Older
+// newest that fit. In the seven months to 26 Dec 2026 one stock had at most 242
+// such lines (NSSS), and at most 2,500 filed transactions (CYBR). Older
 // moves than these aren't listed, nor those an unread report could account
 // for, or a trade on a day whose lines aren't all read.
 //

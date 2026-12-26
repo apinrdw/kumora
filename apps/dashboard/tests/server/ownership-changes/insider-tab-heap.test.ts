@@ -1,6 +1,6 @@
 // The Insider tab's whole read at its bounds (CODING_STANDARDS.md, "Bounded
 // memory on a Worker"): a stock past KSEI_LINES of KSEI's record, over 20
-// times the moves of the stock with the most (BSML's 205 in seven months),
+// times the moves of the stock with the most (NSSS's 242 in seven months),
 // nearly all of them moves nobody filed (apinrdw/kumora#1173), whose
 // holders' reports pass FILED_ROWS and fill insider net buying's own budget,
 // read beside them. No less for one whose every line and report could be
