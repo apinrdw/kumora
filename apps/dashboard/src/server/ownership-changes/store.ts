@@ -67,7 +67,7 @@ export interface ParsedChange {
 // Removes a disclosure's rows, the inferred brokers matched against them
 // (../inferred-brokers/store.ts) among them.
 // Decision: a broker is inferred only when one alone fits the filing
-// (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
+// (apps/dashboard/docs/adr/0201-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
 const removeStatements = Effect.fnUntraced(function* (
   disclosure: DisclosureKey
 ) {

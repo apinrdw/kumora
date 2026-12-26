@@ -23,6 +23,7 @@ import {
   seedKseiLines,
   seedOwnershipChanges,
   type SeededInsiderChange,
+  type SeededKseiLine,
 } from "../support/holdings"
 
 const BBCA = "BANK CENTRAL ASIA Tbk"
@@ -4412,7 +4413,7 @@ test.describe("the Insider tab", () => {
       `${DASHBOARD}/stocks/E2IN?tab=ownership-changes&hasBuy=true&holder=nobody`
     )
     await expect(
-      page.getByText("No ownership change matches these filters")
+      page.getByText("No ownership change or KSEI move matches these filters")
     ).toBeVisible()
     await expect(insiderTable(page)).toHaveCount(0)
     await page.getByRole("button", { name: "Clear filters" }).click()
@@ -4506,7 +4507,7 @@ test.describe("the Insider tab", () => {
         page.getByRole("list", { name: "Ownership changes" })
       ).toBeHidden()
       for (const header of [
-        "Published Transactions",
+        "Published or KSEI day Transactions",
         "Holder",
         "Stake before → after Net change",
         "Buys · Sells · Other",
@@ -4847,6 +4848,267 @@ test.describe("the Insider tab's transactions", () => {
         .getByRole("table")
         .evaluateAll((each) => each.map((one) => one.getBoundingClientRect().y))
       expect(tops.filter((top) => top === tops[0])).toHaveLength(abreast)
+    }
+  })
+})
+
+// E2KM's KSEI moves nobody filed, on days no above-5% day is parsed for, and
+// its one ownership change, published on a day with two of them.
+const UNFILED_LINES: ReadonlyArray<SeededKseiLine> = (
+  [
+    ["2026-10-08", "SARI WIJAYA", "new", 52_000_054, [null, 520], 52_000_054],
+    ["2026-10-07", "BUDI SANTOSO", "up", 1_054, [611, 612], 61_001_054],
+    ["2026-10-07", "PT DANA LESTARI", "down", -300_000, [719, 716], 71_600_000],
+    [
+      "2026-10-06",
+      "SARI WIJAYA",
+      "off list",
+      -50_300_000,
+      [503, null],
+      undefined,
+    ],
+  ] as const
+).map(([day, name, move, change, stake, held]) => ({
+  day,
+  stock: "E2KM",
+  name,
+  holderKey: name.replace("PT ", ""),
+  move,
+  change,
+  stake,
+  custodians: ["MANDIRI SEKURITAS", "PT BANK CONTOH"],
+  ...(held !== undefined && { held }),
+}))
+const BESIDE_MOVES: SeededInsiderChange = {
+  key: "20261007090000-00001/E2E/MOVES",
+  stock: "E2KM",
+  publishedAt: "2026-10-07T02:00:00.000Z",
+  path: "/StaticData/E2KM/1.pdf",
+  holders: [
+    {
+      holder: "PT Dana Lestari",
+      holderKey: "DANA LESTARI",
+      director: 0,
+      sharesBefore: 72_000_000,
+      sharesAfter: 71_900_000,
+      percentBefore: 7.2,
+      percentAfter: 7.19,
+      addsUp: true,
+      transactions: [
+        {
+          kind: "sell",
+          ownership: "direct",
+          shares: 100_000,
+          price: 500,
+          date: "2026-10-01",
+          purpose: "Divestasi",
+        },
+      ],
+    },
+  ],
+}
+// E2KP's 55 moves, one a day from 1 August 2026.
+const PAGED_LINES: ReadonlyArray<SeededKseiLine> = Array.from(
+  { length: 55 },
+  (_, index) => ({
+    day: new Date(Date.UTC(2026, 7, 1 + index)).toISOString().slice(0, 10),
+    stock: "E2KP",
+    name: `MOVER ${index + 1}`,
+    holderKey: `${index + 1} MOVER`,
+    move: "up",
+    change: 100,
+    stake: [600, 601],
+    custodians: [],
+  })
+)
+
+test.describe("the Insider tab's KSEI moves", () => {
+  test.use({
+    storageState: MEMBER.storageState,
+    viewport: INSIDER_TABLE_VIEWPORT,
+  })
+
+  // Seeds, opens `search` on `stock` and checks what `shown` does, until it
+  // holds: the Daily holders tests drop every line of KSEI's record as they
+  // seed theirs, at any moment.
+  const opened = (
+    page: Page,
+    search: string,
+    shown: () => Promise<void>,
+    stock = "E2KM"
+  ) =>
+    expect(async () => {
+      seedOwnershipChanges([BESIDE_MOVES])
+      seedKseiLines([...UNFILED_LINES, ...PAGED_LINES])
+      await page.goto(
+        `${DASHBOARD}/stocks/${stock}?tab=ownership-changes${search}`
+      )
+      await shown()
+    }).toPass()
+  const FAST = { timeout: 2000 }
+
+  test("a move nobody filed is a row at its KSEI day, after the rows filed that day, with a dash for what KSEI doesn't state", async ({
+    page,
+  }) => {
+    const rows = insiderTable(page).getByRole("row")
+    await opened(page, "", () => expect(rows).toHaveCount(6, FAST))
+    const cells = (row: number) => rows.nth(row).getByRole("cell")
+    await expect(cells(1)).toHaveText([
+      "8 Oct 2026—",
+      "SARI WIJAYANew",
+      "below 5% → 5.20%— → 520,000.54 lots—",
+      "—",
+      "——",
+      "CCCustodian",
+      "—",
+      "KSEI",
+    ])
+    await expect(rows.nth(2)).toContainText("PT Dana Lestari")
+    await expect(cells(2).last()).toHaveText("IDX")
+    await expect(cells(3).nth(1)).toHaveText("BUDI SANTOSOUp")
+    await expect(cells(3).nth(2)).toHaveText(
+      "6.11% → 6.12%610,000 → 610,010.54 lots▲ 10.54 lots"
+    )
+    await expect(cells(4).nth(1)).toHaveText("PT DANA LESTARIDown")
+    await expect(cells(5).nth(1)).toContainText("SARI WIJAYAOff list")
+    await expect(cells(5).nth(2)).toHaveText(
+      "5.03% → below 5%503,000 → — lots—"
+    )
+    await expect(
+      page.getByText(
+        "KSEI moves start on 29 May 2026 and cover only holders above 5%."
+      )
+    ).toBeVisible()
+
+    // The exact shares, by hover and by the Tab key from the holder's name.
+    const budi = insiderRow(page, "BUDI SANTOSO")
+    const shares = page
+      .getByRole("tooltip")
+      .filter({ hasText: "61,000,000 → 61,001,054 shares in KSEI's record" })
+    const lots = budi.getByRole("button", { name: /610,010.54 lots/ })
+    await expect(lots).toHaveAttribute("data-slot", "tooltip-trigger")
+    await lots.hover()
+    await expect(shares).toContainText("Net change ▲ 1,054 shares")
+    await page.mouse.move(0, 0)
+    await expect(shares).toBeHidden()
+    await budi.getByRole("link", { name: "BUDI SANTOSO", exact: true }).focus()
+    await page.keyboard.press("Tab")
+    await expect(lots).toBeFocused()
+    await expect(shares).toBeVisible()
+
+    await budi
+      .getByRole("link", { name: "KSEI's record of BUDI SANTOSO, 7 Oct 2026" })
+      .click()
+    await expect(page).toHaveURL(
+      `${DASHBOARD}/stocks/E2KM?tab=holdings&holdersDay=2026-10-07#daily-holders`
+    )
+  })
+
+  test("the source filter shows All, Filed or KSEI, in the URL, alone and with the others", async ({
+    page,
+  }) => {
+    const rows = insiderTable(page).getByRole("row")
+    const source = page.getByRole("radiogroup", { name: "Source" })
+    // Disabled until the page hydrates, which a busy machine takes a while to.
+    const pick = (name: string) =>
+      source
+        .getByRole("radio", { name, exact: true })
+        .click({ timeout: 10_000 })
+    await opened(page, "", async () => {
+      await expect(rows).toHaveCount(6, FAST)
+      await pick("KSEI")
+      await expect(page).toHaveURL(/\?tab=ownership-changes&source=ksei$/, FAST)
+      await expect(rows).toHaveCount(5, FAST)
+      await expect(insiderTable(page)).not.toContainText("PT Dana Lestari")
+      await pick("Filed")
+      await expect(page).toHaveURL(
+        /\?tab=ownership-changes&source=filed$/,
+        FAST
+      )
+      await expect(rows).toHaveCount(2, FAST)
+      await pick("All")
+      await expect(page).toHaveURL(/\?tab=ownership-changes$/, FAST)
+      await expect(rows).toHaveCount(6, FAST)
+    })
+
+    // Opened from its URL, as on reload, a holder's rows of both sources.
+    await opened(page, "&holder=DANA+LESTARI", () =>
+      expect(rows).toHaveCount(3, FAST)
+    )
+    await opened(page, "&source=ksei&holder=BUDI+SANTOSO", async () => {
+      await expect(rows).toHaveCount(2, FAST)
+      await expect(page.getByText("Holder: BUDI SANTOSO")).toBeVisible(FAST)
+    })
+    await expect(source.getByRole("radio", { name: "KSEI" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    await opened(page, "&hasSell=true", () => expect(rows).toHaveCount(2, FAST))
+    await opened(page, "&source=ksei&hasSell=true", () =>
+      expect(page.getByText("No KSEI move matches these filters")).toBeVisible(
+        FAST
+      )
+    )
+    await page.getByRole("button", { name: "Clear filters" }).click()
+    await expect(page).toHaveURL(/\/stocks\/E2KM\?tab=ownership-changes$/)
+  })
+
+  test("pages KSEI moves, Older and Newer, in the URL", async ({ page }) => {
+    const rows = insiderTable(page).getByRole("row")
+    const pages = page.getByRole("navigation", {
+      name: "Ownership change pages",
+    })
+    await opened(
+      page,
+      "",
+      async () => {
+        await expect(rows).toHaveCount(51, FAST)
+        await expect(rows.nth(50)).toContainText("MOVER 6")
+        await pages.getByRole("link", { name: "Older" }).click(FAST)
+        await expect(page).toHaveURL(/[?&]older=KSEI/, FAST)
+        await expect(rows).toHaveCount(6, FAST)
+        await expect(rows.nth(1)).toContainText("MOVER 5")
+        await pages.getByRole("link", { name: "Newer" }).click(FAST)
+        await expect(page).toHaveURL(/[?&]newer=KSEI/, FAST)
+        await expect(rows).toHaveCount(51, FAST)
+        await expect(rows.nth(1)).toContainText("MOVER 55")
+      },
+      "E2KP"
+    )
+  })
+
+  test("is a card with the same fields on a phone and at 1280 px, and from 1366 px a row of a table that fits", async ({
+    page,
+  }) => {
+    const card = page
+      .getByRole("list", { name: "Ownership changes" })
+      .getByRole("listitem", { name: "BUDI SANTOSO, 7 Oct 2026, KSEI move" })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await opened(page, "", () => expect(card).toBeVisible(FAST))
+    await expect(card).toHaveText(
+      "BUDI SANTOSOUp6.11% → 6.12%610,000 → 610,010.54 lots▲ 10.54 lots" +
+        "KSEI day7 Oct 2026Buys · Sells · Other—Avg buy—Avg sell—" +
+        "Transactions—BrokersCCCustodianSourceKSEIPurpose—"
+    )
+    for (const width of [360, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(card).toBeVisible()
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true)
+    }
+    for (const width of [1366, 5120]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(insiderTable(page)).toBeVisible()
+      await expect(card).toBeHidden()
+      expect(
+        await insiderTable(page).evaluate(
+          (table) =>
+            table.parentElement!.scrollWidth <= table.parentElement!.clientWidth
+        )
+      ).toBe(true)
     }
   })
 })

@@ -2,9 +2,10 @@
 // BrokerTotalsDb with one stock's KSEI record, the ownership changes of its
 // holders and its close on each day of the last year, and reads its
 // Insider tab whole and writes the answer out, as the page is sent it
-// (insider-tab-heap.test.ts). It posts how many of the page's rows KSEI's
-// record agrees with and how many transactions the answer lists, or the
-// failure's message. Vite
+// (insider-tab-heap.test.ts). It posts how many of the page's filed rows
+// KSEI's record agrees with, how many KSEI moves it lists and how many
+// transactions, every one a buy, the answer holds, or the failure's message.
+// Vite
 // bundles it (`bundled` in ../holdings/bounded-heap.ts), so it is handed the
 // migrations.
 import { parentPort, workerData } from "node:worker_threads"
@@ -31,6 +32,7 @@ export interface InsiderTabSeed {
   readonly changes: number
   readonly transactions: number
   readonly purpose: string
+  readonly source: "ksei" | undefined
 }
 
 const seed = workerData as InsiderTabSeed
@@ -100,13 +102,18 @@ parentPort?.postMessage(
     insiderTab(
       StockCode.make("CAPS"),
       undefined,
-      {},
+      { source: seed.source },
       WibDate.make("2026-12-26")
     ).pipe(
       Effect.map((answer) => {
         const sent = JSON.stringify(answer)
         const { rows } = answer.changes
-        return `${rows.filter(({ ksei }) => ksei !== undefined).length} of ${rows.length}, ${sent.split('"kind":').length - 1} transactions`
+        const filed = rows.filter(({ kind }) => kind === "filed")
+        return (
+          `${filed.filter(({ ksei }) => ksei !== undefined).length} of ` +
+          `${filed.length} filed, ${rows.length - filed.length} KSEI, ` +
+          `${sent.split('"kind":"buy"').length - 1} transactions`
+        )
       }),
       Effect.provide(
         Layer.mergeAll(

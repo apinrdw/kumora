@@ -698,12 +698,15 @@ export interface SeededKseiLine {
   readonly move: "new" | "up" | "down" | "transfer" | "off list"
   readonly change: number
   readonly stake: readonly [before: number | null, now: number | null]
+  /** Its shares that day, where a test reads them. */
+  readonly held?: number
   readonly custodians: ReadonlyArray<string>
 }
 
 /**
  * Daily holder moves as the above-5% parse run derives them, each replaced
- * whole. The days they're derived from stay as they are.
+ * whole, and the day's listing of one with shares `held`. No day is marked
+ * parsed.
  */
 export function seedKseiLines(lines: ReadonlyArray<SeededKseiLine>) {
   writeTo("HoldingsDb", (db) => {
@@ -713,7 +716,10 @@ export function seedKseiLines(lines: ReadonlyArray<SeededKseiLine>) {
         "stake_before, stake_now, trend) " +
         "VALUES (?, ?, ?, 'Seeded', ?, '[]', ?, ?, ?, ?, ?, '[]')"
     )
-    for (const line of lines)
+    const listing = db.prepare(
+      "INSERT OR REPLACE INTO above_5_holder VALUES (?, ?, ?, 'Seeded', ?, ?, ?, ?)"
+    )
+    lines.forEach((line, index) => {
       row.run(
         line.day,
         line.stock,
@@ -724,6 +730,17 @@ export function seedKseiLines(lines: ReadonlyArray<SeededKseiLine>) {
         line.change,
         ...line.stake
       )
+      if (line.held !== undefined)
+        listing.run(
+          line.day,
+          line.stock,
+          index + 1,
+          line.name,
+          line.holderKey,
+          line.held,
+          line.stake[1]
+        )
+    })
   })
 }
 

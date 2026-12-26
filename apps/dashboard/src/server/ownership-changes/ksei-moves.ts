@@ -1,7 +1,8 @@
 // A stock's KSEI moves and the ownership-change reports that account for them
 // (spec apinrdw/kumora#1171): both from HoldingsDb, matched on read by
 // domain/ksei-moves.ts. Nothing of it is stored, so a filing read later
-// accounts for its moves at once.
+// accounts for its moves at once. A move none accounts for is a row of its
+// own.
 import { BrokerCode, type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -11,17 +12,23 @@ import {
   type FiledTrades,
   isKseiMove,
   type KseiLine,
+  unfiledMoves,
 } from "@/domain/ksei-moves"
+import { HolderKey } from "@/domain/holdings"
+import { KseiMoveKey, kseiMoveKey, reportKey } from "@/domain/ownership-changes"
 import { throughOf } from "@/lib/daily-holders"
 
 import { decodeRows } from "../d1.ts"
+import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { holderKey } from "../holdings/holder-key.ts"
 
-// The most lines read of a stock's KSEI record, and the most rows of its
+// The most lines read of a stock's KSEI record, Transfers left out, and the most rows of its
 // holders' reports, a report's own and its transactions', the newest that
 // fit. In the seven months to 26 Dec 2026 one stock had at most 205 moves
-// nobody filed (BSML), and at most 2,500 filed transactions (CYBR).
+// nobody filed (BSML), and at most 2,500 filed transactions (CYBR). Older
+// moves than these aren't listed, nor those an unread report could account
+// for.
 //
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
@@ -30,8 +37,10 @@ export const FILED_ROWS = 10_000
 
 const Line = Schema.Struct({
   day: WibDate,
+  // Its holder's identity within the stock, one line a day.
+  identity: Schema.String,
   name: Schema.String,
-  move: Schema.Literals(["new", "up", "down", "transfer", "off list"]),
+  move: Schema.Literals(["new", "up", "down", "off list"]),
   change: Schema.Number,
   stakeBefore: Schema.NullOr(Schema.Number),
   stakeNow: Schema.NullOr(Schema.Number),
@@ -40,12 +49,15 @@ const Line = Schema.Struct({
   custodians: Schema.fromJsonString(Schema.Array(Schema.String)),
 })
 
-interface StockMove extends KseiLine {
+// A stock's KSEI move, with what its row shows.
+export interface StockMove extends KseiLine {
+  readonly identity: string
+  readonly name: string
   readonly custodians: ReadonlyArray<string>
 }
 
 const Report = Schema.Struct({
-  disclosure: Schema.String,
+  disclosure: DisclosureKey,
   number: Schema.Number,
   holderKey: Schema.String,
   sharesBefore: Schema.NullOr(Schema.Number),
@@ -53,7 +65,7 @@ const Report = Schema.Struct({
 })
 
 const Transaction = Schema.Struct({
-  disclosure: Schema.String,
+  disclosure: DisclosureKey,
   holderNumber: Schema.Number,
   kind: Schema.Literals(["buy", "sell", "other"]),
   shares: Schema.NullOr(Schema.Number),
@@ -76,35 +88,60 @@ export const KseiRecord = Schema.Struct({
 })
 type KseiRecord = typeof KseiRecord.Type
 
+const Stated = Schema.UndefinedOr(Schema.Number)
+
+// A KSEI move no filing accounts for, as the Insider tab lists it. The side
+// of New and Off list KSEI doesn't list is undefined, and so is their net
+// change: the holder may have held shares below 5%.
+export const KseiMoveRow = Schema.Struct({
+  kind: Schema.Literal("ksei"),
+  key: KseiMoveKey,
+  day: WibDate,
+  // Its name that day, or its last listing's when off the list.
+  holder: Schema.String,
+  // Undefined for a name of no word a holder key keeps.
+  holderKey: Schema.UndefinedOr(HolderKey),
+  move: Schema.Literals(["new", "up", "down", "off list"]),
+  percentBefore: Stated,
+  percentAfter: Stated,
+  // Shares as KSEI lists them, never adjusted for corporate actions.
+  sharesBefore: Stated,
+  sharesAfter: Stated,
+  netChange: Stated,
+  ksei: KseiRecord,
+})
+export type KseiMoveRow = typeof KseiMoveRow.Type
+
 // The stock's KSEI moves. A line's identity is keyed by the name it was first
 // listed under, so its holder key is taken from the day's name, as a
 // report's is.
 const kseiMovesOf = Effect.fnUntraced(function* (code: StockCode) {
   const [rows = []] = yield* (yield* HoldingsDb).batch([
     {
-      sql: `SELECT data_date AS day, name, move, share_change AS change,
+      sql: `SELECT data_date AS day, holder AS identity, name, move, share_change AS change,
         stake_before AS stakeBefore, stake_now AS stakeNow, through AS custodians,
         (SELECT MAX(h.scripless) FROM above_5_holder h
           WHERE h.data_date = m.data_date AND h.stock_code = m.stock_code
           AND h.holder_name = m.name
           AND h.percentage_hundredths = m.stake_now) AS held
         FROM above_5_move m INDEXED BY above_5_move_by_stock
-        WHERE stock_code = ? ORDER BY data_date DESC, holder
+        WHERE stock_code = ? AND move <> 'transfer'
+        ORDER BY data_date DESC, holder
         LIMIT ${KSEI_LINES}`,
       params: [code],
     },
   ])
   const moves: Array<StockMove> = []
-  for (const { name, ...line } of yield* decodeRows(Line)(rows)) {
-    const move = { ...line, holderKey: yield* holderKey(name) }
+  for (const line of yield* decodeRows(Line)(rows)) {
+    const move = { ...line, holderKey: yield* holderKey(line.name) }
     if (yield* isKseiMove(move)) moves.push(move)
   }
   return moves
 })
 
 const REPORTED = `WITH sized AS (
-    SELECT h.disclosure_key, h.number, h.holder_key, h.shares_before,
-      h.shares_after, SUM(1 + (
+    SELECT c.day, h.disclosure_key, h.number, h.holder_key,
+      h.shares_before, h.shares_after, SUM(1 + (
         SELECT COUNT(*) FROM ownership_change_transaction t
         WHERE t.disclosure_key = h.disclosure_key
           AND t.holder_number = h.number
@@ -117,40 +154,59 @@ const REPORTED = `WITH sized AS (
       AND h.holder_key IN (SELECT value FROM json_each(?2))
   ), reported AS (SELECT * FROM sized WHERE total <= ${FILED_ROWS})`
 
-const rowKey = (disclosure: string, number: number) => `${disclosure} ${number}`
+const Unread = Schema.Struct({ holderKey: Schema.String, through: WibDate })
 
-// The stock's reports by the holders of `keys`.
+// The stock's reports by the holders of `keys`, and by holder key the newest
+// day one past FILED_ROWS was published on.
 const reportsOf = Effect.fnUntraced(function* (
   code: StockCode,
   keys: ReadonlyArray<string>
 ) {
   const params = [code, JSON.stringify(keys)]
-  const [reports = [], transactions = []] = yield* (yield* HoldingsDb).batch([
-    {
-      sql: `${REPORTED} SELECT disclosure_key AS disclosure, number,
+  const [reports = [], transactions = [], unread = []] =
+    yield* (yield* HoldingsDb).batch([
+      {
+        sql: `${REPORTED} SELECT disclosure_key AS disclosure, number,
         holder_key AS holderKey, shares_before AS sharesBefore,
         shares_after AS sharesAfter FROM reported`,
-      params,
-    },
-    {
-      sql: `${REPORTED} SELECT t.disclosure_key AS disclosure,
+        params,
+      },
+      {
+        sql: `${REPORTED} SELECT t.disclosure_key AS disclosure,
         t.holder_number AS holderNumber, t.kind, t.shares, t.date
         FROM reported r CROSS JOIN ownership_change_transaction t
         ON t.disclosure_key = r.disclosure_key AND t.holder_number = r.number`,
-      params,
-    },
-  ])
+        params,
+      },
+      {
+        sql: `${REPORTED} SELECT holder_key AS holderKey, MAX(day) AS through
+        FROM sized WHERE total > ${FILED_ROWS} GROUP BY holder_key`,
+        params,
+      },
+    ])
   const own = new Map<string, Array<typeof Transaction.Type>>()
   for (const each of yield* decodeRows(Transaction)(transactions)) {
-    const key = rowKey(each.disclosure, each.holderNumber)
+    const key = yield* reportKey(each.disclosure, each.holderNumber)
     const held = own.get(key)
     if (held === undefined) own.set(key, [each])
     else held.push(each)
   }
-  return (yield* decodeRows(Report)(reports)).map((report) => {
-    const row = rowKey(report.disclosure, report.number)
-    return { ...report, row, transactions: own.get(row) ?? [] }
-  }) satisfies ReadonlyArray<FiledTrades>
+  return {
+    reports: (yield* Effect.forEach(
+      yield* decodeRows(Report)(reports),
+      (report) =>
+        Effect.map(reportKey(report.disclosure, report.number), (row) => ({
+          ...report,
+          row,
+          transactions: own.get(row) ?? [],
+        }))
+    )) satisfies ReadonlyArray<FiledTrades>,
+    unreadThrough: new Map(
+      (yield* decodeRows(Unread)(unread)).map(
+        (each) => [each.holderKey, each.through] as const
+      )
+    ),
+  }
 })
 
 const recordOf = Effect.fnUntraced(function* (moves: ReadonlyArray<StockMove>) {
@@ -188,28 +244,73 @@ const reportedByDay = Effect.fnUntraced(function* ({
   return reported
 })
 
-// KSEI's record of each of `code`'s filed rows it agrees with, and the
-// reported brokers of the row's transaction days, by the row's disclosure and
-// holder number.
+const percentOf = (hundredths: number | null) =>
+  Effect.succeed(hundredths === null ? undefined : hundredths / 100)
+
+const isHolderKey = Schema.is(HolderKey)
+
+// `unfiled` as the tab lists it.
+export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: StockMove) {
+  const { day, identity, name, holderKey: key, move, change, held } = unfiled
+  const row = {
+    kind: "ksei" as const,
+    key: yield* kseiMoveKey(day, identity),
+    day,
+    holder: name,
+    holderKey: isHolderKey(key) ? key : undefined,
+    move,
+    percentBefore: yield* percentOf(unfiled.stakeBefore),
+    percentAfter: yield* percentOf(unfiled.stakeNow),
+    ksei: yield* recordOf([unfiled]),
+  }
+  if (move === "new" || move === "off list")
+    return KseiMoveRow.make({
+      ...row,
+      // Its whole holding, listed on one side alone.
+      sharesBefore: move === "new" ? undefined : -change,
+      sharesAfter: move === "new" ? change : undefined,
+      netChange: undefined,
+    })
+  return KseiMoveRow.make({
+    ...row,
+    sharesBefore: held === null ? undefined : held - change,
+    sharesAfter: held ?? undefined,
+    netChange: change,
+  })
+})
+
+// KSEI's record of each of `code`'s filed rows it agrees with and the
+// reported brokers of the row's transaction days, both by the row's
+// disclosure and holder number, and the KSEI moves no filing accounts for:
+// matched over the whole stock, so a page never lists a move that a filing
+// on another accounts for.
 export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
   code: StockCode
 ) {
   const moves = yield* kseiMovesOf(code)
   const records = new Map<string, KseiRecord>()
   const brokers = new Map<string, ReadonlyMap<string, ReportedBrokers>>()
+  let unfiled: ReadonlyArray<StockMove> = []
   if (moves.length > 0) {
-    const reports = yield* reportsOf(code, [
+    const { reports, unreadThrough } = yield* reportsOf(code, [
       ...new Set(moves.map((move) => move.holderKey)),
     ])
-    for (const [report, accounted] of yield* accountedMoves(moves, reports)) {
-      records.set(report.row, yield* recordOf(accounted.moves))
-      brokers.set(report.row, yield* reportedByDay(accounted))
+    const accounted = yield* accountedMoves(moves, reports)
+    for (const [report, accounting] of accounted) {
+      records.set(report.row, yield* recordOf(accounting.moves))
+      brokers.set(report.row, yield* reportedByDay(accounting))
     }
+    unfiled = yield* unfiledMoves(
+      moves,
+      [...accounted.values()].map((accounting) => accounting.moves),
+      unreadThrough
+    )
   }
   return {
-    recordOf: (disclosure: string, number: number) =>
-      records.get(rowKey(disclosure, number)),
-    brokersOf: (disclosure: string, number: number) =>
-      brokers.get(rowKey(disclosure, number)),
+    recordOf: (disclosure: DisclosureKey, number: number) =>
+      Effect.map(reportKey(disclosure, number), (row) => records.get(row)),
+    brokersOf: (disclosure: DisclosureKey, number: number) =>
+      Effect.map(reportKey(disclosure, number), (row) => brokers.get(row)),
+    unfiled,
   }
 })

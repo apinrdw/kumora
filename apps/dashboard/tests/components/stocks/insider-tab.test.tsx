@@ -9,9 +9,13 @@ import { describe, expect, onTestFinished, test, vi } from "vitest"
 import { InsiderTab } from "@/components/stocks/insider-tab"
 import { HolderKey } from "@/domain/holdings"
 import type { LeftOutReason } from "@/domain/net-buying"
-import type { InsiderFilter } from "@/domain/ownership-changes"
+import { type InsiderFilter, KseiMoveKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
-import type { InsiderTabRow } from "@/server/ownership-changes/insider-tab"
+import type { KseiMoveRow } from "@/server/ownership-changes/ksei-moves"
+import type {
+  FiledTabRow,
+  InsiderTabRow,
+} from "@/server/ownership-changes/insider-tab"
 import type { InsiderCatchUp } from "@/server/ownership-changes/stock-page"
 import type { StockSearch } from "@/lib/stock-search"
 
@@ -22,7 +26,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const BBCA = StockCode.make("BBCA")
 
-const ROW: InsiderTabRow = {
+const ROW: FiledTabRow = {
+  kind: "filed",
   disclosure: DisclosureKey.make("20261110093000-0001"),
   number: 1,
   day: WibDate.make("2026-11-10"),
@@ -153,7 +158,33 @@ describe("an empty tab says why", () => {
     expect(text).toContain("No ownership changes read for BBCA yet")
   })
 
-  test("no ownership change matching the filters, which Clear filters clears", async () => {
+  test("no KSEI move either, unfiltered", async () => {
+    for (const catchUp of [CATCHING_UP, { caughtUp: true } as const])
+      expect((await show({ catchUp })).text).toContain(
+        "There is no KSEI move since 29 May 2026 either."
+      )
+  })
+
+  test.each([
+    [undefined, "No ownership change or KSEI move matches these filters"],
+    ["filed", "No ownership change matches these filters"],
+    ["ksei", "No KSEI move matches these filters"],
+  ] as const)(
+    "no row of the source %s matching its filter, which Clear filters clears",
+    async (source, title) => {
+      const { text, button, setSearch } = await show({
+        filter: { source, holder: HolderKey.make("budi santoso") },
+      })
+      expect(text).toContain(title)
+      expect(text).not.toContain("There is no KSEI move")
+      await act(async () => button("Clear filters")?.click())
+      expect(setSearch).toHaveBeenCalledWith(
+        expect.objectContaining({ source: undefined, holder: undefined })
+      )
+    }
+  )
+
+  test("nothing matching the filters, which Clear filters clears", async () => {
     for (const catchUp of [CATCHING_UP, { caughtUp: true } as const]) {
       const { text, button, setSearch } = await show({
         catchUp,
@@ -164,10 +195,11 @@ describe("an empty tab says why", () => {
           holder: HolderKey.make("budi santoso"),
         },
       })
-      expect(text).toContain("No ownership change matches these filters")
+      expect(text).toContain("matches these filters")
       expect(text).not.toContain("No ownership changes")
       await act(async () => button("Clear filters")?.click())
       expect(setSearch).toHaveBeenCalledWith({
+        source: undefined,
         role: undefined,
         hasBuy: undefined,
         hasSell: undefined,
@@ -253,6 +285,131 @@ describe("holdings in lots", () => {
   })
 })
 
+describe("a KSEI move's row", () => {
+  const MOVE: KseiMoveRow = {
+    kind: "ksei",
+    key: KseiMoveKey.make("KSEI:2026-11-09:DANA LESTARI#1"),
+    day: WibDate.make("2026-11-09"),
+    holder: "PT Dana Lestari",
+    holderKey: HolderKey.make("DANA LESTARI"),
+    move: "up",
+    percentBefore: 6.11,
+    percentAfter: 6.12,
+    sharesBefore: 9_000_000,
+    sharesAfter: 9_001_054,
+    netChange: 1_054,
+    ksei: { day: WibDate.make("2026-11-09"), brokers: ["custodian"] },
+  }
+  const cells = () =>
+    [...document.querySelectorAll("td")].map(({ textContent }) => textContent)
+  const card = () => document.querySelector("li")?.textContent
+
+  test("states the stake, the net change in lots, the broker and the link, and a dash for what KSEI doesn't", async () => {
+    const { text } = await show({ rows: [MOVE] })
+    expect(cells()).toEqual([
+      "9 Nov 2026—",
+      "PT Dana LestariUp",
+      "6.11% → 6.12%90,000 → 90,010.54 lots▲ 10.54 lots",
+      "—",
+      "——",
+      "Custodian",
+      "—",
+      "KSEI",
+    ])
+    expect(card()).toBe(
+      "PT Dana LestariUp6.11% → 6.12%90,000 → 90,010.54 lots▲ 10.54 lots" +
+        "KSEI day9 Nov 2026Buys · Sells · Other—Avg buy—Avg sell—" +
+        "Transactions—BrokersCustodianSourceKSEIPurpose—"
+    )
+    expect(text).not.toMatch(/Role not stated|Not counted|undefined|NaN/)
+  })
+
+  test("shows the exact shares on focus, in the table and on the card", async () => {
+    await show({ rows: [MOVE] })
+    for (const at of ["td:nth-child(3) button", "li > :nth-child(2)"]) {
+      await focusByKey(document.querySelector<HTMLElement>(at) ?? undefined)
+      await vi.waitFor(() =>
+        expect(tooltips()).toContain(
+          "9,000,000 → 9,001,054 shares in KSEI's record\nNet change ▲ 1,054 shares"
+        )
+      )
+    }
+  })
+
+  test.each([
+    [
+      "new",
+      { percentAfter: 5.12, sharesAfter: 5_200_054 },
+      "New",
+      "below 5% → 5.12%— → 52,000.54 lots—",
+      "— → 5,200,054 shares in KSEI's record",
+    ],
+    [
+      "off list",
+      { percentBefore: 5.03, sharesBefore: 5_100_000 },
+      "Off list",
+      "5.03% → below 5%51,000 → — lots—",
+      "5,100,000 → — shares in KSEI's record",
+    ],
+  ] as const)(
+    "%s: the side KSEI doesn't list is below the threshold, and no net change",
+    async (move, side, tag, stake, exact) => {
+      await show({
+        rows: [
+          {
+            ...MOVE,
+            move,
+            percentBefore: undefined,
+            percentAfter: undefined,
+            sharesBefore: undefined,
+            sharesAfter: undefined,
+            netChange: undefined,
+            ...side,
+          },
+        ],
+      })
+      expect(cells()[1]).toBe(`PT Dana Lestari${tag}`)
+      expect(cells()[2]).toBe(stake)
+      await focusByKey(
+        document.querySelector<HTMLElement>("td:nth-child(3) button") ??
+          undefined
+      )
+      await vi.waitFor(() => expect(tooltips()).toContain(exact))
+    }
+  )
+
+  test("a name with no holder key links to no holder", async () => {
+    await show({ rows: [{ ...MOVE, holder: "PT", holderKey: undefined }] })
+    expect(document.querySelector("td:nth-child(2) a")).toBeNull()
+    expect(cells()[1]).toBe("PTUp")
+  })
+
+  test("the tab says from when and for whom KSEI's record is, with rows and without", async () => {
+    for (const rows of [[MOVE], []])
+      expect((await show({ rows })).text).toContain(
+        "KSEI moves start on 29 May 2026 and cover only holders above 5%."
+      )
+  })
+
+  test("the source filter picks All, Filed or KSEI from the newest page", async () => {
+    const { setSearch } = await show({ rows: [MOVE] })
+    const options = [
+      ...document.querySelectorAll<HTMLElement>('[role="radio"]'),
+    ]
+    expect(options.map(({ textContent }) => textContent)).toEqual([
+      "All",
+      "Filed",
+      "KSEI",
+    ])
+    await act(async () => options[2]?.click())
+    expect(setSearch).toHaveBeenCalledWith({
+      source: "ksei",
+      older: undefined,
+      newer: undefined,
+    })
+  })
+})
+
 describe("what net buying left out of a row", () => {
   // The tooltip triggers among the row's tags, in the table and on the card.
   const tags = () =>
@@ -273,7 +430,7 @@ describe("what net buying left out of a row", () => {
     counted: number,
     reasons: ReadonlyArray<LeftOutReason>,
     replacedOn?: string
-  ): Pick<InsiderTabRow, "counting"> => ({
+  ): Pick<FiledTabRow, "counting"> => ({
     counting: {
       counted,
       reasons,
@@ -294,6 +451,12 @@ describe("what net buying left out of a row", () => {
       counting(0, ["share-lending", "other-transaction"]),
       "Not counted Share lending, other transaction",
       "Net buying doesn't count this report: share lending, other transaction.",
+    ],
+    [
+      "a rights issue",
+      counting(0, ["share-offer"]),
+      "Not counted Tender, rights or buyback",
+      "Net buying doesn't count this report: tender, rights or buyback.",
     ],
     [
       "all of it, as a later report states it again",

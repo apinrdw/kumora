@@ -17,20 +17,20 @@ import {
 import { kFocus } from "@/components/k/styles"
 import { ThroughChips } from "@/components/stocks/holder-cells"
 import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
+import { reportKey } from "@/domain/ownership-changes"
 import { lotsOfShares, NONE, plain, price, SIGN_INK } from "@/lib/format"
-import type { InsiderTabRow } from "@/server/ownership-changes/insider-tab"
+import type { FiledTabRow } from "@/server/ownership-changes/insider-tab"
 import type {
   InsiderTransaction,
   TransactionBroker,
 } from "@/server/ownership-changes/transactions"
 
 type OpenRow = Pick<
-  InsiderTabRow,
+  FiledTabRow,
   "disclosure" | "number" | "holder" | "day" | "purposes" | "transactions"
 >
 
-const keyOf = (row: OpenRow) =>
-  Effect.succeed(`${row.disclosure} ${row.number}`)
+const keyOf = (row: OpenRow) => reportKey(row.disclosure, row.number)
 
 // The rows open, in a context: a table's cell, which reads only its row, then
 // draws its button as the row opens without the other cells drawing again.

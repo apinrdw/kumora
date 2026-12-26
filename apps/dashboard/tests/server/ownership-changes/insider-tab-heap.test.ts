@@ -1,5 +1,7 @@
 // The Insider tab's whole read at its bounds (CODING_STANDARDS.md, "Bounded
-// memory on a Worker"): a stock past KSEI_LINES of KSEI's record, whose
+// memory on a Worker"): a stock past KSEI_LINES of KSEI's record, over 20
+// times the moves of the stock with the most (BSML's 205 in seven months),
+// nearly all of them moves nobody filed (apinrdw/kumora#1173), whose
 // holders' reports pass FILED_ROWS and fill insider net buying's own budget,
 // read beside them.
 import { assert, describe, it } from "@effect/vitest"
@@ -31,13 +33,30 @@ const LONG = NET_BUYING_ROWS / PAGE - 2
 describe("the Insider tab of the most rows read", () => {
   it.live.each([
     // Each of the page's rows is read whole against KSEI's record.
-    ["many reports", 1, PAGE],
-    // One report over FILED_ROWS is the newest: none is matched.
-    ["one report past the budget", FILED_ROWS, 0],
-    ["a page of long reports", LONG, Math.floor(FILED_ROWS / (1 + LONG))],
+    ["many reports", 1, undefined, "50 of 50 filed, 0 KSEI, 50 transactions"],
+    [
+      "many reports, KSEI's rows",
+      1,
+      "ksei",
+      "0 of 0 filed, 50 KSEI, 0 transactions",
+    ],
+    // One report over FILED_ROWS is the newest: none is matched, and only the
+    // other holders' moves are listed.
+    [
+      "one report past the budget",
+      FILED_ROWS,
+      undefined,
+      `0 of 1 filed, 49 KSEI, ${FILED_ROWS} transactions`,
+    ],
+    [
+      "a page of long reports",
+      LONG,
+      undefined,
+      `${Math.floor(FILED_ROWS / (1 + LONG))} of ${PAGE} filed, 0 KSEI, ${PAGE * LONG} transactions`,
+    ],
   ] as const)(
     `fits ${HEAP_MIB} MiB: %s`,
-    ([, transactions, matched]) =>
+    ([, transactions, source, rows]) =>
       Effect.gen(function* () {
         const worker = yield* bundled(
           new URL("./insider-tab-worker.ts", import.meta.url)
@@ -58,11 +77,12 @@ describe("the Insider tab of the most rows read", () => {
               ),
               changes,
               transactions,
+              source,
               purpose: "Investasi ".repeat(PURPOSE_READ / 10),
             } satisfies InsiderTabSeed,
             HEAP_MIB
           ),
-          `${matched} of ${Math.min(changes, PAGE)}, ${Math.min(changes, PAGE) * transactions} transactions`
+          rows
         )
       }),
     { timeout: 60_000 }

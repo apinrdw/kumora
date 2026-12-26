@@ -14,23 +14,26 @@
 import { type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import type { HolderKey } from "@/domain/holdings"
+import { HolderKey } from "@/domain/holdings"
 import {
   countNetBuying,
   type InsiderReport,
   type NetBuying,
-  type PriceWindow,
   priceWindows,
   type Split,
   yearStart,
 } from "@/domain/net-buying"
+import type { PriceWindow } from "@/domain/trade-value"
+import { reportKey } from "@/domain/ownership-changes"
+import { groupBy } from "@/lib/group-by"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { BrokerTotalsDb } from "../broker-totals/db.ts"
 import { readMarkedActions } from "../corporate-actions/store.ts"
 import { decodeRows } from "../d1.ts"
-import { isCorrection } from "../disclosures/disclosure-category.ts"
+import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
+import { correctionsIn, titlesOf } from "./corrections.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The most rows read of a stock: its ownership changes, their holders and
@@ -47,12 +50,12 @@ export const NET_BUYING_ROWS = 20_000
 export const PURPOSE_READ = 1_000
 
 const Report = Schema.Struct({
-  disclosure: Schema.String,
+  disclosure: DisclosureKey,
   number: Schema.Number,
   publishedAt: Schema.String,
   day: WibDate,
   holder: Schema.String,
-  holderKey: Schema.String,
+  holderKey: HolderKey,
   director: Schema.NullOr(Schema.Number),
   sharesBefore: Schema.NullOr(Schema.Number),
   sharesAfter: Schema.NullOr(Schema.Number),
@@ -60,7 +63,7 @@ const Report = Schema.Struct({
 })
 
 const Transaction = Schema.Struct({
-  disclosure: Schema.String,
+  disclosure: DisclosureKey,
   holderNumber: Schema.Number,
   kind: Schema.Literals(["buy", "sell", "other"]),
   shares: Schema.NullOr(Schema.Number),
@@ -69,12 +72,7 @@ const Transaction = Schema.Struct({
   purpose: Schema.NullOr(Schema.String),
 })
 
-const Titled = Schema.Struct({
-  disclosure: Schema.String,
-  title: Schema.NullOr(Schema.String),
-})
-
-const Keyed = Schema.Struct({ disclosure: Schema.String })
+const Keyed = Schema.Struct({ disclosure: DisclosureKey })
 
 // The stock's newest changes whose rows fit the budget.
 const KEPT = `WITH sized AS (
@@ -114,39 +112,28 @@ const readReports = Effect.fnUntraced(function* (code: StockCode) {
       params: [code],
     },
   ])
-  const ofReport = new Map<string, Array<typeof Transaction.Type>>()
-  for (const each of yield* decodeRows(Transaction)(transactions)) {
-    const key = `${each.disclosure} ${each.holderNumber}`
-    const own = ofReport.get(key)
-    if (own === undefined) ofReport.set(key, [each])
-    else own.push(each)
-  }
-  return (yield* decodeRows(Report)(reports)).map((report) => ({
-    ...report,
-    director: report.director === null ? null : report.director === 1,
-    addsUp: report.addsUp === 1,
-    transactions: ofReport.get(`${report.disclosure} ${report.number}`) ?? [],
-  }))
+  const ofReport = yield* groupBy(
+    yield* decodeRows(Transaction)(transactions),
+    ({ disclosure, holderNumber }) =>
+      Effect.runSync(reportKey(disclosure, holderNumber))
+  )
+  return yield* Effect.forEach(yield* decodeRows(Report)(reports), (report) =>
+    Effect.map(reportKey(report.disclosure, report.number), (key) => ({
+      ...report,
+      director: report.director === null ? null : report.director === 1,
+      addsUp: report.addsUp === 1,
+      transactions: ofReport.get(key) ?? [],
+    }))
+  )
 })
 
-// Those of `disclosures` whose Indonesian title marks a correction, as the
-// tab's list tags them (stock-page.ts).
 const correctionsOf = Effect.fnUntraced(function* (
-  disclosures: ReadonlyArray<string>
+  disclosures: ReadonlyArray<DisclosureKey>
 ) {
   const [titles = []] = yield* (yield* ArchiveDb).batch([
-    {
-      sql:
-        "SELECT disclosure_key AS disclosure, title FROM disclosure_version " +
-        "WHERE language = 'id' AND disclosure_key IN " +
-        "(SELECT value FROM json_each(?))",
-      params: [JSON.stringify(disclosures)],
-    },
+    yield* titlesOf(disclosures),
   ])
-  const corrections = new Set<string>()
-  for (const { disclosure, title } of yield* decodeRows(Titled)(titles))
-    if (yield* isCorrection(title)) corrections.add(disclosure)
-  return corrections
+  return yield* correctionsIn(titles)
 })
 
 // The ownership changes the disclosure index lists for `code` since `from`.
@@ -171,7 +158,7 @@ const listedSince = Effect.fnUntraced(function* (
 // Those of `disclosures` the current parser version parsed, by key: without
 // the +, D1 can read every stock's reads of the version instead.
 const parsedOf = Effect.fnUntraced(function* (
-  disclosures: ReadonlyArray<string>
+  disclosures: ReadonlyArray<DisclosureKey>
 ) {
   const [parsed = []] = yield* (yield* HoldingsDb).batch([
     {
@@ -214,7 +201,7 @@ const listedOf = Effect.fnUntraced(function* (code: StockCode) {
   return (yield* decodeRows(Listed)(rows))[0]
 })
 
-const Priced = Schema.Struct({ day: WibDate, price: Schema.Number })
+const Closed = Schema.Struct({ day: WibDate, close: Schema.Number })
 
 // The built day nearest a price window's own day, on the side `where` names:
 // a seek of the code's candles that ends at the first built one. A day
@@ -230,11 +217,11 @@ const nearest = (where: string, order: "ASC" | "DESC") =>
 // The close of the built day nearest each window's own, the earlier of two as
 // near. At most a row for each day of a year, and two seeks of the code's
 // candles for each.
-const PRICES = `WITH price_window AS (
+const CLOSES = `WITH price_window AS (
     SELECT value ->> 0 AS day, value ->> 1 AS since, value ->> 2 AS until
     FROM json_each(?2)
   )
-  SELECT w.day, near.close AS price
+  SELECT w.day, near.close
   FROM price_window w CROSS JOIN candles near
     ON near.code = ?1 AND near.day = (
       SELECT day FROM (
@@ -245,16 +232,16 @@ const PRICES = `WITH price_window AS (
       ORDER BY abs(julianday(day) - julianday(w.day)), day LIMIT 1
     )`
 
-const pricesOf = Effect.fnUntraced(function* (
+const closesOf = Effect.fnUntraced(function* (
   code: StockCode,
   windows: ReadonlyArray<PriceWindow>
 ) {
   if (windows.length === 0) return new Map<WibDate, number>()
   const {
-    rows: [priced = []],
+    rows: [closes = []],
   } = yield* (yield* BrokerTotalsDb).batch([
     {
-      sql: PRICES,
+      sql: CLOSES,
       params: [
         code,
         JSON.stringify(
@@ -264,7 +251,7 @@ const pricesOf = Effect.fnUntraced(function* (
     },
   ])
   return new Map(
-    (yield* decodeRows(Priced)(priced)).map(({ day, price }) => [day, price])
+    (yield* decodeRows(Closed)(closes)).map(({ day, close }) => [day, close])
   )
 })
 
@@ -287,12 +274,12 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     { concurrency: "unbounded" }
   )
   if (stored.length === 0) return undefined
-  const [corrections, parsed, prices] = yield* Effect.all(
+  const [corrections, parsed, closes] = yield* Effect.all(
     [
       correctionsOf([...new Set(stored.map(({ disclosure }) => disclosure))]),
       parsedOf(listed),
       Effect.flatMap(priceWindows(stored, splits, today), (windows) =>
-        pricesOf(code, windows)
+        closesOf(code, windows)
       ),
     ],
     { concurrency: "unbounded" }
@@ -303,7 +290,7 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
       correction: corrections.has(report.disclosure),
     })),
     splits,
-    { prices, listed: listedShares },
+    { closes, listed: listedShares },
     today,
     holder
   )

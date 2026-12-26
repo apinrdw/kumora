@@ -9,6 +9,7 @@ import { expect, onTestFinished, test, vi } from "vitest"
 
 import { InsiderTab } from "@/components/stocks/insider-tab"
 import { HolderKey } from "@/domain/holdings"
+import { KseiMoveKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import type { InsiderTabRow } from "@/server/ownership-changes/insider-tab"
 import type { InsiderTransaction } from "@/server/ownership-changes/transactions"
@@ -34,6 +35,7 @@ const rowOf = (
   holder: string,
   transactions: ReadonlyArray<InsiderTransaction>
 ): InsiderTabRow => ({
+  kind: "filed",
   disclosure: DisclosureKey.make(`20261110093000-${holder}`),
   number: 1,
   day: WibDate.make("2026-11-10"),
@@ -187,6 +189,37 @@ test("one transaction opens too, a row without any has no button, and each row o
   ])
   await press(buttons()[0])
   expect(lists("td")).toHaveLength(2)
+})
+
+test("a KSEI move beside a filed row has no button and no list, in the table or on its card", async () => {
+  const { buttons, lists } = await show([
+    {
+      kind: "ksei",
+      key: KseiMoveKey.make("KSEI:2026-11-09:AGUS#1"),
+      day: WibDate.make("2026-11-09"),
+      holder: "Agus",
+      holderKey: HolderKey.make("AGUS"),
+      move: "up",
+      percentBefore: 6,
+      percentAfter: 6.1,
+      sharesBefore: 1000,
+      sharesAfter: 1100,
+      netChange: 100,
+      ksei: {
+        day: WibDate.make("2026-11-09"),
+        brokers: [BrokerCode.make("CC")],
+      },
+    },
+    rowOf("Budi", [BUY]),
+  ])
+  expect(buttons().map((each) => each.getAttribute("aria-label"))).toEqual(
+    Array.from({ length: 2 }, () => "1 transaction of Budi, 10 Nov 2026")
+  )
+  await press(buttons()[0])
+  for (const within of ["td", "li"] as const)
+    expect(lists(within).map(({ name }) => name)).toEqual([
+      "Transactions of Budi, 10 Nov 2026",
+    ])
 })
 
 test("a long list is split into tables of 20, each with its header, in order", async () => {

@@ -9,6 +9,7 @@ import { DisclosureKey } from "@/server/disclosures/key"
 import { HolderKey } from "@/domain/holdings"
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import {
+  type InsiderRow,
   type OwnershipChangesPage,
   stockOwnershipChanges,
 } from "@/server/ownership-changes/stock-page"
@@ -182,9 +183,13 @@ const many = (n: number): ReadonlyArray<SeededChange> =>
 // Ownership changes indexed and none read: catching up, back to no day.
 const NOTHING_READ = { caughtUp: false, readBack: undefined } as const
 
+// The filed rows of `rows`.
+const filedOf = (rows: ReadonlyArray<InsiderRow>) =>
+  rows.flatMap((row) => (row.kind === "filed" ? [row] : []))
+
 // The keys of a page's rows, in order.
 const keys = (page: OwnershipChangesPage) =>
-  page.rows.map(({ disclosure }) => disclosure)
+  page.rows.map((row) => (row.kind === "filed" ? row.disclosure : row.key))
 
 describe("the Insider tab's read", () => {
   it.effect(
@@ -250,6 +255,7 @@ describe("the Insider tab's read", () => {
         ])
         assert.deepStrictEqual(page.rows, [
           {
+            kind: "filed",
             disclosure: keyOf("20261110093000-0001"),
             number: 1,
             day: WibDate.make("2026-11-10"),
@@ -396,7 +402,7 @@ describe("the Insider tab's read", () => {
         },
       ])
       assert.deepStrictEqual(
-        page.rows.map(({ holder, addsUp }) => [holder, addsUp]),
+        filedOf(page.rows).map(({ holder, addsUp }) => [holder, addsUp]),
         [
           ["A", false],
           ["B", true],
@@ -429,7 +435,10 @@ describe("the Insider tab's read", () => {
           titled("07-0008", undefined),
         ])
         assert.deepStrictEqual(
-          page.rows.map(({ holder, correction }) => [holder, correction]),
+          filedOf(page.rows).map(({ holder, correction }) => [
+            holder,
+            correction,
+          ]),
           [
             ["undefined", false],
             ["null", false],
@@ -637,7 +646,9 @@ describe("the Insider tab's filters", () => {
   const rowsOf = (filter: InsiderFilter) =>
     read(CHANGES, undefined, BBCA, filter).pipe(
       Effect.map((page) =>
-        page.rows.map(({ disclosure, holder }) => `${disclosure} ${holder}`)
+        filedOf(page.rows).map(
+          ({ disclosure, holder }) => `${disclosure} ${holder}`
+        )
       )
     )
 

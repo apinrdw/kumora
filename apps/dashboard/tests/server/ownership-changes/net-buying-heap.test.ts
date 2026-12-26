@@ -20,11 +20,11 @@ const HEAP_MIB = 96
 
 describe("insider net buying of the most rows read", () => {
   it.live.each([
-    ["100 changes of the longest purposes", 198, false],
-    ["the most changes, each a correction of the one before", 1, true],
+    ["100 changes of the longest purposes", 198, false, 0],
+    ["the most changes, each a correction of the one before", 1, true, 6_665],
   ] as const)(
     `fits ${HEAP_MIB} MiB and leaves the oldest change past them unread: %s`,
-    ([, transactions, corrections]) =>
+    ([, transactions, corrections, replaced]) =>
       Effect.gen(function* () {
         const worker = yield* bundled(
           new URL("./net-buying-worker.ts", import.meta.url)
@@ -43,7 +43,7 @@ describe("insider net buying of the most rows read", () => {
             } satisfies NetBuyingSeed,
             HEAP_MIB
           ),
-          "1 unread, 0 with no value"
+          `1 unread, 0 with no value, ${replaced} replaced`
         )
       }),
     { timeout: 30_000 }

@@ -301,8 +301,9 @@ test.describe("the Insider tab's Net buying table", () => {
     const one = async () => {
       await expect(cells(1)).toHaveText([
         "Budi Santoso",
-        /^\+1,000 lots1,000 bought · 0 sold$/,
-        /^\+800 lots1,000 bought · 200 sold$/,
+        // The stock has no close to check a price against.
+        "+1,000 lots1 trade has no value1,000 bought · 0 sold",
+        "+800 lots2 trades have no value1,000 bought · 200 sold",
       ])
       await expect(cells(2)).toHaveCount(0)
       await expect(netBuying(page)).toContainText(
@@ -310,6 +311,8 @@ test.describe("the Insider tab's Net buying table", () => {
       )
       await expect(chip("Budi Santoso")).toBeVisible()
     }
+    // Past 1280 px, where the list is a table.
+    await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, "E2NH")
     await groups()
     // From the older page, whose row spells the name another way.
@@ -329,7 +332,7 @@ test.describe("the Insider tab's Net buying table", () => {
       .getByRole("button", { name: "Directors and commissioners" })
       .click()
     await expect(
-      page.getByText("No ownership change matches these filters")
+      page.getByText("No ownership change or KSEI move matches these filters")
     ).toBeVisible()
     await one()
     for (const name of ["Has sell", "Directors and commissioners"])
@@ -365,7 +368,7 @@ test.describe("the Insider tab's Net buying table", () => {
   })
 
   for (const [where, width] of [
-    ["in the table", 1280],
+    ["in the table", 1440],
     ["on a phone's cards", 390],
   ] as const)
     test(`tags the list's rows it left something out of with the reason, the detail on hover and on focus, ${where}`, async ({
