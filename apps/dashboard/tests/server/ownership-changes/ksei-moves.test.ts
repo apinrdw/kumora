@@ -1313,6 +1313,35 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
+    "takes no report as another's again where they differ late in a date's text",
+    () =>
+      Effect.gen(function* () {
+        const dated = (year: number, day: string, after: number): Report => ({
+          day,
+          before: 5_000,
+          after,
+          transactions: [
+            ["buy", 1_000, "2026-11-05"],
+            ["other", 7, `22 Desember ${year}`],
+          ],
+        })
+        assert.deepStrictEqual(
+          yield* days(
+            [
+              dated(2025, "2026-11-11", 6_000),
+              dated(2026, "2026-11-12", 7_000),
+            ],
+            [
+              { day: "2026-11-06", move: "new", change: 6_000 },
+              { day: "2026-11-09", change: 1_000 },
+            ]
+          ),
+          { filed: ["2026-11-09", "2026-11-09"], unfiled: [] }
+        )
+      })
+  )
+
+  it.effect(
     "gives trades the moves of their size, not a later New move with the holding they end at",
     () =>
       Effect.gen(function* () {
