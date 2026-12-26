@@ -382,6 +382,70 @@ describe("a filed row KSEI's record agrees with", () => {
       })
   )
 
+  it.effect(
+    "matches by no quantity a buy or sell left unstated is part of: its day's, or the whole report's",
+    () =>
+      Effect.gen(function* () {
+        const moved = { day: "2026-11-09", change: 1_000 }
+        const inParts = [
+          { day: "2026-11-06", change: 400 },
+          { day: "2026-11-09", change: 600 },
+        ]
+        const buy = ["buy", 1_000, "2026-11-05"] as const
+        for (const unstated of [
+          ["buy", null, "2026-11-05"],
+          ["sell", null, "2026-11-05"],
+          // Without a usable day, it can be any day's.
+          ["buy", 300, null],
+          ["buy", 300, "2026-11-31"],
+          ["buy", null, null],
+        ] satisfies ReadonlyArray<Transaction>)
+          for (const moves of [[moved], inParts])
+            assert.deepStrictEqual(
+              yield* matched([{ transactions: [buy, unstated] }], moves),
+              [undefined],
+              JSON.stringify([unstated, moves])
+            )
+        const later: Report = {
+          transactions: [buy, ["buy", null, "2026-11-06"]],
+        }
+        // Another day's leaves this day's known, and the sum of both not.
+        assert.deepStrictEqual(yield* matched([later], [moved]), [
+          "2026-11-09 CC",
+        ])
+        assert.deepStrictEqual(yield* matched([later], inParts), [undefined])
+        // One that is neither a buy nor a sell is part of no net.
+        assert.deepStrictEqual(
+          yield* matched(
+            [
+              {
+                transactions: [
+                  buy,
+                  ["other", null, "2026-11-05"],
+                  ["other", null, null],
+                ],
+              },
+            ],
+            [moved]
+          ),
+          ["2026-11-09 CC"]
+        )
+        // The holding after is stated, whatever the trade.
+        assert.deepStrictEqual(
+          yield* matched(
+            [
+              {
+                after: 5_200_000,
+                transactions: [["buy", null, "2026-11-05"]],
+              },
+            ],
+            [{ day: "2026-11-09", change: 5_200_000, move: "new" }]
+          ),
+          ["2026-11-09 CC"]
+        )
+      })
+  )
+
   it.effect("matches a correction and the report it corrects alike", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(
