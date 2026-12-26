@@ -216,4 +216,27 @@ layer(NodeServices.layer)("checkAppliedMigrations", (it) => {
         yield* checkAppliedMigrations(root, "base")
       }).pipe(Effect.scoped)
   )
+
+  it.effect("passes a child that merged its parent's pushed restore", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const added = "apps/dashboard/holdings-migrations/0002_b.sql"
+      const root = yield* repoWith((dir) =>
+        fs.writeFileString(path.join(dir, added), "CREATE TABLE c (x);\n")
+      )
+      const git = (...args: ReadonlyArray<string>) =>
+        stdoutOf("git", args, { cwd: root })
+      // The child forks at the pushed edit and commits before the restore.
+      yield* git("checkout", "-q", "-b", "child")
+      yield* git("commit", "-q", "--allow-empty", "-m", "on the child")
+      yield* git("checkout", "-q", "branch")
+      yield* fs.writeFileString(path.join(root, added), "CREATE TABLE b (x);\n")
+      yield* git("commit", "-q", "-am", "restore")
+      yield* git("update-ref", "refs/remotes/origin/branch", "HEAD")
+      yield* git("checkout", "-q", "child")
+      yield* git("merge", "-q", "--no-edit", "branch")
+      yield* checkAppliedMigrations(root, "base")
+    }).pipe(Effect.scoped)
+  )
 })

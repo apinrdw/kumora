@@ -6,8 +6,10 @@
 // migration on the base branch, and a Preview applied every one its branch
 // pushed. Spec #479 edited one its Preview had applied and broke every
 // dashboard Workers Build; spec #643's apply nearly edited eight on Staging.
-// An edit already pushed passes here, and only the Workers Build is red; its
-// restore then differs from the pushed head and fails until it is pushed too.
+// Once pushed, an edit to a migration not yet on the base branch passes here,
+// and only the Workers Build is red; its restore then differs from the pushed
+// head and fails until it is pushed too. An edit amended or rebased into a
+// pushed commit isn't seen either.
 // Not a cached test: turbo can't key on git history, and CI's static job
 // checks out full history.
 import { Console, Effect } from "effect"
@@ -55,10 +57,12 @@ const newestPushed = Effect.fn("newestPushed")(function* (root: string) {
     "--not",
     "--remotes=origin",
   ])
-  if (unpushed.length === 0) return ["HEAD"]
-  return unpushed
+  const met = unpushed
     .filter((line) => line.startsWith("-"))
     .map((line) => line.slice(1))
+  if (met.length === 0) return ["HEAD"]
+  // A child that merged its parent again met it twice; only the later counts.
+  return yield* gitLines(root, ["merge-base", "--independent", ...met])
 })
 
 export const checkAppliedMigrations = Effect.fn("checkAppliedMigrations")(
