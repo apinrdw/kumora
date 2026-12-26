@@ -559,11 +559,36 @@ const accountWithin = Effect.fnUntraced(function* <M extends KseiLine>(
 })
 
 // Accounted's `isSumItsOwn`, given the moves `taken` by a trade or a holding,
-// for a report's `days` and `byDay`, that of the one that stands for its
-// ownership change. A day can be in the sum of every report, so its taken moves
-// are counted once.
-const makeIsSumItsOwn = <M extends KseiLine>(taken: ReadonlySet<M>) =>
+// and by the sums of what is `matched`, for a report's `days` and `byDay`, that
+// of the one that stands for its ownership change. A report and those that
+// replace it are one ownership change, known by the last of them. A day can be
+// in the sum of every report, so its taken moves are counted once.
+const makeIsSumItsOwn = <M extends KseiLine, R>(
+  taken: ReadonlySet<M>,
+  matched: ReadonlyMap<R, Matched<M>>,
+  replaced: ReadonlyMap<R, R>
+) =>
   Effect.sync(() => {
+    const lastOf = (report: R) => {
+      let last = report
+      let next = replaced.get(last)
+      while (next !== undefined) {
+        last = next
+        next = replaced.get(last)
+      }
+      return last
+    }
+    // The one ownership change whose sum has a day, undefined with several.
+    const summing = new Map<KseiDay<M>, R | undefined>()
+    for (const [report, { days }] of matched) {
+      if (days.size === 0) continue
+      const last = lastOf(report)
+      for (const day of days)
+        summing.set(
+          day,
+          summing.has(day) && summing.get(day) !== last ? undefined : last
+        )
+    }
     const takenOn = new Map<KseiDay<M>, number>()
     const countOn = (day: KseiDay<M>) => {
       const count =
@@ -575,6 +600,7 @@ const makeIsSumItsOwn = <M extends KseiLine>(taken: ReadonlySet<M>) =>
       let others = 0
       const summed = new Set<WibDate>()
       for (const day of days) {
+        if (summing.get(day) === undefined) return false
         others += countOn(day)
         summed.add(day.day)
       }
@@ -690,7 +716,7 @@ export const accountedMoves = Effect.fnUntraced(function* <
     showing,
     claims
   )
-  const isSumItsOwn = yield* makeIsSumItsOwn(claims.taken)
+  const isSumItsOwn = yield* makeIsSumItsOwn(claims.taken, matched, replaced)
   const byReport = new Map(
     [...matched].map(([report, own]) => {
       const { byDay } = standsFor.get(report) ?? own

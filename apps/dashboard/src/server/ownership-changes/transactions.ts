@@ -111,15 +111,15 @@ const tradeBroker = Effect.fnUntraced(function* (
 })
 
 // The brokers the shares of a trade day went through, each with the day it was
-// matched on: the filed one where KSEI reports it. KSEI's all count for an
-// undivided day: it went through some of them.
+// matched on: the filed one where KSEI reports it. All those KSEI names for an
+// undivided day count: it went through some of them.
 const throughOn = ({ day, broker }: TradeDay, reported: Evidence["reported"]) =>
   Effect.sync(() => {
     const through = new Map<BrokerCode | "custodian", WibDate>()
     if (reported !== undefined) {
       const on = isRealDay(day) ? day : reported.day
-      if (reported.undivided.has(day))
-        for (const each of reported.all) through.set(each, on)
+      for (const each of reported.undivided.get(day)?.brokers ?? [])
+        through.set(each, on)
       if (broker._tag === "Reported")
         for (const each of broker.brokers) through.set(each, on)
     }
