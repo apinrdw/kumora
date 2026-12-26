@@ -1,0 +1,9 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // The part of the suite a CI job runs, `<index>/<total>`; unset, all of it.
+    // Hashed, so one part never replays another's pass.
+    "test": { "env": ["TEST_SHARD"] }
+  }
+}

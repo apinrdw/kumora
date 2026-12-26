@@ -21,15 +21,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The ruleset requires each of these jobs by name, so a job added, renamed or
-  # removed here changes the ruleset with it.
+  # The ruleset requires static, unit-tests and fallow by name, so a check added,
+  # renamed or removed here changes the ruleset with it. The other jobs feed
+  # unit-tests, which reports for them.
   # Decision: main and staging require every CI job
   # (docs/adr/0025-main-and-staging-require-every-ci-job.md)
   #
-  # The static checks and the unit tests each get a runner's 2 cores; each
-  # job runs one root check:* script, and `vp run check` runs them all.
-  # Every job's name is an expression, which GitHub shows unevaluated on a
-  # draft's skipped job, so that job never carries the real one's name.
+  # The static checks and the unit tests run apart, by the root check:* scripts,
+  # and `vp run check` runs them all.
+  # Every required job's name is an expression, which GitHub shows unevaluated on
+  # a draft's skipped job, so that job never carries the real one's name.
   # Decision: a draft PR runs no CI and gets no status until ready for review
   # (docs/adr/0004-drafts-run-no-checks.md)
   static:
@@ -58,21 +59,77 @@ jobs:
       - uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e
       - run: vp run check:static
 
-  unit-tests:
-    name: ${{ github.event.pull_request.draft && 'unit-tests (draft)' || 'unit-tests' }}
-    if: github.event_name == 'push' || !github.event.pull_request.draft
+  # Whether the unit tests take an earlier pass, on a staging merge whose files
+  # an earlier run covers or a Release bump, which waits for the staging commit
+  # it sits on. e2e.yml's reuse job is this one for e2e, and says how it treats a
+  # step that breaks, why it asks on those events alone and where the time limits
+  # come from.
+  # Decision: a staging commit or a Release bump reuses an earlier pass
+  # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
+  reuse:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/staging') ||
+      (!github.event.pull_request.draft && github.base_ref == 'staging' &&
+      github.event.pull_request.changed_files == 3 &&
+      github.event.pull_request.additions == 3)
     runs-on: ubuntu-latest
-    # 15 for a full run. A PR with a Release bump's shape may first wait for its
-    # base (the reuse step), which gets 35.
-    timeout-minutes: ${{ github.base_ref == 'staging' && github.event.pull_request.changed_files == 3 && github.event.pull_request.additions == 3 && 50 || 15 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 41 || 8 }}
     permissions:
-      actions: read # the earlier runs, for the reuse step
+      actions: read # the earlier runs
       contents: read
+    outputs:
+      reused: ${{ steps.judge.outputs.reused }}
     steps:
       - uses: actions/checkout@v5
+        continue-on-error: true
+        timeout-minutes: 1
         with:
-          # A merge's parents, which the reuse step compares it with.
+          # A merge's parents, which the judge compares it with.
           fetch-depth: 2
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          version: 1.11.1
+          node-version: 24
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+        continue-on-error: true
+        timeout-minutes: 1
+      - id: judge
+        continue-on-error: true
+        # The wait is up to 30 (longestWait in scripts/lib/staging-run.mts).
+        timeout-minutes: ${{ github.event_name == 'pull_request' && 35 || 2 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/judge-suite-reuse.mts unit-tests "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"
+
+  tests:
+    name: unit-tests (${{ matrix.index }}/${{ matrix.total }})
+    needs: [reuse]
+    # `!cancelled()` lets it run after a reuse job that skipped or broke. The
+    # unit-tests job below reads the same answers.
+    if: "!cancelled() && !github.event.pull_request.draft && !(needs.reuse.result == 'success' && needs.reuse.outputs.reused == 'true')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      # The dashboard suite is most of the time, so each job runs a part of it
+      # (TEST_SHARD, apps/dashboard/package.json) and one runs every other
+      # package too. Vitest deals its files out by a hash of their paths, not by
+      # time: of 1026 s of tests, the slowest of 3 jobs would get 551 and of 4
+      # jobs 346 (apinrdw/kumora#1185). unit-tests-cache.yml runs the same
+      # parts, so change the count in both.
+      matrix:
+        include:
+          - { packages: dashboard, index: 1, total: 4 }
+          - { packages: dashboard, index: 2, total: 4 }
+          # Its part of the suite is the shortest.
+          - { packages: "*", index: 3, total: 4 }
+          - { packages: dashboard, index: 4, total: 4 }
+    steps:
+      - uses: actions/checkout@v5
       - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
           version: 1.11.1
@@ -84,28 +141,45 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: vp install --frozen-lockfile
-      # A staging merge skips the tests when an earlier run covers its files,
-      # and a Release bump takes the result of the staging commit it sits on,
-      # waiting for it. Only the tests are skipped, not the job, which the
-      # ruleset and a Release tag's wait read. If this step breaks, the tests
-      # run and the job's result is theirs.
-      # The event's own counts keep every other PR from asking: a Release bump
-      # changes one line in each of three files, and the script then judges by
-      # those lines.
-      # Decision: a staging commit or a Release bump reuses an earlier pass
-      # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
-      - id: reuse
-        if: >-
-          (github.event_name == 'push' && github.ref == 'refs/heads/staging') ||
-          (github.base_ref == 'staging' &&
-          github.event.pull_request.changed_files == 3 &&
-          github.event.pull_request.additions == 3)
-        continue-on-error: true
-        # The wait is up to 30 (longestWait in scripts/lib/staging-run.mts).
-        timeout-minutes: ${{ github.event_name == 'pull_request' && 35 || 2 }}
+      # The same turbo cache as static's, pinned to the same commit.
+      - uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e
+      # One package's tests at a time on CI's 4 cores. A shared
+      # package's change misses the cache for every dependent, and their suites
+      # run together ran 4-5x slower than locally, timing out tests near their
+      # limits. Serial costs little, as dashboard's suite dominates; locally
+      # turbo keeps its default. See apinrdw/kumora#527.
+      - run: vp run check:test --concurrency=1 --filter="$PACKAGES"
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/judge-suite-reuse.mts unit-tests "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"
+          PACKAGES: ${{ matrix.packages }}
+          TEST_SHARD: ${{ matrix.index }}/${{ matrix.total }}
+
+  # The required check, one name however the tests are split.
+  # Decision: main and staging require every CI job
+  # (docs/adr/0025-main-and-staging-require-every-ci-job.md)
+  unit-tests:
+    name: ${{ github.event.pull_request.draft && 'unit-tests (draft)' || 'unit-tests' }}
+    needs: [reuse, tests]
+    if: always() && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read # the two trees
+    steps:
+      - env:
+          REUSE: ${{ needs.reuse.result }}
+          REUSED: ${{ needs.reuse.outputs.reused }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          if [ "$TESTS" = success ]; then
+            echo "Every unit-tests job passed."
+            exit 0
+          fi
+          if [ "$TESTS" = skipped ] && [ "$REUSE" = success ] && [ "$REUSED" = true ]; then
+            echo "An earlier pass covers these files; the reuse job's log links it."
+            exit 0
+          fi
+          echo "A unit-tests job ended $TESTS; its log says which test."
+          exit 1
       # A PR's run tests GitHub's merge of the PR into its base, so its pass
       # covers the head's own files only when the two trees are equal. The jobs
       # API shows a later run how a step ended and none of its outputs, so the
@@ -130,15 +204,6 @@ jobs:
       - name: The test merge holds the PR head's files
         if: steps.tested.outputs.result == 'true'
         run: echo "A later merge with the same files may reuse this run."
-      # The same turbo cache as static's, pinned to the same commit.
-      - uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e
-      # One package's tests at a time on CI's 2 cores. A shared
-      # package's change misses the cache for every dependent, and their suites
-      # run together ran 4-5x slower than locally, timing out tests near their
-      # limits. Serial costs little, as dashboard's suite dominates; locally
-      # turbo keeps its default. See apinrdw/kumora#527.
-      - if: steps.reuse.outputs.reused != 'true'
-        run: vp run check:test --concurrency=1
 
   fallow:
     name: ${{ github.event.pull_request.draft && 'fallow (draft)' || 'fallow' }}

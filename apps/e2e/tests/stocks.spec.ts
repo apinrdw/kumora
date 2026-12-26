@@ -29,6 +29,7 @@ import {
   type SeededKseiLine,
 } from "../support/holdings"
 import { expectTooltipReady } from "../support/tooltip"
+import { BROKER_INVENTORY } from "../support/video"
 
 const BBCA = "BANK CENTRAL ASIA Tbk"
 const WBSA = "BSA LOGISTICS INDONESIA Tbk"
@@ -2287,13 +2288,12 @@ const BROKER_MATCHES: ReadonlyArray<SeededBrokerMatch> = [
   { holder: 8, side: "buy", day: "2026-06-02", outcome: "none" },
 ]
 
-test.describe("the Broker inventory tab", () => {
-  // In order, on one worker: the last cases build days the charts before them
-  // must not show. Not serial, so a failure skips nothing.
-  // Decision: tests, not files, run in parallel; a sequence uses a serial describe
-  // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
-  test.describe.configure({ mode: "default" })
-
+// Its tag puts it in the config's broker-inventory project, whose one worker
+// runs it a test at a time: the last cases build days the charts before them
+// must not show. No mode ties the tests together, so CI's shards can split them.
+// Decision: tests, not files, run in parallel; a sequence uses a serial describe
+// (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
+test.describe("the Broker inventory tab", { tag: BROKER_INVENTORY }, () => {
   test.beforeAll(() => {
     seedBrokerTotals({
       BBCA: BROKER_DAYS,

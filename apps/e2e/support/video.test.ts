@@ -5,6 +5,7 @@ import { recording } from "./video"
 const FILES = [
   "account.spec.ts",
   "sign-in.spec.ts",
+  "stocks.spec.ts",
   "market-ocean.spec.ts",
   "market-ocean-watchlist.spec.ts",
   "relay-load.spec.ts",
@@ -19,6 +20,7 @@ describe("recording", () => {
   it("records nothing while the switch is unset or empty", () => {
     const none = {
       chromium: [],
+      brokerInventory: false,
       tradingDay: false,
       coldDay: false,
       investorTides: false,
@@ -31,6 +33,18 @@ describe("recording", () => {
   it("records only the picked chromium spec", () => {
     expect(recording("account.spec.ts", FILES)).toEqual({
       chromium: ["account.spec.ts"],
+      brokerInventory: false,
+      tradingDay: false,
+      coldDay: false,
+      investorTides: false,
+      investorHarbor: false,
+    })
+  })
+
+  it("records both projects that run the stocks spec when it is picked", () => {
+    expect(recording("stocks.spec.ts", FILES)).toEqual({
+      chromium: ["stocks.spec.ts"],
+      brokerInventory: true,
       tradingDay: false,
       coldDay: false,
       investorTides: false,
@@ -50,6 +64,7 @@ describe("recording", () => {
   it("records the whole trading-day project when one of its specs is picked", () => {
     expect(recording("market-ocean-watchlist.spec.ts", FILES)).toEqual({
       chromium: [],
+      brokerInventory: false,
       tradingDay: true,
       coldDay: false,
       investorTides: false,
@@ -60,6 +75,7 @@ describe("recording", () => {
   it("records the cold-day project, not chromium, when its spec is picked", () => {
     expect(recording("cold-day.spec.ts,account.spec.ts", FILES)).toEqual({
       chromium: ["account.spec.ts"],
+      brokerInventory: false,
       tradingDay: false,
       coldDay: true,
       investorTides: false,
@@ -70,6 +86,7 @@ describe("recording", () => {
   it("records the investor-tides project, not chromium, when its spec is picked", () => {
     expect(recording("investor-tides.spec.ts", FILES)).toEqual({
       chromium: [],
+      brokerInventory: false,
       tradingDay: false,
       coldDay: false,
       investorTides: true,
@@ -80,6 +97,7 @@ describe("recording", () => {
   it("records the investor-harbor project, not chromium, when its spec is picked", () => {
     expect(recording("investor-harbor.spec.ts", FILES)).toEqual({
       chromium: [],
+      brokerInventory: false,
       tradingDay: false,
       coldDay: false,
       investorTides: false,
@@ -90,6 +108,7 @@ describe("recording", () => {
   it("never records the relay-load spec", () => {
     expect(recording("relay-load.spec.ts,account.spec.ts", FILES)).toEqual({
       chromium: ["account.spec.ts"],
+      brokerInventory: false,
       tradingDay: false,
       coldDay: false,
       investorTides: false,
@@ -100,6 +119,7 @@ describe("recording", () => {
   it("never records the repaint bench", () => {
     expect(recording("repaint-bench.spec.ts,account.spec.ts", FILES)).toEqual({
       chromium: ["account.spec.ts"],
+      brokerInventory: false,
       tradingDay: false,
       coldDay: false,
       investorTides: false,
@@ -112,6 +132,7 @@ describe("recording", () => {
       recording("sign-in.spec.ts,market-ocean.spec.ts,account.spec.ts", FILES)
     ).toEqual({
       chromium: ["account.spec.ts", "sign-in.spec.ts"],
+      brokerInventory: false,
       tradingDay: true,
       coldDay: false,
       investorTides: false,
