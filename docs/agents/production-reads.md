@@ -1,12 +1,21 @@
 # Reading production data
 
-Use this when research or a measurement needs real recorded data from a deployed stage: trades, candles or book chunks of a sealed day. The GETs are read-only and signed-in. `packages/relay/src/recorded-day.ts` lists their paths, and `target.ts` in `packages/deploy` builds each stage's URL.
+Use this when research, a measurement or a parser's test needs real data from a deployed stage. Rows in D1 and files in R2 need no cookie: see **Stored rows and files**. The rest is for a sealed day's trades, candles or book chunks, whose GETs are read-only and signed-in. `packages/relay/src/recorded-day.ts` lists their paths, and `target.ts` in `packages/deploy` builds each stage's URL.
 
 ## The session cookie
 
 1. Ask the owner with `request_secret` (file delivery) for **the value of the `__Secure-better-auth.session_token` cookie**, from DevTools → Application → Cookies on the stage's dashboard. Name that cookie in the label. A request for "the Cookie header" gets back a `Set-Cookie` for `session_data`, which is only the session cache, and the owner has to paste a second time (wayfinder #256, 2026-11-13).
 2. Send it as `Cookie: __Secure-better-auth.session_token=<value>`, reading the value from the secret file inside the command. Never print it.
 3. Check it with one GET of the day strip (`DayStripPath`) before a long run. `{"error":"Unauthorized"}` means the wrong cookie.
+
+## Stored rows and files
+
+The owner's saved wrangler login reads both. It can also write, so send only `SELECT` and `get`. Wrangler isn't in the repo; run it as `npx -y wrangler@4`.
+
+- **Names.** Bucket names are cut short and many omit the stage, so read Production's databases and buckets from its Worker's bindings: `GET https://api.cloudflare.com/client/v4/accounts/<account id>/workers/scripts/kumora-dashboard/settings`, with `oauth_token` from `~/.config/.wrangler/config/default.toml` as the bearer token, read inside the command. `wrangler whoami` prints the account id and refreshes an expired token.
+- **Rows.** `wrangler d1 execute <database id> --remote --json --command "SELECT …"`.
+- **Files.** `wrangler r2 object get "<bucket>/<key>" --remote --file <path>`. Take the key from its row (`disclosure_attachment.object_key` in ArchiveDb), and write each `%` in it as `%25`, or wrangler answers "The specified key does not exist".
+- **IDX's own copy.** `https://www.idx.id/<path>` answers curl; `www.idx.co.id` answers 403.
 
 ## Measuring
 
