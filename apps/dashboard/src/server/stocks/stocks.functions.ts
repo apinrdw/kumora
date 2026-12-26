@@ -78,7 +78,7 @@ const decodeOwnershipChanges = Schema.decodeUnknownSync(
 )
 
 // The Insider tab's read, in /stocks/$CODE's loader: the newest page, or the
-// one older or newer than a change, of the rows its filters keep.
+// one older or newer than a change or a KSEI move, of the rows its filters keep.
 export const ownershipChangesFn = createServerFn({ method: "GET" })
   .validator(decodeOwnershipChanges)
   .handler(({ data }) =>

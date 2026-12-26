@@ -54,7 +54,7 @@ export interface FiledTrades {
 
 // The most trading days KSEI's record follows a transaction by: most settle
 // two after.
-const MOST_LAG = 3
+export const MOST_LAG = 3
 
 // The days a transaction can fall on for KSEI's record to show it on `day`;
 // none past the baked schedule, where the lag can't be judged.

@@ -58,6 +58,7 @@ import {
   type PageKey,
   reportKey,
 } from "@/domain/ownership-changes"
+import { MOST_LAG } from "@/domain/ksei-moves"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
   FiledTabRow,
@@ -75,6 +76,9 @@ const AS_FILED =
 // The first day of KSEI's record the dashboard keeps.
 const FIRST_KSEI_DAY = WibDate.make("2026-05-29")
 const KSEI_COVERS = `KSEI moves start on ${Effect.runSync(disclosureDayName(FIRST_KSEI_DAY))} and cover only holders above ${THRESHOLDS.daily}.`
+
+// What the list's rows are, as its parts are named to a screen reader.
+const ROWS = "ownership changes and KSEI moves"
 
 // A side of a stake KSEI doesn't list.
 const BELOW = `below ${THRESHOLDS.daily}`
@@ -97,16 +101,16 @@ const NOTES = (
     </p>
     <p className="m-0">
       A row with a KSEI link agrees with KSEI&apos;s daily record of holders
-      above 5%, in shares and to within 3 trading days. The link opens the
-      stock&apos;s Daily holders on that day. A move in that record no ownership
-      change read so far accounts for is a row of its own, a KSEI move, tagged
-      Up, Down, New or Off list. KSEI states no price, purpose, transactions or
-      role, and doesn&apos;t list a holder {BELOW}: New and Off list have no net
-      change. A KSEI move is tagged as a director&apos;s or commissioner&apos;s
-      when the holder&apos;s newest ownership change for this stock says so.
-      Transfers and stock splits are left out. Brokers are those the shares
-      moved through in that record, largest change first; Custodian is a bank or
-      other custodian that isn&apos;t an exchange member.
+      above 5%, in shares and to within {MOST_LAG} trading days. The link opens
+      the stock&apos;s Daily holders on that day. A move in that record no
+      ownership change read so far accounts for is a row of its own, a KSEI
+      move, tagged Up, Down, New or Off list. KSEI states no price, purpose,
+      transactions or role, and doesn&apos;t list a holder {BELOW}: New and Off
+      list have no net change. A KSEI move is tagged as a director&apos;s or
+      commissioner&apos;s when the holder&apos;s newest ownership change for
+      this stock says so. Transfers and stock splits are left out. Brokers are
+      those the shares moved through in that record, largest change first;
+      Custodian is a bank or other custodian that isn&apos;t an exchange member.
     </p>
     <p className="m-0">
       A row net buying left something out of says so, with the reason, whatever
@@ -184,7 +188,7 @@ export function InsiderTab({
         <>
           <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
           <ul
-            aria-label="Ownership changes"
+            aria-label={ROWS}
             className={cn("grid gap-3 @min-[40rem]:grid-cols-2", NARROW)}
           >
             {/* Decision: a page renders a list of stored rows through BoundedRows
@@ -366,7 +370,7 @@ function Filters({
       {/* Toggles of their own, each changing only its param. */}
       <div
         role="group"
-        aria-label="Filter ownership changes"
+        aria-label={`Filter ${ROWS}`}
         className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
       >
         {FILTERS.map(({ value, label }) => (
@@ -665,9 +669,10 @@ function Purposes({
   )
 }
 
-// The brokers KSEI's record names, largest change first.
+// The brokers KSEI's record names, largest change first: none where the
+// report left the account out.
 function Brokers({ row }: { row: InsiderTabRow }) {
-  if (row.ksei === undefined)
+  if (row.ksei === undefined || row.ksei.brokers.length === 0)
     return <span className="text-muted-foreground">{NONE}</span>
   return <ThroughChips through={row.ksei.brokers} transfer={undefined} />
 }
@@ -830,7 +835,7 @@ function InsiderTable({
 }) {
   return (
     <KDataTable
-      label="Ownership changes"
+      label={ROWS}
       columns={Effect.runSync(columnsOf(tip, adminStock))}
       rows={rows}
       getRowId={(row) => Effect.runSync(rowKey(row))}
@@ -914,7 +919,7 @@ function InsiderCard({
 function Paging({ page }: { page: InsiderTabPage }) {
   if (page.older === undefined && page.newer === undefined) return null
   return (
-    <nav aria-label="Ownership change pages" className="flex justify-end gap-2">
+    <nav aria-label={`Pages of ${ROWS}`} className="flex justify-end gap-2">
       <PageLink to={page.newer} label="Newer" />
       <PageLink to={page.older} label="Older" />
     </nav>

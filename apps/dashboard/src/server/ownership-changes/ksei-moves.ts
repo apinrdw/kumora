@@ -164,6 +164,9 @@ const Cut = Schema.Struct({ day: Schema.NullOr(WibDate) })
 // not read whole, `cutThrough`, whose lines are left out. A line's identity is
 // keyed by the name it was first listed under, so its holder key is taken from
 // the day's name, as a report's is.
+//
+// Decision: Holder moves are derived at parse time
+// (apps/dashboard/docs/adr/0134-holder-moves-are-derived-at-parse-time.md)
 const kseiMovesOf = Effect.fnUntraced(function* (code: StockCode) {
   const sized = `WITH sized AS (
     SELECT *, SUM(length(through)) OVER newest AS text,

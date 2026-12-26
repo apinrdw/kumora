@@ -4122,7 +4122,7 @@ const PAGED_CHANGES: ReadonlyArray<SeededInsiderChange> = Array.from(
 const INSIDER_TABLE_VIEWPORT = { width: 1440, height: 900 }
 
 const insiderTable = (page: Page) =>
-  page.getByRole("table", { name: "Ownership changes" })
+  page.getByRole("table", { name: "ownership changes and KSEI moves" })
 
 const insiderRow = (page: Page, name: string) =>
   insiderTable(page).getByRole("row").filter({ hasText: name })
@@ -4250,7 +4250,7 @@ test.describe("the Insider tab", () => {
         width: 390,
         rowOf: (on: Page, name: string) =>
           on
-            .getByRole("list", { name: "Ownership changes" })
+            .getByRole("list", { name: "ownership changes and KSEI moves" })
             .getByRole("listitem", { name }),
       },
     ]) {
@@ -4310,7 +4310,7 @@ test.describe("the Insider tab", () => {
     await expect(rows.nth(1)).toContainText("Holder 55")
     await expect(rows.nth(50)).toContainText("Holder 6")
     const pages = page.getByRole("navigation", {
-      name: "Ownership change pages",
+      name: "Pages of ownership changes and KSEI moves",
     })
     await expect(pages.getByRole("link", { name: "Newer" })).toHaveCount(0)
     await expect(async () => {
@@ -4341,7 +4341,7 @@ test.describe("the Insider tab", () => {
     const rows = insiderTable(page).getByRole("row")
     await expect(rows).toHaveCount(3)
     const filters = page.getByRole("group", {
-      name: "Filter ownership changes",
+      name: "Filter ownership changes and KSEI moves",
     })
     const toggle = (name: string) => filters.getByRole("button", { name })
     await expect(async () => {
@@ -4421,7 +4421,7 @@ test.describe("the Insider tab", () => {
     await expect(rows).toHaveCount(3)
     await expect(
       page
-        .getByRole("group", { name: "Filter ownership changes" })
+        .getByRole("group", { name: "Filter ownership changes and KSEI moves" })
         .getByRole("button", { name: "Has buy" })
     ).toHaveAttribute("aria-pressed", "false")
 
@@ -4442,7 +4442,7 @@ test.describe("the Insider tab", () => {
     const rows = insiderTable(page).getByRole("row")
     await expect(rows).toHaveCount(51)
     const pages = page.getByRole("navigation", {
-      name: "Ownership change pages",
+      name: "Pages of ownership changes and KSEI moves",
     })
     await expect(async () => {
       await pages.getByRole("link", { name: "Older" }).click()
@@ -4454,7 +4454,7 @@ test.describe("the Insider tab", () => {
     await expect(rows.nth(4)).toContainText("Holder 2")
 
     await page
-      .getByRole("group", { name: "Filter ownership changes" })
+      .getByRole("group", { name: "Filter ownership changes and KSEI moves" })
       .getByRole("button", { name: "Directors and commissioners" })
       .click()
     await expect(page).toHaveURL(/\/stocks\/E2PG\?tab=ownership-changes$/)
@@ -4469,7 +4469,7 @@ test.describe("the Insider tab", () => {
     await page.goto(`${DASHBOARD}/stocks/E2IN?tab=ownership-changes`)
     await expect(insiderTable(page)).toBeHidden()
     const card = page
-      .getByRole("list", { name: "Ownership changes" })
+      .getByRole("list", { name: "ownership changes and KSEI moves" })
       .getByRole("listitem", { name: "Budi Santoso, 10 Nov 2026" })
     await expect(card).toBeVisible()
     await expect(card).toContainText("Director/commissioner")
@@ -4480,7 +4480,7 @@ test.describe("the Insider tab", () => {
     await expect(card.getByRole("link", { name: /^IDX file/ })).toBeVisible()
     // Nothing scrolls sideways, and the filters end where the cards do.
     const filters = page.getByRole("group", {
-      name: "Filter ownership changes",
+      name: "Filter ownership changes and KSEI moves",
     })
     for (const width of [390, 360]) {
       await page.setViewportSize({ width, height: 844 })
@@ -4504,7 +4504,7 @@ test.describe("the Insider tab", () => {
       await page.setViewportSize({ width, height: 900 })
       await expect(insiderTable(page)).toBeVisible()
       await expect(
-        page.getByRole("list", { name: "Ownership changes" })
+        page.getByRole("list", { name: "ownership changes and KSEI moves" })
       ).toBeHidden()
       for (const header of [
         "Published or KSEI day Transactions",
@@ -4630,7 +4630,7 @@ test.describe("the Insider tab's KSEI links", () => {
 
     await page.setViewportSize({ width: 390, height: 844 })
     const card = page
-      .getByRole("list", { name: "Ownership changes" })
+      .getByRole("list", { name: "ownership changes and KSEI moves" })
       .getByRole("listitem")
     await expect(card).toContainText("BrokersCCCustodian")
     await expect(card).toContainText("SourceIDXKSEI")
@@ -4960,7 +4960,7 @@ test.describe("the Insider tab's KSEI moves", () => {
 
     await page.setViewportSize({ width: 390, height: 844 })
     const card = page
-      .getByRole("list", { name: "Ownership changes" })
+      .getByRole("list", { name: "ownership changes and KSEI moves" })
       .getByRole("listitem", { name: "SARI WIJAYA, 7 Oct 2026, KSEI move" })
     const cardTag = card.getByRole("button", { name: "Director/commissioner" })
     await cardTag.hover()
@@ -4987,7 +4987,7 @@ test.describe("the Insider tab's KSEI moves", () => {
   test("pages KSEI moves, Older and Newer, in the URL", async ({ page }) => {
     const rows = insiderTable(page).getByRole("row")
     const pages = page.getByRole("navigation", {
-      name: "Ownership change pages",
+      name: "Pages of ownership changes and KSEI moves",
     })
     await opened(
       page,
@@ -5012,7 +5012,7 @@ test.describe("the Insider tab's KSEI moves", () => {
     page,
   }) => {
     const card = page
-      .getByRole("list", { name: "Ownership changes" })
+      .getByRole("list", { name: "ownership changes and KSEI moves" })
       .getByRole("listitem", { name: "BUDI SANTOSO, 7 Oct 2026, KSEI move" })
     await page.setViewportSize({ width: 390, height: 844 })
     await opened(page, "", () => expect(card).toBeVisible(FAST))
