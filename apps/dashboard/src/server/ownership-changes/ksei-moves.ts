@@ -33,7 +33,7 @@ import { roleOf } from "./insider-role.ts"
 // newest that fit. In the seven months to 26 Dec 2026 one stock had at most 205 moves
 // nobody filed (BSML), and at most 2,500 filed transactions (CYBR). Older
 // moves than these aren't listed, nor those an unread report could account
-// for.
+// for, or a trade on a day whose lines aren't all read.
 //
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
@@ -151,7 +151,8 @@ const CHANGED = `${HELD} AND EXISTS (
 const ONLY =
   "CASE WHEN MIN(h.scripless) = MAX(h.scripless) THEN MIN(h.scripless) END"
 
-// The stock's KSEI moves. A line's identity is keyed by the name it was first
+// The stock's KSEI moves, and with more than KSEI_LINES the newest day not
+// read whole, `cutThrough`, whose lines are left out. A line's identity is keyed by the name it was first
 // listed under, so its holder key is taken from the day's name, as a
 // report's is.
 const kseiMovesOf = Effect.fnUntraced(function* (code: StockCode) {
@@ -164,17 +165,20 @@ const kseiMovesOf = Effect.fnUntraced(function* (code: StockCode) {
         FROM above_5_move m INDEXED BY above_5_move_by_stock
         WHERE stock_code = ? AND move <> 'transfer'
         ORDER BY data_date DESC, holder
-        LIMIT ${KSEI_LINES}`,
+        LIMIT ${KSEI_LINES + 1}`,
       params: [code],
     },
   ])
+  const lines = yield* decodeRows(Line)(rows)
+  const cutThrough = lines.length > KSEI_LINES ? lines.at(-1)?.day : undefined
   const moves: Array<StockMove> = []
-  for (const line of yield* decodeRows(Line)(rows)) {
+  for (const line of lines) {
+    if (line.day === cutThrough) break
     const key = yield* holderKey(line.name)
     const move = { ...line, holderKey: isHolderKey(key) ? key : undefined }
     if (yield* isKseiMove(move)) moves.push(move)
   }
-  return moves
+  return { moves, cutThrough }
 })
 
 const REPORTED = `WITH sized AS (
@@ -364,7 +368,7 @@ export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
 export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
   code: StockCode
 ) {
-  const moves = yield* kseiMovesOf(code)
+  const { moves, cutThrough } = yield* kseiMovesOf(code)
   const accountedBy = new Map<string, Accounted<StockMove>>()
   let unfiled: ReadonlyArray<UnfiledMove> = []
   if (moves.length > 0) {
@@ -374,15 +378,19 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
     const { byReport, filed } = yield* accountedMoves(
       moves,
       reports,
-      yield* replacements(reports)
+      yield* replacements(reports),
+      cutThrough
     )
     for (const [{ row }, own] of byReport) accountedBy.set(row, own)
-    unfiled = (yield* unfiledMoves(moves, filed, unreadThrough)).map(
-      (move) => ({
-        ...move,
-        role: move.holderKey && roles.get(move.holderKey),
-      })
-    )
+    unfiled = (yield* unfiledMoves(
+      moves,
+      filed,
+      unreadThrough,
+      cutThrough
+    )).map((move) => ({
+      ...move,
+      role: move.holderKey && roles.get(move.holderKey),
+    }))
   }
   const recordOf = yield* makeRecordOf
   return {

@@ -126,13 +126,18 @@ const isRealDay = Schema.is(WibDate)
 // no move agrees with a net or a sum it is part of.
 interface Stated<R> {
   readonly report: R
-  // Every day of a transaction, the earliest first.
+  // Every day of a transaction the record is read for, the earliest first.
   readonly days: ReadonlyArray<WibDate>
   // The buys less the sells of each day with either.
   readonly nets: ReadonlyMap<WibDate, number>
 }
 
-const statedOf = <R extends FiledTrades>(report: R) =>
+// Given `cutThrough`, a trade up to that day states nothing: its moves can be
+// among those the record's read cut off.
+const statedOf = <R extends FiledTrades>(
+  report: R,
+  cutThrough: WibDate | undefined
+) =>
   Effect.sync((): Stated<R> => {
     const days = new Set<WibDate>()
     const nets = new Map<WibDate, number>()
@@ -140,12 +145,14 @@ const statedOf = <R extends FiledTrades>(report: R) =>
     const undated = report.transactions.some(
       ({ kind, date }) => kind !== "other" && !isRealDay(date)
     )
+    const isCut = (day: WibDate) =>
+      cutThrough !== undefined && day <= cutThrough
     for (const { kind, shares, date } of report.transactions) {
       if (!isRealDay(date)) continue
-      days.add(date)
+      if (!isCut(date)) days.add(date)
       if (kind === "other") continue
-      const bought = kind === "buy" ? (shares ?? NaN) : -(shares ?? NaN)
-      nets.set(date, (nets.get(date) ?? (undated ? NaN : 0)) + bought)
+      const net = nets.get(date) ?? (undated || isCut(date) ? NaN : 0)
+      nets.set(date, net + (kind === "buy" ? 1 : -1) * (shares ?? NaN))
     }
     return { report, days: [...days].sort(), nets }
   })
@@ -386,6 +393,8 @@ const accountWithin = Effect.fnUntraced(function* <M extends KseiLine>(
 // for moves of the one that stands for it, where its own figures agree with
 // them, unless that one has none.
 //
+// `moves` are all the stock's after `cutThrough`, or all it has.
+//
 // What it returns grows with the moves and with the transactions, not with
 // one times the other: a sum names its KSEI days, which reports share, not
 // their moves.
@@ -395,13 +404,14 @@ export const accountedMoves = Effect.fnUntraced(function* <
 >(
   moves: ReadonlyArray<M>,
   reports: ReadonlyArray<R>,
-  replaced: ReadonlyMap<R, R>
+  replaced: ReadonlyMap<R, R>,
+  cutThrough?: WibDate
 ) {
   const showing = yield* showingOf(moves)
   const claims = yield* makeClaims<M>()
-  const stated = (yield* Effect.forEach(reports, statedOf)).sort((a, b) =>
-    (a.days[0] ?? "").localeCompare(b.days[0] ?? "")
-  )
+  const stated = (yield* Effect.forEach(reports, (each) =>
+    statedOf(each, cutThrough)
+  )).sort((a, b) => (a.days[0] ?? "").localeCompare(b.days[0] ?? ""))
   const standsFor = (report: R) => {
     let last = report
     for (let next = replaced.get(last); next !== undefined;) {
@@ -453,16 +463,19 @@ export const accountedMoves = Effect.fnUntraced(function* <
 // The `moves` that aren't among the `filed`. `unreadThrough` holds, by holder
 // key, the day the newest of a holder's reports left unread was published: a
 // move one of those could account for is left out too, since listed, a filed
-// trade could show twice.
+// trade could show twice. So is one a trade up to `cutThrough` could have made,
+// which accountedMoves doesn't judge.
 export const unfiledMoves = Effect.fnUntraced(function* <M extends KseiLine>(
   moves: ReadonlyArray<M>,
   filed: ReadonlySet<M>,
-  unreadThrough: ReadonlyMap<HolderKey, WibDate>
+  unreadThrough: ReadonlyMap<HolderKey, WibDate>,
+  cutThrough?: WibDate
 ) {
   const unfiled = moves.filter((move) => !filed.has(move))
   return yield* Effect.filter(unfiled, ({ day, holderKey }) => {
-    const through = holderKey && unreadThrough.get(holderKey)
-    return through === undefined
+    const unread = holderKey && unreadThrough.get(holderKey)
+    const through = [unread ?? "", cutThrough ?? ""].sort()[1] ?? ""
+    return through === ""
       ? Effect.succeed(true)
       : Effect.map(
           transactionDays(day),
