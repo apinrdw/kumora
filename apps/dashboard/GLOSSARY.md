@@ -847,6 +847,14 @@ _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
 The stock page's tab that lists the stock's parsed ownership changes, newest published first, one row for each holder an ownership change reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source it was read from, named by its source, such as IDX. Shares and prices are as filed, never adjusted for corporate actions. "Insider" here covers every holder an ownership change reports: directors and commissioners, and holders above 5% who are neither. A director's or commissioner's row is marked as one, and a row whose ownership change doesn't say is marked as not stated. An ownership change that doesn't add up is listed with a mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
 _Avoid_: Ownership changes tab; insider meaning only a director or commissioner; Daily holders (IDX's own daily above-5% list)
 
+**Reported broker**:
+The broker code, or the custodian without one, that the daily above-5% report shows a holder's shares moved through. The Insider tab shows it plain, and it stands wherever an inferred broker would say otherwise.
+_Avoid_: Confirmed broker, account broker
+
+**Inferred broker**:
+The one broker code the running trades point to for a holder's buys, or its sells, of one stock on one transaction day, where there is no reported broker: it alone traded at least the filed lots at every filed price, or its whole day equals them in lots and value. When no broker fits the filed day, only the second counts two trading days earlier, as some ownership changes state the settlement day. It can be wrong, so the Insider tab marks it with a `~`. Where several brokers fit, or none, none is named.
+_Avoid_: Matched broker, likely broker, insider's broker
+
 **Investor Tides**:
 The page that shows, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). It leads with a tape of the last periods' tides, then lists the stocks by stock code with their holders' moves, beside the shown stocks' tides ranked and their largest holder moves, brokers, stake changes and crossings. A broker there counts the whole value of each move whose largest account change went through it. Each daily holder move names the brokers it went through.
 _Avoid_: Holder moves (the page's former name; holder moves are its rows' changes), 5% holders page, block-holder feed
