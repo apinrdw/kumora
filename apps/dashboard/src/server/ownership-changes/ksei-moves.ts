@@ -40,6 +40,13 @@ import { roleOf } from "./insider-role.ts"
 export const KSEI_LINES = 5_000
 export const FILED_ROWS = 10_000
 
+// The most characters read of those lines' custodians, whose number no parse
+// bounds: with more, the newest lines that fit. No stock's held over 9,676 by
+// 26 Dec 2026 (ENRG).
+const CUSTODIAN_TEXT = 2_000_000
+// Those read of a transaction's date, no real day being longer than 10.
+const DATE_TEXT = 11
+
 const Line = Schema.Struct({
   day: WibDate,
   // Its holder's identity within the stock, one line a day.
@@ -132,48 +139,59 @@ export type KseiMoveRow = typeof KseiMoveRow.Type
 
 const isHolderKey = Schema.is(HolderKey)
 
-// The holdings `h` that can be a line `m`'s, as FROM and WHERE: a line states
+// The holdings `h` that can be a line `sized`'s, as FROM and WHERE: a line states
 // no holding, only its holder's name and percentage that day, and two
 // investors can share both (CPGT lists two under one name).
 const HELD = `FROM above_5_holder h
-  WHERE h.data_date = m.data_date AND h.stock_code = m.stock_code
-  AND h.holder_name = m.name AND h.percentage_hundredths = m.stake_now`
+  WHERE h.data_date = sized.data_date AND h.stock_code = sized.stock_code
+  AND h.holder_name = sized.name AND h.percentage_hundredths = sized.stake_now`
 // Those that the line's change leads to from a holding of the parsed day
 // before it (above-5-moves.ts).
 const CHANGED = `${HELD} AND EXISTS (
     SELECT 1 FROM above_5_move_day d JOIN above_5_holder b
-      ON b.data_date = d.against AND b.stock_code = m.stock_code
-    WHERE d.data_date = m.data_date
-    AND b.percentage_hundredths = m.stake_before
-    AND b.scripless = h.scripless - m.share_change
-    AND (b.holder_key = h.holder_key OR b.holder_name = m.renamed_from)
+      ON b.data_date = d.against AND b.stock_code = sized.stock_code
+    WHERE d.data_date = sized.data_date
+    AND b.percentage_hundredths = sized.stake_before
+    AND b.scripless = h.scripless - sized.share_change
+    AND (b.holder_key = h.holder_key OR b.holder_name = sized.renamed_from)
   )`
 const ONLY =
   "CASE WHEN MIN(h.scripless) = MAX(h.scripless) THEN MIN(h.scripless) END"
 
-// The stock's KSEI moves, and with more than KSEI_LINES the newest day not
-// read whole, `cutThrough`, whose lines are left out. A line's identity is keyed by the name it was first
-// listed under, so its holder key is taken from the day's name, as a
-// report's is.
+const Cut = Schema.Struct({ day: Schema.NullOr(WibDate) })
+
+// The stock's KSEI moves, and with more lines than are read the newest day
+// not read whole, `cutThrough`, whose lines are left out. A line's identity is
+// keyed by the name it was first listed under, so its holder key is taken from
+// the day's name, as a report's is.
 const kseiMovesOf = Effect.fnUntraced(function* (code: StockCode) {
-  const [rows = []] = yield* (yield* HoldingsDb).batch([
+  const sized = `WITH sized AS (
+    SELECT *, SUM(length(through)) OVER newest AS text,
+      ROW_NUMBER() OVER newest AS line
+    FROM above_5_move INDEXED BY above_5_move_by_stock
+    WHERE stock_code = ? AND move <> 'transfer'
+    WINDOW newest AS (ORDER BY data_date DESC, holder ROWS UNBOUNDED PRECEDING)
+  )`
+  const fits = `line <= ${KSEI_LINES} AND text <= ${CUSTODIAN_TEXT}`
+  const [rows = [], cut = []] = yield* (yield* HoldingsDb).batch([
     {
-      sql: `SELECT data_date AS day, holder AS identity, name, move, share_change AS change,
+      sql: `${sized} SELECT data_date AS day, holder AS identity, name, move, share_change AS change,
         stake_before AS stakeBefore, stake_now AS stakeNow, through AS custodians,
         COALESCE((SELECT ${ONLY} ${HELD}), (SELECT ${ONLY} ${CHANGED})) AS held,
         (SELECT MIN(h.scripless) ${HELD}) AS heldAbout
-        FROM above_5_move m INDEXED BY above_5_move_by_stock
-        WHERE stock_code = ? AND move <> 'transfer'
-        ORDER BY data_date DESC, holder
-        LIMIT ${KSEI_LINES + 1}`,
+        FROM sized WHERE ${fits}`,
+      params: [code],
+    },
+    {
+      sql: `${sized} SELECT MAX(data_date) AS day FROM sized WHERE NOT (${fits})`,
       params: [code],
     },
   ])
   const lines = yield* decodeRows(Line)(rows)
-  const cutThrough = lines.length > KSEI_LINES ? lines.at(-1)?.day : undefined
+  const cutThrough = (yield* decodeRows(Cut)(cut))[0]?.day ?? undefined
   const moves: Array<StockMove> = []
   for (const line of lines) {
-    if (line.day === cutThrough) break
+    if (line.day === cutThrough) continue
     const key = yield* holderKey(line.name)
     const move = { ...line, holderKey: isHolderKey(key) ? key : undefined }
     if (yield* isKseiMove(move)) moves.push(move)
@@ -226,7 +244,8 @@ const reportsOf = Effect.fnUntraced(function* (
       },
       {
         sql: `${REPORTED} SELECT t.disclosure_key AS disclosure,
-        t.holder_number AS holderNumber, t.kind, t.shares, t.date
+        t.holder_number AS holderNumber, t.kind, t.shares,
+        substr(t.date, 1, ${DATE_TEXT}) AS date
         FROM reported r CROSS JOIN ownership_change_transaction t
         ON t.disclosure_key = r.disclosure_key AND t.holder_number = r.number`,
         params,

@@ -1210,7 +1210,7 @@ describe("what net buying's read covers", () => {
               assert.notMatch(
                 String(detail),
                 // Not the subqueries', nor every stock's reads of a version.
-                /^SCAN (?!json_each|page|CONSTANT ROW|\()|by_version \(parser_version=\? AND/
+                /^SCAN (?!json_each|page|sized|CONSTANT ROW|\()|by_version \(parser_version=\? AND/
               )
       })
   )
