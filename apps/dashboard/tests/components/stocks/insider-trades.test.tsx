@@ -227,15 +227,19 @@ test("it loads, fails with a way to try again, and says when the match has chang
   await says("This match has changed since the page loaded.")
 })
 
-test("trades of another broker than the page shows are not listed under it", async () => {
-  read.mockReturnValue(
-    Effect.succeed({ ...TRADES, broker: BrokerCode.make("CC") })
-  )
-  const [button] = await show(inferred())
-  await press(button)
-  await says("This match has changed since the page loaded.")
-  expect(lines()).toEqual([])
-})
+test.each([
+  ["broker", { broker: BrokerCode.make("CC") }],
+  ["day", { matchedDay: EARLIER }],
+])(
+  "trades of another %s than the page shows are not listed under it",
+  async (_, other) => {
+    read.mockReturnValue(Effect.succeed({ ...TRADES, ...other }))
+    const [button] = await show(inferred())
+    await press(button)
+    await says("This match has changed since the page loaded.")
+    expect(lines()).toEqual([])
+  }
+)
 
 test.each([
   [{ _tag: "Reported", brokers: [YP] }],

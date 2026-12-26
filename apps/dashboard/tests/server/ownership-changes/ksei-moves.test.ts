@@ -1201,6 +1201,37 @@ describe("a trade day's reported broker, where the ownership change has other mo
           ),
           ["CC 0/1: —", "CC 0/1: —", "CC 1/1: CC"]
         )
+        // Of a sum with that move, the one that stands for it having a move of
+        // its own on another day.
+        const FIRST: Report = {
+          day: "2026-11-23",
+          before: 5_000,
+          after: 7_200,
+          transactions: [["buy", 1_500, "2026-11-05"]],
+        }
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                ...FIRST,
+                day: "2026-11-24",
+                correction: true,
+                transactions: [
+                  ["buy", 1_500, "2026-11-05"],
+                  ["buy", 700, "2026-11-12"],
+                ],
+              },
+              FIRST,
+              BOUGHT,
+            ],
+            [
+              { day: "2026-11-09", change: 1_000 },
+              { day: "2026-11-09", change: 500, identity: 2 },
+              { day: "2026-11-16", change: 700 },
+            ]
+          ),
+          ["CC 1/2: —, CC", "CC 0/1: —", "CC 1/1: CC"]
+        )
       })
   )
 })

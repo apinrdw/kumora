@@ -477,6 +477,34 @@ describe("an ownership change one broker or several fit on its day", () => {
 })
 
 describe("a day's step", () => {
+  it.effect(
+    "matches a day of more transactions than it reads at once over several runs, no side by a part of it",
+    () =>
+      Effect.gen(function* () {
+        const { build, file, matches, run } = world()
+        yield* build(DAY, TRADES)
+        // The run's bound falls inside the last side it reads. A share each,
+        // so a side cut short states less than AA's 100 lots.
+        const side = Array.from(
+          { length: 10_000 },
+          () => ["buy", 1, 200, DAY] as const
+        )
+        yield* file("change-0", "BUMI", [side.slice(0, 5_000)])
+        for (const name of ["change-1", "change-2", "change-3"])
+          yield* file(name, "BUMI", [side])
+        const named = (n: number) =>
+          n === 0
+            ? `change-0 1 buy ${DAY} named AA price ${DAY} 100`
+            : `change-${n} 1 buy ${DAY} named AA exact ${DAY} 100`
+        assert.strictEqual((yield* run).matched, 1)
+        assert.deepStrictEqual(matches(), [0, 1].map(named))
+        assert.strictEqual((yield* run).matched, 1)
+        assert.deepStrictEqual(matches(), [0, 1, 2, 3].map(named))
+        assert.strictEqual((yield* run).matched, 0)
+      }),
+    { timeout: 20_000 }
+  )
+
   it.effect("counts what an attempt that failed stored too", () =>
     Effect.gen(function* () {
       const { asks, build, file, matches, objects, results, run } = world()
