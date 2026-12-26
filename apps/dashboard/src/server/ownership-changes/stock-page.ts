@@ -21,6 +21,7 @@ import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { correctionsIn, titlesOf } from "./corrections.ts"
 import { type Entry, listPage, placeOf } from "./insider-list.ts"
+import { InsiderRole, roleOf } from "./insider-role.ts"
 import {
   KseiMoveRow,
   kseiMoveRow,
@@ -33,15 +34,6 @@ import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 // The most changes and KSEI moves a page holds. A change reports one holder or
 // more, so a page has a row for each holder of its changes.
 const PAGE_SIZE = 50
-
-// What the ownership change says of the holder: a director or commissioner
-// of the company, neither, or nothing.
-const InsiderRole = Schema.Literals([
-  "director-or-commissioner",
-  "neither",
-  "not-stated",
-])
-type InsiderRole = typeof InsiderRole.Type
 
 // A link to a file a row was read from, named by its source.
 const InsiderSource = Schema.Struct({
@@ -208,14 +200,19 @@ const keptOf = (filter: InsiderFilter) =>
   })
 type Kept = Effect.Success<ReturnType<typeof keptOf>>
 
-// Whether `filter` keeps a KSEI move: it states no buy or sell, and has a role
-// only where its holder's newest filing states one.
-const keepsMove = (filter: InsiderFilter) => (move: UnfiledMove) =>
-  filter.source !== "filed" &&
-  (filter.role === undefined || filter.role === move.role) &&
-  filter.hasBuy === undefined &&
-  filter.hasSell === undefined &&
-  (filter.holder === undefined || filter.holder === move.holderKey)
+// The KSEI `moves` that `filter` keeps: one states no buy or sell, and has a
+// role only where its holder's newest filing states one.
+const movesKept = (moves: ReadonlyArray<UnfiledMove>, filter: InsiderFilter) =>
+  Effect.sync(() =>
+    moves.filter(
+      (move) =>
+        filter.source !== "filed" &&
+        (filter.role === undefined || filter.role === move.role) &&
+        filter.hasBuy === undefined &&
+        filter.hasSell === undefined &&
+        (filter.holder === undefined || filter.holder === move.holderKey)
+    )
+  )
 
 // The changes with a row `kept` that a page from `page` could hold, were
 // there no KSEI move, and one more, which says a further page is there: newest
@@ -223,6 +220,9 @@ const keepsMove = (filter: InsiderFilter) => (move: UnfiledMove) =>
 // disclosure key, so a page boundary inside a tie skips and repeats none. From
 // a KSEI move's place, a change is older on an earlier day alone: on its own
 // day the filed rows come first (insider-list.ts).
+//
+// Decision: the Insider tab's page key names a place in either source
+// (apps/dashboard/docs/adr/0200-the-insider-tabs-page-key-names-a-place-in-either-source.md)
 const pageOf = Effect.fnUntraced(function* (
   code: StockCode,
   page: PageKey | undefined,
@@ -255,15 +255,6 @@ const pageOf = Effect.fnUntraced(function* (
     ],
   }
 })
-
-const roleOf = (director: number | null) =>
-  Effect.succeed<InsiderRole>(
-    director === null
-      ? "not-stated"
-      : director === 1
-        ? "director-or-commissioner"
-        : "neither"
-  )
 
 // Weighted by shares over `transactions` stating both shares and a price.
 const averagePrice = (transactions: ReadonlyArray<Transaction>) =>
@@ -415,7 +406,8 @@ const readPage = Effect.fnUntraced(function* (
   const [change] = yield* decodeRows(Oldest)(keyed)
   return {
     oldestRead: read?.day ?? undefined,
-    // The day of the change the page is keyed on, if it is.
+    // The day of the change the page is keyed on, any stock's, as pageOf
+    // takes its place: undefined for no key, a KSEI move's or one none has.
     keyedDay: change?.day ?? undefined,
     changes: yield* decodeRows(Change)(changes),
     holders: yield* groupBy(
@@ -468,7 +460,7 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
     page,
     read.keyedDay,
     read.changes,
-    records.unfiled.filter(keepsMove(filter)),
+    yield* movesKept(records.unfiled, filter),
     PAGE_SIZE
   )
   const { corrections, oldestChange } = yield* indexedOf(

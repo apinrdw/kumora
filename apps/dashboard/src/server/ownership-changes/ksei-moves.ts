@@ -26,10 +26,11 @@ import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { holderKey } from "../holdings/holder-key.ts"
 import { correctionsOf } from "./corrections.ts"
+import { roleOf } from "./insider-role.ts"
 
-// The most lines read of a stock's KSEI record, Transfers left out, and the most rows of its
-// holders' reports, a report's own and its transactions', the newest that
-// fit. In the seven months to 26 Dec 2026 one stock had at most 205 moves
+// The most lines read of a stock's KSEI record, Transfers left out, and the
+// most rows of its holders' reports, a report's own and its transactions', the
+// newest that fit. In the seven months to 26 Dec 2026 one stock had at most 205 moves
 // nobody filed (BSML), and at most 2,500 filed transactions (CYBR). Older
 // moves than these aren't listed, nor those an unread report could account
 // for.
@@ -256,11 +257,8 @@ const reportsOf = Effect.fnUntraced(function* (
   for (const each of yield* decodeRows(Reporter)(reporters)) {
     if (each.unreadThrough !== null)
       unreadThrough.set(each.holderKey, each.unreadThrough)
-    if (each.director !== null)
-      roles.set(
-        each.holderKey,
-        each.director === 1 ? "director-or-commissioner" : "neither"
-      )
+    const role = yield* roleOf(each.director)
+    if (role !== "not-stated") roles.set(each.holderKey, role)
   }
   return {
     reports: filed,
@@ -330,13 +328,13 @@ const percentOf = (hundredths: number | null) =>
 
 // `unfiled` as the tab lists it.
 export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
-  const { day, identity, name, holderKey: key, move, change, held } = unfiled
+  const { day, identity, name, move, change, held } = unfiled
   const row = {
     kind: "ksei" as const,
     key: yield* kseiMoveKey(day, identity),
     day,
     holder: name,
-    holderKey: isHolderKey(key) ? key : undefined,
+    holderKey: unfiled.holderKey,
     role: unfiled.role,
     move,
     percentBefore: yield* percentOf(unfiled.stakeBefore),
