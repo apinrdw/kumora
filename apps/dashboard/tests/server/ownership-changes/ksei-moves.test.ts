@@ -16,7 +16,7 @@ import {
 import { DisclosureKey } from "@/server/disclosures/key"
 import { holderKey } from "@/server/holdings/holder-key"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
-import { FILED_ROWS } from "@/server/ownership-changes/ksei-moves"
+import { FILED_ROWS, KSEI_LINES } from "@/server/ownership-changes/ksei-moves"
 import {
   type InsiderRow,
   stockOwnershipChanges,
@@ -1197,6 +1197,54 @@ describe("a filed trade and the moves of its size", () => {
           { filed: ["2026-11-10"], unfiled: [] }
         )
       })
+  )
+
+  it.effect(
+    "takes no part of a day the read's line budget cuts for the whole of it, and lists none it can't judge",
+    () =>
+      Effect.gen(function* () {
+        // Fewer newer lines leave the day whole: its 150 isn't the 100 filed.
+        for (const [newer, unfiled] of [
+          [KSEI_LINES - 2, ["2026-11-11", "2026-11-06", "2026-11-06"]],
+          [KSEI_LINES - 1, []],
+        ] as const) {
+          const { rows } = yield* stockOwnershipChanges(BSML, undefined, {
+            holder: HolderKey.make("BUDI SANTOSO"),
+          }).pipe(
+            Effect.provide(
+              world(
+                [
+                  {
+                    transactions: [
+                      ["buy", 75, "2026-11-04"],
+                      ["buy", 25, "2026-11-05"],
+                    ],
+                  },
+                ],
+                [
+                  { day: "2026-11-06", change: 100 },
+                  { day: "2026-11-06", change: 50, identity: 2 },
+                  // A trade of the cut day could have made it.
+                  { day: "2026-11-11", change: 7 },
+                  ...Array.from({ length: newer - 1 }, (_, index) => ({
+                    holder: "ANDI WIJAYA",
+                    day: "2026-11-12",
+                    change: 1,
+                    identity: index + 1,
+                  })),
+                ]
+              )
+            )
+          )
+          assert.deepStrictEqual(
+            rows.flatMap((row) => (row.kind === "ksei" ? [row.day] : [])),
+            unfiled.map((day) => WibDate.make(day))
+          )
+          for (const row of rows)
+            if (row.kind === "filed") assert.isUndefined(row.ksei)
+        }
+      }),
+    { timeout: 20_000 }
   )
 
   it.effect(
