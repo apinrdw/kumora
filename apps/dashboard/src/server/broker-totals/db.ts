@@ -256,17 +256,24 @@ export const readBuiltSpan = Effect.fnUntraced(function* (upTo: WibDate) {
 })
 
 const decodeBuiltDays = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ day: WibDate, buildVersion: Schema.Number }))
+  Schema.Array(
+    Schema.Struct({
+      day: WibDate,
+      buildVersion: Schema.Number,
+      builtAt: Schema.String,
+    })
+  )
 )
 
-// Every built day and the build version that built it, for the reconcile
-// (./reconcile.ts): a row a day.
+// Every built day, the build version that built it and when, for the
+// reconcile (./reconcile.ts) and the inferred broker run
+// (../inferred-brokers/match-run.ts): a row a day.
 export const readBuiltDays = Effect.gen(function* () {
   const {
     rows: [days],
   } = yield* (yield* BrokerTotalsDb).batch([
     {
-      sql: "SELECT day, build_version AS buildVersion FROM built_days",
+      sql: "SELECT day, build_version AS buildVersion, built_at AS builtAt FROM built_days",
       params: [],
     },
   ])
@@ -370,4 +377,53 @@ export const readDayTotalsByBroker = Effect.fnUntraced(function* (
   ).pipe(Effect.orDie)
   if (read.builtDays.length === 0) return undefined
   return read.totals.map(({ key, ...total }) => ({ broker: key, ...total }))
+})
+
+const decodeStockTotals = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    builtDays: Schema.Array(Schema.Struct({ builtAt: Schema.String })),
+    totals: Schema.Array(
+      Schema.Struct({
+        code: Schema.String,
+        broker: BrokerCode,
+        buyLots: Schema.Number,
+        buyValue: Schema.Number,
+        sellLots: Schema.Number,
+        sellValue: Schema.Number,
+      })
+    ),
+  })
+)
+
+// Each broker's day in each of `codes`, both investor types summed, and when
+// the day was built, in one batch, so both are of one build; undefined unless
+// `day` is a built day.
+export const readStockTotals = Effect.fnUntraced(function* (
+  day: WibDate,
+  codes: ReadonlyArray<string>
+) {
+  const {
+    rows: [builtDays, totals],
+  } = yield* (yield* BrokerTotalsDb).batch([
+    {
+      sql: "SELECT built_at AS builtAt FROM built_days WHERE day = ?",
+      params: [day],
+    },
+    {
+      sql:
+        "SELECT code, broker, SUM(buy_lots) AS buyLots, " +
+        "SUM(buy_value) AS buyValue, SUM(sell_lots) AS sellLots, " +
+        "SUM(sell_value) AS sellValue FROM totals " +
+        "WHERE code IN (SELECT value FROM json_each(?)) AND day = ? " +
+        "GROUP BY code, broker",
+      params: [JSON.stringify(codes), day],
+    },
+  ])
+  const read = yield* decodeStockTotals({ builtDays, totals }).pipe(
+    Effect.orDie
+  )
+  const [built] = read.builtDays
+  return built === undefined
+    ? undefined
+    : { builtAt: built.builtAt, totals: read.totals }
 })

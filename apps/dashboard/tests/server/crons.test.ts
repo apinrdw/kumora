@@ -8,6 +8,7 @@ import {
   DISCLOSURE_CRON,
   nextDisclosureRun,
 } from "@/server/disclosures/schedule"
+import { INFERRED_BROKER_CRON } from "@/server/inferred-brokers/schedule"
 import {
   KSEI_CRON,
   KSEI_PARSE_CRON,
@@ -78,6 +79,10 @@ const runReconcileCron = vi.fn<() => Promise<void>>(() =>
 vi.mock("@/server/ksei/cron", () => ({ runKseiCron, runKseiParseCron }))
 vi.mock("@/server/shareholding/cron", () => ({ runArchiveCron, runParseCron }))
 vi.mock("@/server/broker-totals/cron", () => ({ runReconcileCron }))
+const runInferredBrokerCron = vi.fn<(scheduledTime: number) => Promise<void>>(
+  () => Effect.runPromise(Effect.void)
+)
+vi.mock("@/server/inferred-brokers/cron", () => ({ runInferredBrokerCron }))
 
 const { runCron } = await import("@/server/crons")
 const { runsSourceCrons, stageCrons } = await import("@/server/stage-crons")
@@ -183,15 +188,19 @@ describe("a cron firing", () => {
   )
 
   it.effect(
-    "sets the reconcile cron on every stage, the archive, parse, catch-up, sector, logo, board, disclosure, profile snapshot and corporate-action check crons on Production only",
+    "sets the reconcile and inferred broker crons on every stage, the archive, parse, catch-up, sector, logo, board, disclosure, profile snapshot and corporate-action check crons on Production only",
     () =>
       Effect.gen(function* () {
         assert.isTrue(yield* runsSourceCrons("production"))
         for (const kind of ["staging", "preview", "dev", "test"] as const)
           assert.isFalse(yield* runsSourceCrons(kind))
-        assert.deepStrictEqual(stageCrons(false), [RECONCILE_CRON])
+        assert.deepStrictEqual(stageCrons(false), [
+          RECONCILE_CRON,
+          INFERRED_BROKER_CRON,
+        ])
         assert.sameMembers(stageCrons(true), [
           RECONCILE_CRON,
+          INFERRED_BROKER_CRON,
           ARCHIVE_CRON,
           KSEI_CRON,
           KSEI_PARSE_CRON,
@@ -223,6 +232,18 @@ describe("a cron firing", () => {
           "00:00 WIB"
         )
       })
+  )
+
+  it.effect("starts the inferred broker run, and no other, on its cron", () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => runCron(INFERRED_BROKER_CRON, scheduledTime))
+
+      assert.deepStrictEqual(runInferredBrokerCron.mock.calls, [
+        [scheduledTime],
+      ])
+      assert.strictEqual(runReconcileCron.mock.calls.length, 0)
+      assert.strictEqual(runArchiveCron.mock.calls.length, 0)
+    })
   )
 
   it.effect("fires the reconcile cron at 18:00 WIB, after the seal", () =>
