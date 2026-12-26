@@ -45,6 +45,7 @@ const pageAfter = (after: number) =>
         sellerType: Math.floor(round / BROKERS.length) % 2 === 0 ? "D" : "F",
       }
       trades.push({
+        time: n,
         code: CODES[n % CODES.length]!,
         price: 1_000 + (n % 50),
         lots: 1 + (n % 9),

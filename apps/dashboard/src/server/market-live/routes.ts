@@ -16,6 +16,10 @@ export const ObjectPath = {
   // The day's held order numbers, a page by trade number (GET), the admin
   // already checked by the entry (order-numbers-route.ts).
   orderNumbers: "/order-numbers",
+  // A sealed day's trades of some stocks with their broker codes, a page of
+  // chunks at a time (GET), asked by the inferred broker run
+  // (coded-trades.ts). No Worker route reaches it.
+  codedTrades: "/coded-trades",
   // The reconcile cron's poke (POST) to build the day's broker totals
   // (src/server/broker-totals/reconcile.ts). No Worker route reaches it.
   brokerTotals: "/broker-totals",

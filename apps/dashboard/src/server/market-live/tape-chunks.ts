@@ -452,6 +452,7 @@ export const makeTape = (sql: Sql): Tape => {
     Effect.sync(() =>
       Array.from(eachStored(low, high), ([chunk, slot]) => ({
         number: chunk.number(slot),
+        time: chunk.time(slot),
         code: codeAt(chunk.code(slot)),
         price: chunk.price(slot),
         lots: chunk.lots(slot),

@@ -96,6 +96,7 @@ import {
   BROKER_TOTALS_STALE,
   buildBrokerTotals,
 } from "./broker-totals.ts"
+import { codedTradesMoved } from "./coded-trades.ts"
 import { ingestTokenMatches } from "./ingest-token.ts"
 import { makeBookChunks } from "./book-chunks.ts"
 import { makeCandleBook, minuteOf } from "./candles.ts"
@@ -2569,6 +2570,10 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       // moved to R2 no longer holds.
       orderNumbers: (search: URLSearchParams) =>
         turned(brokerCodes.orderNumbers(search), () => orderNumbersMoved),
+      // The inferred broker run's read of its stocks' trades; a day moved to
+      // R2 answers them from its tape there (cold-tape.ts).
+      codedTrades: (search: URLSearchParams) =>
+        turned(brokerCodes.codedTrades(search), () => codedTradesMoved),
       held: (tradeNumber: TradeNumber) =>
         turned(brokerCodes.held(tradeNumber), () =>
           Effect.die("The day moved")

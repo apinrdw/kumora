@@ -21,6 +21,7 @@ import { archiveDbD1 } from "../archive/archive-db.ts"
 import { brokerTotalsDbD1 } from "../broker-totals/db.ts"
 import { dayCloseDbD1 } from "../day-close/db.ts"
 import { orderNumbersMoved } from "./broker-codes.ts"
+import { codedTradesMoved } from "./coded-trades.ts"
 import { durableSql } from "./durable-sql.ts"
 import { marketClockOffset, withMarketClock } from "./market-clock.ts"
 import type { CodeListStore } from "./code-list.ts"
@@ -276,6 +277,7 @@ const coldFetch = Effect.fnUntraced(function* (
     return yield* cold.post(yield* Effect.promise(() => request.text()))
   }
   if (url.pathname === ObjectPath.orderNumbers) return yield* orderNumbersMoved
+  if (url.pathname === ObjectPath.codedTrades) return yield* codedTradesMoved
   // Decision: a sealed day records that it is unbuildable; Market Summary asks it
   // (apps/dashboard/docs/adr/0185-a-sealed-day-records-that-it-is-unbuildable-for-market-summary-to-ask.md)
   if (url.pathname === ObjectPath.unbuildable)
@@ -444,6 +446,10 @@ export class TradingDayObject {
         )
       )
     }
+    if (pathname === ObjectPath.codedTrades)
+      return respond(
+        withMarketClock(this.day.brokerCodes.codedTrades(url.searchParams))
+      )
     if (pathname === ObjectPath.orderNumbers)
       return respond(
         withMarketClock(this.day.brokerCodes.orderNumbers(url.searchParams))
