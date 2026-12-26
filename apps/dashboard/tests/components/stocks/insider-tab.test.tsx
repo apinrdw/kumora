@@ -215,6 +215,15 @@ describe("an empty tab says why", () => {
     }
   })
 
+  // Older ownership changes the filters keep can still be unread.
+  test("nothing matching the filters so far, while catching up", async () => {
+    const filter = { source: "filed", hasBuy: true } as const
+    expect((await show({ filter })).text).toContain(NOTE)
+    expect(
+      (await show({ filter, catchUp: { caughtUp: true } })).text
+    ).not.toContain("still being read")
+  })
+
   // Its last move can have folded into a row on a newer page, and a filter may
   // keep rows there.
   test.each([
