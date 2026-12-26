@@ -397,6 +397,8 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
     const { reports, unreadThrough, roles } = yield* reportsOf(code, [
       ...new Set(moves.flatMap((move) => move.holderKey ?? [])),
     ])
+    // Decision: insider net buying counts insider trades alone, each once, on read
+    // (apps/dashboard/docs/adr/0199-insider-net-buying-counts-insider-trades-alone-each-once-on-read.md)
     const { byReport, filed } = yield* accountedMoves(
       moves,
       reports,

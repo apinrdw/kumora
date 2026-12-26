@@ -73,8 +73,8 @@ export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
   return { code: stock, read, issuerName: name }
 })
 
-// The Insider tab's page of the stock's ownership changes, the rows `filter`
-// keeps, its insider net buying as of today on Market Live Waves' clock, the stock's code and issuer name for the page's header, and whether
+// The Insider tab's page of the stock's ownership changes and KSEI moves, the
+// rows `filter` keeps, its insider net buying as of today on Market Live Waves' clock, the stock's code and issuer name for the page's header, and whether
 // the viewer may open the admin Disclosure list, which each row then links.
 export const ownershipChangesView = Effect.fn("ownershipChangesView")(
   function* (

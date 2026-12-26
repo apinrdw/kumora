@@ -154,6 +154,7 @@ export function InsiderTab({
   const [tip] = useState(() => createTooltipController<string>())
   const adminStock = admin ? code : undefined
   const empty = page.rows.length === 0
+  const filtered = Object.values(filter).some((set) => set !== undefined)
   // An empty page has a newer one only where a page key opened it.
   const keyedEmpty = empty && page.newer !== undefined
   return (
@@ -173,7 +174,7 @@ export function InsiderTab({
         <p className="text-[13px] text-muted-foreground">
           {AS_FILED} {KSEI_COVERS}
         </p>
-        {(!empty || keyedEmpty || isFiltered(filter)) && (
+        {(!empty || keyedEmpty || filtered) && (
           <CatchUpNote catchUp={page.catchUp} />
         )}
       </div>
@@ -183,7 +184,8 @@ export function InsiderTab({
         <Empty
           code={code}
           catchUp={page.catchUp}
-          filter={filter}
+          filtered={filtered}
+          source={filter.source}
           clearFilters={() => setFilter(NO_INSIDER_FILTER)}
         />
       ) : (
@@ -264,9 +266,6 @@ const NONE_MATCHES = {
   ksei: "No KSEI move matches these filters",
 } as const
 
-const isFiltered = (filter: InsiderFilter) =>
-  Object.values(filter).some((set) => set !== undefined)
-
 // Why the newest page is empty: filters that keep no row, cleared by its button; no
 // change read back to the day read so far; or none read since the
 // archive's first day, where one that failed to parse isn't told apart.
@@ -275,21 +274,23 @@ const isFiltered = (filter: InsiderFilter) =>
 function Empty({
   code,
   catchUp,
-  filter,
+  filtered,
+  source,
   clearFilters,
 }: {
   code: StockCode
   catchUp: InsiderCatchUp
-  filter: InsiderFilter
+  filtered: boolean
+  source: InsiderFilter["source"]
   clearFilters: () => void
 }) {
   const hydrated = useHydrated()
-  if (isFiltered(filter))
+  if (filtered)
     return (
       <KEmptyState
         bare
         kind="no-result"
-        title={NONE_MATCHES[filter.source ?? "all"]}
+        title={NONE_MATCHES[source ?? "all"]}
         description={`Clear them to see every ownership change and KSEI move read for ${code}.`}
         action={{
           label: "Clear filters",
