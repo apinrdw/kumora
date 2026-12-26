@@ -296,8 +296,8 @@ const FILTERS = [
   { value: "hasSell", label: "Has sell" },
 ] as const
 
-// The source, the role, buy and sell toggles, and the holder's chip while a holder name
-// filters the tab, named as the Net buying table names it.
+// The source, the role, buy and sell toggles, and the holder's chip while a
+// holder name filters the tab, named as the Net buying table names it.
 function Filters({
   filter,
   holder,

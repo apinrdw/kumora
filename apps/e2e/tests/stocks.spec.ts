@@ -4802,8 +4802,11 @@ test.describe("the Insider tab's KSEI moves", () => {
   }) => {
     const rows = insiderTable(page).getByRole("row")
     const source = page.getByRole("radiogroup", { name: "Source" })
+    // Disabled until the page hydrates, which a busy machine takes a while to.
     const pick = (name: string) =>
-      source.getByRole("radio", { name, exact: true }).click(FAST)
+      source
+        .getByRole("radio", { name, exact: true })
+        .click({ timeout: 10_000 })
     await opened(page, "", async () => {
       await expect(rows).toHaveCount(6, FAST)
       await pick("KSEI")
