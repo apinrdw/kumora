@@ -5463,6 +5463,10 @@ test.describe("the Insider tab's KSEI moves", () => {
     viewport: INSIDER_TABLE_VIEWPORT,
   })
 
+  const seed = () => {
+    seedOwnershipChanges([BESIDE_MOVES, ...ROLE_CHANGES])
+    seedKseiLines([...UNFILED_LINES, ...ROLE_LINES, ...PAGED_LINES])
+  }
   // Seeds, opens `search` on `stock` and checks what `shown` does, until it
   // holds: the Daily holders tests drop every line of KSEI's record as they
   // seed theirs, at any moment.
@@ -5473,8 +5477,7 @@ test.describe("the Insider tab's KSEI moves", () => {
     stock = "E2KM"
   ) =>
     expect(async () => {
-      seedOwnershipChanges([BESIDE_MOVES, ...ROLE_CHANGES])
-      seedKseiLines([...UNFILED_LINES, ...ROLE_LINES, ...PAGED_LINES])
+      seed()
       await page.goto(
         `${DASHBOARD}/stocks/${stock}?tab=ownership-changes${search}`
       )
@@ -5544,13 +5547,17 @@ test.describe("the Insider tab's KSEI moves", () => {
   }) => {
     const rows = insiderTable(page).getByRole("row")
     const source = page.getByRole("radiogroup", { name: "Source" })
-    // Disabled until the page hydrates, which a busy machine takes a while to.
     const pick = (name: string) =>
-      source
-        .getByRole("radio", { name, exact: true })
-        .click({ timeout: 10_000 })
-    await opened(page, "", async () => {
-      await expect(rows).toHaveCount(6, FAST)
+      source.getByRole("radio", { name, exact: true }).click(FAST)
+    await opened(page, "", () => expect(rows).toHaveCount(6, FAST))
+    // Disabled until the page hydrates, which a busy machine takes a while to.
+    await expect(
+      source.getByRole("radio", { name: "KSEI", exact: true })
+    ).toBeEnabled({ timeout: 15_000 })
+    // Each pick reads the list again, so the lines are seeded again, but the
+    // page isn't loaded again.
+    await expect(async () => {
+      seed()
       await pick("KSEI")
       await expect(page).toHaveURL(/\?tab=ownership-changes&source=ksei$/, FAST)
       await expect(rows).toHaveCount(5, FAST)
@@ -5564,7 +5571,7 @@ test.describe("the Insider tab's KSEI moves", () => {
       await pick("All")
       await expect(page).toHaveURL(/\?tab=ownership-changes$/, FAST)
       await expect(rows).toHaveCount(6, FAST)
-    })
+    }).toPass()
 
     // Opened from its URL, as on reload, a holder's rows of both sources.
     await opened(page, "&holder=DANA+LESTARI", () =>
