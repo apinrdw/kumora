@@ -20,10 +20,13 @@ const Manifest = Schema.fromJsonString(
 )
 
 const Step = Schema.Struct({
+  id: Schema.optional(Schema.String),
   uses: Schema.optional(Schema.String),
   run: Schema.optional(Schema.String),
   if: Schema.optional(Schema.String),
   env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  "continue-on-error": Schema.optional(Schema.Boolean),
 })
 type Step = typeof Step.Type
 
@@ -34,6 +37,7 @@ const Job = Schema.Struct({
     Schema.Union([Schema.String, Schema.Array(Schema.String)])
   ),
   "runs-on": Schema.optional(Schema.String),
+  permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   strategy: Schema.optional(
     Schema.Struct({
       matrix: Schema.Struct({
@@ -177,6 +181,59 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         (yield* ciWorkflow).concurrency?.group,
         "github.event_name == 'push' && github.sha"
       )
+    })
+  )
+
+  // Decision: a staging commit reuses a pass on the same files
+  // (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+  it.effect(
+    "only a staging push asks to reuse the unit tests' pass, and a broken answer runs them",
+    () =>
+      Effect.gen(function* () {
+        const { jobs } = yield* ciWorkflow
+        const asking = Object.keys(jobs).filter((job) =>
+          jobs[job]?.steps?.some((step) => runs(step, /judge-suite-reuse/))
+        )
+        assert.deepStrictEqual(asking, ["unit-tests"])
+        const job = jobs["unit-tests"]
+        const steps = job?.steps ?? []
+        const judge = steps.findIndex((step) => runs(step, /judge-suite-reuse/))
+        assert.strictEqual(
+          steps[judge]?.if,
+          "github.event_name == 'push' && github.ref == 'refs/heads/staging'"
+        )
+        assert.isTrue(steps[judge]?.["continue-on-error"])
+        assert.include(steps[judge]?.run, '"$GITHUB_OUTPUT"')
+        // Only the tests are skipped, and only by the answer.
+        assert.deepStrictEqual(
+          steps.flatMap((step, index) =>
+            step.if === undefined || index === judge
+              ? []
+              : [[step.run, step.if, index > judge]]
+          ),
+          [
+            [
+              "vp run check:test --concurrency=1",
+              `steps.${steps[judge]?.id}.outputs.reused != 'true'`,
+              true,
+            ],
+          ]
+        )
+      })
+  )
+
+  it.effect("the unit-tests job can read what the reuse is judged by", () =>
+    Effect.gen(function* () {
+      const job = (yield* ciWorkflow).jobs["unit-tests"]
+      assert.deepStrictEqual(job?.permissions, {
+        actions: "read",
+        contents: "read",
+      })
+      // At the default depth of 1, git shows a merge no parents.
+      const checkout = job?.steps?.find((step) =>
+        step.uses?.startsWith("actions/checkout@")
+      )
+      assert.strictEqual(checkout?.with?.["fetch-depth"], 2)
     })
   )
 
