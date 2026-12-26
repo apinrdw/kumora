@@ -8,6 +8,7 @@ import { Effect, Schema } from "effect"
 
 import { HolderKey } from "@/domain/holdings"
 import { type InsiderFilter, PageKey } from "@/domain/ownership-changes"
+import { groupBy } from "@/lib/group-by"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
@@ -264,19 +265,6 @@ const sums = Effect.fnUntraced(function* (
     indirect: transactions.some(({ ownership }) => ownership === "indirect"),
   }
 })
-
-// `items` by `keyOf`, each group in their order.
-const groupBy = <A>(items: ReadonlyArray<A>, keyOf: (item: A) => string) =>
-  Effect.sync(() => {
-    const groups = new Map<string, Array<A>>()
-    for (const item of items) {
-      const key = keyOf(item)
-      const group = groups.get(key)
-      if (group === undefined) groups.set(key, [item])
-      else group.push(item)
-    }
-    return groups
-  })
 
 // A holder's row of `change`, `transactions` its own.
 const rowOf = Effect.fnUntraced(function* (
