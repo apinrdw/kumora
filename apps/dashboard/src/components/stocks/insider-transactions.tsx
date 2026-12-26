@@ -172,7 +172,7 @@ export function Transactions({ row, tip }: { row: OpenRow; tip: Tip }) {
               key={index}
               transactions={transactions}
               before={index * TABLE_ROWS}
-              purposes={row.purposes}
+              row={row}
               tip={tip}
             />
           )
@@ -185,12 +185,12 @@ export function Transactions({ row, tip }: { row: OpenRow; tip: Tip }) {
 function TransactionTable({
   transactions,
   before,
-  purposes,
+  row,
   tip,
 }: {
   transactions: ReadonlyArray<InsiderTransaction>
   before: number
-  purposes: ReadonlyArray<string>
+  row: OpenRow
   tip: Tip
 }) {
   return (
@@ -216,11 +216,7 @@ function TransactionTable({
           <TransactionLine
             key={index}
             transaction={transaction}
-            purpose={
-              transaction.purpose === undefined
-                ? undefined
-                : purposes[transaction.purpose]
-            }
+            row={row}
             tip={tip}
           />
         ))}
@@ -231,11 +227,11 @@ function TransactionTable({
 
 function TransactionLine({
   transaction,
-  purpose,
+  row,
   tip,
 }: {
   transaction: InsiderTransaction
-  purpose: string | undefined
+  row: OpenRow
   tip: Tip
 }) {
   const side = SIDE[transaction.kind]
@@ -249,12 +245,24 @@ function TransactionLine({
         : Effect.runSync(price(transaction.price)),
     Broker: (
       <TransactionBrokers
-        filedDay={transaction.day}
+        filed={
+          transaction.kind === "other" || transaction.day === undefined
+            ? undefined
+            : {
+                disclosure: row.disclosure,
+                number: row.number,
+                side: transaction.kind,
+                day: transaction.day,
+              }
+        }
         broker={transaction.broker}
         tip={tip}
       />
     ),
-    Purpose: purpose ?? NONE,
+    Purpose:
+      transaction.purpose === undefined
+        ? NONE
+        : (row.purposes[transaction.purpose] ?? NONE),
   }
   return (
     <tr className={LINE}>

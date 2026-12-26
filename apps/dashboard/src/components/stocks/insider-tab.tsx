@@ -50,6 +50,10 @@ import {
   TransactionsToggle,
   useIsOpened,
 } from "@/components/stocks/insider-transactions"
+import {
+  type ReadTrades,
+  TradesDialog,
+} from "@/components/stocks/insider-trades"
 import { PanelHead } from "@/components/stocks/panel-head"
 import {
   changeText,
@@ -126,7 +130,8 @@ const NOTES = (
     </p>
     <p className="m-0">
       A reported row opens to its transactions, each as filed, in the
-      filing&apos;s order, with the broker of each buy and sell.
+      filing&apos;s order, with the broker of each buy and sell. The button
+      beside a ~ broker lists the running trades behind it.
     </p>
     <p className="m-0">
       Brokers lists a row&apos;s brokers, most lots first. A plain one is where
@@ -164,6 +169,7 @@ export function InsiderTab({
   filter,
   holder,
   setSearch,
+  readTrades,
 }: {
   code: StockCode
   page: InsiderTabPage
@@ -172,6 +178,7 @@ export function InsiderTab({
   // The filtered holder's name.
   holder: string | undefined
   setSearch: (change: StockSearch) => void
+  readTrades: ReadTrades
 }) {
   const setFilter = (change: Partial<InsiderFilter>) =>
     setSearch(Effect.runSync(insiderFilterSearch(change)))
@@ -209,30 +216,32 @@ export function InsiderTab({
           clearFilters={() => setFilter(NO_INSIDER_FILTER)}
         />
       ) : (
-        <OpenedRows>
-          <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
-          <ul
-            aria-label="Ownership changes"
-            // An open card leaves the one beside it its own height.
-            className={cn(
-              "grid gap-3 has-aria-expanded:items-start @min-[40rem]:grid-cols-2",
-              NARROW
-            )}
-          >
-            {/* Decision: a page renders a list of stored rows through BoundedRows
-                (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
-            <BoundedRows rows={page.rows}>
-              {(row) => (
-                <InsiderCard
-                  key={Effect.runSync(rowKey(row))}
-                  row={row}
-                  tip={tip}
-                  adminStock={adminStock}
-                />
+        <TradesDialog code={code} read={readTrades}>
+          <OpenedRows>
+            <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
+            <ul
+              aria-label="Ownership changes"
+              // An open card leaves the one beside it its own height.
+              className={cn(
+                "grid gap-3 has-aria-expanded:items-start @min-[40rem]:grid-cols-2",
+                NARROW
               )}
-            </BoundedRows>
-          </ul>
-        </OpenedRows>
+            >
+              {/* Decision: a page renders a list of stored rows through BoundedRows
+                (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+              <BoundedRows rows={page.rows}>
+                {(row) => (
+                  <InsiderCard
+                    key={Effect.runSync(rowKey(row))}
+                    row={row}
+                    tip={tip}
+                    adminStock={adminStock}
+                  />
+                )}
+              </BoundedRows>
+            </ul>
+          </OpenedRows>
+        </TradesDialog>
       )}
       <Paging page={page} />
       <Tooltip controller={tip}>

@@ -2,6 +2,7 @@
 // The Insider tab's catch-up note and empty states (spec apinrdw/kumora#1150,
 // ticket #1153).
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import { Effect } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, onTestFinished, test, vi } from "vitest"
@@ -82,6 +83,7 @@ const show = async ({
       code={BBCA}
       page={{ rows, older: undefined, newer: undefined, catchUp, brokers }}
       admin={false}
+      readTrades={() => Effect.never}
       filter={filter}
       holder={filter.holder}
       setSearch={setSearch}
