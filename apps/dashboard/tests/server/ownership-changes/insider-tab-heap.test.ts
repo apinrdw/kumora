@@ -12,6 +12,7 @@ import {
 } from "@/server/ownership-changes/net-buying"
 
 import { MIGRATIONS as ARCHIVE } from "../archive/memory-archive-db.ts"
+import { MIGRATIONS as TOTALS } from "../broker-totals/memory-broker-totals-db.ts"
 import { bundled, inBoundedHeap } from "../holdings/bounded-heap.ts"
 import { MIGRATIONS as HOLDINGS } from "../holdings/memory-holdings-db.ts"
 import type { InsiderTabSeed } from "./insider-tab-worker.ts"
@@ -43,6 +44,7 @@ describe("the Insider tab of the most rows read", () => {
             {
               holdings: HOLDINGS,
               archive: ARCHIVE,
+              totals: TOTALS,
               holders: HOLDERS,
               days: KSEI_LINES / HOLDERS + 1,
               custodians: Array.from(

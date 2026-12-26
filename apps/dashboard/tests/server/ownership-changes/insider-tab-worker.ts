@@ -1,5 +1,6 @@
-// A Node worker thread that seeds memory HoldingsDb and ArchiveDb with one
-// stock's KSEI record and the ownership changes of its holders, and reads its
+// A Node worker thread that seeds memory HoldingsDb, ArchiveDb and
+// BrokerTotalsDb with one stock's KSEI record, the ownership changes of its
+// holders and its close on each day of the last year, and reads its
 // Insider tab whole (insider-tab-heap.test.ts). It posts how many of the
 // page's rows KSEI's record agrees with, or the failure's message. Vite
 // bundles it (`bundled` in ../holdings/bounded-heap.ts), so it is handed the
@@ -10,6 +11,7 @@ import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
 import { ArchiveDb } from "@/server/archive/archive-db"
+import { BrokerTotalsDb } from "@/server/broker-totals/db"
 import { HoldingsDb } from "@/server/holdings/db"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
 
@@ -18,6 +20,7 @@ import { memoryD1, type MemoryD1 } from "../memory-d1.ts"
 export interface InsiderTabSeed {
   readonly holdings: Record<string, string>
   readonly archive: Record<string, string>
+  readonly totals: Record<string, string>
   // Holders with a line on each of `days` days, HOLDER1 and on.
   readonly holders: number
   readonly days: number
@@ -32,6 +35,7 @@ const seed = workerData as InsiderTabSeed
 
 const holdings = memoryD1(seed.holdings)
 const archive = memoryD1(seed.archive)
+const totals = memoryD1(seed.totals)
 
 const NUMBERS =
   "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < :n)"
@@ -73,6 +77,16 @@ run(
   { n: seed.transactions, purpose: seed.purpose }
 )
 
+totals.database
+  .prepare(
+    `${NUMBERS} INSERT INTO candles SELECT 'CAPS',
+      date('2026-12-26', -i || ' days'), 1, 1, 1, 100, 1, 1, 1 FROM n`
+  )
+  .run({ n: 400 })
+totals.database.exec(
+  "INSERT INTO built_days SELECT day, 1, 'x', 0 FROM candles"
+)
+
 const rowsOf = (db: MemoryD1) => (batch: Parameters<MemoryD1["batch"]>[0]) =>
   db.batch(batch).pipe(
     Effect.map(({ rows }) => rows),
@@ -92,9 +106,16 @@ parentPort?.postMessage(
           `${rows.filter(({ ksei }) => ksei !== undefined).length} of ${rows.length}`
       ),
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           Layer.succeed(HoldingsDb, HoldingsDb.of({ batch: rowsOf(holdings) })),
-          Layer.succeed(ArchiveDb, ArchiveDb.of({ batch: rowsOf(archive) }))
+          Layer.succeed(ArchiveDb, ArchiveDb.of({ batch: rowsOf(archive) })),
+          Layer.succeed(
+            BrokerTotalsDb,
+            BrokerTotalsDb.of({
+              batch: (statements) =>
+                totals.batch(statements).pipe(Effect.orDie),
+            })
+          )
         )
       )
     )

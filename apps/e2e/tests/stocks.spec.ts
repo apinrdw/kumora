@@ -4077,7 +4077,7 @@ const INSIDER_CHANGES: ReadonlyArray<SeededInsiderChange> = [
           {
             kind: "sell",
             ownership: "direct",
-            shares: 1_000_000,
+            shares: 900_000,
             price: 8800,
             date: "2026-10-30",
             purpose: "Divestasi",
@@ -4187,7 +4187,7 @@ test.describe("the Insider tab", () => {
     const budi = insiderRow(page, "Budi Santoso")
     await expect(budi.getByRole("cell")).toHaveText([
       "10 Nov 20263 Nov 2026 – 6 Nov 2026",
-      "Budi SantosoDirector/commissionerIndirect",
+      "Budi SantosoDirector/commissionerIndirectSome not counted Repo, other transaction",
       "3.44% → 4.30%100 → 125.54 lots▲ 25.54 lots",
       "2 · 1 · 1",
       "9,3009,600",
@@ -4209,7 +4209,7 @@ test.describe("the Insider tab", () => {
     await expect(lestari).not.toContainText("Indirect")
     await lestari.getByRole("button", { name: "Not adding up" }).hover()
     await expect(page.getByRole("tooltip")).toHaveText(
-      "The ownership change's shares or dates don't reconcile. Its figures are shown as filed."
+      "The ownership change's shares don't reconcile. Its figures are shown as filed.\nIts shares don't count toward net buying."
     )
     await expect(page.getByText("Lots and prices as filed")).toBeVisible()
 

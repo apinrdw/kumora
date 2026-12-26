@@ -1,6 +1,7 @@
-// Insider net buying's read (spec apinrdw/kumora#1165, ticket #1167): a
-// stock's ownership-change reports in HoldingsDb with their transactions,
-// their titles and the stock's splits in ArchiveDb, counted by
+// Insider net buying's read (spec apinrdw/kumora#1165, tickets #1167 and
+// #1168): a stock's ownership-change reports in HoldingsDb with their
+// transactions and its listed shares, their titles and the stock's splits in
+// ArchiveDb, and its closes in BrokerTotalsDb, counted by
 // domain/net-buying.ts. Nothing of it is stored, so a change of rule applies
 // at once.
 //
@@ -13,15 +14,19 @@
 import { type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import type { HolderKey } from "@/domain/holdings"
 import {
   countNetBuying,
   type InsiderReport,
   type NetBuying,
+  type PriceWindow,
+  priceWindows,
   type Split,
   yearStart,
 } from "@/domain/net-buying"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
+import { BrokerTotalsDb } from "../broker-totals/db.ts"
 import { readMarkedActions } from "../corporate-actions/store.ts"
 import { decodeRows } from "../d1.ts"
 import { isCorrection } from "../disclosures/disclosure-category.ts"
@@ -59,6 +64,7 @@ const Transaction = Schema.Struct({
   holderNumber: Schema.Number,
   kind: Schema.Literals(["buy", "sell", "other"]),
   shares: Schema.NullOr(Schema.Number),
+  price: Schema.NullOr(Schema.Number),
   date: Schema.NullOr(Schema.String),
   purpose: Schema.NullOr(Schema.String),
 })
@@ -101,7 +107,7 @@ const readReports = Effect.fnUntraced(function* (code: StockCode) {
     },
     {
       sql: `${KEPT} SELECT t.disclosure_key AS disclosure,
-        t.holder_number AS holderNumber, t.kind, t.shares, t.date,
+        t.holder_number AS holderNumber, t.kind, t.shares, t.price, t.date,
         substr(t.purpose, 1, ${PURPOSE_READ}) AS purpose
         FROM kept k
         CROSS JOIN ownership_change_transaction t USING (disclosure_key)`,
@@ -191,41 +197,122 @@ const splitsOf = Effect.fnUntraced(function* (code: StockCode, today: WibDate) {
   )
 })
 
-// `code`'s insider net buying as of `today`; undefined while no report of
-// it is read, which the tab's list says.
+const Listed = Schema.Struct({ shares: Schema.Number, on: WibDate })
+
+// `code`'s listed shares by the newest investor-type month, as Daily holders
+// takes them (../holdings/stock-page.ts).
+const listedOf = Effect.fnUntraced(function* (code: StockCode) {
+  const [rows = []] = yield* (yield* HoldingsDb).batch([
+    {
+      sql:
+        'SELECT shares_outstanding AS shares, data_date AS "on" ' +
+        "FROM investor_type_stock_month WHERE stock_code = ? " +
+        "ORDER BY data_date DESC LIMIT 1",
+      params: [code],
+    },
+  ])
+  return (yield* decodeRows(Listed)(rows))[0]
+})
+
+const Priced = Schema.Struct({ day: WibDate, price: Schema.Number })
+
+// The built day nearest a price window's own day, on the side `where` names:
+// a seek of the code's candles that ends at the first built one. A day
+// without its built-days row reads as a gap, whatever candles it holds.
+const nearest = (where: string, order: "ASC" | "DESC") =>
+  `(SELECT c.day FROM candles c WHERE c.code = ?1 AND ${where}
+    AND EXISTS (SELECT 1 FROM built_days b WHERE b.day = c.day)
+    ORDER BY c.day ${order} LIMIT 1)`
+
+// Decision: a stock's holders are read from its newest periods that fit a
+// row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
+//
+// The close of the built day nearest each window's own, the earlier of two as
+// near. At most a row for each day of a year, and two seeks of the code's
+// candles for each.
+const PRICES = `WITH price_window AS (
+    SELECT value ->> 0 AS day, value ->> 1 AS since, value ->> 2 AS until
+    FROM json_each(?2)
+  )
+  SELECT w.day, near.close AS price
+  FROM price_window w CROSS JOIN candles near
+    ON near.code = ?1 AND near.day = (
+      SELECT day FROM (
+        SELECT ${nearest("c.day BETWEEN w.since AND w.day", "DESC")} AS day
+        UNION ALL
+        SELECT ${nearest("c.day > w.day AND c.day < w.until", "ASC")}
+      ) WHERE day IS NOT NULL
+      ORDER BY abs(julianday(day) - julianday(w.day)), day LIMIT 1
+    )`
+
+const pricesOf = Effect.fnUntraced(function* (
+  code: StockCode,
+  windows: ReadonlyArray<PriceWindow>
+) {
+  if (windows.length === 0) return new Map<WibDate, number>()
+  const {
+    rows: [priced = []],
+  } = yield* (yield* BrokerTotalsDb).batch([
+    {
+      sql: PRICES,
+      params: [
+        code,
+        JSON.stringify(
+          windows.map(({ day, since, until }) => [day, since, until])
+        ),
+      ],
+    },
+  ])
+  return new Map(
+    (yield* decodeRows(Priced)(priced)).map(({ day, price }) => [day, price])
+  )
+})
+
+// `code`'s insider net buying as of `today`, or `holder`'s alone, its unread
+// count the stock's: whose reports those hold isn't known. With it, what was
+// counted of each report read, whoever's. Undefined while no report of the
+// stock is read, which the tab's list says.
 export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
   code: StockCode,
-  today: WibDate
+  today: WibDate,
+  holder?: HolderKey
 ) {
-  const [stored, listed, splits] = yield* Effect.all(
+  const [stored, listed, splits, listedShares] = yield* Effect.all(
     [
       readReports(code),
       Effect.flatMap(yearStart(today), (from) => listedSince(code, from)),
       splitsOf(code, today),
+      listedOf(code),
     ],
     { concurrency: "unbounded" }
   )
   if (stored.length === 0) return undefined
-  const [corrections, parsed] = yield* Effect.all(
+  const [corrections, parsed, prices] = yield* Effect.all(
     [
       correctionsOf([...new Set(stored.map(({ disclosure }) => disclosure))]),
       parsedOf(listed),
+      Effect.flatMap(priceWindows(stored, splits, today), (windows) =>
+        pricesOf(code, windows)
+      ),
     ],
     { concurrency: "unbounded" }
   )
-  const { rows, leftOut } = yield* countNetBuying(
+  const { rows, leftOut, reports } = yield* countNetBuying(
     stored.map((report): InsiderReport => ({
       ...report,
       correction: corrections.has(report.disclosure),
     })),
     splits,
-    today
+    { prices, listed: listedShares },
+    today,
+    holder
   )
   const read = new Set(stored.map(({ disclosure }) => disclosure))
-  return {
+  const figures = {
     rows,
     leftOut,
     unread: listed.filter((each) => !(parsed.has(each) && read.has(each)))
       .length,
   } satisfies NetBuying
+  return { figures, reports }
 })
