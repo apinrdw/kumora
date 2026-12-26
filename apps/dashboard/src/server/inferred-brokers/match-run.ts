@@ -1,18 +1,27 @@
-// The inferred broker run (spec apinrdw/kumora#1177, ticket #1179): `plan`,
-// which lists the built days with a filing to match, newest first, then a
-// `match:<day>` step a day. A day is one step, so its trades are read once
-// for all its filings and never sent between steps.
+// The inferred broker run (spec apinrdw/kumora#1177, tickets #1179 and
+// #1180): `plan`, which lists the built days with a filing to match, newest
+// first, then a `match:<day>` step a day. A day is one step, so its trades are
+// read once for all its filings and never sent between steps. So are those of
+// the day two trading days earlier, when a filing is matched there.
 //
-// A day whose step fails, its retries spent, is logged and left unmatched:
-// the next run lists it again. So is one the parse run or a rebuild changes
+// A day whose step fails, its retries spent, is logged, and what it had not
+// stored is left unmatched: the next run lists it again. So is one the parse run or a rebuild changes
 // while it is matched, as its matches then name the read or build before.
 //
 // Decision: a broker is inferred only when one alone fits the filing
 // (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
+import type { WibDate } from "@workspace/relay"
 import type { StepFailed, WorkflowSteps } from "@workspace/server"
 import { Clock, Effect, Result } from "effect"
 
-import { type BrokerDay, matchBroker } from "@/domain/inferred-broker"
+import {
+  type BrokerDay,
+  earlierDayFit,
+  type ExactFit,
+  exactMatch,
+  matchBroker,
+} from "@/domain/inferred-broker"
+import { tradingDayBefore } from "@/lib/trading-days"
 
 import {
   type BrokerTotalsDb,
@@ -21,7 +30,13 @@ import {
 } from "../broker-totals/db.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
 import { DayTradesSource } from "./day-trades.ts"
-import { type BuiltDay, dueDays, dueUnits, matchesOf } from "./store.ts"
+import {
+  dueDays,
+  dueUnits,
+  type FiledDay,
+  type FiledUnit,
+  matchesOf,
+} from "./store.ts"
 
 type StepServices = BrokerTotalsDb | HoldingsDb | DayTradesSource
 
@@ -34,42 +49,144 @@ export const DAYS_TRIED_PER_RUN = 30
 
 const plan = Effect.gen(function* () {
   const built = yield* readBuiltDays
-  return yield* dueDays(built, DAYS_TRIED_PER_RUN)
+  const builtAt = new Map(built.map((row) => [row.day, row.builtAt]))
+  const days = yield* Effect.forEach(
+    built,
+    Effect.fnUntraced(function* (row): Effect.fn.Return<FiledDay> {
+      // Shares settle two trading days after a trade. Counted on IDX's
+      // schedule, as the built days have gaps.
+      const dayBefore = yield* tradingDayBefore(row.day)
+      const earlierDay = dayBefore && (yield* tradingDayBefore(dayBefore))
+      return {
+        day: row.day,
+        builtAt: row.builtAt,
+        earlierDay: earlierDay ?? null,
+        earlierBuiltAt: (earlierDay && builtAt.get(earlierDay)) ?? null,
+      }
+    })
+  )
+  return yield* dueDays(days, DAYS_TRIED_PER_RUN)
 })
 
-// Matches everything filed on `built` that waits, and what it came to.
-// Nothing when the day is a gap again: it waits for its next build.
-const matchDay = Effect.fnUntraced(function* (built: BuiltDay) {
-  const { day } = built
-  const started = yield* Clock.currentTimeMillis
-  const units = yield* dueUnits(built)
-  const codes = new Set(units.map(({ code }) => code))
-  const read = yield* readStockTotals(day, [...codes])
-  const counts = { named: 0, several: 0, none: 0 }
-  if (read === undefined || units.length === 0) return counts
-  const totals = new Map<string, Array<BrokerDay>>()
+const codesOf = (units: ReadonlyArray<FiledUnit>) =>
+  Effect.sync(() => new Set(units.map(({ code }) => code)))
+
+// Each broker's day in the stocks `units` were filed of, by stock, and when
+// `day` was built; undefined unless it is a built day.
+const totalsOn = Effect.fnUntraced(function* (
+  day: WibDate,
+  units: ReadonlyArray<FiledUnit>
+) {
+  const read = yield* readStockTotals(day, [...(yield* codesOf(units))])
+  if (read === undefined) return undefined
+  const byCode = new Map<string, Array<BrokerDay>>()
   for (const { code, ...total } of read.totals) {
-    const held = totals.get(code)
-    if (held === undefined) totals.set(code, [total])
+    const held = byCode.get(code)
+    if (held === undefined) byCode.set(code, [total])
     else held.push(total)
   }
+  return {
+    builtAt: read.builtAt,
+    of: (code: string): ReadonlyArray<BrokerDay> => byCode.get(code) ?? [],
+  }
+})
+
+// Stores what `units` match on the day they were filed on, and hands back the
+// ones no broker fits. Nothing when the day is a gap again: it waits for its
+// next build, whatever the earlier day holds.
+const matchFiledDay = Effect.fnUntraced(function* (
+  day: WibDate,
+  units: ReadonlyArray<FiledUnit>
+) {
+  const counts = { named: 0, several: 0 }
+  const unfit: Array<FiledUnit> = []
+  const totals = yield* totalsOn(day, units)
+  if (totals === undefined) return undefined
   // The trades are read after the totals: trades newer than the build they
   // are matched with come with a rebuild, which matches the day again.
-  const trades = yield* (yield* DayTradesSource).read(day, codes)
-  const matches = yield* matchesOf(day, read.builtAt)
+  const trades = yield* (yield* DayTradesSource).read(
+    day,
+    yield* codesOf(units)
+  )
+  const matches = yield* matchesOf(day, totals.builtAt)
   for (const unit of units) {
     const match = yield* matchBroker(unit, {
       trades: trades.of(unit.code),
-      totals: totals.get(unit.code) ?? [],
+      totals: totals.of(unit.code),
     })
-    counts[match.outcome]++
-    yield* matches.add(unit, match)
+    if (match.outcome === "none") unfit.push(unit)
+    else {
+      counts[match.outcome]++
+      yield* matches.add(unit, match)
+    }
   }
   yield* matches.store
+  return { builtAt: totals.builtAt, counts, unfit }
+})
+
+// Stores what `units`, which no broker fits on `day`, match on the day two
+// trading days earlier, and counts the named. The totals alone say which, so
+// that day's trades are read only for the stocks of those.
+const matchEarlierDay = Effect.fnUntraced(function* (
+  { day, earlierDay }: FiledDay,
+  builtAt: string,
+  units: ReadonlyArray<FiledUnit>
+) {
+  const totals =
+    earlierDay === null ? undefined : yield* totalsOn(earlierDay, units)
+  const fits = new Map<FiledUnit, ExactFit>()
+  if (totals !== undefined)
+    for (const unit of units) {
+      const fit = yield* earlierDayFit(unit, totals.of(unit.code))
+      if (fit !== undefined) fits.set(unit, fit)
+    }
+  const trades =
+    earlierDay === null || fits.size === 0
+      ? undefined
+      : yield* (yield* DayTradesSource).read(
+          earlierDay,
+          yield* codesOf([...fits.keys()])
+        )
+  const matches = yield* matchesOf(day, builtAt, {
+    earlierDay,
+    earlierBuiltAt: totals?.builtAt ?? null,
+  })
+  for (const unit of units) {
+    const fit = fits.get(unit)
+    yield* matches.add(
+      unit,
+      fit === undefined || trades === undefined
+        ? { outcome: "none" }
+        : yield* exactMatch(unit, fit, trades.of(unit.code))
+    )
+  }
+  yield* matches.store
+  return fits.size
+})
+
+// Matches everything filed on `filed` that waits. The filed day's matches are
+// stored, and its trades let go, before the earlier day's are read: a step
+// holds one day's trades at a time, and a retry goes on from there.
+const matchDay = Effect.fnUntraced(function* (filed: FiledDay) {
+  const { day } = filed
+  const started = yield* Clock.currentTimeMillis
+  const units = yield* dueUnits(filed)
+  const nothing = { named: 0, namedEarlier: 0, several: 0, none: 0 }
+  if (units.length === 0) return nothing
+  const onDay = yield* matchFiledDay(day, units)
+  if (onDay === undefined) return nothing
+  const { builtAt, unfit } = onDay
+  const namedEarlier =
+    unfit.length === 0 ? 0 : yield* matchEarlierDay(filed, builtAt, unfit)
+  const counts = {
+    ...onDay.counts,
+    namedEarlier,
+    none: unfit.length - namedEarlier,
+  }
   yield* Effect.logInfo("Inferred brokers matched").pipe(
     Effect.annotateLogs({
       day,
-      stocks: codes.size,
+      stocks: (yield* codesOf(units)).size,
       ...counts,
       matchMillis: (yield* Clock.currentTimeMillis) - started,
     })
@@ -85,18 +202,18 @@ export const inferredBrokerRun = Effect.fn("Inferred broker run")(function* (
 > {
   const days = yield* steps.do("plan", plan)
   const run = { matched: 0, failed: 0 }
-  for (const built of days) {
+  for (const filed of days) {
     if (run.matched === DAYS_PER_RUN) break
-    // A busy day is about 120 R2 reads or 24 asks of its object, in turn,
-    // well inside a step's 10 minutes.
+    // A busy day is about 120 R2 reads or 24 asks of its object, in turn, and
+    // a step reads two at most, well inside its 10 minutes.
     const step = yield* Effect.result(
-      steps.do(`match:${built.day}`, matchDay(built))
+      steps.do(`match:${filed.day}`, matchDay(filed))
     )
     if (Result.isSuccess(step)) run.matched++
     else {
       run.failed++
       yield* Effect.logError("Inferred brokers not matched").pipe(
-        Effect.annotateLogs({ day: built.day, error: step.failure.message })
+        Effect.annotateLogs({ day: filed.day, error: step.failure.message })
       )
     }
   }
