@@ -5,7 +5,11 @@
 //
 // Decision: a broker is inferred only when one alone fits the filing
 // (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
-import { SHARES_PER_LOT, type RunningTrade } from "@workspace/relay"
+import {
+  type BrokerCode,
+  SHARES_PER_LOT,
+  type RunningTrade,
+} from "@workspace/relay"
 import { Effect } from "effect"
 
 // What a holder filed for one side of one day, each figure as filed.
@@ -26,14 +30,14 @@ export interface CodedTrade {
   readonly price: number
   readonly lots: number
   readonly board: RunningTrade["board"]
-  readonly buyer: string
-  readonly seller: string
+  readonly buyer: BrokerCode
+  readonly seller: BrokerCode
 }
 
 // One broker's whole regular-board day in the stock, both investor types
 // summed, as the broker totals count it.
 export interface BrokerDay {
-  readonly broker: string
+  readonly broker: BrokerCode
   readonly buyLots: number
   readonly buyValue: number
   readonly sellLots: number
@@ -51,7 +55,7 @@ export interface StockDay {
 export type BrokerMatch =
   | {
       readonly outcome: "named"
-      readonly broker: string
+      readonly broker: BrokerCode
       // Which fit named it.
       readonly fit: "exact" | "price"
       // The broker's lots that side: its whole day's for an exact fit, those
@@ -62,7 +66,7 @@ export type BrokerMatch =
       // for a fit by price.
       readonly trades: ReadonlyArray<CodedTrade>
     }
-  // Several brokers fit.
+  // Several brokers fit, or one or more could with the trades missing.
   | { readonly outcome: "several" }
   // None does.
   | { readonly outcome: "none" }
@@ -76,8 +80,18 @@ const SHARES_TOLERANCE = SHARES_PER_LOT
 // How far an exact fit's value may be from the filed one, as a share of it.
 const VALUE_TOLERANCE = 0.002
 
-// Shares are whole, so sums of them compare exactly where lots' don't.
-const sharesOf = (lots: number) => Math.round(lots * SHARES_PER_LOT)
+// What a side is called in a trade and in a broker's day.
+const SIDES = {
+  buy: { trader: "buyer", lots: "buyLots", value: "buyValue" },
+  sell: { trader: "seller", lots: "sellLots", value: "sellValue" },
+} as const satisfies Record<
+  FiledSide["side"],
+  {
+    trader: keyof CodedTrade
+    lots: keyof BrokerDay
+    value: keyof BrokerDay
+  }
+>
 
 // The filed shares at each price; none unless every transaction states both,
 // as the rest would be matched as if it were the whole.
@@ -95,16 +109,28 @@ type FiledAt = ReadonlyMap<number, number>
 // A broker whose whole day on the filed side equals the filing, and its lots
 // that side.
 export interface ExactFit {
-  readonly broker: string
+  readonly broker: BrokerCode
   readonly lots: number
 }
 
-// The brokers whose whole day on `side` equals the filing.
-const exactFits = (
-  filed: FiledAt,
-  side: FiledSide["side"],
-  totals: StockDay["totals"]
-) =>
+// Each broker's whole day on `side`. Shares are whole, so sums of them compare
+// exactly where lots' don't.
+const wholeDays = (side: FiledSide["side"], totals: StockDay["totals"]) =>
+  Effect.sync(() =>
+    totals.map((day) => {
+      const lots = day[SIDES[side].lots]
+      return {
+        broker: day.broker,
+        lots,
+        shares: Math.round(lots * SHARES_PER_LOT),
+        value: day[SIDES[side].value],
+      }
+    })
+  )
+type WholeDays = Effect.Success<ReturnType<typeof wholeDays>>
+
+// The brokers whose whole day equals the filed side.
+const exactFits = (filed: FiledAt, days: WholeDays) =>
   Effect.sync(() => {
     let shares = 0
     let value = 0
@@ -112,17 +138,11 @@ const exactFits = (
       shares += at
       value += at * price
     }
-    return totals
-      .map((day) => ({
-        broker: day.broker,
-        lots: side === "buy" ? day.buyLots : day.sellLots,
-        value: side === "buy" ? day.buyValue : day.sellValue,
-      }))
-      .filter(
-        (day) =>
-          Math.abs(sharesOf(day.lots) - shares) <= SHARES_TOLERANCE &&
-          Math.abs(day.value - value) <= value * VALUE_TOLERANCE
-      )
+    return days.filter(
+      (day) =>
+        Math.abs(day.shares - shares) <= SHARES_TOLERANCE &&
+        Math.abs(day.value - value) <= value * VALUE_TOLERANCE
+    )
   })
 
 // One broker's shares on a side: at each filed price, and at any.
@@ -133,19 +153,20 @@ interface Traded {
 
 const tradedBy = (
   filed: FiledAt,
-  side: "buyer" | "seller",
+  side: FiledSide["side"],
   trades: StockDay["trades"]
 ) =>
   Effect.sync(() => {
-    const brokers = new Map<string, Traded>()
+    const { trader } = SIDES[side]
+    const brokers = new Map<BrokerCode, Traded>()
     for (const trade of trades) {
       if (trade.board !== MATCHED_BOARD) continue
-      let traded = brokers.get(trade[side])
+      let traded = brokers.get(trade[trader])
       if (traded === undefined) {
         traded = { all: 0, at: new Map() }
-        brokers.set(trade[side], traded)
+        brokers.set(trade[trader], traded)
       }
-      const shares = sharesOf(trade.lots)
+      const shares = Math.round(trade.lots * SHARES_PER_LOT)
       traded.all += shares
       if (filed.has(trade.price))
         traded.at.set(trade.price, (traded.at.get(trade.price) ?? 0) + shares)
@@ -156,61 +177,60 @@ const tradedBy = (
 // The shares `traded` lacks to fit by price: none for a broker that traded
 // at least the filed shares, less the tolerance, at every filed price, and
 // at least one share at a price it never traded at.
-const lacking = (filed: FiledAt, traded: Traded | undefined) => {
-  let shares = 0
-  for (const [price, wanted] of filed) {
-    const held = traded?.at.get(price)
-    const least = wanted - SHARES_TOLERANCE
-    shares +=
-      held === undefined ? Math.max(1, least) : Math.max(0, least - held)
-  }
-  return shares
-}
-
-// The brokers that fit by price, and those that could: a broker whose whole
-// day holds more shares than its trades here may have made up what it lacks
-// in the ones missing.
-const priceFits = (
-  filed: FiledAt,
-  { side }: FiledSide,
-  { trades, totals }: StockDay
-) =>
-  Effect.map(
-    tradedBy(filed, side === "buy" ? "buyer" : "seller", trades),
-    (brokers) => {
-      const wholeDay = new Map(
-        totals.map((day) => [
-          day.broker,
-          sharesOf(side === "buy" ? day.buyLots : day.sellLots),
-        ])
-      )
-      const fits: Array<string> = []
-      let possible = 0
-      for (const broker of new Set([...brokers.keys(), ...wholeDay.keys()])) {
-        const traded = brokers.get(broker)
-        const lacks = lacking(filed, traded)
-        if (lacks === 0) fits.push(broker)
-        const unseen = (wholeDay.get(broker) ?? 0) - (traded?.all ?? 0)
-        if (lacks === 0 || lacks <= unseen) possible++
-      }
-      return { fits, possible }
+const lacking = (filed: FiledAt, traded: Traded | undefined) =>
+  Effect.sync(() => {
+    let shares = 0
+    for (const [price, wanted] of filed) {
+      const held = traded?.at.get(price)
+      const least = wanted - SHARES_TOLERANCE
+      shares +=
+        held === undefined ? Math.max(1, least) : Math.max(0, least - held)
     }
-  )
+    return shares
+  })
+
+// The brokers that fit by price, each with its shares at the filed prices, and
+// how many more could: one whose whole day holds more shares than its trades
+// here may have made up what it lacks in the ones missing.
+const priceFits = Effect.fnUntraced(function* (
+  filed: FiledAt,
+  side: FiledSide["side"],
+  trades: StockDay["trades"],
+  days: WholeDays
+) {
+  const brokers = yield* tradedBy(filed, side, trades)
+  const wholeDay = new Map(days.map(({ broker, shares }) => [broker, shares]))
+  const fits: Array<{ readonly broker: BrokerCode; readonly shares: number }> =
+    []
+  let couldFit = 0
+  for (const broker of new Set([...brokers.keys(), ...wholeDay.keys()])) {
+    const traded = brokers.get(broker)
+    const lacks = yield* lacking(filed, traded)
+    const unseen = (wholeDay.get(broker) ?? 0) - (traded?.all ?? 0)
+    if (lacks === 0) {
+      let shares = 0
+      for (const at of traded?.at.values() ?? []) shares += at
+      fits.push({ broker, shares })
+    } else if (lacks <= unseen) couldFit++
+  }
+  return { fits, couldFit }
+})
 
 // `broker`'s regular-board trades on `side`, those at the prices `at` holds
 // when given.
 const tradesOf = (
   trades: StockDay["trades"],
-  side: "buyer" | "seller",
-  broker: string,
+  side: FiledSide["side"],
+  broker: BrokerCode,
   at?: FiledAt
 ) =>
   Effect.sync(() => {
+    const { trader } = SIDES[side]
     const own: Array<CodedTrade> = []
     for (const trade of trades)
       if (
         trade.board === MATCHED_BOARD &&
-        trade[side] === broker &&
+        trade[trader] === broker &&
         (at === undefined || at.has(trade.price))
       )
         own.push(trade)
@@ -229,11 +249,7 @@ export const exactMatch = Effect.fnUntraced(function* (
     broker,
     fit: "exact",
     lots,
-    trades: yield* tradesOf(
-      trades,
-      side === "buy" ? "buyer" : "seller",
-      broker
-    ),
+    trades: yield* tradesOf(trades, side, broker),
   }
 })
 
@@ -247,35 +263,34 @@ export const earlierDayFit = Effect.fnUntraced(function* (
 ): Effect.fn.Return<ExactFit | undefined> {
   const at = yield* filedAt(filed)
   if (at === undefined) return undefined
-  const fits = yield* exactFits(at, filed.side, totals)
+  const fits = yield* exactFits(at, yield* wholeDays(filed.side, totals))
   return fits.length === 1 ? fits[0] : undefined
 })
 
 // The broker `day` points to for `filed`, both of one stock and one day. A
-// broker that fits exactly is named before one that fits by price.
+// broker that fits exactly is named before one that fits by price, and several
+// that do name none. Where none is seen to fit but one could with the day's
+// missing trades, the answer is `several`: `none` would let the earlier day
+// name another.
 export const matchBroker = Effect.fnUntraced(function* (
   filed: FiledSide,
-  day: StockDay
+  { trades, totals }: StockDay
 ): Effect.fn.Return<BrokerMatch> {
   const at = yield* filedAt(filed)
   if (at === undefined) return { outcome: "none" }
-  const exact = yield* exactFits(at, filed.side, day.totals)
-  const [only] = exact
-  if (only !== undefined && exact.length === 1)
-    return yield* exactMatch(filed, only, day.trades)
-  const { fits, possible } = yield* priceFits(at, filed, day)
-  const [broker] = fits
-  if (broker !== undefined && possible === 1) {
-    const side = filed.side === "buy" ? "buyer" : "seller"
-    const trades = yield* tradesOf(day.trades, side, broker, at)
-    const shares = trades.reduce((sum, { lots }) => sum + sharesOf(lots), 0)
-    return {
-      outcome: "named",
-      broker,
-      fit: "price",
-      lots: shares / SHARES_PER_LOT,
-      trades,
-    }
+  const days = yield* wholeDays(filed.side, totals)
+  const [exact, ...othersExact] = yield* exactFits(at, days)
+  if (othersExact.length > 0) return { outcome: "several" }
+  if (exact !== undefined) return yield* exactMatch(filed, exact, trades)
+  const { fits, couldFit } = yield* priceFits(at, filed.side, trades, days)
+  const [fit] = fits
+  if (fit === undefined || fits.length + couldFit > 1)
+    return { outcome: fits.length + couldFit > 0 ? "several" : "none" }
+  return {
+    outcome: "named",
+    broker: fit.broker,
+    fit: "price",
+    lots: fit.shares / SHARES_PER_LOT,
+    trades: yield* tradesOf(trades, filed.side, fit.broker, at),
   }
-  return { outcome: fits.length + exact.length > 0 ? "several" : "none" }
 })

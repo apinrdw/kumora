@@ -4,7 +4,7 @@
 // R2 once it moved. A hot day's hold its walk-filled trades; a cold day's
 // lack those of a day the relay recorded, which the move leaves behind, and
 // domain/inferred-broker.ts allows for them by the day's broker totals.
-import type { WibDate } from "@workspace/relay"
+import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
 import { Context, Effect, Layer, Schema } from "effect"
 
@@ -36,7 +36,7 @@ const FIRST_ROOM = 256
 // filed.
 export const makeDayTrades = Effect.sync(() => {
   const stocks = new Map<
-    string,
+    StockCode,
     { count: number; figures: Float64Array; names: Uint16Array }
   >()
   const names: Array<string> = []
@@ -70,7 +70,7 @@ export const makeDayTrades = Effect.sync(() => {
     stock.names.set(named.map(indexOf), stock.count * NAMES)
     stock.count++
   }
-  const of = (code: string): Iterable<CodedTrade> => ({
+  const of = (code: StockCode): Iterable<CodedTrade> => ({
     *[Symbol.iterator]() {
       const stock = stocks.get(code)
       for (let index = 0; index < (stock?.count ?? 0); index++) {
@@ -82,8 +82,8 @@ export const makeDayTrades = Effect.sync(() => {
           price: figure(1),
           lots: figure(2),
           board: name(0) as CodedTrade["board"],
-          buyer: name(1),
-          seller: name(2),
+          buyer: name(1) as BrokerCode,
+          seller: name(2) as BrokerCode,
         }
       }
     },
@@ -94,7 +94,7 @@ type DayTrades = Pick<Effect.Success<typeof makeDayTrades>, "of">
 
 const eachHotTrade = Effect.fnUntraced(function* (
   day: WibDate,
-  codes: ReadonlySet<string>,
+  codes: ReadonlySet<StockCode>,
   take: (trade: CodedTradeRow) => void
 ) {
   const object = (yield* WorkerEnv).TRADING_DAY.getByName(day)
@@ -126,7 +126,7 @@ export class DayTradesSource extends Context.Service<
   {
     readonly read: (
       day: WibDate,
-      codes: ReadonlySet<string>
+      codes: ReadonlySet<StockCode>
     ) => Effect.Effect<DayTrades, unknown>
   }
 >()("dashboard/inferred-brokers/DayTradesSource") {}

@@ -163,12 +163,12 @@ export const world = () => {
                 ? [
                     [
                       from + (first + index) * 1_000,
-                      code,
+                      StockCode.make(code),
                       price,
                       lots,
                       board,
-                      buyer,
-                      seller,
+                      BrokerCode.make(buyer),
+                      BrokerCode.make(seller),
                     ],
                   ]
                 : []

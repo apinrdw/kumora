@@ -10,7 +10,7 @@
 //
 // Decision: a broker is inferred only when one alone fits the filing
 // (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
-import type { WibDate } from "@workspace/relay"
+import type { StockCode, WibDate } from "@workspace/relay"
 import type { StepFailed, WorkflowSteps } from "@workspace/server"
 import { Clock, Effect, Result } from "effect"
 
@@ -79,7 +79,7 @@ const totalsOn = Effect.fnUntraced(function* (
 ) {
   const read = yield* readStockTotals(day, [...(yield* codesOf(units))])
   if (read === undefined) return undefined
-  const byCode = new Map<string, Array<BrokerDay>>()
+  const byCode = new Map<StockCode, Array<BrokerDay>>()
   for (const { code, ...total } of read.totals) {
     const held = byCode.get(code)
     if (held === undefined) byCode.set(code, [total])
@@ -87,7 +87,7 @@ const totalsOn = Effect.fnUntraced(function* (
   }
   return {
     builtAt: read.builtAt,
-    of: (code: string): ReadonlyArray<BrokerDay> => byCode.get(code) ?? [],
+    of: (code: StockCode): ReadonlyArray<BrokerDay> => byCode.get(code) ?? [],
   }
 })
 

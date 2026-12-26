@@ -8,6 +8,8 @@ import {
   RunningTrade,
   TradeCodes,
   TradeNumber,
+  type BrokerCode,
+  type StockCode,
   encodeRecordedBrokerCodes,
   encodeRecordedTape,
   type TapeCursor,
@@ -376,16 +378,24 @@ type EncodedBlock = typeof TapeBlock.Encoded
 // Hands `take` each trade of `codes` in a block that has its broker codes.
 const takeBlock = (
   { trades, codes: coded }: EncodedBlock,
-  codes: ReadonlySet<string>,
+  codes: ReadonlySet<StockCode>,
   take: (trade: CodedTradeRow) => void
 ) =>
   Effect.sync(() => {
     const byNumber = new Map(coded)
     for (const { tradeNumber, time, code, price, lots, board } of trades) {
-      if (!codes.has(code)) continue
+      if (!codes.has(code as StockCode)) continue
       const of = byNumber.get(tradeNumber)
       if (of !== undefined)
-        take([time, code, price, lots, board, of.buyer, of.seller])
+        take([
+          time,
+          code as StockCode,
+          price,
+          lots,
+          board,
+          of.buyer as BrokerCode,
+          of.seller as BrokerCode,
+        ])
     }
   })
 
@@ -396,7 +406,7 @@ const takeBlock = (
 export const coldCodedTrades = Effect.fnUntraced(function* (
   bucket: DayBucket,
   date: WibDate,
-  codes: ReadonlySet<string>,
+  codes: ReadonlySet<StockCode>,
   take: (trade: CodedTradeRow) => void
 ) {
   const keys = yield* dayKeys(date)

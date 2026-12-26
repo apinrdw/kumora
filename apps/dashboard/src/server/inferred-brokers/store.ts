@@ -5,7 +5,7 @@
 //
 // Decision: a broker is inferred only when one alone fits the filing
 // (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
-import { WibDate } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import type { BrokerMatch, FiledSide } from "@/domain/inferred-broker"
@@ -34,7 +34,7 @@ export type FiledDay = typeof FiledDay.Type
 export interface FiledUnit extends FiledSide {
   readonly disclosure: string
   readonly holderNumber: number
-  readonly code: string
+  readonly code: StockCode
   // The read of the change it is from.
   readonly parsedAt: string
 }
@@ -102,7 +102,7 @@ const DueRow = Schema.Struct({
   disclosure: Schema.String,
   holderNumber: Schema.Number,
   side: Schema.Literals(["buy", "sell"]),
-  code: Schema.String,
+  code: StockCode,
   parsedAt: Schema.String,
   shares: Schema.NullOr(Schema.Number),
   price: Schema.NullOr(Schema.Number),

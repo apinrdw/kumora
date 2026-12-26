@@ -384,7 +384,7 @@ const decodeStockTotals = Schema.decodeUnknownEffect(
     builtDays: Schema.Array(Schema.Struct({ builtAt: Schema.String })),
     totals: Schema.Array(
       Schema.Struct({
-        code: Schema.String,
+        code: StockCode,
         broker: BrokerCode,
         buyLots: Schema.Number,
         buyValue: Schema.Number,
@@ -400,7 +400,7 @@ const decodeStockTotals = Schema.decodeUnknownEffect(
 // `day` is a built day.
 export const readStockTotals = Effect.fnUntraced(function* (
   day: WibDate,
-  codes: ReadonlyArray<string>
+  codes: ReadonlyArray<StockCode>
 ) {
   const {
     rows: [builtDays, totals],

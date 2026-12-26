@@ -1,7 +1,7 @@
 // Spec apinrdw/kumora#1177, "The rule": which broker a stock's day of trades
 // points to for a filing's buys or sells of the day, or why none.
 import { assert, describe, it } from "@effect/vitest"
-import { SHARES_PER_LOT } from "@workspace/relay"
+import { BrokerCode, SHARES_PER_LOT } from "@workspace/relay"
 import { Effect } from "effect"
 
 import {
@@ -27,8 +27,8 @@ const tradesOf = (rows: ReadonlyArray<Row>) =>
     price,
     lots,
     board,
-    buyer,
-    seller,
+    buyer: BrokerCode.make(buyer),
+    seller: BrokerCode.make(seller),
   }))
 
 // Each broker's whole regular-board day, as the broker totals count it.
@@ -37,7 +37,7 @@ const totalsOf = (trades: ReadonlyArray<CodedTrade>) => {
     string,
     { -readonly [K in keyof BrokerDay]: BrokerDay[K] }
   >()
-  const dayOf = (broker: string) => {
+  const dayOf = (broker: BrokerCode) => {
     const day = days.get(broker) ?? {
       broker,
       buyLots: 0,

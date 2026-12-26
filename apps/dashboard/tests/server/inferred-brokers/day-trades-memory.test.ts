@@ -6,6 +6,7 @@ import { setFlagsFromString } from "node:v8"
 import { runInNewContext } from "node:vm"
 
 import { assert, describe, it } from "@effect/vitest"
+import { BrokerCode, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
 import { matchBroker } from "@/domain/inferred-broker"
@@ -25,8 +26,15 @@ const TRADES = 1_500_000
 const STOCKS = 900
 const BROKERS = 90
 
-const stock = (n: number) => `S${String(n % STOCKS).padStart(3, "0")}`
-const broker = (n: number) => `B${n % BROKERS}`
+const CODES = Array.from({ length: STOCKS }, (_, n) =>
+  StockCode.make(`S${String(n).padStart(3, "0")}`)
+)
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+const NAMES = Array.from({ length: BROKERS }, (_, n) =>
+  BrokerCode.make(`${LETTERS[Math.floor(n / 26)]}${LETTERS[n % 26]}`)
+)
+const stock = (n: number) => CODES[n % STOCKS]!
+const broker = (n: number) => NAMES[n % BROKERS]!
 
 describe("a match step at the largest accepted day", () => {
   it.effect(
