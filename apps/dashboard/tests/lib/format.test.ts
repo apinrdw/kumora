@@ -19,6 +19,7 @@ import {
   pct,
   plain,
   rupiah,
+  rupiahShort,
   shares,
   signed,
 } from "@/lib/format"
@@ -99,6 +100,21 @@ describe("K, M and B suffixes", () => {
   it.effect("B is the largest suffix", () =>
     Effect.gen(function* () {
       expect(yield* compact(2.5e12)).toBe("2,500 B")
+    })
+  )
+
+  it.effect("rupiahShort keeps three figures, or the whole units", () =>
+    Effect.gen(function* () {
+      for (const [n, text] of [
+        [10_470.4e9, "Rp10,470 B"],
+        [-411.56e9, "Rp412 B"],
+        [52.94e6, "Rp52.9 M"],
+        [1.264e9, "Rp1.26 B"],
+        [8e9, "Rp8 B"],
+        [2_500, "Rp2.5 K"],
+        [0, "Rp0"],
+      ] as const)
+        expect(yield* rupiahShort(n)).toBe(text)
     })
   )
 

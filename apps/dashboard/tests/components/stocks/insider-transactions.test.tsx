@@ -199,6 +199,7 @@ test("a KSEI move beside a filed row has no button and no list, in the table or 
       key: KseiMoveKey.make("KSEI:2026-11-09:AGUS#1"),
       day: WibDate.make("2026-11-09"),
       holder: "Agus",
+      role: undefined,
       holderKey: HolderKey.make("AGUS"),
       move: "up",
       percentBefore: 6,

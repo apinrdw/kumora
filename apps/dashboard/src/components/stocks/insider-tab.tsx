@@ -108,9 +108,11 @@ const NOTES = (
       above 5%, in shares and to within 3 trading days. The link opens the
       stock&apos;s Daily holders on that day. A move in that record no ownership
       change read so far accounts for is a row of its own, a KSEI move, tagged
-      Up, Down, New or Off list. KSEI states no price, purpose or transactions,
-      and doesn&apos;t list a holder {BELOW}: New and Off list have no net
-      change. Transfers and stock splits are left out.
+      Up, Down, New or Off list. KSEI states no price, purpose, transactions or
+      role, and doesn&apos;t list a holder {BELOW}: New and Off list have no net
+      change. A KSEI move is tagged as a director&apos;s or commissioner&apos;s
+      when the holder&apos;s newest ownership change for this stock says so.
+      Transfers and stock splits are left out.
     </p>
     <p className="m-0">
       A row net buying left something out of says so, with the reason, whatever
@@ -474,6 +476,9 @@ const ROLE = {
   "not-stated": "Role not stated",
 } as const
 
+const KSEI_ROLE =
+  "Role as stated in the holder's newest ownership change for this stock. KSEI's record states none."
+
 // What net buying counted of the row, where that needs saying: its figures
 // don't add up, one badge that says too whether its shares count, or
 // something of it was left out, with the reason beside the badge.
@@ -509,16 +514,30 @@ function CountedTag({ row, tip }: { row: FiledTabRow; tip: Tip }) {
   )
 }
 
-// The holder's tags: a KSEI move's kind; or a filed row's role, an indirect
+// The holder's tags: a KSEI move's kind and, for a director or commissioner,
+// the role with where it comes from; or a filed row's role, an indirect
 // transaction, a correction, and what net buying counted of it.
 function Tags({ row, tip }: { row: InsiderTabRow; tip: Tip }) {
   if (row.kind === "ksei")
     return (
-      <MoveChip
-        move={row.move}
-        since={undefined}
-        offListTip={Effect.runSync(offListText("daily"))}
-      />
+      <span className="flex flex-wrap items-center gap-1">
+        <MoveChip
+          move={row.move}
+          since={undefined}
+          offListTip={Effect.runSync(offListText("daily"))}
+        />
+        {row.role === "director-or-commissioner" && (
+          <TooltipTrigger
+            controller={tip}
+            payload={KSEI_ROLE}
+            className={PLAIN_TRIGGER}
+          >
+            <KBadge icon={false} tone="info">
+              {ROLE[row.role]}
+            </KBadge>
+          </TooltipTrigger>
+        )}
+      </span>
     )
   return (
     <span className="flex flex-wrap gap-1">

@@ -139,9 +139,9 @@ type Replaced<R extends FiledReport> = Effect.Success<
 // is replaced. Once that is one of `reports`, it is taken.
 //
 // A pass over the pairs for each rank they have, the highest first, rather
-// than a sorted list of them: the read's bound allows 25 million pairs, too
-// many to hold. A disclosure with one report of the holder takes two passes
-// at most.
+// than a sorted list of them: with a transaction in each report,
+// the read's bound allows 25 million pairs, too many to hold. A disclosure
+// with one report of the holder takes two passes at most.
 const matchTogether = <R extends FiledReport>(
   reports: ReadonlyArray<Filed<R>>,
   earlier: ReadonlyArray<Filed<R>>,
@@ -180,7 +180,8 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 //
 // The helpers inside its loops are plain functions: a correction is compared
 // with every earlier report of its holder, 22 million pairs at the read's
-// bound, which take 1 s so and over 30 s as Effects.
+// bound with a transaction in each, which take 1 s so and over 30 s as
+// Effects.
 export const replacements = Effect.fnUntraced(function* <R extends FiledReport>(
   reports: ReadonlyArray<R>
 ) {

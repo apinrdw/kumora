@@ -27,8 +27,8 @@ import {
   KseiMoveRow,
   kseiMoveRow,
   KseiRecord,
-  type StockMove,
   stockKseiRecords,
+  type UnfiledMove,
 } from "./ksei-moves.ts"
 import {
   InsiderTransaction,
@@ -167,7 +167,7 @@ const Transaction = Schema.Struct({
 type Transaction = typeof Transaction.Type
 
 // A change or a KSEI move of the list, in its place.
-type ListEntry = Entry<typeof Change.Type, StockMove>
+type ListEntry = Entry<typeof Change.Type, UnfiledMove>
 
 const Oldest = Schema.Struct({ day: Schema.NullOr(WibDate) })
 
@@ -223,10 +223,11 @@ const keptOf = (filter: InsiderFilter) =>
   })
 type Kept = Effect.Success<ReturnType<typeof keptOf>>
 
-// Whether `filter` keeps a KSEI move: it states no buy, sell or role.
-const keepsMove = (filter: InsiderFilter) => (move: StockMove) =>
+// Whether `filter` keeps a KSEI move: it states no buy or sell, and has a role
+// only where its holder's newest filing states one.
+const keepsMove = (filter: InsiderFilter) => (move: UnfiledMove) =>
   filter.source !== "filed" &&
-  filter.role === undefined &&
+  (filter.role === undefined || filter.role === move.role) &&
   filter.hasBuy === undefined &&
   filter.hasSell === undefined &&
   (filter.holder === undefined || filter.holder === move.holderKey)

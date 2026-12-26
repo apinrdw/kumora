@@ -2,7 +2,7 @@
 // (spec apinrdw/kumora#1171): both from HoldingsDb, matched on read by
 // domain/ksei-moves.ts. Nothing of it is stored, so a filing read later
 // accounts for its moves at once. A move none accounts for is a row of its
-// own.
+// own, with the role its holder's newest report states.
 import { BrokerCode, type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -56,6 +56,17 @@ export interface StockMove extends KseiLine {
   readonly custodians: ReadonlyArray<string>
 }
 
+const StatedRole = Schema.UndefinedOr(
+  Schema.Literals(["director-or-commissioner", "neither"])
+)
+type StatedRole = typeof StatedRole.Type
+
+// A move no filing accounts for, with the role its holder's newest report for
+// the stock states: undefined with no report, or where that one states none.
+export interface UnfiledMove extends StockMove {
+  readonly role: StatedRole
+}
+
 const Report = Schema.Struct({
   disclosure: DisclosureKey,
   number: Schema.Number,
@@ -101,6 +112,8 @@ export const KseiMoveRow = Schema.Struct({
   holder: Schema.String,
   // Undefined for a name of no word a holder key keeps.
   holderKey: Schema.UndefinedOr(HolderKey),
+  // As its newest ownership change states it: KSEI states none.
+  role: StatedRole,
   move: Schema.Literals(["new", "up", "down", "off list"]),
   percentBefore: Stated,
   percentAfter: Stated,
@@ -147,23 +160,33 @@ const REPORTED = `WITH sized AS (
           AND t.holder_number = h.number
       )) OVER (
         ORDER BY c.published_at DESC, h.disclosure_key DESC, h.number
-      ) AS total
+      ) AS total, h.director_or_commissioner AS director, ROW_NUMBER() OVER (
+        PARTITION BY h.holder_key
+        ORDER BY c.published_at DESC, h.disclosure_key DESC, h.number
+      ) AS newest
     FROM ownership_change c
     CROSS JOIN ownership_change_holder h USING (disclosure_key)
     WHERE c.stock_code = ?1
       AND h.holder_key IN (SELECT value FROM json_each(?2))
   ), reported AS (SELECT * FROM sized WHERE total <= ${FILED_ROWS})`
 
-const Unread = Schema.Struct({ holderKey: Schema.String, through: WibDate })
+const Reporter = Schema.Struct({
+  holderKey: Schema.String,
+  director: Schema.NullOr(Schema.Number),
+  unreadThrough: Schema.NullOr(WibDate),
+})
 
-// The stock's reports by the holders of `keys`, and by holder key the newest
-// day one past FILED_ROWS was published on.
+// The stock's reports by the holders of `keys`; and by holder key the newest
+// day one past FILED_ROWS was published on, and the role the newest states.
+// The role is taken from every report, FILED_ROWS or not, one row a holder:
+// from those read alone, a holder whose reports are all past it would have
+// none.
 const reportsOf = Effect.fnUntraced(function* (
   code: StockCode,
   keys: ReadonlyArray<string>
 ) {
   const params = [code, JSON.stringify(keys)]
-  const [reports = [], transactions = [], unread = []] =
+  const [reports = [], transactions = [], reporters = []] =
     yield* (yield* HoldingsDb).batch([
       {
         sql: `${REPORTED} SELECT disclosure_key AS disclosure, number,
@@ -179,8 +202,10 @@ const reportsOf = Effect.fnUntraced(function* (
         params,
       },
       {
-        sql: `${REPORTED} SELECT holder_key AS holderKey, MAX(day) AS through
-        FROM sized WHERE total > ${FILED_ROWS} GROUP BY holder_key`,
+        sql: `${REPORTED} SELECT holder_key AS holderKey,
+        MAX(CASE WHEN newest = 1 THEN director END) AS director,
+        MAX(CASE WHEN total > ${FILED_ROWS} THEN day END) AS unreadThrough
+        FROM sized GROUP BY holder_key`,
         params,
       },
     ])
@@ -190,6 +215,17 @@ const reportsOf = Effect.fnUntraced(function* (
     const held = own.get(key)
     if (held === undefined) own.set(key, [each])
     else held.push(each)
+  }
+  const unreadThrough = new Map<string, WibDate>()
+  const roles = new Map<string, StatedRole>()
+  for (const each of yield* decodeRows(Reporter)(reporters)) {
+    if (each.unreadThrough !== null)
+      unreadThrough.set(each.holderKey, each.unreadThrough)
+    if (each.director !== null)
+      roles.set(
+        each.holderKey,
+        each.director === 1 ? "director-or-commissioner" : "neither"
+      )
   }
   return {
     reports: (yield* Effect.forEach(
@@ -201,11 +237,8 @@ const reportsOf = Effect.fnUntraced(function* (
           transactions: own.get(row) ?? [],
         }))
     )) satisfies ReadonlyArray<FiledTrades>,
-    unreadThrough: new Map(
-      (yield* decodeRows(Unread)(unread)).map(
-        (each) => [each.holderKey, each.through] as const
-      )
-    ),
+    unreadThrough,
+    roles,
   }
 })
 
@@ -253,7 +286,7 @@ const percentOf = (hundredths: number | null) =>
 const isHolderKey = Schema.is(HolderKey)
 
 // `unfiled` as the tab lists it.
-export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: StockMove) {
+export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
   const { day, identity, name, holderKey: key, move, change, held } = unfiled
   const row = {
     kind: "ksei" as const,
@@ -261,6 +294,7 @@ export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: StockMove) {
     day,
     holder: name,
     holderKey: isHolderKey(key) ? key : undefined,
+    role: unfiled.role,
     move,
     percentBefore: yield* percentOf(unfiled.stakeBefore),
     percentAfter: yield* percentOf(unfiled.stakeNow),
@@ -296,9 +330,9 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
     string,
     Effect.Success<ReturnType<typeof reportedByDay>>
   >()
-  let unfiled: ReadonlyArray<StockMove> = []
+  let unfiled: ReadonlyArray<UnfiledMove> = []
   if (moves.length > 0) {
-    const { reports, unreadThrough } = yield* reportsOf(code, [
+    const { reports, unreadThrough, roles } = yield* reportsOf(code, [
       ...new Set(moves.map((move) => move.holderKey)),
     ])
     const accounted = yield* accountedMoves(moves, reports)
@@ -306,11 +340,11 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
       records.set(report.row, yield* recordOf(accounting.moves))
       brokers.set(report.row, yield* reportedByDay(accounting))
     }
-    unfiled = yield* unfiledMoves(
+    unfiled = (yield* unfiledMoves(
       moves,
       [...accounted.values()].map((accounting) => accounting.moves),
       unreadThrough
-    )
+    )).map((move) => ({ ...move, role: roles.get(move.holderKey) }))
   }
   return {
     recordOf: (disclosure: DisclosureKey, number: number) =>
