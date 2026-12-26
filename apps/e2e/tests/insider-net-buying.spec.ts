@@ -418,7 +418,7 @@ test.describe("the Insider tab's Net buying table", () => {
       await expect(
         page.getByRole("tooltip").filter({
           hasText:
-            "Net buying counts 1 of this report's 2 transactions. Not counted: repo.",
+            "Insider trades: 1 of this report's 2 transactions. Not counted: repo.",
         })
       ).toBeVisible()
       expect(await fitsAcross(page)).toBe(true)
