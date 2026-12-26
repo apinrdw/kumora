@@ -6,12 +6,17 @@ import { recordingSpawner, type FakeProcess } from "./lib/testing.mts"
 import { releaseVersionFiles } from "./release-tag.mts"
 import { e2e, judgeReuse, suiteReuse, unitTests } from "./suite-reuse.mts"
 
-// `tests` is how the step that runs the unit tests ended, as GitHub names it.
+const ofHeadFiles = "The test merge holds the PR head's files"
+
+// `tests` is how the step that runs the unit tests ended, as GitHub names it,
+// and `recorded` how the record of the tested files did, in the jobs that keep
+// one.
 const job = (
   name: string,
   conclusion: string | null,
   run = "1",
-  tests = conclusion
+  tests = conclusion,
+  recorded = "success"
 ) => ({
   name,
   conclusion,
@@ -25,6 +30,9 @@ const job = (
             conclusion: tests,
           },
         ]
+      : []),
+    ...(name === "unit-tests" || name === "changes"
+      ? [{ name: ofHeadFiles, conclusion: recorded }]
       : []),
   ],
 })
@@ -73,6 +81,33 @@ describe("judgeReuse", () => {
       ])
       assert.isFalse(reuse)
       assert.include(why, "the suite never ran")
+    })
+  )
+
+  // A PR's run tests GitHub's merge of it into its base. That base may have held
+  // a change reverted since, or been another branch.
+  it.effect("runs the tests when the PR's ran on other files", () =>
+    Effect.gen(function* () {
+      const { reuse, why } = yield* judged([
+        [job("unit-tests", "success", "1", "success", "skipped")],
+      ])
+      assert.isFalse(reuse)
+      assert.include(why, "other files")
+    })
+  )
+
+  it.effect("runs the tests when the PR's run records no files", () =>
+    Effect.gen(function* () {
+      const unrecorded = job("unit-tests", "success")
+      const { reuse } = yield* judged([
+        [
+          {
+            ...unrecorded,
+            steps: unrecorded.steps.filter(({ name }) => name !== ofHeadFiles),
+          },
+        ],
+      ])
+      assert.isFalse(reuse)
     })
   )
 
@@ -182,7 +217,11 @@ const noAppCode = [
 
 // A staging push that reused a pass, or that ran the suite, looks the same to
 // the next: its own green e2e.
-const greenPush = [job("reuse", "success"), ...noAppCode]
+const greenPush = [
+  job("reuse", "success"),
+  job("changes", "success", "1", "success", "skipped"),
+  ...noAppCode.filter(({ name }) => name !== "changes"),
+]
 
 // The e2e verdict on a merge whose PR's runs on its head are `pr` and whose
 // first parent's staging runs are `staging`, each newest first.
@@ -247,6 +286,21 @@ describe("judgeReuse of e2e from the PR's head", () => {
       })
       assert.isFalse(reuse)
       assert.include(why, "chromium")
+    })
+  )
+
+  it.effect("runs the suite when the PR's ran on other files", () =>
+    Effect.gen(function* () {
+      const { reuse, why } = yield* e2eJudged({
+        pr: [
+          [
+            job("changes", "success", "1", "success", "skipped"),
+            ...e2eRun().filter(({ name }) => name !== "changes"),
+          ],
+        ],
+      })
+      assert.isFalse(reuse)
+      assert.include(why, "other files")
     })
   )
 

@@ -11,6 +11,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
 import { Duration, Effect, FileSystem, Path, Schema } from "effect"
 import { ChildProcess } from "effect/process"
+import { compileFunction } from "node:vm"
 import { parse } from "yaml"
 
 import { isSetup } from "../apps/e2e/support/projects.ts"
@@ -289,6 +290,72 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
               true,
             ],
           ]
+        )
+      })
+  )
+
+  // The jobs API shows how a step ended and none of its outputs, so the record
+  // is a step that runs only when the files are the head's.
+  it.effect.each([
+    ["ci.yml", ciWorkflow, "unit-tests"],
+    ["e2e.yml", e2eWorkflow, "changes"],
+  ] as const)(
+    "a PR's %s run records whether it tests its head's own files",
+    ([, workflow, name]) =>
+      Effect.gen(function* () {
+        const job = (yield* workflow).jobs[name]
+        assert.propertyVal(job?.permissions, "contents", "read")
+        const steps = job?.steps ?? []
+        const record = steps.findIndex(
+          (step) => step.name === "The test merge holds the PR head's files"
+        )
+        const compare = steps[record - 1]
+        assert.isDefined(compare?.id)
+        // It breaks or hangs without touching the PR's result.
+        assert.isTrue(compare?.["continue-on-error"])
+        assert.strictEqual(compare?.["timeout-minutes"], 1)
+        assert.strictEqual(asks(compare?.if, pullRequest(7)), "true")
+        assert.strictEqual(asks(compare?.if, pushTo("staging")), "false")
+        const records = (outputs: Readonly<Record<string, string>>) =>
+          expand(`\${{ ${steps[record]?.if} }}`, {
+            steps: { [compare?.id ?? ""]: { outputs } },
+          })
+        assert.strictEqual(records({}), "false")
+
+        const compared = Effect.fnUntraced(function* (
+          trees: Readonly<Record<string, string>>
+        ) {
+          const run = compileFunction(
+            `return (async () => {${String(compare?.with?.["script"])}})()`,
+            ["github", "context"]
+          )
+          const answer = yield* Effect.promise(() =>
+            run(
+              {
+                rest: {
+                  git: {
+                    getCommit: ({ commit_sha }: { commit_sha: string }) => ({
+                      data: { tree: { sha: trees[commit_sha] } },
+                    }),
+                  },
+                },
+              },
+              {
+                sha: "c0ffee",
+                repo: {},
+                payload: { pull_request: { head: { sha: "4ead" } } },
+              }
+            )
+          )
+          return records({ result: String(answer) })
+        })
+        assert.strictEqual(
+          yield* compared({ c0ffee: "7ree", "4ead": "7ree" }),
+          "true"
+        )
+        assert.strictEqual(
+          yield* compared({ c0ffee: "7ree", "4ead": "07e4" }),
+          "false"
         )
       })
   )
