@@ -4,6 +4,24 @@ import { Effect } from "effect"
 
 import { leftOutOfReports, notCounted } from "@/lib/left-out-text"
 
+describe("shares moved as collateral", () => {
+  it.effect("are named so in the table's line and the row's tag", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* leftOutOfReports("collateral"),
+        "with a collateral move"
+      )
+      assert.strictEqual(
+        (yield* notCounted(
+          { reasons: ["collateral"], counted: 0, replacedOn: undefined },
+          1
+        ))?.reasons,
+        "Collateral move"
+      )
+    })
+  )
+})
+
 describe("a buy or sell of no shares", () => {
   // A form can state 0, which isn't stating none.
   it.effect("is said to have zero or unstated shares", () =>
