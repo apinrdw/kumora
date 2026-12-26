@@ -78,24 +78,25 @@ const sameTransactions = (a: Filed<FiledReport>, b: Filed<FiledReport>) =>
   a.all !== "" && a.all === b.all
 
 // That of `reports` not marked as corrections, which repeat only a report
-// with all their transactions: one with their holdings first. One that starts
-// from the holding another with its transactions ends at is the holder's next
-// one, which can well be the same size.
+// with all their transactions: one with their holdings first. One with other
+// holdings that starts from the holding such a report ends at is the holder's
+// next one, which can well be the same size, and repeats none.
 const repeatRank = (
   reports: ReadonlyArray<Filed<FiledReport>>,
   earlier: ReadonlyArray<Filed<FiledReport>>
 ) =>
   Effect.sync((): Rank => {
-    const follows: Rank = (mine, each) =>
-      Number(
-        sameTransactions(mine, each) &&
-          same(mine.report.sharesBefore, each.report.sharesAfter)
-      )
     const next = new Set(
-      reports.filter((mine) => earlier.some((each) => follows(mine, each)))
+      reports.filter((mine) =>
+        earlier.some(
+          (each) =>
+            sameTransactions(mine, each) &&
+            same(mine.report.sharesBefore, each.report.sharesAfter)
+        )
+      )
     )
     return (mine, each) => {
-      if (!sameTransactions(mine, each) || follows(mine, each)) return 0
+      if (!sameTransactions(mine, each)) return 0
       if (sameHoldings(mine.report, each.report)) return 2
       return next.has(mine) ? 0 : 1
     }
