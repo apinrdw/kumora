@@ -15,17 +15,17 @@ import { partialDayGaps } from "@/lib/volume-baseline"
 interface RecordedSummary {
   /** The relay gaps that make the day partial; none on any other day. */
   readonly gaps: ReadonlyArray<RelayGap>
-  /** IHSG's 1-minute candles; none while loading or when not recorded. */
+  /** IHSG's 1-minute candles: absent while loading, empty when there are none. */
   readonly ihsg?: ReadonlyArray<Candle>
 }
 
 const NOTHING: RecordedSummary = { gaps: [] }
 
-// `day`'s IHSG candles, none when the day didn't record IHSG.
+// `day`'s IHSG candles, empty when the day didn't record IHSG.
 const ihsgCandles = (day: WibDate) =>
   Effect.map(
     fetchRecordedCandles(day, IHSG),
-    (candles) => Option.getOrUndefined(candles)?.candles
+    (candles) => Option.getOrUndefined(candles)?.candles ?? []
   )
 
 /**
@@ -60,8 +60,9 @@ export function useRecordedSummary(day: WibDate | undefined) {
         )
       ),
       runLoad(
-        Effect.flatMap(ihsgCandles(day), (ihsg) =>
-          ihsg === undefined ? Effect.void : land({ ihsg })
+        ihsgCandles(day).pipe(
+          Effect.tapError(() => land({ ihsg: [] })),
+          Effect.flatMap((ihsg) => land({ ihsg }))
         )
       ),
     ]

@@ -1,16 +1,23 @@
-import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
 import { KDataTable, type KColumn } from "@/components/k/data-table"
 import { Delta } from "@/components/k/delta"
-import { kFocus } from "@/components/k/styles"
-import { compact, plain, price, rupiah } from "@/lib/format"
-import type { RankedCode } from "@/lib/market-summary"
+import { NONE, compact, plain, price, rupiahShort } from "@/lib/format"
+import type { ForeignFlow, Part, RankedCode } from "@/lib/market-summary"
 
-type RankedColumn = Exclude<keyof RankedCode, "code">
+import { CodeLink } from "./code-link"
+import { CELL, LIST, TEN_ROWS } from "./list-styles"
+import { Net } from "./net"
 
-const FIGURES: Record<RankedColumn, KColumn<RankedCode>> = {
+// A ranked code with its foreign net, absent until broker totals are built.
+interface RankedRow extends RankedCode {
+  readonly foreignNet?: number
+}
+
+type RankedColumn = Exclude<keyof RankedRow, "code">
+
+const FIGURES: Record<RankedColumn, KColumn<RankedRow>> = {
   last: {
     key: "last",
     label: "Last",
@@ -19,7 +26,7 @@ const FIGURES: Record<RankedColumn, KColumn<RankedCode>> = {
   },
   changePercent: {
     key: "changePercent",
-    label: "Change %",
+    label: "Change",
     align: "right",
     cell: (row) => <Delta value={row.changePercent} />,
   },
@@ -27,7 +34,7 @@ const FIGURES: Record<RankedColumn, KColumn<RankedCode>> = {
     key: "value",
     label: "Value",
     align: "right",
-    cell: (row) => Effect.runSync(rupiah(row.value)),
+    cell: (row) => Effect.runSync(rupiahShort(row.value)),
   },
   volume: {
     key: "volume",
@@ -41,50 +48,73 @@ const FIGURES: Record<RankedColumn, KColumn<RankedCode>> = {
     align: "right",
     cell: (row) => Effect.runSync(plain(row.frequency)),
   },
+  foreignNet: {
+    key: "foreignNet",
+    label: "Foreign net",
+    align: "right",
+    cell: ({ foreignNet }) =>
+      foreignNet === undefined ? NONE : <Net value={foreignNet} />,
+  },
 }
 
-// Each code opens its stock page.
-const CODE: KColumn<RankedCode> = {
+const CODE: KColumn<RankedRow> = {
   key: "code",
   label: "Code",
-  cell: (row) => (
-    <Link
-      to="/stocks/$code"
-      params={{ code: row.code }}
-      className={cn("num rounded-xs font-[650] hover:underline", kFocus)}
-    >
-      {row.code}
-    </Link>
-  ),
+  cell: ({ code }) => <CodeLink code={code} />,
 }
 
 /**
- * A ranked list's columns: its code, then the `figures` named. Build them
- * once, outside a render, so the table's rows keep from re-rendering.
+ * A ranked list's columns: its code, the `figures` named, then its foreign
+ * net. A figure in `wideOnly` shows from 200rem. Build them once, outside a
+ * render, so the table's rows keep from re-rendering.
  */
-export const rankedColumns = (figures: ReadonlyArray<RankedColumn>) =>
-  Effect.succeed([CODE, ...figures.map((figure) => FIGURES[figure])])
+export const rankedColumns = (
+  figures: ReadonlyArray<RankedColumn>,
+  wideOnly?: RankedColumn
+) =>
+  Effect.succeed(
+    [CODE, ...figures.map((figure) => FIGURES[figure]), FIGURES.foreignNet].map(
+      (column) => ({
+        ...column,
+        className: cn(
+          CELL,
+          column.key === wideOnly && "hidden min-[200rem]:table-cell"
+        ),
+      })
+    )
+  )
 
 /**
  * A ranked list of codes in the order given, each code a link to its stock
- * page; `empty` says why a list has no codes.
+ * page, with its foreign net from `foreign`; `empty` says why a list has no
+ * codes.
  */
 export function RankedTable({
   label,
   rows,
+  foreign,
   columns,
   empty,
 }: {
   label: string
   rows: ReadonlyArray<RankedCode>
-  columns: ReadonlyArray<KColumn<RankedCode>>
+  foreign: Part<ForeignFlow>
+  columns: ReadonlyArray<KColumn<RankedRow>>
   empty: string
 }) {
   return (
     <KDataTable
       label={label}
       columns={columns}
-      rows={rows}
+      rows={
+        foreign.state === "ready"
+          ? // On a built day a code without a foreign net had no foreign trade.
+            rows.map((row) => ({
+              ...row,
+              foreignNet: foreign.value.nets[row.code] ?? 0,
+            }))
+          : rows
+      }
       getRowId={(row) => row.code}
       stickyFirst
       state={
@@ -92,7 +122,7 @@ export function RankedTable({
           ? { status: "empty", kind: "no-data", title: empty }
           : { status: "ready" }
       }
-      className="min-w-0 overflow-x-auto"
+      className={cn(LIST, TEN_ROWS)}
     />
   )
 }

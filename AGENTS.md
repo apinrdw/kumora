@@ -54,9 +54,11 @@ Before writing an `Agent` prompt for an implementer or reviewer, read `docs/agen
 When `/mattpocock-skills:implement-spec` completes, review its integration branch in rounds until one is clean, before marking its PR ready. `origin/staging` below is the PR's base; a Hotfix uses `origin/main`.
 
 - **Clean** is all of these on the current `HEAD`: a Codex review (the Codex plugin's `codex-companion.mjs review --wait --base origin/staging`) has no findings; `vp exec fallow audit --base origin/staging` exits 0; a fresh subagent finds nothing in the diff that breaks `CODING_STANDARDS.md`, the touched workspaces' `GLOSSARY.md` or an ADR; and `vp run check` exits 0.
+- **Workers Builds:** both `Workers Builds: …` rows of `gh pr checks <n>` pass on the pushed `HEAD` before the PR is marked ready. They build drafts too, and no ruleset requires them, so a red one blocks no merge.
 - **Fallow:** fix the findings the PR introduced and report the inherited ones.
 - **Triage:** a finding that turns on a product or security trade-off is the owner's call, so ask. Fix everything else.
 - **Fix:** one fresh subagent per round. Each finding gets a check that goes red on it, committed and pushed before the commit that turns it green.
+- **A fixer's open concern:** each "not covered" or "not changed" in its report is a finding of that round. Fix it, or reject it with a measured reason in the spec's shared notes.
 - **Second finding on the same path:** restructure that path so the whole class is gone, not the reported case alone.
 
 ### Workspace setup notes
