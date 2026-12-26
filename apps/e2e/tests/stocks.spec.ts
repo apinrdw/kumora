@@ -4124,6 +4124,10 @@ const PAGED_CHANGES: ReadonlyArray<SeededInsiderChange> = Array.from(
 // Wide enough for the Insider tab's table: the default 1280 px shows cards.
 const INSIDER_TABLE_VIEWPORT = { width: 1440, height: 900 }
 
+// The Brokers cell of trades no run matched, by whether another test has built
+// their days in the broker totals.
+const NO_BROKER = /^(No broker data|Not matched yet|None named)$/
+
 const insiderTable = (page: Page) =>
   page.getByRole("table", { name: "Ownership changes" })
 
@@ -4195,7 +4199,7 @@ test.describe("the Insider tab", () => {
       "3.44% → 4.30%100 → 125.54 lots▲ 25.54 lots",
       "2 · 1 · 1",
       "9,3009,600",
-      "—",
+      NO_BROKER,
       "Investasi; Repo dengan PT Sekuritas Contoh untuk kebutuhan pendanaan; Hibah",
       "IDX",
     ])
@@ -4800,8 +4804,7 @@ test.describe("the Insider tab's transactions", () => {
       "Buy",
       "1,000.57",
       "557",
-      // By whether a test beside this one has built the day.
-      /^(No broker data|Not matched yet)$/,
+      NO_BROKER,
       "Investasi",
     ])
     expect(await heads()).toEqual(before)

@@ -116,7 +116,7 @@ const TABLE_ROWS = 20
 // The columns on one line where the list is 40rem wide, and on two below: the
 // day over the side, the lots and the price over the broker and the purpose.
 const LINE =
-  "grid items-baseline gap-x-2 border-b border-border py-1 grid-cols-[5.25rem_4.25rem_minmax(0,1fr)_4.5rem] @min-[40rem]:grid-cols-[6rem_3rem_7.5rem_5rem_7rem_minmax(0,1fr)] @min-[40rem]:gap-x-3"
+  "grid items-baseline gap-x-2 border-b border-border py-1 grid-cols-[5.25rem_5rem_minmax(0,1fr)_4.5rem] @min-[40rem]:grid-cols-[6rem_3rem_7.5rem_5rem_7rem_minmax(0,1fr)] @min-[40rem]:gap-x-3"
 
 const ONE_LINE = "@min-[40rem]:col-auto @min-[40rem]:row-auto"
 const COLUMNS = [

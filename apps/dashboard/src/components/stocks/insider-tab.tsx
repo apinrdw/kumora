@@ -140,7 +140,7 @@ const NOTES = (
   </>
 )
 
-// Where the tab is wide enough for the table's 62.25rem, as beside the
+// Where the tab is wide enough for the table's 62.75rem, as beside the
 // Shell's sidebar on a 1366 px screen; a card for each row below.
 const WIDE = "@min-[63rem]:block"
 const NARROW = "@min-[63rem]:hidden"
@@ -703,7 +703,7 @@ function Sources({
 
 // Each column's width in rem, wrapping inside it, a two-figure cell's
 // figures one over the other, so the row fits the tab beside the Shell's
-// sidebar on a 1366 px screen: 62.25rem without Purpose's growth.
+// sidebar on a 1366 px screen: 62.75rem without Purpose's growth.
 const CELL = "whitespace-pre-line [&:is(td)]:py-2 [&:is(td)]:align-top"
 
 // The row as KDataTable's columns. A cell reads only its row, `tip` and
@@ -779,7 +779,7 @@ const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
     {
       key: "ksei",
       label: "Brokers",
-      className: cn(CELL, "min-w-[6rem] @min-[100rem]:min-w-[12rem]"),
+      className: cn(CELL, "min-w-[6.5rem] @min-[100rem]:min-w-[12rem]"),
       cell: (row) => <Brokers row={row} tip={tip} />,
     },
     {
