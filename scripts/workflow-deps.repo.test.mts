@@ -14,6 +14,7 @@ import { parse } from "yaml"
 
 import { isSetup } from "../apps/e2e/support/projects.ts"
 import { collect } from "./lib/command.mts"
+import { appCode } from "./suite-reuse.mts"
 
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })
@@ -220,6 +221,23 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
           ]
         )
       })
+  )
+
+  // A PR's changes job, the e2e-evidence gate and a staging push's reuse each
+  // decide by it; the first two check out no code to import it from.
+  it.effect("app code is one pattern wherever e2e is decided", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* workflowsDir
+      for (const file of ["e2e.yml", "e2e-evidence.yml"]) {
+        const text = yield* fs.readFileString(`${dir}/${file}`)
+        assert.deepStrictEqual(
+          [...text.matchAll(/const app = (.+)$/gm)].map(([, value]) => value),
+          [String(appCode)],
+          file
+        )
+      }
+    })
   )
 
   it.effect("the unit-tests job can read what the reuse is judged by", () =>

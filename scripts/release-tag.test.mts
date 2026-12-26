@@ -179,6 +179,16 @@ layer(NodeServices.layer)("judgeBumpMerge", (it) => {
     })
   )
 
+  // git quotes such a name unless asked for raw ones.
+  it.effect("names a file outside ASCII as it is", () =>
+    Effect.gen(function* () {
+      const error = yield* bumpRefusal(
+        yield* mergedPr(versioned("0.1.10"), "é.txt")
+      )
+      assert.deepStrictEqual(error.findings, ["é.txt"])
+    })
+  )
+
   it.effect("refuses a merge that bumps nothing, like a docs PR's", () =>
     Effect.gen(function* () {
       const error = yield* bumpRefusal(yield* mergedPr({ "docs/a.md": "x" }))
