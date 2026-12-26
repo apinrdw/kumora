@@ -196,7 +196,7 @@ describe("an inferred broker run", () => {
     "goes past a day that fails, and matches it once it can be read",
     () =>
       Effect.gen(function* () {
-        const { build, failing, file, matches, run } = world()
+        const { build, failing, file, matches, record, run } = world()
         for (const day of [DAY, back(1)]) yield* build(day, TRADES)
         yield* file("change-1", "BUMI", [
           [
@@ -211,11 +211,32 @@ describe("an inferred broker run", () => {
           asked: [DAY, back(1)],
         })
         assert.strictEqual(matches().length, 1)
+        assert.deepInclude(record(), {
+          outcome: "partial",
+          daysMatched: 1,
+          daysFailed: 1,
+        })
 
         failing.clear()
         assert.deepStrictEqual((yield* run).asked, [DAY])
         assert.strictEqual(matches().length, 2)
+        assert.deepInclude(record(), {
+          outcome: "complete",
+          daysMatched: 1,
+          daysFailed: 0,
+        })
       })
+  )
+
+  it.effect("records why it ended when its days couldn't be listed", () =>
+    Effect.gen(function* () {
+      const { holdings, record, run } = world()
+      holdings.failBatch = () => true
+      yield* Effect.flip(run)
+      assert.deepInclude(record(), { outcome: "failed", daysMatched: 0 })
+      assert.isString(record()?.["error"])
+      assert.isString(record()?.["finishedAt"])
+    })
   )
 
   it.effect("leaves a day whose matches couldn't be stored unmatched", () =>

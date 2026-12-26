@@ -2,9 +2,11 @@
 // the Worker entry's `scheduled`. It returns a Promise for the reason the
 // shareholding archive's (../shareholding/cron.ts) does.
 import { runServerEffectResult } from "@workspace/server"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
+import { archiveDbD1 } from "../archive/archive-db.ts"
 import { boundArchiveWorkflow } from "../archive/workflow-binding.ts"
+import { disclosureBucketR2 } from "../disclosures/bindings.ts"
 import { scheduledInferredBrokerRun } from "./runs.ts"
 
 // Decision: a cron runner returns a Promise, standing in for scheduled
@@ -12,6 +14,12 @@ import { scheduledInferredBrokerRun } from "./runs.ts"
 export const runInferredBrokerCron = (scheduledTime: number) =>
   runServerEffectResult(
     scheduledInferredBrokerRun(scheduledTime).pipe(
-      Effect.provide(boundArchiveWorkflow((env) => env.INFERRED_BROKER_MATCH))
+      Effect.provide(
+        Layer.mergeAll(
+          disclosureBucketR2,
+          archiveDbD1,
+          boundArchiveWorkflow((env) => env.INFERRED_BROKER_MATCH)
+        )
+      )
     )
   )

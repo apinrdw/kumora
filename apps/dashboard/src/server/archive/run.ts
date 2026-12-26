@@ -172,8 +172,9 @@ export type RunArchive = IndexedArchiveName | "disclosure"
 // Which of an archive's runs: its archive run (IDX's), KSEI archive run or
 // disclosure run, one of its parse runs (../holdings/parse-runs.ts, and
 // ../register-reports/runs.ts and ../ownership-changes/runs.ts), IDX's profile snapshot run
-// (../profile-snapshots/runs.ts), or the disclosure archive's attachment
-// migration run (../attachment-migration/runs.ts). One run of each kind is
+// (../profile-snapshots/runs.ts), the disclosure archive's attachment
+// migration run (../attachment-migration/runs.ts), or its inferred broker run
+// (../inferred-brokers/runs.ts). One run of each kind is
 // in progress at a time.
 export type RunKind =
   | "archive"
@@ -186,6 +187,7 @@ export type RunKind =
   | "parse-ownership-change"
   | "profile-snapshot"
   | "migrate-attachments"
+  | "match-inferred-brokers"
 
 // A kind's readers past retention, by trigger: each takes or passes over a
 // run of its trigger, for a read of the newest run taken, however old: the

@@ -14,6 +14,7 @@ import {
 import { WorkerEnv } from "@workspace/server"
 import { DateTime, Effect, Layer } from "effect"
 
+import { RunId } from "@/server/archive/run"
 import { type BrokerTotal, writeBuiltDay } from "@/server/broker-totals/db"
 import { BROKER_TOTALS_VERSION } from "@/server/broker-totals/version"
 import { DisclosureKey } from "@/server/disclosures/key"
@@ -22,7 +23,9 @@ import { inferredBrokerRun } from "@/server/inferred-brokers/match-run"
 import type { CodedTradeRow } from "@/server/market-live/coded-trades"
 import { storeChange } from "@/server/ownership-changes/store"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { localSteps } from "../archive/local-steps.ts"
+import { INFERRED_BROKER_MATCH, storedRun } from "../archive/runs.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 import { memoryDayBucket } from "../market-live/memory-day-bucket.ts"
@@ -87,10 +90,17 @@ const json = (body: unknown) => Response.json(body)
 // What comes before a change's name in its disclosure key.
 const KEY = "20261219100000-"
 
+const RUN = {
+  id: RunId.make("cron-2026-12-22T15"),
+  trigger: "cron",
+  startedAt: new Date("2026-12-22T15:30:00.000Z"),
+} as const
+
 // The trades a page of a hot day's object reads here.
 const PAGE = 2
 
 export const world = () => {
+  const archive = memoryArchiveDb()
   const holdings = memoryHoldingsDb()
   const brokerTotals = memoryBrokerTotalsDb()
   const days = memoryDayBucket()
@@ -136,6 +146,7 @@ export const world = () => {
     },
   } as unknown as WorkerEnv["Service"])
   const layer = Layer.mergeAll(
+    archive.layer,
     holdings.layer,
     brokerTotals.layer,
     recordedDayTrades.pipe(Layer.provide(env))
@@ -230,8 +241,15 @@ export const world = () => {
   // A run; the days whose trades it asked for, each ask of a page.
   const run = Effect.gen(function* () {
     asks.length = 0
-    const result = yield* inferredBrokerRun(localSteps(layer))
-    return { ...result, asked: [...new Set(asks)] }
+    const { daysMatched, daysFailed } = yield* inferredBrokerRun(
+      localSteps(layer),
+      RUN
+    )
+    return {
+      matched: daysMatched,
+      failed: daysFailed,
+      asked: [...new Set(asks)],
+    }
   })
   const rows = (sql: string) =>
     holdings.database
@@ -239,6 +257,8 @@ export const world = () => {
       .all()
       .map((row) => Object.values(row).join(" "))
   return {
+    // The record of the last run.
+    record: () => storedRun(archive, INFERRED_BROKER_MATCH, RUN.id),
     holdings,
     brokerTotals,
     days,
