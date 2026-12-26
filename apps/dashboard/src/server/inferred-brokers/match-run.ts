@@ -40,6 +40,7 @@ import {
 } from "./run-result.ts"
 import { writeInferredBrokerRun } from "./runs.ts"
 import {
+  dayCounts,
   dueDays,
   dueUnits,
   type FiledDay,
@@ -107,7 +108,6 @@ const matchFiledDay = Effect.fnUntraced(function* (
   day: WibDate,
   units: ReadonlyArray<FiledUnit>
 ) {
-  const counts = { named: 0, several: 0 }
   const unfit: Array<FiledUnit> = []
   const totals = yield* totalsOn(day, units)
   if (totals === undefined) return undefined
@@ -124,17 +124,14 @@ const matchFiledDay = Effect.fnUntraced(function* (
       totals: totals.of(unit.code),
     })
     if (match.outcome === "none") unfit.push(unit)
-    else {
-      counts[match.outcome]++
-      yield* matches.add(unit, match)
-    }
+    else yield* matches.add(unit, match)
   }
   yield* matches.store
-  return { builtAt: totals.builtAt, counts, unfit }
+  return { builtAt: totals.builtAt, unfit }
 })
 
 // Stores what `units`, which no broker fits on `day`, match on the day two
-// trading days earlier, and counts the named. The totals alone say which, so
+// trading days earlier. The totals alone say which, so
 // that day's trades are read only for the stocks of those.
 const matchEarlierDay = Effect.fnUntraced(function* (
   { day, earlierDay }: FiledDay,
@@ -170,32 +167,27 @@ const matchEarlierDay = Effect.fnUntraced(function* (
     )
   }
   yield* matches.store
-  return fits.size
 })
 
 // Matches everything filed on `filed` that waits. The filed day's matches are
 // stored, and its trades let go, before the earlier day's are read: a step
 // holds one day's trades at a time, and a retry goes on from there.
+//
+// It answers how the whole day stands, read back from what is stored: an
+// attempt that failed can have stored some of it, which its retry doesn't
+// match again.
 const matchDay = Effect.fnUntraced(function* (filed: FiledDay) {
   const { day } = filed
   const started = yield* Clock.currentTimeMillis
   const units = yield* dueUnits(filed)
-  const nothing = { named: 0, namedEarlier: 0, several: 0, none: 0 }
-  if (units.length === 0) return nothing
-  const onDay = yield* matchFiledDay(day, units)
-  if (onDay === undefined) return nothing
-  const { builtAt, unfit } = onDay
-  const namedEarlier =
-    unfit.length === 0 ? 0 : yield* matchEarlierDay(filed, builtAt, unfit)
-  const counts = {
-    ...onDay.counts,
-    namedEarlier,
-    none: unfit.length - namedEarlier,
-  }
+  const onDay =
+    units.length === 0 ? undefined : yield* matchFiledDay(day, units)
+  if (onDay !== undefined && onDay.unfit.length > 0)
+    yield* matchEarlierDay(filed, onDay.builtAt, onDay.unfit)
+  const counts = yield* dayCounts(day, onDay?.builtAt ?? filed.builtAt)
   yield* Effect.logInfo("Inferred brokers matched").pipe(
     Effect.annotateLogs({
       day,
-      stocks: (yield* codesOf(units)).size,
       ...counts,
       matchMillis: (yield* Clock.currentTimeMillis) - started,
     })

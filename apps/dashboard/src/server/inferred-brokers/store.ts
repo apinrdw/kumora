@@ -135,6 +135,46 @@ export const dueUnits = Effect.fnUntraced(function* (filed: FiledDay) {
   return [...units.values()]
 })
 
+const DayCounts = Schema.Struct({
+  // The stocks filed on it that have an answer.
+  stocks: Schema.Number,
+  // By a broker of the day, and of the one two trading days earlier.
+  named: Schema.Number,
+  namedEarlier: Schema.Number,
+  several: Schema.Number,
+  none: Schema.Number,
+})
+
+// How many holders' sides of `day` have each answer, of those matched against
+// its build at `builtAt`, whichever run or attempt stored them.
+export const dayCounts = Effect.fnUntraced(function* (
+  day: WibDate,
+  builtAt: string
+) {
+  const [rows = []] = yield* (yield* HoldingsDb).batch([
+    {
+      sql: `SELECT count(DISTINCT c.stock_code) AS stocks,
+        count(*) FILTER (WHERE m.matched_day = m.day) AS named,
+        count(*) FILTER (WHERE m.matched_day <> m.day) AS namedEarlier,
+        count(*) FILTER (WHERE m.outcome = 'several') AS several,
+        count(*) FILTER (WHERE m.outcome = 'none') AS none
+        FROM (
+          SELECT DISTINCT disclosure_key, holder_number, kind, date
+          FROM ownership_change_transaction WHERE date = ?
+        ) t
+        CROSS JOIN ownership_change c ON c.disclosure_key = t.disclosure_key
+        CROSS JOIN inferred_broker_match m ON m.disclosure_key = t.disclosure_key
+          AND m.holder_number = t.holder_number AND m.kind = t.kind
+          AND m.day = t.date
+        WHERE m.parsed_at = c.parsed_at AND m.built_at = ?
+          AND m.rule_version = ?`,
+      params: [day, builtAt, INFERRED_BROKER_VERSION],
+    },
+  ])
+  const [counts] = yield* decodeRows(DayCounts)(rows)
+  return counts
+})
+
 // The statements one D1 batch carries, as a broker totals build's.
 const STATEMENTS_PER_BATCH = 10
 
