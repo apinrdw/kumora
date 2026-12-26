@@ -38,7 +38,7 @@ class Above1Unreadable extends Schema.TaggedError<Above1Unreadable>()(
 
 const unreadable = (message: string) => new Above1Unreadable({ message })
 
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_HOLDING_ROWS = 15_000
 const MAX_NAME_LENGTH = 256

@@ -32,7 +32,7 @@ export const FIRST_PERIOD = Month.make("2026-04")
 
 // The most rows a table has, and the longest name, route and percentage.
 // AADI's 49 rows are the most seen, and MSKY's 96-character name the longest.
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_OWNER_ROWS = 500
 export const MAX_TEXT_LENGTH = 512

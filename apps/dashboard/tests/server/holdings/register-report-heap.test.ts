@@ -14,7 +14,7 @@ import {
   MAX_TEXT_LENGTH,
 } from "@/server/holdings/register-report"
 
-import { inBoundedHeap, PARSE_HEAP_MIB } from "./bounded-heap.ts"
+import { atParseHeap, PARSE_HEAP_MIB } from "./bounded-heap.ts"
 import { pdfOf, pdfOfObjects, streamObject } from "./pdf-of.ts"
 
 const text = (x: number, y: number, words: string, size = 8) =>
@@ -212,20 +212,17 @@ const SHAPES: ReadonlyArray<{
   },
 ]
 
+const readInBoundedHeap = atParseHeap(
+  new URL("./register-report-worker.ts", import.meta.url)
+)
+
 describe(`the largest register report, read in ${PARSE_HEAP_MIB} MiB of heap`, () => {
   for (const { shape, file, posts } of SHAPES)
     it.effect(
       shape,
       () =>
         Effect.gen(function* () {
-          assert.strictEqual(
-            yield* inBoundedHeap(
-              new URL("./register-report-worker.ts", import.meta.url),
-              { bytes: file() },
-              PARSE_HEAP_MIB
-            ),
-            posts
-          )
+          assert.strictEqual(yield* readInBoundedHeap({ bytes: file() }), posts)
         }),
       { timeout: 30_000 }
     )
