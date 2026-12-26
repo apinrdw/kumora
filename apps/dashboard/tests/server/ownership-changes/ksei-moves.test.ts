@@ -997,6 +997,43 @@ describe("a trade day's reported broker, where the filing has other moves", () =
   )
 
   it.effect(
+    "is on every report before the last of a chain of corrections that KSEI's record agrees with, by a trade or their sum",
+    () =>
+      Effect.gen(function* () {
+        const states = (
+          day: string,
+          ...transactions: ReadonlyArray<Transaction>
+        ): Report => ({
+          day,
+          before: 4_000,
+          after: 7_000,
+          correction: day !== "2026-11-12",
+          transactions,
+        })
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              states("2026-11-17", ["buy", 8_000, "2026-11-05"]),
+              states(
+                "2026-11-16",
+                ["buy", 1_000, "2026-11-05"],
+                ["buy", 2_000, "2026-11-06"]
+              ),
+              states("2026-11-13", ["buy", 1_000, "2026-11-05"]),
+              // In the sum of the two moves the correction's trades have.
+              states("2026-11-12", ["buy", 3_000, "2026-11-05"]),
+            ],
+            [
+              { day: "2026-11-09", change: 1_000 },
+              { day: "2026-11-10", change: 2_000 },
+            ]
+          ),
+          ["— 0/1: —", "CC 2/2: CC, CC", "CC 1/1: CC", "CC 1/1: CC"]
+        )
+      })
+  )
+
+  it.effect(
     "is none on a replaced report either, where the one that stands for it only shares another filing's move",
     () =>
       Effect.gen(function* () {
