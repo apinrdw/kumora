@@ -6,7 +6,7 @@
 // it a card for each row, in one or two columns.
 import { IconX } from "@tabler/icons-react"
 import { Link, useHydrated } from "@tanstack/react-router"
-import { type StockCode, WibDate } from "@workspace/relay"
+import { SHARES_PER_LOT, type StockCode, WibDate } from "@workspace/relay"
 import {
   createTooltipController,
   Tooltip,
@@ -25,8 +25,16 @@ import { type KColumn, KDataTable } from "@/components/k/data-table"
 import { KEmptyState } from "@/components/k/empty-state"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
+import { lotsChangeSize } from "@/components/stocks/holder-cells"
 import { PanelHead } from "@/components/stocks/panel-head"
-import { changeText, CHANGE_TONE, direction, NONE, plain } from "@/lib/format"
+import {
+  changeText,
+  CHANGE_TONE,
+  direction,
+  lotsOfShares,
+  NONE,
+  plain,
+} from "@/lib/format"
 import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
 import { dayDateLabel } from "@/lib/stock-page-display"
 import { insiderFilterSearch, type StockSearch } from "@/lib/stock-search"
@@ -48,7 +56,7 @@ const NOT_ADDING_UP =
 // As filed, so a row matches the PDF a member checks it against; an
 // adjusted figure would match neither the PDF nor today's price.
 const AS_FILED =
-  "Shares and prices as filed, never adjusted for corporate actions."
+  "Lots and prices as filed, never adjusted for corporate actions."
 
 const NOTES = (
   <>
@@ -59,8 +67,10 @@ const NOTES = (
       be read, or whose figures couldn't be read, isn't listed.
     </p>
     <p className="m-0">
-      {AS_FILED} Net change is shares after less shares before. Average prices
-      are weighted by shares, over the transactions that state a price.
+      {AS_FILED} A lot is {SHARES_PER_LOT} shares: hover over a row&apos;s lots,
+      or focus on them, for the exact shares. Net change is lots after less lots
+      before. Average prices are weighted by lots, over the transactions that
+      state a price.
     </p>
   </>
 )
@@ -317,8 +327,28 @@ function HolderName({ row }: { row: InsiderRow }) {
 const rowKey = (row: InsiderRow) =>
   Effect.succeed(`${row.disclosure} ${row.number}`)
 
-const shares = (n: number | undefined) =>
-  n === undefined ? Effect.succeed(NONE) : plain(n)
+// The row's shares before → after, each drawn by `size`, and their unit;
+// undefined when the filing states neither.
+const beforeAfter = Effect.fnUntraced(function* (
+  { sharesBefore, sharesAfter }: InsiderRow,
+  size: (shares: number) => Effect.Effect<string>,
+  unit: string
+) {
+  if (sharesBefore === undefined && sharesAfter === undefined) return undefined
+  const [before, after] = yield* Effect.forEach(
+    [sharesBefore, sharesAfter],
+    (n) => (n === undefined ? Effect.succeed(NONE) : size(n))
+  )
+  return `${before} → ${after} ${unit}`
+})
+
+// The exact shares behind a row's lots, to check against its PDF.
+const sharesAsFiled = Effect.fnUntraced(function* (row: InsiderRow) {
+  const held = yield* beforeAfter(row, plain, "shares as filed")
+  if (held === undefined || row.netChange === undefined) return held
+  const change = yield* changeText(row.netChange, (n) => plain(Math.abs(n)))
+  return `${held}\nNet change ${change} shares`
+})
 
 const percent = (n: number | undefined) =>
   n === undefined
@@ -389,8 +419,8 @@ function Stake({ row, end }: { row: InsiderRow; end: boolean }) {
         {Effect.runSync(percent(row.percentAfter))}
       </span>
       <span className="num text-[12px] text-muted-foreground">
-        {Effect.runSync(shares(row.sharesBefore))} →{" "}
-        {Effect.runSync(shares(row.sharesAfter))}
+        {Effect.runSync(beforeAfter(row, lotsOfShares, "lots")) ??
+          `${NONE} → ${NONE}`}
       </span>
     </span>
   )
@@ -402,9 +432,46 @@ function NetChange({ change }: { change: number | undefined }) {
   if (change === undefined)
     return <span className="text-muted-foreground">{NONE}</span>
   return (
-    <span className={cn("num", CHANGE_TONE[Effect.runSync(direction(change))])}>
-      {Effect.runSync(changeText(change, (n) => plain(Math.abs(n))))}
+    <span
+      className={cn(
+        "num shrink-0",
+        CHANGE_TONE[Effect.runSync(direction(change))]
+      )}
+    >
+      {Effect.runSync(changeText(change, lotsChangeSize))} lots
     </span>
+  )
+}
+
+// The stake before → after and the net change. One trigger holds them all,
+// so a page of 50 rows gains one tab stop a row, not three.
+function Holding({
+  row,
+  tip,
+  end,
+  className,
+}: {
+  row: InsiderRow
+  tip: Tip
+  end: boolean
+  className: string
+}) {
+  const figures = (
+    <>
+      <Stake row={row} end={end} />
+      <NetChange change={row.netChange} />
+    </>
+  )
+  const filed = Effect.runSync(sharesAsFiled(row))
+  if (filed === undefined) return <span className={className}>{figures}</span>
+  return (
+    <TooltipTrigger
+      controller={tip}
+      payload={filed}
+      className={cn(PLAIN_TRIGGER, className)}
+    >
+      {figures}
+    </TooltipTrigger>
   )
 }
 
@@ -512,10 +579,12 @@ const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
       align: "right",
       className: cn(CELL, "min-w-[9rem] @min-[100rem]:min-w-[13rem]"),
       cell: (row) => (
-        <span className="flex flex-col items-end">
-          <Stake row={row} end />
-          <NetChange change={row.netChange} />
-        </span>
+        <Holding
+          row={row}
+          tip={tip}
+          end
+          className="ml-auto flex flex-col items-end justify-start gap-0 text-right whitespace-pre-line"
+        />
       ),
     },
     {
@@ -602,10 +671,12 @@ function InsiderCard({
         <HolderName row={row} />
         <Tags row={row} tip={tip} />
       </div>
-      <div className="flex items-start justify-between gap-3">
-        <Stake row={row} end={false} />
-        <NetChange change={row.netChange} />
-      </div>
+      <Holding
+        row={row}
+        tip={tip}
+        end={false}
+        className="flex w-full items-start justify-between gap-3 text-left whitespace-normal"
+      />
       <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2">
         <Field label="Published">{Effect.runSync(day(row.day))}</Field>
         <Field label="Buys · Sells · Other">
