@@ -7,14 +7,18 @@ import { type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { HolderKey } from "@/domain/holdings"
-import { type InsiderFilter, PageKey } from "@/domain/ownership-changes"
+import {
+  type InsiderFilter,
+  PageKey,
+  reportKey,
+} from "@/domain/ownership-changes"
 import { groupBy } from "@/lib/group-by"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
-import { isCorrection } from "../disclosures/disclosure-category.ts"
 import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
+import { correctionsIn, titlesOf } from "./corrections.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The most changes a page holds. A change reports one holder or more, so a
@@ -108,7 +112,7 @@ const Change = Schema.Struct({
 })
 
 const Holder = Schema.Struct({
-  disclosure: Schema.String,
+  disclosure: DisclosureKey,
   number: Schema.Number,
   holder: Schema.String,
   holderKey: HolderKey,
@@ -121,7 +125,7 @@ const Holder = Schema.Struct({
 })
 
 const Transaction = Schema.Struct({
-  disclosure: Schema.String,
+  disclosure: DisclosureKey,
   holderNumber: Schema.Number,
   kind: Schema.Literals(["buy", "sell", "other"]),
   ownership: Schema.NullOr(Schema.String),
@@ -150,11 +154,6 @@ const catchUpOf = (
       ? { caughtUp: true }
       : { caughtUp: false, readBack: oldestRead }
   )
-
-const Title = Schema.Struct({
-  disclosure: Schema.String,
-  title: Schema.NullOr(Schema.String),
-})
 
 // A holder row `h` that `filter` keeps, as SQL and its params, `1` with no
 // filter set; `exists` keeps a change `c` with such a row, empty with none.
@@ -370,30 +369,21 @@ const readPage = Effect.fnUntraced(function* (
     ),
     transactions: yield* groupBy(
       yield* decodeRows(Transaction)(transactions),
-      ({ disclosure, holderNumber }) => `${disclosure} ${holderNumber}`
+      ({ disclosure, holderNumber }) =>
+        Effect.runSync(reportKey(disclosure, holderNumber))
     ),
   }
 })
 
 // What the disclosure index in ArchiveDb says for a page: which of `keys` are
-// corrections, and the day of the oldest ownership change of any stock.
-// HoldingsDb keeps no title, so a correction is told from its disclosure's
-// Indonesian title, by the markers the categorizer strips
-// (disclosure-category.ts): no column to migrate or backfill, and a title
-// read later tags its change at once. The titles are read by primary key for
-// the page's ≤50, and MIN takes the first entry of
+// corrections, and the day of the oldest ownership change of any stock, for
+// which MIN takes the first entry of
 // disclosure_version_category_day (archive-migrations/0025_parsed_category.sql).
 const indexedOf = Effect.fnUntraced(function* (
   keys: ReadonlyArray<DisclosureKey>
 ) {
   const [titles = [], oldest = []] = yield* (yield* ArchiveDb).batch([
-    {
-      sql:
-        "SELECT disclosure_key AS disclosure, title FROM disclosure_version " +
-        "WHERE language = 'id' AND disclosure_key IN " +
-        "(SELECT value FROM json_each(?))",
-      params: [JSON.stringify(keys)],
-    },
+    yield* titlesOf(keys),
     {
       sql:
         "SELECT MIN(day) AS day FROM disclosure_version " +
@@ -401,9 +391,7 @@ const indexedOf = Effect.fnUntraced(function* (
       params: [],
     },
   ])
-  const corrections = new Set<string>()
-  for (const { disclosure, title } of yield* decodeRows(Title)(titles))
-    if (yield* isCorrection(title)) corrections.add(disclosure)
+  const corrections = yield* correctionsIn(titles)
   const [change] = yield* decodeRows(Oldest)(oldest)
   return { corrections, oldestChange: change?.day ?? undefined }
 })
@@ -431,7 +419,9 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
         yield* rowOf(
           change,
           holder,
-          read.transactions.get(`${change.disclosure} ${holder.number}`) ?? [],
+          read.transactions.get(
+            yield* reportKey(change.disclosure, holder.number)
+          ) ?? [],
           sources,
           corrections.has(change.disclosure)
         )

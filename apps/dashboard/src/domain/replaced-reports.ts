@@ -7,12 +7,14 @@
 import { Effect } from "effect"
 
 import { groupBy } from "../lib/group-by.ts"
+import type { DisclosureKey } from "../server/disclosures/key.ts"
+import type { HolderKey } from "./holdings.ts"
 
 // What a report is matched by.
 export interface FiledReport {
-  readonly disclosure: string
+  readonly disclosure: DisclosureKey
   readonly publishedAt: string
-  readonly holderKey: string
+  readonly holderKey: HolderKey
   readonly sharesBefore: number | null
   readonly sharesAfter: number | null
   // Its disclosure is a correction.

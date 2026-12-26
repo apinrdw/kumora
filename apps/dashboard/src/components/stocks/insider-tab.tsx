@@ -43,6 +43,7 @@ import {
   type InsiderFilter,
   NO_INSIDER_FILTER,
   type PageKey,
+  reportKey,
 } from "@/domain/ownership-changes"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
@@ -147,7 +148,7 @@ export function InsiderTab({
             <BoundedRows rows={page.rows}>
               {(row) => (
                 <InsiderCard
-                  key={Effect.runSync(rowKey(row))}
+                  key={Effect.runSync(reportKey(row.disclosure, row.number))}
                   row={row}
                   tip={tip}
                   adminStock={adminStock}
@@ -321,9 +322,6 @@ function HolderName({ row }: { row: InsiderTabRow }) {
     </Link>
   )
 }
-
-const rowKey = (row: InsiderTabRow) =>
-  Effect.succeed(`${row.disclosure} ${row.number}`)
 
 // The row's shares before → after, each drawn by `size`, and their unit;
 // undefined when its report states neither.
@@ -661,7 +659,7 @@ function InsiderTable({
       label="Ownership changes"
       columns={Effect.runSync(columnsOf(tip, adminStock))}
       rows={rows}
-      getRowId={(row) => Effect.runSync(rowKey(row))}
+      getRowId={(row) => Effect.runSync(reportKey(row.disclosure, row.number))}
       className={cn("hidden", WIDE)}
     />
   )

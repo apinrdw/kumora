@@ -10,6 +10,7 @@ import { SHARES_PER_LOT, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { rangeStart, shiftDay } from "../lib/broker-inventory.ts"
+import type { HolderKey } from "./holdings.ts"
 import { insiderIsPerson } from "./insider-person.ts"
 import { purposeGroup } from "./insider-purpose.ts"
 import { misfitOf } from "./not-adding-up.ts"
@@ -342,7 +343,7 @@ export const countNetBuying = Effect.fnUntraced(function* (
   splits: ReadonlyArray<Split>,
   { prices, listed }: Market,
   today: WibDate,
-  holder?: string
+  holder?: HolderKey
 ) {
   const replacedBy = yield* replacements(reports)
   const judged = yield* Effect.forEach(reports, (report) =>
