@@ -676,6 +676,35 @@ describe("a replaced report", () => {
   )
 
   it.effect(
+    "is one a report not marked as a correction repeats with its holdings, though those end where they start",
+    () =>
+      Effect.gen(function* () {
+        const trip = (day: string, held: number) =>
+          change(day, {
+            before: held,
+            after: held,
+            transactions: [
+              ["buy", 10_000, "2026-12-01"],
+              ["sell", 10_000, "2026-12-02"],
+            ],
+          })
+        const first = trip("2026-12-10", 1_000)
+        assert.deepStrictEqual(
+          yield* counted([first, trip("2026-12-11", 1_000)]),
+          [100, 1]
+        )
+        assert.deepStrictEqual(
+          yield* counted([
+            first,
+            trip("2026-12-11", 1_000),
+            trip("2026-12-12", 1_000),
+          ]),
+          [100, 2]
+        )
+      })
+  )
+
+  it.effect(
     "is replaced once by a chain of corrections, whichever of them each matches",
     () =>
       Effect.gen(function* () {
