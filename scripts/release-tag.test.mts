@@ -7,6 +7,7 @@ import { stdoutOf } from "./lib/command.mts"
 import {
   judgeTag,
   judgeBumpMerge,
+  onlyBumped,
   releaseVersionFiles,
   wibDate,
 } from "./release-tag.mts"
@@ -121,7 +122,8 @@ layer(NodeServices.layer)("judgeTag", (it) => {
 // another PR merged in between when `movedBy` names its file.
 const mergedPr = Effect.fnUntraced(function* (
   files: Readonly<Record<string, string>>,
-  movedBy?: string
+  movedBy?: string,
+  before = versioned("0.1.9")
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -142,7 +144,7 @@ const mergedPr = Effect.fnUntraced(function* (
   yield* git("init", "-q", "-b", "staging")
   yield* git("config", "user.email", "test@example.com")
   yield* git("config", "user.name", "test")
-  yield* commit(versioned("0.1.9"))
+  yield* commit(before)
   yield* git("checkout", "-q", "-b", "pr")
   yield* commit(files)
   yield* git("checkout", "-q", "staging")
@@ -203,6 +205,61 @@ layer(NodeServices.layer)("judgeBumpMerge", (it) => {
         "HEAD^2"
       )
       assert.match(error.summary, /no merge of a PR/)
+    })
+  )
+})
+
+// A manifest as this repo keeps them, whose nested version is a dependency's.
+const manifest = (version: string, nested = "1.0.0") =>
+  `${JSON.stringify({ name: "app", engine: { version: nested }, version, private: true }, null, 2)}\n`
+const manifests = (over: Readonly<Record<string, string>> = {}) => ({
+  ...Object.fromEntries(
+    releaseVersionFiles.map((file) => [file, manifest("0.1.10")])
+  ),
+  ...over,
+})
+
+layer(NodeServices.layer)("onlyBumped", (it) => {
+  // The Release version files whose version alone the PR's merge changes.
+  const bumped = (files: Readonly<Record<string, string>>) =>
+    Effect.gen(function* () {
+      const root = yield* mergedPr(files, undefined, old)
+      return yield* onlyBumped(root, "HEAD^1", "HEAD", releaseVersionFiles)
+    })
+  const old = Object.fromEntries(
+    releaseVersionFiles.map((file) => [file, manifest("0.1.9")])
+  )
+
+  it.effect("names every file of a Release bump", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* bumped(manifests()), [
+        ...releaseVersionFiles,
+      ])
+    })
+  )
+
+  it.effect.each([
+    ["another version changes with it", manifest("0.1.10", "2.0.0")],
+    ["only another version changes", manifest("0.1.9", "2.0.0")],
+    [
+      "another line changes with it",
+      manifest("0.1.10").replace('"private": true', '"private": false'),
+    ],
+    ["its layout changes with it", manifest("0.1.10").trimEnd()],
+    ["it doesn't change", manifest("0.1.9")],
+    [
+      "a second top-level version is added",
+      manifest("0.1.9").replace(
+        '  "private"',
+        '  "version": "0.1.10",\n  "private"'
+      ),
+    ],
+  ])("leaves out a file when %s", ([, text]) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* bumped(manifests({ "apps/web/package.json": text })),
+        ["package.json", "apps/dashboard/package.json"]
+      )
     })
   )
 })

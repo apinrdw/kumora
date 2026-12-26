@@ -96,15 +96,49 @@ export const judgeTag = Effect.fn("judgeTag")(function* (
 
 const Package = Schema.fromJsonString(Schema.Struct({ version: Schema.String }))
 
+const manifestAt = Effect.fn("manifestAt")(function* (
+  root: string,
+  rev: string,
+  file: string
+) {
+  const text = yield* stdoutOf("git", ["show", `${rev}:${file}`], { cwd: root })
+  const { version } = yield* Schema.decodeEffect(Package)(text)
+  return { text, version }
+})
+
 const versionsAt = Effect.fn("versionsAt")(function* (
   root: string,
   rev: string
 ) {
   return yield* Effect.forEach(releaseVersionFiles, (file) =>
-    stdoutOf("git", ["show", `${rev}:${file}`], { cwd: root }).pipe(
-      Effect.flatMap(Schema.decodeEffect(Package)),
-      Effect.map(({ version }) => [file, version] as const)
+    Effect.map(
+      manifestAt(root, rev, file),
+      ({ version }) => [file, version] as const
     )
+  )
+})
+
+// A manifest's top-level version as `vp fmt` lays it out.
+const versionLine = /^ {2}"version": "[^"]*"/m
+
+// The Release version files among `changed` that differ between two commits in
+// their top-level `version` alone.
+export const onlyBumped = Effect.fn("onlyBumped")(function* (
+  root: string,
+  from: string,
+  to: string,
+  changed: ReadonlyArray<string>
+) {
+  return yield* Effect.filter(
+    releaseVersionFiles.filter((file) => changed.includes(file)),
+    Effect.fnUntraced(function* (file) {
+      const old = yield* manifestAt(root, from, file)
+      const now = yield* manifestAt(root, to, file)
+      return (
+        old.version !== now.version &&
+        old.text.replace(versionLine, "") === now.text.replace(versionLine, "")
+      )
+    })
   )
 })
 

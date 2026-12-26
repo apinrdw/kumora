@@ -7,11 +7,15 @@ import { Effect, Schedule, Schema } from "effect"
 
 import { stdoutOf } from "./lib/command.mts"
 import { changedFiles, mergeParents } from "./lib/merge.mts"
+import { onlyBumped } from "./release-tag.mts"
 
 interface Suite {
   readonly workflow: string
   // The job that carries the suite's result on a commit.
   readonly job: string
+  // Names the step of `job` that runs the suite, when a PR can turn `job` green
+  // without it. A step with no name of its own goes by its command.
+  readonly step?: RegExp
   // Names the jobs that run the suite, with their project and shard count,
   // when a PR can turn `job` green without them.
   readonly shards?: RegExp
@@ -23,7 +27,11 @@ interface Suite {
 // workflow-deps.repo.test.mts holds equal to this one.
 export const appCode = /^(apps\/(web|dashboard|extension|e2e)|packages)\//
 
-export const unitTests: Suite = { workflow: "ci.yml", job: "unit-tests" }
+export const unitTests: Suite = {
+  workflow: "ci.yml",
+  job: "unit-tests",
+  step: /^Run vp run check:test\b/,
+}
 
 export const e2e: Suite = {
   workflow: "e2e.yml",
@@ -37,13 +45,18 @@ export const e2e: Suite = {
   ],
 }
 
+// Null until the job or step ends.
+const Conclusion = Schema.NullOr(Schema.String)
 const Job = Schema.Struct({
   name: Schema.String,
-  // Null until the job ends.
-  conclusion: Schema.NullOr(Schema.String),
+  conclusion: Conclusion,
   html_url: Schema.String,
+  steps: Schema.Array(
+    Schema.Struct({ name: Schema.String, conclusion: Conclusion })
+  ),
 })
-type Run = ReadonlyArray<typeof Job.Type>
+type Job = typeof Job.Type
+type Run = ReadonlyArray<Job>
 
 const Jobs = Schema.fromJsonString(Schema.Struct({ jobs: Schema.Array(Job) }))
 
@@ -58,7 +71,8 @@ interface Merge {
   // The PR's head, and the files the merge holds differently.
   readonly head: string
   readonly changed: ReadonlyArray<string>
-  // The previous staging commit, and the files the merge holds differently.
+  // The previous staging commit, and the files the merge holds differently, but
+  // for those that change the Release version alone, which no suite reads.
   readonly before: string
   readonly moved: ReadonlyArray<string>
 }
@@ -86,12 +100,30 @@ const brokenShard = Effect.fnUntraced(function* (run: Run, shards: RegExp) {
   return broken && `not every shard passed beside ${broken.name}`
 })
 
+// Why the green `job` of a run doesn't prove that the suite passed there, or
+// undefined when it does.
+const unproven = Effect.fnUntraced(function* (
+  { step, shards }: Suite,
+  run: Run,
+  job: Job
+) {
+  if (
+    step &&
+    !job.steps.some(
+      ({ name, conclusion }) => step.test(name) && conclusion === "success"
+    )
+  )
+    return "the suite never ran"
+  return shards && (yield* brokenShard(run, shards))
+})
+
 // Goes by the newest of `runs` that isn't a draft's, whose jobs all skip.
 const judgeRuns = Effect.fnUntraced(function* (
-  { job: result, shards }: Suite,
+  suite: Suite,
   runs: ReadonlyArray<Run>,
   on: string
 ) {
+  const { job: result } = suite
   const run =
     runs.find((jobs) =>
       jobs.some(({ conclusion }) => conclusion !== "skipped")
@@ -107,7 +139,7 @@ const judgeRuns = Effect.fnUntraced(function* (
       false,
       `${result} on ${on} ${job.conclusion === null ? "hasn't ended" : `ended ${job.conclusion}`}: ${job.html_url}`
     )
-  const broken = shards && (yield* brokenShard(run, shards))
+  const broken = yield* unproven(suite, run, job)
   return broken === undefined
     ? yield* verdict(true, `the ${result} pass of ${on}: ${job.html_url}`)
     : yield* verdict(
@@ -146,10 +178,8 @@ export const judgeReuse = Effect.fn("judgeReuse")(function* <E, R>(
       `The files are the same, so reusing ${ofHead.why}`
     )
   const { sees } = suite
-  if (sees === undefined)
-    return yield* verdict(false, `Running the suite: ${ofHead.why}`)
-  const seen = moved.filter((file) =>
-    sees.some((pattern) => pattern.test(file))
+  const seen = moved.filter(
+    (file) => sees === undefined || sees.some((pattern) => pattern.test(file))
   )
   // A staging push's own result stands for its suite however it came by it: a
   // reused one goes back to a run on files the suite can't tell from these.
@@ -207,11 +237,13 @@ const mergeAt = Effect.fn("mergeAt")(function* (root: string, sha: string) {
   const parents = yield* mergeParents(root, sha)
   if (parents === undefined) return undefined
   const { before, head } = parents
+  const moved = yield* changedFiles(root, before, sha)
+  const bumped = yield* onlyBumped(root, before, sha, moved)
   return {
     head,
     changed: yield* changedFiles(root, head, sha),
     before,
-    moved: yield* changedFiles(root, before, sha),
+    moved: moved.filter((file) => !bumped.some((name) => name === file)),
   }
 })
 
