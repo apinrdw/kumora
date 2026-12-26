@@ -327,6 +327,7 @@ function Filters({
       <div className="text-[13px]">
         <KSegmentedControl
           label="Source"
+          disabled={!hydrated}
           options={SOURCES}
           value={filter.source ?? "all"}
           onPick={(source) =>
