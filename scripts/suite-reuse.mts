@@ -32,7 +32,7 @@ export const e2e: Suite = {
   shards: /^e2e \((.+) \d+\/(\d+)\)$/,
   sees: [
     appCode,
-    /^(pnpm-lock\.yaml|pnpm-workspace\.yaml|\.bun-version|package\.json)$/,
+    /^(pnpm-lock\.yaml|pnpm-workspace\.yaml|\.bun-version|package\.json|turbo\.json)$/,
     /^\.github\/workflows\/e2e\.yml$/,
   ],
 }

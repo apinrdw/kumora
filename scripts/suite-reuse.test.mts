@@ -282,6 +282,7 @@ describe("judgeReuse of e2e from the previous staging commit", () => {
     ".bun-version",
     ".github/workflows/e2e.yml",
     "package.json",
+    "turbo.json",
   ])("runs the suite when %s changed", (file) =>
     Effect.gen(function* () {
       const { reuse, why } = yield* e2eJudged({
