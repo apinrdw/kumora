@@ -60,8 +60,8 @@ export const PageKey = Schema.Union([
 export type PageKey = typeof PageKey.Type
 
 // The rows the tab keeps: each filter set keeps a row that passes it, and a
-// page holds the changes with a row kept. A filter picks rows, never
-// transactions: a kept row is summed whole.
+// page holds the changes with a row kept and the KSEI moves kept. A filter
+// picks rows, never transactions: a change's kept row is summed whole.
 export const InsiderFilter = Schema.Struct({
   // Ownership changes only, or KSEI moves only.
   source: Schema.optional(Schema.Literals(["filed", "ksei"])),

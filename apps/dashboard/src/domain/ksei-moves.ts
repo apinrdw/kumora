@@ -479,6 +479,9 @@ const accountWithin = Effect.fnUntraced(function* <M extends KseiLine>(
 // - the holding after or before with a New or an Off list move's;
 // - all its buys less sells with all the moves its trades can show, where one
 //   of those trades has no move of its own.
+// A trade in a holding that a New or an Off list move shows goes with that
+// move, unless it has one of its own size on a day InHolding allows. Any other
+// has the earliest move that no other trade has (makeClaims).
 //
 // `replaced` gives the later report that states one again
 // (replaced-reports.ts). The two are one filing, so the earlier accounts only
