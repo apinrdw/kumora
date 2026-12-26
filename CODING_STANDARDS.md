@@ -18,7 +18,11 @@ A parameter or field that holds a glossary term (an Environment, a Preview) carr
 
 ## Bounded memory on a Worker
 
-Code on a Worker whose memory grows with stored or uploaded data (an uploaded file, a whole table, a list built from stored rows) has a bound that holds at the largest accepted size, and a test at that size. A size check after the body is read is no bound. Three separate review rounds of spec #133 found this class, and spec #244's status endpoint built 750,000 ranges from one day's stored trades.
+Code on a Worker whose memory grows with stored or uploaded data (an uploaded file, a whole table, a list built from stored rows) has a bound that holds at the largest accepted size, and a test at that size. A size check after the body is read is no bound, and neither is a limit on a compressed file's bytes: it leaves what they decode to unbounded, so the bound counts the decoded characters, runs or rows. Spec #1099's review passed a PDF reader for its byte limit, and an accepted 18 KB PDF then took 151 MB. Three separate review rounds of spec #133 found this class, and spec #244's status endpoint built 750,000 ranges from one day's stored trades.
+
+## Readers of outside documents
+
+Code that reads figures from a file someone else writes (an IDX form, a KSEI report, a model's answer about one) fails on a value it can't read, or hands the document to the next reader. Null, false, 0 and an empty list each mean the document says so: a missing label is not a blank value, an unlisted word is not "no", and an unknown quantity makes a check on it unknown rather than counting as 0. The reviewer goes through the fields one by one and asks what an unexpected value becomes. Eight of the 17 findings in spec #1099's nine Codex rounds were this class, one field at a time, until every field went through `stated` or `required` (`apps/dashboard/src/server/ownership-changes/forms.ts`).
 
 ## Cloudflare Workflow steps
 

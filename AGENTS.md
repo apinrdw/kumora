@@ -22,7 +22,7 @@ Alchemy deploys `apps/web` and `apps/dashboard` through Workers Builds: `main` t
 
 ### Production data
 
-Before reading a deployed stage's recorded days (a measurement, a research ticket), read `docs/agents/production-reads.md`: it names the session cookie to ask the owner for.
+Before reading a deployed stage's data (its recorded days, D1 rows or R2 files, for a measurement, a research ticket or a parser's sample), read `docs/agents/production-reads.md`: it has the commands, and names the session cookie to ask the owner for.
 
 ### Relay extension
 
