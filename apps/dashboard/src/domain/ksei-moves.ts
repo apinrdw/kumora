@@ -15,7 +15,7 @@ export const KseiMoveKind = Schema.Literals(["new", "up", "down", "off list"])
 // Transfer is none: its total is unchanged.
 export interface KseiLine {
   readonly day: WibDate
-  // Undefined for a name of no word a holder key keeps, which no filing has.
+  // Undefined for a name of no word a holder key keeps, which no report has.
   readonly holderKey: HolderKey | undefined
   readonly move: typeof KseiMoveKind.Type
   // Against the trading day before; New's its whole holding, Off list's its
@@ -448,6 +448,9 @@ const accountTogether = Effect.fnUntraced(function* <
 
 // What a replaced report accounts for: those of `standing`, the moves of the
 // report that stands for it, that its own figures agree with. It claims none.
+//
+// Decision: insider net buying counts insider trades alone, each once, on read
+// (apps/dashboard/docs/adr/0199-insider-net-buying-counts-insider-trades-alone-each-once-on-read.md)
 const accountWithin = Effect.fnUntraced(function* <M extends KseiLine>(
   stated: Stated<FiledTrades>,
   showing: Showing<M>,
@@ -489,15 +492,18 @@ const accountWithin = Effect.fnUntraced(function* <M extends KseiLine>(
 // has the earliest move that no other trade has (makeClaims).
 //
 // `replaced` gives the later report that states one again
-// (replaced-reports.ts). The two are one filing, so the earlier accounts only
-// for moves of the one that stands for it, where its own figures agree with
-// them, unless that one has none.
+// (replaced-reports.ts). The two state the same trades, so the
+// earlier accounts only for moves of the one that stands for it, where its own
+// figures agree with them, unless that one has none.
 //
 // `moves` are all the stock's after `cutThrough`, or all it has.
 //
 // What it returns grows with the moves and with the transactions, not with
 // one times the other: a sum names its KSEI days, which reports share, not
 // their moves.
+//
+// Decision: a stock's holders are read from its newest periods that fit a row budget
+// (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 export const accountedMoves = Effect.fnUntraced(function* <
   M extends KseiLine,
   R extends FiledTrades,

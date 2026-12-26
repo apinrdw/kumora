@@ -201,7 +201,7 @@ const keptOf = (filter: InsiderFilter) =>
 type Kept = Effect.Success<ReturnType<typeof keptOf>>
 
 // The KSEI `moves` that `filter` keeps: one states no buy or sell, and has a
-// role only where its holder's newest filing states one.
+// role only where its holder's newest report states one.
 const movesKept = (moves: ReadonlyArray<UnfiledMove>, filter: InsiderFilter) =>
   Effect.sync(() =>
     moves.filter(

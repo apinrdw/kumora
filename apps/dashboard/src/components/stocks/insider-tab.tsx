@@ -238,8 +238,8 @@ function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
 }
 
 // A page key names a place, and nothing the filters keep may be past it: a
-// KSEI move that was folds into a filing's row, on a newer page. It says
-// nothing of the rest of the list, which wasn't read.
+// KSEI move that was folds into an ownership change's row, on a newer page. It
+// says nothing of the rest of the list, which wasn't read.
 function EmptyKeyedPage({ openNewest }: { openNewest: () => void }) {
   const hydrated = useHydrated()
   return (
@@ -266,11 +266,11 @@ const NONE_MATCHES = {
   ksei: "No KSEI move matches these filters",
 } as const
 
-// Why the newest page is empty: filters that keep no row, cleared by its button; no
-// change read back to the day read so far; or none read since the
+// Why the newest page is empty: filters that keep no row, cleared by its
+// button; no change read back to the day read so far; or none read since the
 // archive's first day, where one that failed to parse isn't told apart.
-// Unfiltered, there is no KSEI move either: a filing that accounts for one is
-// a row.
+// Unfiltered, there is no KSEI move either: an ownership change that accounts
+// for one is a row.
 function Empty({
   code,
   catchUp,

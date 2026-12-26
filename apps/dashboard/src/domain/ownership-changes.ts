@@ -21,7 +21,7 @@ const KSEI_MOVE = /^KSEI:(\d{4}-\d{2}-\d{2}):(.*#\d+)$/s
 // A KSEI move's place in the tab's list: its KSEI day and its holder's
 // identity within the stock (lib/holder-identity.ts), such as
 // `KSEI:2026-11-09:DANA LESTARI#1`. It names a place, not a stored line, so a
-// link to it still opens there once a filing accounts for the move.
+// link to it still opens there once an ownership change accounts for the move.
 //
 // Decision: the Insider tab's page key names a place in either source
 // (apps/dashboard/docs/adr/0201-the-insider-tabs-page-key-names-a-place-in-either-source.md)

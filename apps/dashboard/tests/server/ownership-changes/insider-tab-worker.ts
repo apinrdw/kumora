@@ -23,7 +23,7 @@ export interface InsiderTabSeed {
   readonly archive: Record<string, string>
   readonly totals: Record<string, string>
   // Holders with a line on each of `days` days, HOLDER1 and on, or all of
-  // them HOLDER1 to every filing where `oneName`, as identities of one key.
+  // them HOLDER1 to every report where `oneName`, as identities of one key.
   readonly holders: number
   readonly days: number
   readonly oneName: boolean

@@ -194,7 +194,7 @@ describe("a holder that files every trade", () => {
           const { reports, moves } = history(seed)
           const { filed } = yield* accountedMoves(
             moves,
-            // Three trades to a report, as one filing can hold.
+            // Three trades to a report, as one can hold.
             seed % 2 === 0 ? reports : inThrees(reports),
             new Map()
           )

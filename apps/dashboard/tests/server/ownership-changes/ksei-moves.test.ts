@@ -2,7 +2,7 @@
 // apinrdw/kumora#1171): which KSEI moves an ownership change's report accounts
 // for, the day its KSEI link opens and the brokers it names (ticket #1172),
 // and every other move as a row of its own, in one list (ticket #1173), with
-// the role its holder's newest filing states (ticket #1174).
+// the role its holder's newest report states (ticket #1174).
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
@@ -520,7 +520,7 @@ const listed = (
     Effect.map(({ rows }) => rows.map(named))
   )
 
-describe("a KSEI move no filing accounts for", () => {
+describe("a KSEI move no report accounts for", () => {
   it.effect(
     "is a row of its own at its KSEI day: the stake and shares on both sides, the net change, the brokers and the KSEI day",
     () =>
@@ -605,7 +605,7 @@ describe("a KSEI move no filing accounts for", () => {
   )
 
   it.effect(
-    "folds into a filing once it is read, and is no row where a filing on another page accounts for it",
+    "folds into a report once it is read, and is no row where a report on another page accounts for it",
     () =>
       Effect.gen(function* () {
         const moves = [{ day: "2026-11-09", change: 1_000 }]
@@ -615,7 +615,7 @@ describe("a KSEI move no filing accounts for", () => {
         assert.deepStrictEqual(yield* listed([BOUGHT], moves), [
           "2026-11-12 filed BUDI SANTOSO",
         ])
-        // The filing that accounts for it is the oldest of 51, on page 2.
+        // The report that accounts for it is the oldest of 51, on page 2.
         const { rows, older } = yield* stockOwnershipChanges(
           BSML,
           undefined,
@@ -638,7 +638,7 @@ describe("a KSEI move no filing accounts for", () => {
         assert.lengthOf(rows, 50)
         assert.isTrue(rows.every(({ kind }) => kind === "filed"))
         assert.isDefined(older)
-        // Filtered to KSEI, whose rows no filing is on.
+        // Filtered to KSEI, whose rows no report is on.
         assert.deepStrictEqual(
           yield* listed([BOUGHT], moves, { source: "ksei" }),
           []
@@ -743,7 +743,7 @@ describe("a KSEI move no filing accounts for", () => {
   )
 
   it.effect(
-    "isn't listed where a filing past the read's row budget could account for it",
+    "isn't listed where a report past the read's row budget could account for it",
     () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(
@@ -765,7 +765,7 @@ describe("a KSEI move no filing accounts for", () => {
               // Three trading days after 12 November, and four.
               { day: "2026-11-17", change: 3 },
               { day: "2026-11-18", change: 4 },
-              // A holder whose every filing is read.
+              // A holder whose every report is read.
               { day: "2026-11-09", change: 1_000, holder: "SARI WIJAYA" },
             ],
             { source: "ksei" }
@@ -822,7 +822,7 @@ describe("a filed trade and the moves of its size", () => {
         filed: ["2026-11-06"],
         unfiled: [key("2026-11-10")],
       })
-      // On one day, two holders of its key: whose it is, no filing says.
+      // On one day, two holders of its key: whose it is, no report says.
       assert.deepStrictEqual(
         yield* days(
           [BOUGHT],
@@ -1031,7 +1031,7 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
-    "lists moves that cancel out beside the one a trade already has, on a filing that also bought and sold as much in a day",
+    "lists moves that cancel out beside the one a trade already has, on a report that also bought and sold as much in a day",
     () =>
       Effect.gen(function* () {
         const others = [
@@ -1118,7 +1118,7 @@ describe("a filed trade and the moves of its size", () => {
       { filed: ["2026-11-09"], unfiled: [] },
     ],
     [
-      "back at the holding an earlier filing's New one shows",
+      "back at the holding an earlier report's New one shows",
       {
         before: 5_200,
         after: 5_200,
@@ -1169,7 +1169,7 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
-    "gives a trade its own move where another filing's trade reached the holding both state",
+    "gives a trade its own move where another report's trade reached the holding both state",
     () =>
       Effect.gen(function* () {
         const reached: Report = {
@@ -1198,7 +1198,7 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
-    "sums a filing's trades where one of them only shares another's move",
+    "sums a report's trades where one of them only shares another's move",
     () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(
@@ -1226,7 +1226,7 @@ describe("a filed trade and the moves of its size", () => {
     "lists a move of a sale's size made before the holding it starts from",
     () =>
       Effect.gen(function* () {
-        // 5,200 to 5,000 with no filing, then the filed sale from 5,000.
+        // 5,200 to 5,000 with no report, then the filed sale from 5,000.
         assert.deepStrictEqual(
           yield* days(
             [
@@ -1247,11 +1247,11 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
-    "names on a replaced report no move of another filing's that states the same trade",
+    "names on a replaced report no move of another report's that states the same trade",
     () =>
       Effect.gen(function* () {
         // Newest first: the correction to 1,500, what it corrects, and
-        // another filing that states the 1,000 too.
+        // another report that states the 1,000 too.
         const small = { before: 10_000, after: 11_000 }
         assert.deepStrictEqual(
           yield* days(
@@ -1311,7 +1311,7 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
-    "sums a filing's trades where one of them has no move of its own",
+    "sums a report's trades where one of them has no move of its own",
     () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(
@@ -1384,7 +1384,7 @@ describe("a filed trade and the moves of its size", () => {
   )
 
   it.effect(
-    "leaves one a filing past the read's row budget could account for unlisted, and one it couldn't listed",
+    "leaves one a report past the read's row budget could account for unlisted, and one it couldn't listed",
     () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(
@@ -1427,7 +1427,7 @@ describe("a KSEI move's role", () => {
   ): Report => ({ day, director, transactions: [], ...more })
 
   it.effect(
-    "is what its holder's newest filing for the stock states, one published after the move or a correction included",
+    "is what its holder's newest report for the stock states, one published after the move or a correction included",
     () =>
       Effect.gen(function* () {
         for (const [reports, role] of [
@@ -1464,7 +1464,7 @@ describe("a KSEI move's role", () => {
   )
 
   it.effect(
-    "is none without a filing of the same stock and holder key, or where the newest states none, whatever an older one does",
+    "is none without a report of the same stock and holder key, or where the newest states none, whatever an older one does",
     () =>
       Effect.gen(function* () {
         for (const reports of [
@@ -1475,7 +1475,7 @@ describe("a KSEI move's role", () => {
           [says(true, "2026-10-01"), says(null, "2026-10-02")],
         ])
           assert.deepStrictEqual(yield* roles(reports), [undefined])
-        // Another stock's newer filing changes nothing.
+        // Another stock's newer report changes nothing.
         assert.deepStrictEqual(
           yield* roles([
             says(true, "2026-10-01"),
@@ -1505,7 +1505,7 @@ describe("a KSEI move's role", () => {
   )
 
   it.effect(
-    "is the newest filing's where that one is past the read's row budget",
+    "is the newest report's where that one is past the read's row budget",
     () =>
       Effect.gen(function* () {
         // The newest report of the stock alone fills the budget, so none of
@@ -1627,7 +1627,7 @@ describe("one list of both sources", () => {
   )
 
   it.effect(
-    "filtered to directors and commissioners, keeps the moves of a holder whose newest filing calls it one",
+    "filtered to directors and commissioners, keeps the moves of a holder whose newest report calls it one",
     () =>
       Effect.gen(function* () {
         const reports: ReadonlyArray<Report> = [
@@ -1681,10 +1681,10 @@ describe("one list of both sources", () => {
 
 describe("the pages of both sources", () => {
   const HOLDERS = ["ANI", "BUDI", "CITRA", "DEWI", "EKO", "FAJAR", "GITA"]
-  // Six days of 30 filings, all published at one instant of the day, and six
+  // Six days of 30 reports, all published at one instant of the day, and six
   // of 28 KSEI moves, overlapping by three: every page boundary falls inside
-  // a tie of one source or the other. A third of the filings are directors',
-  // and so, by the filing each made before them all, is every other holder
+  // a tie of one source or the other. A third of the reports are directors',
+  // and so, by the report each made before them all, is every other holder
   // with moves.
   const days = (from: number) =>
     Array.from({ length: 6 }, (_, index) => `2026-11-0${from + index}`)
@@ -1766,7 +1766,7 @@ describe("the pages of both sources", () => {
         const { older, newer } = yield* walk(filter)
         // Every row the seed makes, in the list's order, by the rule stated
         // apart from the read: day, filed first, then the later key for a
-        // filing and the earlier for a move.
+        // report and the earlier for a move.
         const filed = REPORTS.map((report, index) => ({
           day: report.day ?? "",
           source: 0,
@@ -1818,7 +1818,7 @@ describe("the pages of both sources", () => {
   )
 
   it.effect(
-    "open from a page key shared before KSEI's rows: the list from that filing on, or up to it",
+    "open from a page key shared before KSEI's rows: the list from that report on, or up to it",
     () =>
       Effect.gen(function* () {
         const layer = world(
@@ -1852,7 +1852,7 @@ describe("the pages of both sources", () => {
   )
 
   it.effect(
-    "open from a KSEI move's page key once a filing accounts for it: its place in the list stays",
+    "open from a KSEI move's page key once a report accounts for it: its place in the list stays",
     () =>
       Effect.gen(function* () {
         const moves: ReadonlyArray<Move> = [
@@ -1927,7 +1927,7 @@ describe("the whole tab with KSEI moves", () => {
   )
 
   it.effect(
-    "names a filtered holder with no filing as KSEI's record does, else as its filing",
+    "names a filtered holder with no report as KSEI's record does, else as its report",
     () =>
       Effect.gen(function* () {
         const holder = HolderKey.make("DANA LESTARI")

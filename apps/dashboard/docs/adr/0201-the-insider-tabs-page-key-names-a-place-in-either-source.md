@@ -8,11 +8,11 @@ So a page key is one of two forms, told apart by how it starts, and both name a 
 - **A KSEI move's** is `KSEI:<its trading day>:<its holder's identity in the stock>`: `KSEI:2026-11-09:DANA LESTARI#1`. One holder identity has one line a day, so no two moves tie.
 - **The order** is by day, newest first, an ownership change's published day and a move's trading day. Within a day ownership changes come first, by publish time and then disclosure key, the latest first, and the moves follow by identity.
 
-A move's key is compared by its own day and identity, never looked up. A filing read later folds the move into its row, and the link still opens at the same place. A disclosure key no ownership change has still opens an empty page that links the newest, and so does a place with nothing past it any more, once a page's last move folds. The tab says of such a page only that it is empty: the rest of the list isn't read.
+A move's key is compared by its own day and identity, never looked up. An ownership change read later folds the move into its row, and the link still opens at the same place. A disclosure key no ownership change has still opens an empty page that links the newest, and so does a place with nothing past it any more, once a page's last move folds. The tab says of such a page only that it is empty: the rest of the list isn't read.
 
 Rejected:
 
-- An offset or a page number: a filing read, or a move folded, shifts every later page, so Older would skip or repeat rows.
+- An offset or a page number: an ownership change read, or a move folded, shifts every later page, so Older would skip or repeat rows.
 - One cursor for each source: a link shared before has only one, and two can disagree.
 - A key made of the day alone: a day can hold more rows than a page.
 

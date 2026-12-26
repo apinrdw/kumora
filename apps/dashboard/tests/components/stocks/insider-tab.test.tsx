@@ -382,7 +382,7 @@ describe("a KSEI move's row", () => {
     )
   })
 
-  test("tags a director or commissioner, and says on focus which filing the role comes from, in the table and on the card", async () => {
+  test("tags a director or commissioner, and says on focus which report the role comes from, in the table and on the card", async () => {
     await show({ rows: [{ ...MOVE, role: "director-or-commissioner" }] })
     expect(cells()[1]).toBe("PT Dana LestariUpDirector/commissioner")
     for (const at of ["td:nth-child(2) button", "li > :first-child button"]) {

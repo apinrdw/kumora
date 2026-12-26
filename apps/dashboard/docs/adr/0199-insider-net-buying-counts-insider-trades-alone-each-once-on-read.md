@@ -20,6 +20,7 @@ Undoing this means storing the totals with a rebuild for each rule change, and a
 Sites:
 
 - `apps/dashboard/src/domain/insider-purpose.ts`
+- `apps/dashboard/src/domain/ksei-moves.ts`
 - `apps/dashboard/src/domain/net-buying.ts`
 - `apps/dashboard/src/domain/replaced-reports.ts`
 - `apps/dashboard/src/domain/trade-value.ts`
