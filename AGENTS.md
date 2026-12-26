@@ -51,7 +51,17 @@ Before writing an `Agent` prompt for an implementer or reviewer, read `docs/agen
 
 ### Finishing a spec
 
-When `/mattpocock-skills:implement-spec` completes, run the `post-implementation-review` skill before marking its PR ready.
+When `/mattpocock-skills:implement-spec` completes, review its integration branch in rounds until one is clean, before marking its PR ready. `origin/staging` below is the PR's base; a Hotfix uses `origin/main`.
+
+- **Clean** is all of these on the current `HEAD`: a Codex review (the Codex plugin's `codex-companion.mjs review --wait --base origin/staging`) has no findings; `vp exec fallow audit --base origin/staging` exits 0; a fresh subagent finds nothing in the diff that breaks `CODING_STANDARDS.md`, the touched workspaces' `GLOSSARY.md` or an ADR; and `vp run check` exits 0.
+- **Fallow:** fix the findings the PR introduced and report the inherited ones.
+- **Triage:** a finding that turns on a product or security trade-off is the owner's call, so ask. Fix everything else.
+- **Fix:** one fresh subagent per round. Each finding gets a check that goes red on it, committed and pushed before the commit that turns it green.
+- **Second finding on the same path:** restructure that path so the whole class is gone, not the reported case alone.
+
+### Workspace setup notes
+
+Before running, testing or deploying a workspace, read its file in `docs/agents/workspaces/` (`dashboard`, `web`, `extension`, `e2e`, `deploy`): the traps its own files don't tell. A change under `packages/` touches every app that depends on it.
 
 ### Turborepo
 
@@ -65,7 +75,20 @@ List each ADR the PR adds, edits or supersedes, by title and path, under a `Deci
 
 Outside a spec run, a change to `.github/`, `.githooks/`, `.claude/hooks/` or `scripts/` gets one `/mattpocock-skills:code-review` pass before handback.
 
-A PR that touches `apps/{web,dashboard,extension,e2e}` or `packages/` needs two checks beside `ci.yml`'s jobs: `e2e`, which runs the whole Playwright suite, and its `e2e-evidence` status. After opening one, run `vp run e2e:evidence <spec...>` naming the specs that show the change, which records and posts their video. When nothing visible changed, open the PR as a draft instead, add the `no-e2e-evidence` label, then mark it ready: a ready PR without the label goes red at once. Rules: `.claude/skills/post-implementation-review/workspaces/e2e.md`.
+A PR that touches `apps/{web,dashboard,extension,e2e}` or `packages/` needs two checks beside `ci.yml`'s jobs: `e2e`, which runs the whole Playwright suite, and its `e2e-evidence` status. After opening one, run `vp run e2e:evidence <spec...>` naming the specs that show the change, which records and posts their video. Run it again after every later push to the PR. When nothing visible changed, open the PR as a draft instead, add the `no-e2e-evidence` label, then mark it ready: a ready PR without the label goes red at once. Rules: `docs/agents/workspaces/e2e.md`.
+
+### Merging a PR
+
+Before handback, rate the human review each PR you opened needs. Under the PR body's `Merge Danger` heading, beside its `Door`, add `**Human review:** <low, medium or high>` with a one-line reason. Rate both again after a push that changes either.
+
+- **Low:** docs, tests, copy, or a refactor that keeps behaviour.
+- **Medium:** a behaviour change the PR's checks cover.
+- **High:** sign-in, permissions, secrets, spend or what a page may reveal; stored or production data; deploy stacks, CI, hooks or these agent rules; an oracle's laws; or a review finding left open.
+- **Two-way door:** reverting the PR and redeploying puts everything back. A D1 migration, deleted or rewritten stored data, a replaced cloud resource or a change to an outside service is a one-way door.
+
+When unsure, take the higher rating and the one-way door.
+
+A low or medium two-way door into `staging` needs no human review: once its required checks pass on the current `HEAD`, and a spec's review is clean, merge it with a merge commit and without asking, then report it. A high rating, a one-way door or a PR into `main` waits for the owner's approval: hand it back naming what to look at.
 
 <!-- BEGIN @tanstack/oracles (template 4) -->
 
