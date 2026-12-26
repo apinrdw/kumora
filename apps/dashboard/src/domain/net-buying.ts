@@ -18,7 +18,7 @@ import { type FiledReport, replacements } from "./replaced-reports.ts"
 import { type Closes, valueOf, windowOf } from "./trade-value.ts"
 
 // Why a transaction isn't counted. The first two leave its whole report out;
-// "unstated" is a buy or sell that states no shares.
+// "unstated" is a buy or sell that states no shares, or 0.
 const LeftOutReason = Schema.Literals([
   "not-adding-up",
   "replaced",
