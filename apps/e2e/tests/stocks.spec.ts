@@ -2284,7 +2284,13 @@ const BROKER_MATCHES: ReadonlyArray<SeededBrokerMatch> = [
   { holder: 8, side: "buy", day: "2026-06-02", outcome: "none" },
 ]
 
-test.describe.serial("the Broker inventory tab", () => {
+test.describe("the Broker inventory tab", () => {
+  // In order, on one worker: the last cases build days the charts before them
+  // must not show. Not serial, so a failure skips nothing.
+  // Decision: tests, not files, run in parallel; a sequence uses a serial describe
+  // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
+  test.describe.configure({ mode: "default" })
+
   test.beforeAll(() => {
     seedBrokerTotals({
       BBCA: BROKER_DAYS,
@@ -4158,8 +4164,8 @@ test.describe.serial("the Broker inventory tab", () => {
       ])
     }
 
-    // Seeded and opened until the matches show: the spec's other tests replace
-    // every built day, and the above-5% parse runs KSEI's lines.
+    // Seeded and opened until the matches show: tests on other workers replace
+    // KSEI's lines as they seed or parse their own.
     const open = (page: Page) =>
       expect(async () => {
         seed()
