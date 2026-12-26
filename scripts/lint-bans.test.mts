@@ -383,6 +383,8 @@ layer(Linted.layer)((suite) => {
         'test("t", async ({ page }) => {',
         '  const lots = page.getByRole("button")',
         '  await expect(lots).toHaveAttribute("data-slot", "tooltip-trigger")',
+        "  await expect(lots).toHaveAttribute('data-slot', /tooltip-trigger/)",
+        "  await page.waitForSelector(`[data-slot=tooltip-trigger]`)",
         '  await expect(lots).toHaveAttribute("data-slot", "badge")',
         "})",
         "",
@@ -393,7 +395,7 @@ layer(Linted.layer)((suite) => {
           "kumora(restricted-syntax)",
           "expectTooltipReady"
         )
-        assert.lengthOf(diagnostics, 1)
+        assert.lengthOf(diagnostics, 3)
       }
     )
   })

@@ -328,7 +328,7 @@ export default defineConfig({
             bareSpawn,
             {
               selector:
-                "CallExpression[callee.property.name='toHaveAttribute'][arguments.1.value='tooltip-trigger']",
+                ":matches(Literal[raw=/tooltip-trigger/], TemplateElement[value.raw=/tooltip-trigger/])",
               message:
                 "Wait with expectTooltipReady (apps/e2e/support/tooltip.ts): a page can take longer than the default 5 s to hydrate.",
             },
