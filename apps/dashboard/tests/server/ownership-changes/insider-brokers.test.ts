@@ -1,12 +1,14 @@
 // The brokers of a filed row and of its transactions at the Insider tab's read
 // (spec apinrdw/kumora#1177, tickets #1179 and #1180), from the answers real
 // inferred broker runs store: reported over inferred, each reason none is
-// named, the row's order and count, and an answer no longer current.
+// named, the row's order and count, an answer no longer current, and the rows
+// the broker filter keeps by them (ticket #1183).
 import { assert, describe, it } from "@effect/vitest"
-import { StockCode } from "@workspace/relay"
+import { BrokerCode, StockCode } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
 import { holderKey } from "@/server/holdings/holder-key"
+import type { InsiderFilter } from "@/domain/ownership-changes"
 import { stockOwnershipChanges } from "@/server/ownership-changes/stock-page"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
@@ -56,17 +58,21 @@ const ksei = (
 const CC = "MANDIRI SEKURITAS"
 const SQ = "BCA SEKURITAS"
 
-// Each row's Brokers cell, then its transactions' brokers. An inferred one has
-// its `~`, and `@` the day it was matched on when that isn't the filed day.
-const shown = (stage: ReturnType<typeof world>) =>
-  stockOwnershipChanges(CUAN, undefined, {}).pipe(
+const readOf = (stage: ReturnType<typeof world>, filter: InsiderFilter) =>
+  stockOwnershipChanges(CUAN, undefined, filter).pipe(
     Effect.provide(
       Layer.mergeAll(
         stage.holdings.layer,
         stage.brokerTotals.layer,
         memoryArchiveDb().layer
       )
-    ),
+    )
+  )
+
+// Each row's Brokers cell, then its transactions' brokers. An inferred one has
+// its `~`, and `@` the day it was matched on when that isn't the filed day.
+const shown = (stage: ReturnType<typeof world>, filter: InsiderFilter = {}) =>
+  readOf(stage, filter).pipe(
     Effect.map(({ rows }) =>
       rows
         .flatMap((row) => (row.kind === "filed" ? [row] : []))
@@ -338,6 +344,103 @@ describe("an Insider tab row's brokers", () => {
         { row: "~YP 1/1", each: ["~YP"] },
         { row: "~PD 1/1", each: ["~PD"] },
       ])
+    })
+  )
+})
+
+describe("the broker filter", () => {
+  const by = (broker: string) => ({ broker: BrokerCode.make(broker) })
+  // The brokers offered, and the Brokers cell of each row kept for each.
+  const kept = Effect.fnUntraced(function* (
+    stage: ReturnType<typeof world>,
+    ...brokers: ReadonlyArray<string>
+  ) {
+    const rows: Record<string, ReadonlyArray<string>> = {}
+    for (const broker of brokers)
+      rows[broker] = (yield* shown(stage, by(broker))).map(({ row }) => row)
+    return { offered: (yield* readOf(stage, {})).brokers, rows }
+  })
+
+  it.effect(
+    "keeps the rows whose cell lists the broker, inferred on any of its days, with all their brokers",
+    () =>
+      Effect.gen(function* () {
+        const stage = world()
+        yield* stage.build(TUE, [bought("YP"), bought("PD", 25)])
+        yield* stage.build(WED, [bought("CC", 20)])
+        yield* stage.file("A", "CUAN", [
+          [
+            ["buy", 1_000, 500, TUE],
+            ["buy", 2_000, 500, WED],
+          ],
+          [["buy", 2_500, 500, TUE]],
+          [["buy", 90_000, 500, TUE]],
+        ])
+        // Another stock's.
+        yield* stage.file("B", "BREN", [[["buy", 1_000, 500, TUE]]])
+        yield* stage.run
+        assert.deepStrictEqual(yield* kept(stage, "YP", "CC", "PD", "AK"), {
+          offered: ["CC", "PD", "YP"].map((code) => BrokerCode.make(code)),
+          rows: {
+            YP: ["~CC ~YP 2/2"],
+            CC: ["~CC ~YP 2/2"],
+            PD: ["~PD 1/1"],
+            AK: [],
+          },
+        })
+      })
+  )
+
+  it.effect(
+    "keeps a row whose inferred broker a reported one overrides only under the reported one, and offers no other",
+    () =>
+      Effect.gen(function* () {
+        const stage = world()
+        yield* stage.build(TUE, [bought("YP")])
+        yield* stage.file("A", "CUAN", [[["buy", 1_000, 500, TUE]]])
+        yield* stage.run
+        assert.deepStrictEqual((yield* kept(stage, "YP")).rows, {
+          YP: ["~YP 1/1"],
+        })
+        ksei(stage, THU, 1_000, CC, "PT BANK CONTOH")
+        assert.deepStrictEqual(yield* kept(stage, "YP", "CC"), {
+          offered: [BrokerCode.make("CC")],
+          rows: { YP: [], CC: ["CC custodian 1/1"] },
+        })
+      })
+  )
+
+  it.effect(
+    "keeps a row by each broker KSEI's record can't tell apart by day, which none of its transactions names",
+    () =>
+      Effect.gen(function* () {
+        const stage = world()
+        yield* stage.file("A", "CUAN", [
+          [
+            ["buy", 1_000, 500, TUE],
+            ["buy", 2_000, 500, WED],
+          ],
+        ])
+        ksei(stage, THU, 1_700, SQ)
+        ksei(stage, FRI, 1_300, CC)
+        assert.deepStrictEqual(yield* kept(stage, "CC", "SQ", "YP"), {
+          offered: ["CC", "SQ"].map((code) => BrokerCode.make(code)),
+          rows: { CC: ["SQ CC 2/2"], SQ: ["SQ CC 2/2"], YP: [] },
+        })
+      })
+  )
+
+  it.effect("keeps and offers none by an answer no longer current", () =>
+    Effect.gen(function* () {
+      const stage = world()
+      yield* stage.build(TUE, [bought("YP")])
+      yield* stage.file("A", "CUAN", [[["buy", 1_000, 500, TUE]]])
+      yield* stage.run
+      yield* stage.build(TUE, [bought("YP")], "2026-12-22T08:00:00.000Z")
+      assert.deepStrictEqual(yield* kept(stage, "YP"), {
+        offered: [],
+        rows: { YP: [] },
+      })
     })
   )
 })
