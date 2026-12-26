@@ -25,6 +25,7 @@ describe("a purpose's group", () => {
     ["subtitution", "repo"],
     ["PENCAIRAN", "repo"],
     ["Penempatan dan Pencairan", "repo"],
+    ["PRETERMINATE", "repo"],
     ["Substitusi", "repo"],
     ["Pinjam Saham", "share-lending"],
     ["Peminjaman Saham", "share-lending"],
