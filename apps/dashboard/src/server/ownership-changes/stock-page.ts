@@ -520,7 +520,8 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
           corrections.has(change.disclosure),
           ksei,
           {
-            reported: ksei && reported && { all: ksei.brokers, ...reported },
+            reported: ksei &&
+              reported && { day: ksei.day, all: ksei.brokers, ...reported },
             inferred: (side, day) => inferredOf(report, side, day),
           }
         )

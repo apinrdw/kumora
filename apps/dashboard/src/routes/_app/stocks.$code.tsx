@@ -333,6 +333,7 @@ function StockPageView() {
             <InsiderTab
               code={code}
               page={data.changes}
+              built={data.built}
               admin={data.admin}
               filter={Effect.runSync(insiderFilterOf(search))}
               holder={data.holder}

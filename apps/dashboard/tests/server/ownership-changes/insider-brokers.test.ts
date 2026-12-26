@@ -3,10 +3,11 @@
 // inferred broker runs store: reported over inferred, each reason none is
 // named, the row's order and count, and an answer no longer current.
 import { assert, describe, it } from "@effect/vitest"
-import { StockCode } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
 import { holderKey } from "@/server/holdings/holder-key"
+import { insiderTab } from "@/server/ownership-changes/insider-tab"
 import { stockOwnershipChanges } from "@/server/ownership-changes/stock-page"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
@@ -56,40 +57,52 @@ const ksei = (
 const CC = "MANDIRI SEKURITAS"
 const SQ = "BCA SEKURITAS"
 
+const reads = (stage: ReturnType<typeof world>) =>
+  Layer.mergeAll(
+    stage.holdings.layer,
+    stage.brokerTotals.layer,
+    memoryArchiveDb().layer
+  )
+
+const filedRows = (stage: ReturnType<typeof world>) =>
+  stockOwnershipChanges(CUAN, undefined, {}).pipe(
+    Effect.provide(reads(stage)),
+    Effect.map(({ rows }) =>
+      rows.flatMap((row) => (row.kind === "filed" ? [row] : []))
+    )
+  )
+
 // Each row's Brokers cell, then its transactions' brokers. An inferred one has
 // its `~`, and `@` the day it was matched on when that isn't the filed day.
 const shown = (stage: ReturnType<typeof world>) =>
-  stockOwnershipChanges(CUAN, undefined, {}).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        stage.holdings.layer,
-        stage.brokerTotals.layer,
-        memoryArchiveDb().layer
-      )
-    ),
-    Effect.map(({ rows }) =>
-      rows
-        .flatMap((row) => (row.kind === "filed" ? [row] : []))
-        .map(({ brokers, transactions }) => ({
-          row: [
-            ...brokers.brokers.map(({ broker, inferred }) =>
-              inferred === undefined
-                ? broker
-                : `~${broker}${inferred.otherDays.map((each) => `@${each.day}:${each.matchedDay}`).join("")}`
-            ),
-            `${brokers.named}/${brokers.days}`,
-            ...brokers.reasons,
-          ].join(" "),
-          each: transactions.map(({ day, broker }) =>
-            broker === undefined
-              ? "—"
-              : broker._tag === "Reported"
-                ? broker.brokers.join(" ")
-                : broker._tag === "Unnamed"
-                  ? broker.reason
-                  : `~${broker.broker}${broker.matchedDay === day ? "" : `@${broker.matchedDay}`}`
-          ),
-        }))
+  Effect.map(filedRows(stage), (rows) =>
+    rows.map(({ brokers, transactions }) => ({
+      row: [
+        ...brokers.brokers.map(({ broker, inferred }) =>
+          inferred === undefined
+            ? broker
+            : `~${broker}${inferred.otherDays.map((each) => `@${each.day}:${each.matchedDay}`).join("")}`
+        ),
+        `${brokers.named}/${brokers.days}`,
+        ...brokers.reasons,
+      ].join(" "),
+      each: transactions.map(({ day, broker }) =>
+        broker === undefined
+          ? "—"
+          : broker._tag === "Reported"
+            ? broker.brokers.join(" ")
+            : broker._tag === "Unnamed"
+              ? broker.reason
+              : `~${broker.broker}${broker.matchedDay === day ? "" : `@${broker.matchedDay}`}`
+      ),
+    }))
+  )
+
+// The first and last day of each broker of the one row.
+const spans = (stage: ReturnType<typeof world>) =>
+  Effect.map(filedRows(stage), ([row]) =>
+    row?.brokers.brokers.map(
+      ({ broker, first, last }) => `${broker} ${first} ${last}`
     )
   )
 
@@ -137,6 +150,7 @@ describe("an Insider tab row's brokers", () => {
         assert.deepStrictEqual(yield* shown(stage), [
           { row: `~YP@${THU}:${TUE} 1/1`, each: [`~YP@${TUE}`] },
         ])
+        assert.deepStrictEqual(yield* spans(stage), [`YP ${TUE} ${TUE}`])
         // Another build of the earlier day alone.
         yield* stage.build(TUE, [bought("YP")], "2026-12-20T09:00:00.000Z")
         assert.deepStrictEqual(yield* shown(stage), [
@@ -236,6 +250,8 @@ describe("an Insider tab row's brokers", () => {
         assert.deepStrictEqual(yield* shown(stage), [
           { row: "CC 2/2", each: ["CC", "~CC"] },
         ])
+        // The day KSEI reports it for and the one it is inferred on.
+        assert.deepStrictEqual(yield* spans(stage), [`CC ${TUE} ${WED}`])
       })
   )
 
@@ -270,6 +286,13 @@ describe("an Insider tab row's brokers", () => {
             each: ["SQ custodian", "~YP", "~PD", "~PD", "~AK", "none"],
           },
         ])
+        assert.deepStrictEqual(yield* spans(stage), [
+          `AK ${THU} ${THU}`,
+          `PD ${WED} ${THU}`,
+          `YP ${TUE} ${TUE}`,
+          `SQ ${FRI} ${FRI}`,
+          `custodian ${FRI} ${FRI}`,
+        ])
       })
   )
 
@@ -293,6 +316,12 @@ describe("an Insider tab row's brokers", () => {
         ksei(whole, FRI, 1_800, CC)
         assert.deepStrictEqual(yield* shown(whole), [
           { row: "CC SQ ~YP 3/3", each: ["~YP", "~CC", "no-data"] },
+        ])
+        // KSEI's went through some of the row's days, not told which.
+        assert.deepStrictEqual(yield* spans(whole), [
+          `CC ${TUE} ${THU}`,
+          `SQ ${TUE} ${THU}`,
+          `YP ${TUE} ${TUE}`,
         ])
         // One day agrees with both; the other day with none.
         const day = world()
@@ -322,6 +351,8 @@ describe("an Insider tab row's brokers", () => {
       assert.deepStrictEqual(yield* shown(stage), [
         { row: "CC 0/0", each: ["—"] },
       ])
+      // KSEI's own day: the row has no trade's.
+      assert.deepStrictEqual(yield* spans(stage), [`CC ${WED} ${WED}`])
     })
   )
 
@@ -338,6 +369,27 @@ describe("an Insider tab row's brokers", () => {
         { row: "~YP 1/1", each: ["~YP"] },
         { row: "~PD 1/1", each: ["~PD"] },
       ])
+    })
+  )
+})
+
+describe("the whole tab", () => {
+  it.effect("says which days Broker inventory can show by today", () =>
+    Effect.gen(function* () {
+      const stage = world()
+      const built = () =>
+        insiderTab(CUAN, undefined, {}, WibDate.make(THU)).pipe(
+          Effect.provide(reads(stage)),
+          Effect.map((tab) => tab.built)
+        )
+      assert.deepStrictEqual(yield* built(), { earliest: null, newest: null })
+      yield* stage.build(TUE, [bought("YP")])
+      yield* stage.build(THU, [bought("YP")])
+      yield* stage.build(FRI, [bought("YP")])
+      assert.deepStrictEqual(yield* built(), {
+        earliest: WibDate.make(TUE),
+        newest: WibDate.make(THU),
+      })
     })
   )
 })

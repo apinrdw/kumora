@@ -1,14 +1,25 @@
 // The brokers of an Insider tab's row and of each of its transactions (spec
 // apinrdw/kumora#1177, ticket #1179): a reported one plain, an inferred one
-// with a `~`, or why none is named.
-import type { WibDate } from "@workspace/relay"
+// with a `~`, or why none is named; a code opens Broker inventory around its
+// days (ticket #1182).
+import { Link } from "@tanstack/react-router"
+import type { BrokerCode, WibDate } from "@workspace/relay"
 import { TooltipTrigger } from "@ui-sdk/react/tooltip"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import { createContext, type ReactElement, useContext } from "react"
 
-import { BrokerChip, ThroughChips } from "@/components/stocks/holder-cells"
-import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
+import { kFocus } from "@/components/k/styles"
+import { BrokerChip } from "@/components/stocks/holder-cells"
+import {
+  day,
+  isRealDay,
+  PLAIN_TRIGGER,
+  type Tip,
+} from "@/components/stocks/insider-cells"
+import type { BuiltSpan } from "@/lib/broker-inventory"
 import { NONE } from "@/lib/format"
+import { type BrokerDays, brokerInventorySearch } from "@/lib/stock-search"
 import type { UnnamedReason } from "@/server/inferred-brokers/read"
 import type { FiledRow } from "@/server/ownership-changes/stock-page"
 import type { TransactionBroker } from "@/server/ownership-changes/transactions"
@@ -61,31 +72,110 @@ const inferredText = Effect.fnUntraced(function* (
 const reasonLabels = (reasons: ReadonlyArray<UnnamedReason>) =>
   Effect.succeed(reasons.map((reason) => REASONS[reason].label).join(", "))
 
-// Text or a chip with a tooltip. The trigger is a button only while its chip
-// leads nowhere: TooltipTrigger's `render` makes it a link.
+// Text or a chip with a tooltip. The trigger is a button, or `link`, whose
+// props are its own.
 function Explained({
   tip,
   text,
   muted = false,
+  link,
   children,
 }: {
   tip: Tip
   text: string
   muted?: boolean
+  link?: ReactElement | undefined
   children: React.ReactNode
 }) {
   return (
     <TooltipTrigger
       controller={tip}
       payload={text}
+      {...(link && { render: link })}
       className={cn(
         PLAIN_TRIGGER,
         "text-left whitespace-normal",
-        muted && "text-muted-foreground"
+        muted && "text-muted-foreground",
+        link && LINK
       )}
     >
       {children}
     </TooltipTrigger>
+  )
+}
+
+// The built days, which a code's link is cut to: a context, since a table's
+// cell reads only its row.
+export const BuiltDays = createContext<BuiltSpan>({
+  earliest: null,
+  newest: null,
+})
+
+// Blue as the tab's other links, and 24px high to the finger without making
+// its line taller.
+const LINK =
+  "-my-[3px] inline-flex h-6 cursor-pointer items-center hover:underline [&>[data-chip]]:text-info"
+
+// A broker's chip, with `explained` as its tooltip. A code is a link to the
+// stock's Broker inventory with the broker plotted around `days`; a custodian,
+// which has none, or a code whose days it can't show, is not.
+function Broker({
+  broker,
+  days,
+  inferred = false,
+  explained,
+  tip,
+}: {
+  broker: BrokerCode | "custodian"
+  days: BrokerDays | undefined
+  inferred?: boolean
+  explained?: string
+  tip: Tip
+}) {
+  const built = useContext(BuiltDays)
+  const search =
+    broker === "custodian" || days === undefined
+      ? undefined
+      : Effect.runSync(brokerInventorySearch(broker, days, built))
+  const chip = <BrokerChip broker={broker} inferred={inferred} />
+  const link = search && (
+    <Link
+      from="/stocks/$code"
+      to="."
+      search={search}
+      aria-label={`${inferred ? "~" : ""}${broker} in Broker inventory, ${Effect.runSync(day(search.from))} to ${Effect.runSync(day(search.to))}`}
+      className={cn("rounded-xs", kFocus, LINK)}
+    >
+      {chip}
+    </Link>
+  )
+  if (explained === undefined) return link ?? chip
+  return (
+    <Explained tip={tip} text={explained} link={link}>
+      {chip}
+    </Explained>
+  )
+}
+
+const BROKERS = "flex flex-wrap items-center gap-x-1 gap-y-1.5"
+
+// The brokers KSEI's record names for `on`, a day as filed or the record's.
+export function KseiBrokers({
+  brokers,
+  on,
+  tip,
+}: {
+  brokers: ReadonlyArray<BrokerCode | "custodian">
+  on: string
+  tip: Tip
+}) {
+  const days = isRealDay(on) ? { first: on, last: on } : undefined
+  return (
+    <span className={BROKERS}>
+      {brokers.map((broker) => (
+        <Broker key={broker} broker={broker} days={days} tip={tip} />
+      ))}
+    </span>
   )
 }
 
@@ -110,21 +200,22 @@ export function TransactionBrokers({
   if (broker === undefined || filedDay === undefined) return NONE
   switch (broker._tag) {
     case "Reported":
-      return <ThroughChips through={broker.brokers} transfer={undefined} />
+      return <KseiBrokers brokers={broker.brokers} on={filedDay} tip={tip} />
     case "Inferred":
       return (
-        <Explained
-          tip={tip}
-          text={Effect.runSync(
+        <Broker
+          broker={broker.broker}
+          days={{ first: broker.matchedDay, last: broker.matchedDay }}
+          inferred
+          explained={Effect.runSync(
             inferredText(
               broker.matchedDay === filedDay
                 ? []
                 : [{ day: filedDay, matchedDay: broker.matchedDay }]
             )
           )}
-        >
-          <BrokerChip broker={broker.broker} inferred />
-        </Explained>
+          tip={tip}
+        />
       )
     case "Unnamed":
       return <Reason reason={broker.reason} tip={tip} />
@@ -156,20 +247,19 @@ export function FiledRowBrokers({
     )
   }
   return (
-    <span className="flex flex-wrap items-center gap-1">
-      {brokers.map(({ broker, inferred }) =>
-        inferred === undefined ? (
-          <BrokerChip key={broker} broker={broker} />
-        ) : (
-          <Explained
-            key={broker}
-            tip={tip}
-            text={Effect.runSync(inferredText(inferred.otherDays))}
-          >
-            <BrokerChip broker={broker} inferred />
-          </Explained>
-        )
-      )}
+    <span className={BROKERS}>
+      {brokers.map(({ broker, first, last, inferred }) => (
+        <Broker
+          key={broker}
+          broker={broker}
+          days={{ first, last }}
+          {...(inferred && {
+            inferred: true,
+            explained: Effect.runSync(inferredText(inferred.otherDays)),
+          })}
+          tip={tip}
+        />
+      ))}
       {named < days && (
         <Explained
           tip={tip}

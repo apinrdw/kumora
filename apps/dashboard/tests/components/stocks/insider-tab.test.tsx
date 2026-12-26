@@ -79,6 +79,7 @@ const show = async ({
     <InsiderTab
       code={BBCA}
       page={{ rows, older: undefined, newer: undefined, catchUp }}
+      built={{ earliest: null, newest: null }}
       admin={false}
       filter={filter}
       holder={filter.holder}
