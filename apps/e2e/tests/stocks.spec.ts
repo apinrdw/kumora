@@ -4117,6 +4117,9 @@ const PAGED_CHANGES: ReadonlyArray<SeededInsiderChange> = Array.from(
   }
 )
 
+// Wide enough for the Insider tab's table: the default 1280 px shows cards.
+const INSIDER_TABLE_VIEWPORT = { width: 1440, height: 900 }
+
 const insiderTable = (page: Page) =>
   page.getByRole("table", { name: "Ownership changes" })
 
@@ -4142,7 +4145,10 @@ test.describe("the Insider tab", () => {
     seedOwnershipChangeReads()
   })
 
-  test.use({ storageState: MEMBER.storageState })
+  test.use({
+    storageState: MEMBER.storageState,
+    viewport: INSIDER_TABLE_VIEWPORT,
+  })
 
   test("opens from its tab at ?tab=ownership-changes, reading neither other tab, a row for each holder with its transactions summed and its tags", async ({
     page,
@@ -4587,7 +4593,10 @@ const KSEI_LINES = [
 ] as const
 
 test.describe("the Insider tab's KSEI links", () => {
-  test.use({ storageState: MEMBER.storageState })
+  test.use({
+    storageState: MEMBER.storageState,
+    viewport: INSIDER_TABLE_VIEWPORT,
+  })
 
   test("a filed row KSEI's record agrees with names its brokers and links to Daily holders on that day, in the table and on a card", async ({
     page,
@@ -4612,7 +4621,6 @@ test.describe("the Insider tab's KSEI links", () => {
           timeout: 2000,
         })
       }).toPass()
-    await page.setViewportSize({ width: 1440, height: 900 })
     await open()
     await expect(row.getByRole("cell").nth(5)).toHaveText("CCCustodian")
     await expect(row.getByRole("cell").last()).toHaveText("IDXKSEI")
@@ -4656,6 +4664,8 @@ const openCorrected = (page: Page) =>
   }).toPass()
 
 test.describe("the Insider tab's corrections and the admin's Disclosure link", () => {
+  test.use({ viewport: INSIDER_TABLE_VIEWPORT })
+
   test.beforeAll(() => {
     seedOwnershipChanges(
       CORRECTED.map(({ key, name }) => ({
