@@ -10,16 +10,20 @@ export function KSegmentedControl<T extends string | number>({
   options,
   value,
   onPick,
+  disabled = false,
 }: {
   label: string
   options: ReadonlyArray<{ value: T; label: string }>
   value: T
   onPick: (value: T) => void
+  // Such as until the page hydrates, where a pick would be lost.
+  disabled?: boolean
 }) {
   return (
     <SegmentedControl
       aria-label={label}
       value={String(value)}
+      disabled={disabled}
       onValueChange={(next) => {
         const picked = options.find((option) => String(option.value) === next)
         if (picked) onPick(picked.value)

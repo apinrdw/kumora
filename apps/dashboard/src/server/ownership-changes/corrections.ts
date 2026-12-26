@@ -4,6 +4,7 @@
 // migrate or backfill, and a title read later tags its change at once.
 import { Effect, Schema } from "effect"
 
+import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
 import { isCorrection } from "../disclosures/disclosure-category.ts"
 import { DisclosureKey } from "../disclosures/key.ts"
@@ -31,4 +32,14 @@ export const correctionsIn = Effect.fnUntraced(function* (
   for (const { disclosure, title } of yield* decodeRows(Titled)(titles))
     if (yield* isCorrection(title)) corrections.add(disclosure)
   return corrections
+})
+
+// Those of `disclosures` that are corrections; one named twice is asked once.
+export const correctionsOf = Effect.fnUntraced(function* (
+  disclosures: ReadonlyArray<DisclosureKey>
+) {
+  const [titles = []] = yield* (yield* ArchiveDb).batch([
+    yield* titlesOf([...new Set(disclosures)]),
+  ])
+  return yield* correctionsIn(titles)
 })

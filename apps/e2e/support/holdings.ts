@@ -677,6 +677,9 @@ export interface SeededInsiderChange {
   readonly path: string
   readonly holders: ReadonlyArray<{
     readonly holder: string
+    /** Its holder key as parsed, where a test matches it; else its name in
+     * lower case, which no KSEI line's key is. */
+    readonly holderKey?: string
     readonly director: 0 | 1 | null
     readonly sharesBefore: number | null
     readonly sharesAfter: number | null
@@ -685,6 +688,61 @@ export interface SeededInsiderChange {
     readonly addsUp: boolean
     readonly transactions: ReadonlyArray<SeededInsiderTransaction>
   }>
+}
+
+/** A holder's line of a day in KSEI's record, its % × 100 before and after. */
+export interface SeededKseiLine {
+  readonly day: string
+  readonly stock: string
+  readonly name: string
+  readonly holderKey: string
+  readonly move: "new" | "up" | "down" | "transfer" | "off list"
+  readonly change: number
+  readonly stake: readonly [before: number | null, now: number | null]
+  /** Its shares that day, where a test reads them. */
+  readonly held?: number
+  readonly custodians: ReadonlyArray<string>
+}
+
+/**
+ * Daily holder moves as the above-5% parse run derives them, each replaced
+ * whole, and the day's listing of one with shares `held`. No day is marked
+ * parsed.
+ */
+export function seedKseiLines(lines: ReadonlyArray<SeededKseiLine>) {
+  writeTo("HoldingsDb", (db) => {
+    const row = db.prepare(
+      "INSERT OR REPLACE INTO above_5_move (data_date, stock_code, holder, " +
+        "issuer_name, name, aliases, move, through, share_change, " +
+        "stake_before, stake_now, trend) " +
+        "VALUES (?, ?, ?, 'Seeded', ?, '[]', ?, ?, ?, ?, ?, '[]')"
+    )
+    const listing = db.prepare(
+      "INSERT OR REPLACE INTO above_5_holder VALUES (?, ?, ?, 'Seeded', ?, ?, ?, ?)"
+    )
+    lines.forEach((line, index) => {
+      row.run(
+        line.day,
+        line.stock,
+        `${line.holderKey}#1`,
+        line.name,
+        line.move,
+        JSON.stringify(line.custodians),
+        line.change,
+        ...line.stake
+      )
+      if (line.held !== undefined)
+        listing.run(
+          line.day,
+          line.stock,
+          index + 1,
+          line.name,
+          line.holderKey,
+          line.held,
+          line.stake[1]
+        )
+    })
+  })
 }
 
 /**
@@ -726,7 +784,7 @@ export function seedOwnershipChanges(
           key,
           index + 1,
           holder.holder,
-          holder.holder.toLowerCase(),
+          holder.holderKey ?? holder.holder.toLowerCase(),
           holder.director,
           holder.sharesBefore,
           holder.sharesAfter,

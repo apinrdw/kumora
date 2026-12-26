@@ -4,6 +4,7 @@ Ownership changes file repo, share lending, moves of shares held as collateral, 
 
 - **What counts** is told by keywords over the purpose as filed, in one tested file. A purpose that matches none is a trade, so a missed keyword counts too much rather than hiding a trade.
 - **A replaced report** is matched within one stock and holder key, on figures as filed, before any period is applied. A correction replaces the earlier report it shares most transactions with, or with none shared the latest with its shares before or after. A report not marked as a correction replaces one with all its transactions: one with its holdings too, else the latest, unless it starts from the holding one of them ends at, as the holder's next report does. A disclosure's reports of one holder are matched together, the best pair first, each replacing one report at most. So the read takes every report the stock has, not the last year's alone: a correction of a report from before the year, matched without it, would replace another. It reads the newest changes that fit a row budget (ADR 0133), and counts one of the last year past it as not read yet.
+- **KSEI moves use the same match**, over the reports their own read holds: where the Insider tab accounts for a KSEI move, a report replaced, and what it replaced in turn, have only moves of the last of them that has any, so a trade they each state doesn't take a move for each.
 - **A report whose shares don't add up** is out, and still replaces. One marked only for a date counts, its transactions with no usable date on the day it was published.
 - **A trade's value** is its shares at the price filed, never at a close standing in. The price is checked against the close of the built day nearest the trade's own, within 30 days and on its side of any split: within 10 times either way it is a price a share; else, when price ÷ shares is, it is the trade's total; else, or with no close, the trade has no value and its lots still count. The figure says how many have none.
 - **One answer** gives the table's figures and, for each report, what was left out and why, so the table and the list can't disagree.
@@ -19,10 +20,12 @@ Undoing this means storing the totals with a rebuild for each rule change, and a
 Sites:
 
 - `apps/dashboard/src/domain/insider-purpose.ts`
+- `apps/dashboard/src/domain/ksei-moves.ts`
 - `apps/dashboard/src/domain/net-buying.ts`
 - `apps/dashboard/src/domain/replaced-reports.ts`
 - `apps/dashboard/src/domain/trade-value.ts`
 - `apps/dashboard/src/server/ownership-changes/insider-tab.ts`
+- `apps/dashboard/src/server/ownership-changes/ksei-moves.ts`
 - `apps/dashboard/src/server/ownership-changes/net-buying.ts`
 
 Source: apinrdw/kumora#1165, apinrdw/kumora#1167, apinrdw/kumora#1168

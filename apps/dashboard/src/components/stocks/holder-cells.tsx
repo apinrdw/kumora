@@ -1,4 +1,4 @@
-// What Major holders, Daily holders and Investor Tides show alike: the
+// What the pages and panels that list holders or their moves show alike: the
 // ownership bar, the move chip, a change of a % or of lots under its figure,
 // a broker chip, a trend's bars, and the link to the stock's Investor Harbor.
 import { Link } from "@tanstack/react-router"
@@ -38,7 +38,7 @@ export const THRESHOLDS = {
   monthly: "1%",
 } as const satisfies Record<MoveKind, string>
 
-// Off list's tooltip on Daily holders and Investor Tides.
+// Off list's tooltip wherever a move says it.
 export const offListText = (kind: MoveKind) =>
   Effect.succeed(
     `Sold out or fell below ${THRESHOLDS[kind]}; the report can't tell which`

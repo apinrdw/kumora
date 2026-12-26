@@ -1210,7 +1210,7 @@ describe("what net buying's read covers", () => {
               assert.notMatch(
                 String(detail),
                 // Not the subqueries', nor every stock's reads of a version.
-                /^SCAN (?!json_each|page|CONSTANT ROW|\()|by_version \(parser_version=\? AND/
+                /^SCAN (?!json_each|page|sized|CONSTANT ROW|\()|by_version \(parser_version=\? AND/
               )
       })
   )
@@ -1480,11 +1480,13 @@ describe("what net buying counted of each row of the list", () => {
     insiderTab(CYBR, page, filter, TODAY).pipe(
       Effect.provide(world(changes)),
       Effect.map((tab) =>
-        tab.changes.rows.map(({ day, holder, counting }) => ({
-          day: String(day),
-          holder,
-          counting,
-        }))
+        tab.changes.rows
+          .flatMap((row) => (row.kind === "filed" ? [row] : []))
+          .map(({ day, holder, counting }) => ({
+            day: String(day),
+            holder,
+            counting,
+          }))
       )
     )
   // The rows' answers, newest first.

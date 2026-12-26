@@ -33,7 +33,7 @@ import { readMarkedActions } from "../corporate-actions/store.ts"
 import { decodeRows } from "../d1.ts"
 import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
-import { correctionsIn, titlesOf } from "./corrections.ts"
+import { correctionsOf } from "./corrections.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The most rows read of a stock: its ownership changes, their holders and
@@ -48,7 +48,7 @@ export const NET_BUYING_ROWS = 20_000
 // The most characters of a purpose and of a transaction's date, whose length
 // no parse bounds. The longest purpose filed by 26 Dec 2026 had 844.
 export const PURPOSE_LENGTH = 1_000
-const DATE_LENGTH = 32
+export const DATE_LENGTH = 32
 
 const Report = Schema.Struct({
   disclosure: DisclosureKey,
@@ -147,15 +147,6 @@ const readReports = Effect.fnUntraced(function* (code: StockCode) {
       transactions: ofReport.get(key) ?? [],
     }))
   )
-})
-
-const correctionsOf = Effect.fnUntraced(function* (
-  disclosures: ReadonlyArray<DisclosureKey>
-) {
-  const [titles = []] = yield* (yield* ArchiveDb).batch([
-    yield* titlesOf(disclosures),
-  ])
-  return yield* correctionsIn(titles)
 })
 
 // Those of `disclosures` the current parser version parsed: without
@@ -286,7 +277,7 @@ const closesOf = Effect.fnUntraced(function* (
 // `code`'s insider net buying as of `today`, or `holder`'s alone, its unread
 // count the stock's: whose reports those hold isn't known. With it, what was
 // counted of each report read, whoever's. Undefined while none of the
-// stock's ownership changes is parsed, which the tab's list says.
+// stock's ownership changes is parsed.
 export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
   code: StockCode,
   today: WibDate,

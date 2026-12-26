@@ -1,6 +1,7 @@
 // The Insider tab's read: a stock's ownership changes in HoldingsDb, newest
 // published first, a row for each holder with its transactions summed, in
-// pages of 50 (spec apinrdw/kumora#1150, tickets #1151 and #1152).
+// pages of 50 (spec apinrdw/kumora#1150, tickets #1151 and #1152). The KSEI
+// moves among them are ksei-moves.test.ts's.
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
@@ -9,6 +10,7 @@ import { DisclosureKey } from "@/server/disclosures/key"
 import { HolderKey } from "@/domain/holdings"
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import {
+  type InsiderRow,
   type OwnershipChangesPage,
   stockOwnershipChanges,
 } from "@/server/ownership-changes/stock-page"
@@ -182,9 +184,13 @@ const many = (n: number): ReadonlyArray<SeededChange> =>
 // Ownership changes indexed and none read: catching up, back to no day.
 const NOTHING_READ = { caughtUp: false, readBack: undefined } as const
 
+// The filed rows of `rows`.
+const filedOf = (rows: ReadonlyArray<InsiderRow>) =>
+  rows.flatMap((row) => (row.kind === "filed" ? [row] : []))
+
 // The keys of a page's rows, in order.
 const keys = (page: OwnershipChangesPage) =>
-  page.rows.map(({ disclosure }) => disclosure)
+  page.rows.map((row) => (row.kind === "filed" ? row.disclosure : row.key))
 
 describe("the Insider tab's read", () => {
   it.effect(
@@ -250,6 +256,7 @@ describe("the Insider tab's read", () => {
         ])
         assert.deepStrictEqual(page.rows, [
           {
+            kind: "filed",
             disclosure: keyOf("20261110093000-0001"),
             number: 1,
             day: WibDate.make("2026-11-10"),
@@ -280,6 +287,7 @@ describe("the Insider tab's read", () => {
                 url: "https://www.idx.id/StaticData/NewsAndAnnouncement/a.pdf",
               },
             ],
+            ksei: undefined,
           },
         ])
       })
@@ -352,7 +360,7 @@ describe("the Insider tab's read", () => {
         },
       ])
       assert.deepStrictEqual(
-        page.rows.map(({ holder, addsUp }) => [holder, addsUp]),
+        filedOf(page.rows).map(({ holder, addsUp }) => [holder, addsUp]),
         [
           ["A", false],
           ["B", true],
@@ -385,7 +393,10 @@ describe("the Insider tab's read", () => {
           titled("07-0008", undefined),
         ])
         assert.deepStrictEqual(
-          page.rows.map(({ holder, correction }) => [holder, correction]),
+          filedOf(page.rows).map(({ holder, correction }) => [
+            holder,
+            correction,
+          ]),
           [
             ["undefined", false],
             ["null", false],
@@ -593,7 +604,9 @@ describe("the Insider tab's filters", () => {
   const rowsOf = (filter: InsiderFilter) =>
     read(CHANGES, undefined, BBCA, filter).pipe(
       Effect.map((page) =>
-        page.rows.map(({ disclosure, holder }) => `${disclosure} ${holder}`)
+        filedOf(page.rows).map(
+          ({ disclosure, holder }) => `${disclosure} ${holder}`
+        )
       )
     )
 

@@ -248,7 +248,7 @@ test.describe("the Insider tab's Net buying table", () => {
     await open(page, "E2NB")
     await expectTable(page, LOTS)
     const filters = page.getByRole("group", {
-      name: "Filter ownership changes",
+      name: "Filter ownership changes and KSEI moves",
     })
     for (const [name, url] of [
       ["Has buy", /hasBuy/i],
@@ -262,7 +262,7 @@ test.describe("the Insider tab's Net buying table", () => {
     }
     await open(page, "E2NB")
     const pages = page.getByRole("navigation", {
-      name: "Ownership change pages",
+      name: "Pages of ownership changes and KSEI moves",
     })
     await expect(async () => {
       await pages.getByRole("link", { name: "Older" }).click()
@@ -311,26 +311,28 @@ test.describe("the Insider tab's Net buying table", () => {
       )
       await expect(chip("Budi Santoso")).toBeVisible()
     }
+    // Past 1280 px, where the list is a table.
+    await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, "E2NH")
     await groups()
     // From the older page, whose row spells the name another way.
     await page.getByRole("link", { name: "Older", exact: true }).click()
     await page
-      .getByRole("table", { name: "Ownership changes" })
+      .getByRole("table", { name: "ownership changes and KSEI moves" })
       .getByRole("link", { name: "BUDI SANTOSO", exact: true })
       .click()
     await expect(page).toHaveURL(/[?&]holder=/)
     await one()
     // Filters that keep none of its rows leave it.
     const filters = page.getByRole("group", {
-      name: "Filter ownership changes",
+      name: "Filter ownership changes and KSEI moves",
     })
     await filters.getByRole("button", { name: "Has sell" }).click()
     await filters
       .getByRole("button", { name: "Directors and commissioners" })
       .click()
     await expect(
-      page.getByText("No ownership change matches these filters")
+      page.getByText("No ownership change or KSEI move matches these filters")
     ).toBeVisible()
     await one()
     for (const name of ["Has sell", "Directors and commissioners"])
@@ -366,7 +368,7 @@ test.describe("the Insider tab's Net buying table", () => {
   })
 
   for (const [where, width] of [
-    ["in the table", 1280],
+    ["in the table", 1440],
     ["on a phone's cards", 390],
   ] as const)
     test(`tags the list's rows it left something out of with the reason, the detail on hover and on focus, ${where}`, async ({
@@ -376,7 +378,7 @@ test.describe("the Insider tab's Net buying table", () => {
       await open(page, "E2NB")
       const rows = page
         .getByRole(width === 390 ? "list" : "table", {
-          name: "Ownership changes",
+          name: "ownership changes and KSEI moves",
         })
         .getByRole(width === 390 ? "listitem" : "row")
       const tags = rows.getByRole("button", { name: /not counted/i })
