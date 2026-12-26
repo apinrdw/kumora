@@ -424,9 +424,9 @@ const exactShares = Effect.fnUntraced(function* (row: InsiderTabRow) {
     plain,
     row.kind === "ksei" ? "shares in KSEI's record" : "shares as filed"
   )
-  if (held === undefined || row.netChange === undefined) return held
+  if (row.netChange === undefined) return held
   const change = yield* changeText(row.netChange, (n) => plain(Math.abs(n)))
-  return `${held}\nNet change ${change} shares`
+  return [held ?? [], `Net change ${change} shares`].flat().join("\n")
 })
 
 const percent = (n: number | undefined, unstated: string) =>

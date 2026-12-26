@@ -61,7 +61,7 @@ describe("trades of the same sizes on days near one another", () => {
             change: size * 100,
             stakeBefore: 600,
             stakeNow: 610,
-            held: 10_000_000,
+            heldAbout: 10_000_000,
             at,
             size,
           }))

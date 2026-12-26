@@ -49,6 +49,7 @@ const Line = Schema.Struct({
   stakeBefore: Schema.NullOr(Schema.Number),
   stakeNow: Schema.NullOr(Schema.Number),
   held: Schema.NullOr(Schema.Number),
+  heldAbout: Schema.NullOr(Schema.Number),
   // The custodians it moved through, largest change first.
   custodians: Schema.fromJsonString(Schema.Array(Schema.String)),
 })
@@ -57,6 +58,9 @@ const Line = Schema.Struct({
 export interface StockMove extends KseiLine {
   readonly identity: string
   readonly name: string
+  // Its shares that day; null off the list, and where the record can't say
+  // which of its name's holdings is its own.
+  readonly held: number | null
   readonly custodians: ReadonlyArray<string>
 }
 
@@ -127,6 +131,25 @@ export type KseiMoveRow = typeof KseiMoveRow.Type
 
 const isHolderKey = Schema.is(HolderKey)
 
+// The holdings `h` that can be a line `m`'s, as FROM and WHERE: a line states
+// no holding, only its holder's name and percentage that day, and two
+// investors can share both (CPGT lists two under one name).
+const HELD = `FROM above_5_holder h
+  WHERE h.data_date = m.data_date AND h.stock_code = m.stock_code
+  AND h.holder_name = m.name AND h.percentage_hundredths = m.stake_now`
+// Those that the line's change leads to from a holding of the parsed day
+// before it (above-5-moves.ts).
+const CHANGED = `${HELD} AND EXISTS (
+    SELECT 1 FROM above_5_move_day d JOIN above_5_holder b
+      ON b.data_date = d.against AND b.stock_code = m.stock_code
+    WHERE d.data_date = m.data_date
+    AND b.percentage_hundredths = m.stake_before
+    AND b.scripless = h.scripless - m.share_change
+    AND (b.holder_key = h.holder_key OR b.holder_name = m.renamed_from)
+  )`
+const ONLY =
+  "CASE WHEN MIN(h.scripless) = MAX(h.scripless) THEN MIN(h.scripless) END"
+
 // The stock's KSEI moves. A line's identity is keyed by the name it was first
 // listed under, so its holder key is taken from the day's name, as a
 // report's is.
@@ -135,10 +158,8 @@ const kseiMovesOf = Effect.fnUntraced(function* (code: StockCode) {
     {
       sql: `SELECT data_date AS day, holder AS identity, name, move, share_change AS change,
         stake_before AS stakeBefore, stake_now AS stakeNow, through AS custodians,
-        (SELECT MAX(h.scripless) FROM above_5_holder h
-          WHERE h.data_date = m.data_date AND h.stock_code = m.stock_code
-          AND h.holder_name = m.name
-          AND h.percentage_hundredths = m.stake_now) AS held
+        COALESCE((SELECT ${ONLY} ${HELD}), (SELECT ${ONLY} ${CHANGED})) AS held,
+        (SELECT MIN(h.scripless) ${HELD}) AS heldAbout
         FROM above_5_move m INDEXED BY above_5_move_by_stock
         WHERE stock_code = ? AND move <> 'transfer'
         ORDER BY data_date DESC, holder

@@ -24,8 +24,9 @@ export interface KseiLine {
   // % × 100, the day before's and the day's; null off the list.
   readonly stakeBefore: number | null
   readonly stakeNow: number | null
-  // Its shares that day; null off the list.
-  readonly held: number | null
+  // Its shares that day, or those of another holder of its name and
+  // percentage, which are within 0.2% of its own; null off the list.
+  readonly heldAbout: number | null
 }
 
 // A line that is a KSEI move: not a stock split or the like, which changes
@@ -33,8 +34,9 @@ export interface KseiLine {
 // that at 5% or more.
 export const isKseiMove = (line: KseiLine) =>
   Effect.sync(() => {
-    if (line.held === null || line.stakeBefore !== line.stakeNow) return true
-    return Math.abs(line.change) <= (line.held - line.change) / 100
+    const { change, heldAbout, stakeBefore, stakeNow } = line
+    if (heldAbout === null || stakeBefore !== stakeNow) return true
+    return Math.abs(change) <= (heldAbout - change) / 100
   })
 
 // A holder's report in an ownership change, as filed, null what it doesn't
