@@ -5,6 +5,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
+import { HolderKey } from "@/domain/holdings"
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
@@ -846,6 +847,143 @@ describe("what net buying's read covers", () => {
                 // Not the subqueries', nor every stock's reads of a version.
                 /^SCAN (?!json_each|page|\()|by_version \(parser_version=\? AND/
               )
+      })
+  )
+})
+
+describe("what net buying counted of each row of the list", () => {
+  const rowsOf = (
+    changes: ReadonlyArray<Change>,
+    filter: InsiderFilter = {},
+    page?: PageKey
+  ) =>
+    insiderTab(CYBR, page, filter, TODAY).pipe(
+      Effect.provide(world(changes)),
+      Effect.map((tab) =>
+        tab.changes.rows.map(({ day, holder, counting }) => ({
+          day: String(day),
+          holder,
+          counting,
+        }))
+      )
+    )
+  // The rows' answers, newest first.
+  const countings = (changes: ReadonlyArray<Change>) =>
+    Effect.map(rowsOf(changes), (rows) => rows.map((row) => row.counting))
+  const whole = (counted: number) => ({
+    reasons: [],
+    counted,
+    replacedOn: undefined,
+  })
+
+  it.effect(
+    "is each reason once, and how many of its transactions count, for a row of any age",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* countings([
+            change("2024-02-10", {
+              transactions: [["buy", 100, "2024-02-09", "Repo"]],
+            }),
+            change("2026-12-09", {
+              transactions: [["buy", 300, "2026-12-01"]],
+            }),
+            change("2026-12-10", {
+              transactions: [
+                ["buy", 100, "2026-12-01", "Repo"],
+                ["sell", 100, "2026-12-01", "Repo"],
+                ["buy", 200, "2026-12-01"],
+                ["other", 100, "2026-12-01"],
+              ],
+            }),
+          ]),
+          [
+            {
+              reasons: ["repo", "other-transaction"],
+              counted: 1,
+              replacedOn: undefined,
+            },
+            whole(1),
+            { reasons: ["repo"], counted: 0, replacedOn: undefined },
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "names the day of the report that replaced it, on another page of the list or hidden by a filter",
+    () =>
+      Effect.gen(function* () {
+        const own: Report = {
+          before: 1_000,
+          after: 1_300,
+          transactions: [["buy", 300, "2026-11-01"]],
+        }
+        const changes = [
+          change("2026-11-02", own),
+          ...Array.from({ length: 50 }, (_, index) =>
+            change("2026-11-20", {
+              holder: `Holder ${index}`,
+              transactions: [["buy", 100, "2026-11-19"]],
+            })
+          ),
+          change(
+            "2026-12-03",
+            { ...own, transactions: [["sell", 300, "2026-11-01"]] },
+            { correction: true }
+          ),
+        ]
+        const replaced = {
+          day: "2026-11-02",
+          holder: "Budi Santoso",
+          counting: {
+            reasons: ["replaced" as const],
+            counted: 0,
+            replacedOn: WibDate.make("2026-12-03"),
+          },
+        }
+        const older = yield* rowsOf(
+          changes,
+          {},
+          { older: DisclosureKey.make("20261120120000-00001") }
+        )
+        assert.deepStrictEqual(older, [replaced])
+        const buys = yield* rowsOf(changes, {
+          hasBuy: true,
+          holder: HolderKey.make("BUDI SANTOSO"),
+        })
+        assert.deepStrictEqual(buys, [replaced])
+      })
+  )
+
+  it.effect(
+    "is each holder's of a change apart, and tells a wrong date, which counts, from wrong shares",
+    () =>
+      Effect.gen(function* () {
+        const wrong = { before: 0, after: 100, addsUp: false }
+        assert.deepStrictEqual(
+          yield* countings([
+            {
+              day: "2026-12-10",
+              reports: [
+                {
+                  ...wrong,
+                  holder: "Wrong date",
+                  transactions: [["buy", 100, "2026-12-31"]],
+                },
+                {
+                  ...wrong,
+                  holder: "Wrong shares",
+                  transactions: [["buy", 900, "2026-12-01"]],
+                },
+              ],
+            },
+          ]),
+          [
+            whole(1),
+            { reasons: ["not-adding-up"], counted: 0, replacedOn: undefined },
+          ]
+        )
       })
   )
 })

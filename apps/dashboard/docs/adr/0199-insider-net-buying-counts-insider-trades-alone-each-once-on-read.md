@@ -20,6 +20,7 @@ Sites:
 - `apps/dashboard/src/domain/insider-purpose.ts`
 - `apps/dashboard/src/domain/net-buying.ts`
 - `apps/dashboard/src/domain/replaced-reports.ts`
+- `apps/dashboard/src/server/ownership-changes/insider-tab.ts`
 - `apps/dashboard/src/server/ownership-changes/net-buying.ts`
 
 Source: apinrdw/kumora#1165, apinrdw/kumora#1167

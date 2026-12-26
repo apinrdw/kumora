@@ -191,8 +191,8 @@ const splitsOf = Effect.fnUntraced(function* (code: StockCode, today: WibDate) {
   )
 })
 
-// `code`'s insider net buying as of `today`; undefined while no report of
-// it is read, which the tab's list says.
+// `code`'s insider net buying as of `today`, with what was counted of each
+// report read; undefined while none is, which the tab's list says.
 export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
   code: StockCode,
   today: WibDate
@@ -213,7 +213,7 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     ],
     { concurrency: "unbounded" }
   )
-  const { rows, leftOut } = yield* countNetBuying(
+  const { rows, leftOut, reports } = yield* countNetBuying(
     stored.map((report): InsiderReport => ({
       ...report,
       correction: corrections.has(report.disclosure),
@@ -222,10 +222,11 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     today
   )
   const read = new Set(stored.map(({ disclosure }) => disclosure))
-  return {
+  const figures = {
     rows,
     leftOut,
     unread: listed.filter((each) => !(parsed.has(each) && read.has(each)))
       .length,
   } satisfies NetBuying
+  return { figures, reports }
 })

@@ -8,14 +8,10 @@ import { Effect } from "effect"
 import { type KColumn, KDataTable } from "@/components/k/data-table"
 import { kCard } from "@/components/k/styles"
 import { PanelHead } from "@/components/stocks/panel-head"
-import type {
-  Figures,
-  LeftOutReason,
-  NetBuying,
-  NetBuyingRow,
-} from "@/domain/net-buying"
+import type { Figures, NetBuying, NetBuyingRow } from "@/domain/net-buying"
 import { figure } from "@/lib/disclosure-run-text"
 import { directionTone, lots, sign } from "@/lib/format"
+import { leftOutOfReports } from "@/lib/left-out-text"
 
 const NOTES = (
   <>
@@ -49,18 +45,6 @@ const PERIODS = [
   { key: "year", label: "Last year" },
 ] as const
 
-const LEFT_OUT: Record<LeftOutReason, string> = {
-  "not-adding-up": "not adding up",
-  replaced: "replaced by a later report",
-  repo: "with a repo",
-  "share-lending": "with share lending",
-  restructuring: "with a restructuring",
-  "pay-in-shares": "with pay in shares",
-  "corporate-action": "with a corporate action",
-  "other-transaction": "with an other transaction",
-  unstated: "with no shares stated",
-}
-
 // "Not counted in the last year: 4 reports not adding up, 3 replaced by a
 // later report. 12 ownership changes not read yet."; "" with neither.
 const leftOutText = Effect.fnUntraced(function* ({
@@ -68,15 +52,17 @@ const leftOutText = Effect.fnUntraced(function* ({
   unread,
 }: NetBuying) {
   const parts = yield* Effect.forEach(leftOut, ({ reason, reports }, index) =>
-    Effect.map(
+    Effect.all([
       index === 0 ? figure(reports, "report", "reports") : lots(reports),
-      (reported) => `${reported} ${LEFT_OUT[reason]}`
-    )
+      leftOutOfReports(reason),
+    ])
   )
   return [
     ...(parts.length === 0
       ? []
-      : [`Not counted in the last year: ${parts.join(", ")}.`]),
+      : [
+          `Not counted in the last year: ${parts.map((part) => part.join(" ")).join(", ")}.`,
+        ]),
     ...(unread === 0
       ? []
       : [

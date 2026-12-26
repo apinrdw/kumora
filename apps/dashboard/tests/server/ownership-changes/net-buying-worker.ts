@@ -73,7 +73,7 @@ const rowsOf = (db: MemoryD1) => (batch: Parameters<MemoryD1["batch"]>[0]) =>
 parentPort?.postMessage(
   await Effect.runPromise(
     stockNetBuying(StockCode.make("CAPS"), WibDate.make("2026-12-26")).pipe(
-      Effect.map((net) => `${net?.unread} unread`),
+      Effect.map((net) => `${net?.figures.unread} unread`),
       Effect.provide(
         Layer.merge(
           Layer.succeed(HoldingsDb, HoldingsDb.of({ batch: rowsOf(holdings) })),
