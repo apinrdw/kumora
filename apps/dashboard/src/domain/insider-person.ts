@@ -1,5 +1,5 @@
 // Whether an insider's name reads as a person's, for the Directors and
-// commissioners of insider net buying: a filing can mark a company as one.
+// commissioners of insider net buying: a report can mark a company as one.
 import { Effect } from "effect"
 
 import { namesOnePerson } from "../server/holdings/names-one-person.ts"

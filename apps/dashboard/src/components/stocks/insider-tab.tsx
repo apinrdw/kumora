@@ -326,7 +326,7 @@ const rowKey = (row: InsiderTabRow) =>
   Effect.succeed(`${row.disclosure} ${row.number}`)
 
 // The row's shares before → after, each drawn by `size`, and their unit;
-// undefined when the filing states neither.
+// undefined when its report states neither.
 const beforeAfter = Effect.fnUntraced(function* (
   { sharesBefore, sharesAfter }: InsiderTabRow,
   size: (shares: number) => Effect.Effect<string>,

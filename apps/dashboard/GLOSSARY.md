@@ -844,7 +844,7 @@ The stock page's panel that lists a stock's above-5% holders for one trading day
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
 
 **Insider tab**:
-The stock page's tab that lists the stock's parsed ownership changes, newest published first, one row for each holder an ownership change reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source it was read from, named by its source, such as IDX. Shares, shown in lots, and prices are as filed, never adjusted for corporate actions. Insider net buying stands above the list, and a row it leaves something out of is marked **Not counted**, with the reason. "Insider" here covers every holder an ownership change reports: directors and commissioners, and holders above 5% who are neither. A director's or commissioner's row is marked as one, and a row whose ownership change doesn't say is marked as not stated. An ownership change that doesn't add up is listed with a mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
+The stock page's tab that lists the stock's parsed ownership changes, newest published first, one row for each holder an ownership change reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source it was read from, named by its source, such as IDX. Shares, shown in lots, and prices are as filed, never adjusted for corporate actions. Insider net buying stands above the list, and a row it leaves out is marked **Not counted**, or **Some not counted** when it leaves out only some of it, with the reason. "Insider" here covers every holder an ownership change reports: directors and commissioners, and holders above 5% who are neither. A director's or commissioner's row is marked as one, and a row whose ownership change doesn't say is marked as not stated. An ownership change that doesn't add up is listed with a mark, and a row whose shares don't add up keeps only that mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
 _Avoid_: Ownership changes tab; insider meaning only a director or commissioner; Daily holders (IDX's own daily above-5% list)
 
 **Insider net buying**:
@@ -852,7 +852,7 @@ The lots a stock's insiders bought less those they sold, in insider trades of th
 _Avoid_: Insider summary, insider flow; Net buyers (those are brokers); net change (a row's, between its shares before and after)
 
 **Insider trade**:
-A buy or sell an ownership change reports that insider net buying counts. A repo, share lending, a restructuring within a group, pay in shares, and a tender offer, rights issue or other corporate action are none, told by the purpose as filed; nor is an other transaction, nor any of a report whose shares don't add up, or of a replaced report.
+A buy or sell an ownership change reports that insider net buying counts. A repo, share lending, a restructuring within a group, pay in shares, and a tender offer, rights issue, buyback, share dividend or conversion are none, told by the purpose as filed; nor is an other transaction, nor any of a report whose shares don't add up, or of a replaced report.
 _Avoid_: Market trade (one may be negotiated off the market)
 
 **Replaced report**:

@@ -1,6 +1,6 @@
 // The purposes, as filed, that make a buy or sell of an ownership change no
 // insider trade (GLOSSARY.md): the one place their keywords are, so one a
-// filing spells another way is a word added here and a line in
+// report spells another way is a word added here and a line in
 // tests/domain/insider-purpose.test.ts.
 //
 // Decision: insider net buying counts insider trades alone, each once, on read
@@ -12,7 +12,7 @@ type PurposeGroup =
   | "share-lending"
   | "restructuring"
   | "pay-in-shares"
-  | "corporate-action"
+  | "share-offer"
 
 // Each group's patterns, over a purpose in lower case with every run of
 // marks and spaces as one space. The first group with a match wins, so
@@ -40,7 +40,7 @@ const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
     /\b(mesop|msop|esop|lti|mrt|mip)\b|\bmaterial risk taker\b|\bremunerasi\b|\btantiem\b|\b45 pojk\b|\bpojk (no |nomor )?45\b|\blong term incentive\b|\binsentif (jangka panjang|berbasis kinerja)\b|\bbonus kinerja\b|\bprogram kepemilikan saham\b/,
   ],
   [
-    "corporate-action",
+    "share-offer",
     /\btender\b|\bmto\b|\bpelaksanaan to\b|hmetd\b|\bhak memesan efek\b|\brights? issue\b|\bwaran\b|\bwarrants?\b|\bbuy ?back\b|\bdividen (saham|dalam bentuk saham)\b|\b(share|stock) dividend\b|\bkonversi\b|\bconversion\b|\bexchangeable bonds?\b/,
   ],
 ]
