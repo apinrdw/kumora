@@ -860,7 +860,7 @@ The lots a stock's insiders bought less those they sold, in insider trades of th
 _Avoid_: Insider summary, insider flow; Net buyers (those are brokers); net change (a row's, between its shares before and after)
 
 **Insider trade**:
-A buy or sell an ownership change reports that insider net buying counts. A repo, share lending, a restructuring within a group, pay in shares, and a tender offer, rights issue, warrant, buyback, share dividend or conversion are none, told by the purpose as filed; nor is an other transaction, nor any of a report whose shares don't add up, or of a replaced report.
+A buy or sell an ownership change reports that insider net buying counts. A repo, share lending, a restructuring other than a portfolio's, pay in shares, and a tender offer, rights issue, warrant, buyback, share dividend or conversion are none, told by the purpose as filed; nor is an other transaction, nor any of a report whose shares don't add up, or of a replaced report.
 _Avoid_: Market trade (one may be negotiated off the market)
 
 **Replaced report**:

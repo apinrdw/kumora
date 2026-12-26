@@ -34,7 +34,7 @@ const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
   [
     "restructuring",
     // A portfolio restructured is an investor's own trades.
-    /(?<!\bporto?folio )\b(restrukturisa|restructuring|reorgani[sz]a)\p{L}*\b(?! (of )?(the )?porto?folio\b)|\bkonsolidasi internal\b|\bkelompok usaha\b|\bantar afiliasi\b|\bpenyederhanaan struktur\b|\binbreng\b/u,
+    /^(?!.*\bporto?folio\b).*\b(restrukturisa|restructuring|reorgani[sz]a)|\bkonsolidasi internal\b|\bkelompok usaha\b|\bantar afiliasi\b|\bpenyederhanaan struktur\b|\binbreng\b/,
   ],
   [
     "pay-in-shares",
