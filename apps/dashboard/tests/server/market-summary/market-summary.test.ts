@@ -135,6 +135,7 @@ describe("Market Summary's day", () => {
         assert.deepStrictEqual(summary, {
           _tag: "Day",
           day: FRIDAY,
+          totalValue: 8e9,
           todayPending: true,
           // Until 17:01 WIB, when today's Day close has landed.
           refreshIn: 7 * 3_600_000 + 60_000,
@@ -360,12 +361,12 @@ describe("Market Summary's Foreign flow", () => {
           buy: 11e9,
           sell: 7e9,
           net: 4e9,
-          netBuys: [
-            { code: StockCode.make("BBCA"), buy: 10e9, sell: 3e9, net: 7e9 },
-          ],
-          netSells: [
-            { code: StockCode.make("TLKM"), buy: 1e9, sell: 4e9, net: -3e9 },
-          ],
+          // Rp18 B of the Rp28 B bought plus sold.
+          share: 18 / 28,
+          netBuys: [{ code: StockCode.make("BBCA"), net: 7e9 }],
+          netSells: [{ code: StockCode.make("TLKM"), net: -3e9 }],
+          // Of the codes traded, the one Monday's Day close lists.
+          nets: { [StockCode.make("BBCA")]: 7e9 },
         },
       })
     })

@@ -43,6 +43,11 @@ typography:
     fontSize: "24px"
     fontWeight: 700
     lineHeight: "32px"
+  lead:
+    fontFamily: "Manrope Variable, Arial, sans-serif"
+    fontSize: "18px"
+    fontWeight: 500
+    lineHeight: "28px"
   title:
     fontFamily: "Manrope Variable, Arial, sans-serif"
     fontSize: "15px"
@@ -236,6 +241,7 @@ Note: `--font-mono` is deliberately Manrope. The `num` utility sets `font-family
 
 - **Display** (650, 28px/34px, tabular): the headline figure of a metric card. Compact metrics use 20px/28px semibold.
 - **Headline** (700, 24px/32px): the page h1 ("Investor Tides", "Account"). One per page. Auth pages use 20px semibold.
+- **Lead** (500, 18px/28px): the one sentence that opens a summary page.
 - **Title** (600, 15px/22px): section and panel titles; the wordmark uses 15px extrabold.
 - **Body** (400, 14px/22px): the base text on `body`.
 - **Control** (500, 13px/18px): buttons, inputs, chips, nav (13.5px), breadcrumbs, table cells.
@@ -251,6 +257,8 @@ Note: `--font-mono` is deliberately Manrope. The `num` utility sets `font-family
 - **Shell:** sidebar 244px at ≥1280px, a 64px icon rail at 768–1279px, hidden below 768px where a bottom nav takes over. The header is 56px, sticky, Canvas at 82% with a 16px backdrop blur, holding breadcrumbs, stock search and the WIB clock. An impersonation banner can push both down (`--banner-h`).
 - **Spacing:** a 4px base. Gaps of 4, 8 and 12px inside components, 16px card padding and grid gaps, 24px dialog padding and page sections.
 - **Density:** controls are 32 (sm), 36 (md) or 40px (lg) tall; inputs default to 36px. Tables have a density option; the first (stock code) column can stick on horizontal scroll.
+- **Filling a wide screen:** a page of ranked lists shows ten rows a list below 2560px (160rem). From there the page is as tall as the screen under the header, each list shows as many rows as its panel fits, up to 50, and scrolls inside its panel under a sticky header (Market Summary's `LIST`). Write breakpoints in rem.
+- **Lead panel:** a summary page opens with one card that states the day in a sentence (18px/28px, 500) over its two largest figures side by side, each with its own chart. The lists behind them follow. At 3200px (200rem) the card dissolves into the page's columns.
 - **Desktop first:** the scene is a desktop browser left open all session; mobile works but is secondary.
 
 ## Elevation & Depth
@@ -324,6 +332,17 @@ The freshness pill beside every live-looking value: 22px, fully rounded, Raised 
 - **Rows:** hover fills Raised, a selected row Selected. Clickable rows take keyboard focus with the teal outline drawn inside the row.
 - **Header notes:** a column's methodology note opens as an "explain" tooltip.
 - **States:** loading, empty, restricted and error replace the body through `KStateBody`; a ready table with no rows shows the `no-result` empty state.
+
+- **Linked rows:** on a page that lists one stock code in several places, pointing at or focusing its row fills it Raised in every list (Market Summary's `LinkedCodes`).
+
+### Bars
+
+Flat, square-ended data marks with a 4px radius, in the colors reserved for what they count. The figure always stands beside the bar.
+
+- **Proportion bar** (`ProportionBar`): a whole split into its parts, 12px tall (6px in a table row) with 2px gaps: Up, Unchanged (Neutral gray) and Down, or Buy and Sell.
+- **Diverging bar** (`KMeter shape="diverging"`): a signed figure drawn from a centre line at zero over a Canvas track, Up green to the right and Down red to the left. Every row of a table shares one scale, its largest size either way.
+- **Mirrored bars** (Foreign flow): two ranked lists back to back round one centre line on one scale, sells to the left and buys to the right, their codes at the outer edges.
+- **Held place:** a chart or list still waiting on its figures keeps its size as a dashed box that says what it waits on, so the page doesn't move when they come.
 
 ### Ticker Row
 

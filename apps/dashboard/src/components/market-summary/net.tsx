@@ -1,14 +1,18 @@
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
-import { compactIdr, directionTone } from "@/lib/format"
+import { directionTone, rupiahShort, sign } from "@/lib/format"
 
 // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
 // (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
 /** A net is a balance: its sign and colour, no triangle. */
 export function Net({ value }: { value: number }) {
   return (
-    <span className={Effect.runSync(directionTone(value))}>
-      {Effect.runSync(compactIdr(value))}
+    <span
+      className={cn("whitespace-nowrap", Effect.runSync(directionTone(value)))}
+    >
+      {Effect.runSync(sign(value))}
+      {Effect.runSync(rupiahShort(value))}
     </span>
   )
 }

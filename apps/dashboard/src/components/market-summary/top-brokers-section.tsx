@@ -1,76 +1,98 @@
+import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
 import { KDataTable, type KColumn } from "@/components/k/data-table"
-import { rupiah } from "@/lib/format"
+import { compactIdr, rupiahShort } from "@/lib/format"
 import type { DomesticForeign, Part, TopBroker } from "@/lib/market-summary"
 
-import { Net, NetWord } from "./net"
+import { DivergingBar } from "./diverging-bar"
+import { CELL, LIST } from "./list-styles"
+import { Net } from "./net"
 import { SummarySection } from "./summary-section"
 
-// A figure's whole, over its D and F parts on a line of their own.
-function Split({
-  figure,
-  net = false,
-}: {
-  figure: DomesticForeign
-  net?: boolean
-}) {
-  const { domestic, foreign } = figure
-  const total = domestic + foreign
-  const part = (value: number) =>
-    net ? <Net value={value} /> : Effect.runSync(rupiah(value))
-  return (
-    <div className="flex flex-col items-end gap-0.5">
-      <span className="num font-medium">
-        {part(total)}
-        {net && <NetWord value={total} />}
-      </span>
-      <span className="num text-[12px] text-muted-foreground">
-        D {part(domestic)} · F {part(foreign)}
-      </span>
-    </div>
-  )
+interface BrokerRow {
+  readonly broker: string
+  readonly net: number
+  /** The largest net of any broker, which every bar is drawn against. */
+  readonly most: number
+  readonly buy: number
+  readonly sell: number
+  readonly domesticNet: number
+  readonly foreignNet: number
 }
 
-const COLUMNS: ReadonlyArray<KColumn<TopBroker>> = [
+const whole = ({ domestic, foreign }: DomesticForeign) => domestic + foreign
+
+const compactWords = (n: number) => Effect.runSync(compactIdr(n))
+
+const COLUMNS: ReadonlyArray<KColumn<BrokerRow>> = [
   {
     key: "broker",
     label: "Broker",
+    className: CELL,
     cell: ({ broker }) => <span className="num font-[650]">{broker}</span>,
-  },
-  {
-    key: "buy",
-    label: "Buy",
-    align: "right",
-    description: "Value bought, with its domestic (D) and foreign (F) parts.",
-    cell: ({ buy }) => <Split figure={buy} />,
-  },
-  {
-    key: "sell",
-    label: "Sell",
-    align: "right",
-    description: "Value sold, with its domestic (D) and foreign (F) parts.",
-    cell: ({ sell }) => <Split figure={sell} />,
   },
   {
     key: "net",
     label: "Net",
     align: "right",
-    description:
-      "Value bought less value sold, with its domestic (D) and foreign (F) parts.",
-    cell: ({ net }) => <Split figure={net} net />,
+    description: "Value bought less value sold.",
+    className: cn(CELL, "w-[32%]"),
+    cell: ({ broker, net, most }) => (
+      <DivergingBar
+        label={`${broker} net`}
+        value={net}
+        most={most}
+        format={compactWords}
+      >
+        <Net value={net} />
+      </DivergingBar>
+    ),
+  },
+  {
+    key: "buy",
+    label: "Buy",
+    align: "right",
+    className: CELL,
+    cell: ({ buy }) => Effect.runSync(rupiahShort(buy)),
+  },
+  {
+    key: "sell",
+    label: "Sell",
+    align: "right",
+    className: CELL,
+    cell: ({ sell }) => Effect.runSync(rupiahShort(sell)),
+  },
+  {
+    key: "domesticNet",
+    label: "D net",
+    align: "right",
+    description: "The part of its net traded for domestic investors.",
+    className: CELL,
+    cell: ({ domesticNet }) => <Net value={domesticNet} />,
+  },
+  {
+    key: "foreignNet",
+    label: "F net",
+    align: "right",
+    description: "The part of its net traded for foreign investors.",
+    className: CELL,
+    cell: ({ foreignNet }) => <Net value={foreignNet} />,
   },
 ]
 
 /**
- * Top brokers: the ten broker codes with the most value bought plus sold
- * across every stock code on the day, each with its buy, sell and net split
- * into domestic and foreign parts. Broker codes are not links.
+ * Top brokers: the broker codes with the most value bought plus sold across
+ * every stock code on the day, each with its net as a bar from zero, its buy
+ * and sell, and its net's domestic and foreign parts. Broker codes are not
+ * links.
  */
 export function TopBrokersSection({
   part,
+  className,
 }: {
   part: Part<ReadonlyArray<TopBroker>>
+  className?: string
 }) {
   return (
     <SummarySection
@@ -78,18 +100,36 @@ export function TopBrokersSection({
       title="Top brokers"
       note="By value bought plus sold"
       part={part}
-      wide
+      className={className}
     >
-      {(brokers) => (
-        <KDataTable
-          label="Top brokers by value bought plus sold"
-          columns={COLUMNS}
-          rows={brokers}
-          getRowId={({ broker }) => broker}
-          density="compact"
-          className="overflow-x-auto"
-        />
-      )}
+      {(brokers) => {
+        const most = Math.max(
+          0,
+          ...brokers.map(({ net }) => Math.abs(whole(net)))
+        )
+        return (
+          <KDataTable
+            label="Top brokers by value bought plus sold"
+            columns={COLUMNS}
+            rows={brokers.map(({ broker, buy, sell, net }) => ({
+              broker,
+              net: whole(net),
+              most,
+              buy: whole(buy),
+              sell: whole(sell),
+              domesticNet: net.domestic,
+              foreignNet: net.foreign,
+            }))}
+            getRowId={({ broker }) => broker}
+            stickyFirst
+            className={cn(
+              LIST,
+              // Ten rows, and an eleventh where it stands beside the sectors.
+              "max-[88rem]:[&_tbody_tr:nth-child(n+11)]:hidden min-[88rem]:max-[160rem]:[&_tbody_tr:nth-child(n+12)]:hidden"
+            )}
+          />
+        )
+      }}
     </SummarySection>
   )
 }
