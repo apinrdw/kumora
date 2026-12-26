@@ -10,6 +10,7 @@ import { HolderKey } from "@/domain/holdings"
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
+import { stockNetBuying } from "@/server/ownership-changes/net-buying"
 import { OWNERSHIP_PARSER_VERSION } from "@/server/ownership-changes/version"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
@@ -34,6 +35,8 @@ type Transaction = readonly [
 
 interface Report {
   readonly holder?: string
+  // The name in capitals unless given.
+  readonly holderKey?: string
   readonly director?: 0 | 1 | null
   readonly before?: number | null
   readonly after?: number | null
@@ -137,7 +140,7 @@ const world = (
         key,
         at + 1,
         holder,
-        holder.toUpperCase(),
+        report.holderKey ?? holder.toUpperCase(),
         report.director === undefined ? 1 : report.director,
         report.before ?? null,
         report.after ?? null,
@@ -1062,6 +1065,36 @@ describe("what net buying's read covers", () => {
           { day: "2026-12-11", read: "waiting", stock: "BBCA" },
         ])
         assert.strictEqual(unread, 4)
+      })
+  )
+
+  // The attachments' readers bound no name, and a key has 1 to 256
+  // characters.
+  it.effect.each([
+    ["longer than a published one", "BUDI ".repeat(100)],
+    ["with no word its key keeps", ""],
+  ] as const)(
+    "leaves a change with a holder's name %s unread, and counts the rest",
+    ([, holderKey]) =>
+      Effect.gen(function* () {
+        const transactions = [["buy", 10_000, "2026-12-01"]] as const
+        const net = yield* stockNetBuying(CYBR, TODAY).pipe(
+          Effect.provide(
+            world([
+              { day: "2026-12-02", reports: [{ transactions }] },
+              {
+                day: "2026-12-03",
+                reports: [{ transactions }, { holderKey, transactions }],
+              },
+            ])
+          )
+        )
+        const { rows, unread } = net?.figures ?? {}
+        assert.strictEqual(
+          rows?.find(({ group }) => group === "directors")?.year.bought,
+          100
+        )
+        assert.strictEqual(unread, 1)
       })
   )
 

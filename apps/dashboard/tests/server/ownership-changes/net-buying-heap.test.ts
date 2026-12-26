@@ -30,21 +30,23 @@ describe("insider net buying of the most rows read", () => {
       corrections: true,
       expected: "1 unread, 0 with no value, 6665 replaced",
     },
-    // A name and its key of 10,000 characters each take 20 rows more.
+    // Its key drops every SE, so the name can be longer.
     {
-      of: "the most changes by row, of a misread holder's name",
+      of: "the most changes, of a misread holder's name",
       changes: 6_667,
       transactions: 1,
-      holder: "Budi ".repeat(2_000),
-      expected: "5798 unread, 0 with no value, 0 replaced",
+      holder: `${"Budi ".repeat(51)}${"SE ".repeat(8_000)}`,
+      holderKey: "BUDI ".repeat(51).trim(),
+      expected: "1 unread, 0 with no value, 0 replaced",
     },
   ])(
-    `fits ${HEAP_MIB} MiB and leaves the oldest changes past them unread: $of`,
+    `fits ${HEAP_MIB} MiB and leaves the oldest change past them unread: $of`,
     ({
       changes,
       transactions,
       corrections = false,
       holder = "Budi Santoso",
+      holderKey = "BUDI SANTOSO",
       expected,
     }) =>
       Effect.gen(function* () {
@@ -62,6 +64,7 @@ describe("insider net buying of the most rows read", () => {
               transactions,
               corrections,
               holder,
+              holderKey,
               purpose: "Investasi ".repeat(PURPOSE_READ / 10),
             } satisfies NetBuyingSeed,
             HEAP_MIB

@@ -30,6 +30,7 @@ export interface NetBuyingSeed {
   // one change to the next.
   readonly corrections: boolean
   readonly holder: string
+  readonly holderKey: string
   readonly purpose: string
 }
 
@@ -52,9 +53,9 @@ holdings.database
   .run({ n: seed.changes })
 holdings.database
   .prepare(
-    "INSERT INTO ownership_change_holder SELECT disclosure_key, 1, :holder, upper(:holder), 1, NULL, NULL, NULL, NULL, 1 FROM ownership_change"
+    "INSERT INTO ownership_change_holder SELECT disclosure_key, 1, :holder, :key, 1, NULL, NULL, NULL, NULL, 1 FROM ownership_change"
   )
-  .run({ holder: seed.holder })
+  .run({ holder: seed.holder, key: seed.holderKey })
 holdings.database
   .prepare(
     `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key, 1, i, 'buy', 'direct', i, 100, date('2026-12-01', -((i + iif(:corrections, 0, substr(disclosure_key, 9, 4))) % 330) || ' days'), :purpose || i FROM ownership_change, n`
