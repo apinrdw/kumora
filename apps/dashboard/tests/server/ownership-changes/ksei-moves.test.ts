@@ -1061,6 +1061,77 @@ describe("a filed trade and the moves of its size", () => {
       })
   )
 
+  it.effect.each([
+    [
+      "off the list by the first, and new with the second",
+      {
+        before: 1_000,
+        after: 2_500,
+        transactions: [
+          ["sell", 1_000, "2026-11-03"],
+          ["buy", 2_000, "2026-11-05"],
+          ["buy", 500, "2026-11-06"],
+        ],
+      },
+      [
+        { day: "2026-11-05", move: "off list", change: -1_000 },
+        { day: "2026-11-09", move: "new", change: 2_000 },
+        { day: "2026-11-10", change: 500 },
+      ],
+      { filed: ["2026-11-10"], unfiled: [] },
+    ],
+    [
+      // The New one is no trade's size nor the holding it ends at.
+      "off the list by the first, and up with the last",
+      {
+        before: 5_200,
+        after: 6_200,
+        transactions: [
+          ["sell", 1_000, "2026-11-03"],
+          ["buy", 1_500, "2026-11-04"],
+          ["buy", 500, "2026-11-05"],
+        ],
+      },
+      [
+        { day: "2026-11-05", move: "off list", change: -5_200 },
+        { day: "2026-11-06", move: "new", change: 5_700 },
+        { day: "2026-11-09", change: 500 },
+      ],
+      { filed: ["2026-11-09"], unfiled: [key("2026-11-06")] },
+    ],
+    [
+      "new with the first, at the holding the last comes back to",
+      {
+        before: 4_900,
+        after: 5_500,
+        transactions: [
+          ["buy", 600, "2026-11-02"],
+          ["sell", 300, "2026-11-04"],
+          ["buy", 300, "2026-11-05"],
+        ],
+      },
+      [
+        { day: "2026-11-04", move: "new", change: 5_500 },
+        { day: "2026-11-06", change: -300 },
+        { day: "2026-11-09", change: 300 },
+      ],
+      { filed: ["2026-11-09"], unfiled: [] },
+    ],
+  ] satisfies ReadonlyArray<
+    readonly [string, Report, ReadonlyArray<Move>, unknown]
+  >)(
+    "gives trades after the one a stated holding shows their own moves: %s",
+    ([, report, moves, found]: readonly [
+      string,
+      Report,
+      ReadonlyArray<Move>,
+      unknown,
+    ]) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* days([report], moves), found)
+      })
+  )
+
   it.effect(
     "sums a filing's trades where one of them only shares another's move",
     () =>

@@ -36,6 +36,8 @@ export interface InsiderTabSeed {
   readonly change: number
   readonly purpose: string
   readonly date: string
+  // Its disclosure's title.
+  readonly title: string
   readonly source: "ksei" | undefined
 }
 
@@ -76,6 +78,14 @@ run(
     'p', 's', 1, 'v', 'x' FROM n`,
   { n: seed.changes }
 )
+archive.database
+  .prepare(
+    `${NUMBERS} INSERT INTO disclosure_version (disclosure_key, language, day,
+      object_key, stored_at, title)
+    SELECT strftime('%Y%m%d%H%M%S', '2026-12-01', i || ' minutes') || '-K',
+      'id', '2026-12-23', 'k', 'x', :title || i FROM n`
+  )
+  .run({ n: seed.changes, title: seed.title })
 run(
   `INSERT INTO ownership_change_holder SELECT disclosure_key, 1, 'HOLDER1',
     'HOLDER1', 1, NULL, NULL, NULL, NULL, 1 FROM ownership_change`,

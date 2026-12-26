@@ -97,6 +97,8 @@ describe("the Insider tab of the most rows read", () => {
               oneName: false,
               source: undefined,
               date: "2026-12-22",
+              // As long as the disclosure index takes (disclosures/listing.ts).
+              title: "Laporan – ".repeat(99),
               purpose: "Investasi ".repeat(PURPOSE_LENGTH / 10),
               ...stock,
             } satisfies InsiderTabSeed,
