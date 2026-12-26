@@ -172,3 +172,23 @@ test("one code search narrows every sub-tab's list, and the counts stay the grou
   searchFor(inputs[0], "")
   expect(codesShown(container)).toEqual(["BBRI", "ASII"])
 })
+
+// The URL holds the group, and shows a pick a moment after it is made.
+test("a click back to the group still shown is picked", () => {
+  const picked: Array<BreadthGroup> = []
+  const container = mount(
+    <OceanBreadth
+      breadth={BREADTH}
+      selected={StockCode.make("BBCA")}
+      onSelect={() => {}}
+      group="up"
+      onGroup={(group) => picked.push(group)}
+    />
+  )
+  const [up, down] = container.querySelectorAll<HTMLElement>("[role='tab']")
+  act(() => {
+    down!.click()
+    up!.click()
+  })
+  expect(picked).toEqual(["down", "up"])
+})

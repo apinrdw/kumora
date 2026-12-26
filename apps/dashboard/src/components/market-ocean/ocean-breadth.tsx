@@ -1,14 +1,11 @@
 import { Tabs, TabsPanel } from "@ui-sdk/react/tabs"
 import type { StockCode } from "@workspace/client"
 import { cn } from "@workspace/ui/lib/utils"
-import { Schema } from "effect"
 import { useState, type ReactNode } from "react"
 
 import { KTabBar } from "@/components/k/tab-bar"
 import { BreadthList, CodeSearch } from "@/components/market-ocean/breadth-list"
 import { BREADTH_GROUPS, BreadthGroup, type Breadth } from "@/lib/market-strip"
-
-const isGroup = Schema.is(BreadthGroup)
 
 /**
  * Market Ocean's Breadth pane (spec apinrdw/kumora#1022, "Breadth tab"):
@@ -38,16 +35,11 @@ export function OceanBreadth({
       aria-label="Breadth"
       className="flex min-h-0 flex-col gap-2 rounded-lg border border-border bg-card p-2.5"
     >
-      <Tabs
-        value={group}
-        onValueChange={(value) => {
-          if (isGroup(value)) onGroup(value)
-        }}
-        className="contents"
-      >
+      <Tabs value={group} className="contents">
         <div className="flex flex-wrap items-center gap-2">
           <KTabBar
             label="Breadth groups"
+            onPick={onGroup}
             tabs={BreadthGroup.literals.map((value) => {
               const { name, tone } = BREADTH_GROUPS[value]
               return {
