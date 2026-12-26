@@ -291,6 +291,7 @@ describe("a KSEI move's row", () => {
     day: WibDate.make("2026-11-09"),
     holder: "PT Dana Lestari",
     holderKey: HolderKey.make("DANA LESTARI"),
+    role: undefined,
     move: "up",
     percentBefore: 6.11,
     percentAfter: 6.12,
@@ -322,6 +323,29 @@ describe("a KSEI move's row", () => {
     )
     expect(text).not.toMatch(/Role not stated|Not counted|undefined|NaN/)
   })
+
+  test("tags a director or commissioner, and says on focus which filing the role comes from, in the table and on the card", async () => {
+    await show({ rows: [{ ...MOVE, role: "director-or-commissioner" }] })
+    expect(cells()[1]).toBe("PT Dana LestariUpDirector/commissioner")
+    for (const at of ["td:nth-child(2) button", "li > :first-child button"]) {
+      const tag = document.querySelector<HTMLElement>(at)
+      expect(tag?.textContent).toBe("Director/commissioner")
+      await focusByKey(tag ?? undefined)
+      await vi.waitFor(() =>
+        expect(tooltips()).toContain(
+          "Role as stated in the holder's newest ownership change for this stock. KSEI's record states none."
+        )
+      )
+    }
+  })
+
+  test.each([undefined, "neither"] as const)(
+    "has no role tag for the role %s",
+    async (role) => {
+      await show({ rows: [{ ...MOVE, role }] })
+      expect(cells()[1]).toBe("PT Dana LestariUp")
+    }
+  )
 
   test("shows the exact shares on focus, in the table and on the card", async () => {
     await show({ rows: [MOVE] })

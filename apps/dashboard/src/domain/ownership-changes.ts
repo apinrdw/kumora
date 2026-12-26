@@ -65,7 +65,8 @@ export type PageKey = typeof PageKey.Type
 export const InsiderFilter = Schema.Struct({
   // Ownership changes only, or KSEI moves only.
   source: Schema.optional(Schema.Literals(["filed", "ksei"])),
-  // Directors and commissioners only.
+  // Directors and commissioners only: an ownership change by the role it
+  // states, a KSEI move by the one its holder's newest states.
   role: Schema.optional(Schema.Literal("director-or-commissioner")),
   // A holder with a buy, or a sell, of its own in the change: never a KSEI
   // move, which states neither.

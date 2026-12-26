@@ -1,7 +1,8 @@
 // The Insider tab's filed rows and KSEI's record at the page's read (spec
 // apinrdw/kumora#1171): which KSEI moves an ownership change's report accounts
 // for, the day its KSEI link opens and the brokers it names (ticket #1172),
-// and every other move as a row of its own, in one list (ticket #1173).
+// and every other move as a row of its own, in one list (ticket #1173), with
+// the role its holder's newest filing states (ticket #1174).
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
@@ -34,7 +35,8 @@ type Transaction = readonly [
 ]
 
 // A report of one holder in an ownership change of its own, published at noon
-// WIB of `day`.
+// WIB of `day`. `director` is whether it calls the holder a director or
+// commissioner, null where it doesn't say, and false unless stated.
 interface Report {
   readonly day?: string
   readonly holder?: string
@@ -42,6 +44,7 @@ interface Report {
   readonly before?: number | null
   readonly after?: number | null
   readonly correction?: boolean
+  readonly director?: boolean | null
   readonly transactions: ReadonlyArray<Transaction>
 }
 
@@ -91,10 +94,11 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
       `${day}T05:00:00.000Z`
     )
     run(
-      "INSERT INTO ownership_change_holder VALUES (?, 1, ?, ?, 0, ?, ?, NULL, NULL, 1)",
+      "INSERT INTO ownership_change_holder VALUES (?, 1, ?, ?, ?, ?, ?, NULL, NULL, 1)",
       key,
       holder,
       keyOf(holder),
+      report.director === null ? null : Number(report.director ?? false),
       report.before ?? null,
       report.after ?? null
     )
@@ -464,6 +468,7 @@ describe("a KSEI move no filing accounts for", () => {
             day: "2026-11-09",
             holder: "PT Dana Lestari",
             holderKey: "DANA LESTARI",
+            role: undefined,
             move: "down",
             percentBefore: 6.12,
             percentAfter: 6.11,
@@ -633,6 +638,135 @@ describe("a KSEI move no filing accounts for", () => {
   )
 })
 
+describe("a KSEI move's role", () => {
+  const MOVE: Move = { day: "2026-11-09", change: 77 }
+  const roles = (
+    reports: ReadonlyArray<Report>,
+    moves: ReadonlyArray<Move> = [MOVE]
+  ) =>
+    stockOwnershipChanges(BSML, undefined, { source: "ksei" }).pipe(
+      Effect.provide(world(reports, moves)),
+      Effect.map(({ rows }) => rows.map(({ role }) => role))
+    )
+  const says = (
+    director: boolean | null,
+    day: string,
+    more: Partial<Report> = {}
+  ): Report => ({ day, director, transactions: [], ...more })
+
+  it.effect(
+    "is what its holder's newest filing for the stock states, one published after the move or a correction included",
+    () =>
+      Effect.gen(function* () {
+        for (const [reports, role] of [
+          [[says(true, "2026-10-01")], "director-or-commissioner"],
+          [[says(false, "2026-10-01")], "neither"],
+          // Appointed, then resigned, in either order of storing.
+          [[says(true, "2026-10-01"), says(false, "2026-10-02")], "neither"],
+          [
+            [says(true, "2026-10-02"), says(false, "2026-10-01")],
+            "director-or-commissioner",
+          ],
+          [
+            [says(false, "2026-10-01"), says(true, "2026-12-01")],
+            "director-or-commissioner",
+          ],
+          [
+            [
+              says(false, "2026-10-01"),
+              says(true, "2026-10-02", { correction: true }),
+            ],
+            "director-or-commissioner",
+          ],
+          // Published at one instant: the later disclosure key.
+          [
+            [says(false, "2026-10-01"), says(true, "2026-10-01")],
+            "director-or-commissioner",
+          ],
+          [[says(true, "2026-10-01"), says(false, "2026-10-01")], "neither"],
+        ] satisfies ReadonlyArray<
+          readonly [ReadonlyArray<Report>, InsiderRow["role"]]
+        >)
+          assert.deepStrictEqual(yield* roles(reports), [role])
+      })
+  )
+
+  it.effect(
+    "is none without a filing of the same stock and holder key, or where the newest states none, whatever an older one does",
+    () =>
+      Effect.gen(function* () {
+        for (const reports of [
+          [],
+          [says(true, "2026-10-01", { stock: "BBCA" })],
+          [says(true, "2026-10-01", { holder: "BUDI SANTOSA" })],
+          [says(null, "2026-10-01")],
+          [says(true, "2026-10-01"), says(null, "2026-10-02")],
+        ])
+          assert.deepStrictEqual(yield* roles(reports), [undefined])
+        // Another stock's newer filing changes nothing.
+        assert.deepStrictEqual(
+          yield* roles([
+            says(true, "2026-10-01"),
+            says(false, "2026-10-02", { stock: "BBCA" }),
+          ]),
+          ["director-or-commissioner"]
+        )
+      })
+  )
+
+  it.effect("goes by the name of the day, spelled as either source does", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* roles(
+          [says(true, "2026-10-01", { holder: "PT. Dana Lestari, Tbk" })],
+          [
+            {
+              ...MOVE,
+              holder: "DANA LESTARI PT",
+              firstListedAs: "DANA MAKMUR",
+            },
+          ]
+        ),
+        ["director-or-commissioner"]
+      )
+    })
+  )
+
+  it.effect(
+    "is the newest filing's where that one is past the read's row budget",
+    () =>
+      Effect.gen(function* () {
+        // The newest report of the stock alone fills the budget, so none of
+        // BUDI SANTOSO's is read.
+        const filled = says(false, "2026-11-20", {
+          holder: "SARI WIJAYA",
+          transactions: Array.from(
+            { length: FILED_ROWS - 1 },
+            () => ["buy", 1, "2026-10-01"] as const
+          ),
+        })
+        const moves: ReadonlyArray<Move> = [
+          { day: "2026-11-20", change: 77 },
+          { day: "2026-11-19", change: 78, holder: "SARI WIJAYA" },
+        ]
+        assert.deepStrictEqual(
+          yield* roles(
+            [says(false, "2026-10-01"), says(true, "2026-10-02"), filled],
+            moves
+          ),
+          ["director-or-commissioner", "neither"]
+        )
+        assert.deepStrictEqual(
+          yield* roles(
+            [says(true, "2026-10-01"), says(null, "2026-10-02"), filled],
+            moves
+          ),
+          [undefined, "neither"]
+        )
+      })
+  )
+})
+
 describe("one list of both sources", () => {
   it.effect(
     "goes by the published day and the KSEI day, newest first, filed first within a day",
@@ -707,8 +841,60 @@ describe("one list of both sources", () => {
           [{ hasBuy: true, source: "filed" }, [dana]],
           [{ hasBuy: true, source: "ksei" }, []],
           [{ hasSell: true, source: "ksei" }, []],
-          // KSEI states no role.
+          // SARI never filed, and neither of the others is a director.
           [{ role: "director-or-commissioner" }, []],
+        ] satisfies ReadonlyArray<
+          readonly [InsiderFilter, ReadonlyArray<string>]
+        >)
+          assert.deepStrictEqual(
+            yield* listed(reports, moves, filter),
+            expected,
+            JSON.stringify(filter)
+          )
+      })
+  )
+
+  it.effect(
+    "filtered to directors and commissioners, keeps the moves of a holder whose newest filing calls it one",
+    () =>
+      Effect.gen(function* () {
+        const reports: ReadonlyArray<Report> = [
+          { holder: "ANI", day: "2026-10-01", director: true },
+          // A director until the newest says otherwise, or says nothing.
+          { holder: "BUDI", day: "2026-10-01", director: true },
+          { holder: "BUDI", day: "2026-10-02", director: false },
+          { holder: "CITRA", day: "2026-10-01", director: true },
+          { holder: "CITRA", day: "2026-10-02", director: null },
+          { holder: "DEWI", day: "2026-10-01", director: false },
+          { holder: "DEWI", day: "2026-10-02", director: true },
+        ].map((report) => ({ ...report, transactions: [] }))
+        const moves = ["ANI", "BUDI", "CITRA", "DEWI", "EKO"].map((holder) => ({
+          holder,
+          day: "2026-11-09",
+          change: 77,
+        }))
+        const role = "director-or-commissioner"
+        const ksei = ["2026-11-09 ksei ANI", "2026-11-09 ksei DEWI"]
+        for (const [filter, expected] of [
+          [{ role, source: "ksei" }, ksei],
+          [
+            { role },
+            [
+              ...ksei,
+              // A filed row goes by its own role.
+              "2026-10-02 filed DEWI",
+              "2026-10-01 filed CITRA",
+              "2026-10-01 filed BUDI",
+              "2026-10-01 filed ANI",
+            ],
+          ],
+          [
+            { role, source: "ksei", holder: HolderKey.make("DEWI") },
+            ["2026-11-09 ksei DEWI"],
+          ],
+          [{ role, source: "ksei", holder: HolderKey.make("BUDI") }, []],
+          // A move states no buy or sell, whoever's it is.
+          [{ role, hasBuy: true }, []],
         ] satisfies ReadonlyArray<
           readonly [InsiderFilter, ReadonlyArray<string>]
         >)
@@ -725,18 +911,29 @@ describe("the pages of both sources", () => {
   const HOLDERS = ["ANI", "BUDI", "CITRA", "DEWI", "EKO", "FAJAR", "GITA"]
   // Six days of 30 filings, all published at one instant of the day, and six
   // of 28 KSEI moves, overlapping by three: every page boundary falls inside
-  // a tie of one source or the other.
+  // a tie of one source or the other. A third of the filings are directors',
+  // and so, by the filing each made before them all, is every other holder
+  // with moves.
   const days = (from: number) =>
     Array.from({ length: 6 }, (_, index) => `2026-11-0${from + index}`)
-  const REPORTS: ReadonlyArray<Report> = days(1).flatMap((day) =>
-    Array.from({ length: 30 }, (_, index) => ({
-      day,
-      holder: `${HOLDERS[index % 7]} F${index}`,
-      transactions: [
-        [index % 2 === 0 ? "buy" : "sell", 1 + index, "2026-10-01"],
-      ] as const,
-    }))
-  )
+  const REPORTS: ReadonlyArray<Report> = [
+    ...Array.from({ length: 14 }, (_, index) => ({
+      day: "2026-10-30",
+      holder: `${HOLDERS[index % 7]} K${index}`,
+      director: index % 2 === 0,
+      transactions: [],
+    })),
+    ...days(1).flatMap((day) =>
+      Array.from({ length: 30 }, (_, index) => ({
+        day,
+        holder: `${HOLDERS[index % 7]} F${index}`,
+        director: index % 3 === 0,
+        transactions: [
+          [index % 2 === 0 ? "buy" : "sell", 1 + index, "2026-10-01"],
+        ] as const,
+      }))
+    ),
+  ]
   const MOVES: ReadonlyArray<Move> = days(4).flatMap((day) =>
     Array.from({ length: 28 }, (_, index) => ({
       day,
@@ -773,12 +970,22 @@ describe("the pages of both sources", () => {
   const FILTERS: ReadonlyArray<
     readonly [name: string, filter: InsiderFilter, rows: number]
   > = [
-    ["no filter", {}, 348],
-    ["Filed", { source: "filed" }, 180],
+    ["no filter", {}, 362],
+    ["Filed", { source: "filed" }, 194],
     ["KSEI", { source: "ksei" }, 168],
     ["Has buy", { hasBuy: true }, 90],
     ["Has sell and Filed", { hasSell: true, source: "filed" }, 90],
-    ["a holder", { holder: HolderKey.make("ANI K0") }, 12],
+    ["a holder", { holder: HolderKey.make("ANI K0") }, 13],
+    [
+      "Directors and commissioners",
+      { role: "director-or-commissioner" },
+      7 + 60 + 84,
+    ],
+    [
+      "Directors and commissioners and KSEI",
+      { role: "director-or-commissioner", source: "ksei" },
+      84,
+    ],
   ]
   it.effect.each(FILTERS)(
     "hold every row once and in order, Older and Newer alike: %s",
@@ -792,22 +999,25 @@ describe("the pages of both sources", () => {
           day: report.day ?? "",
           source: 0,
           id: `${(report.day ?? "").replaceAll("-", "")}120000-${String(index).padStart(5, "0")} 1`,
-          holder: "",
-          buy: report.transactions[0]?.[0] === "buy",
+          holder: report.holder ?? "",
+          director: report.director === true,
+          buy: report.transactions[0] && report.transactions[0][0] === "buy",
         }))
         const ksei = MOVES.map((move) => ({
           day: move.day,
           source: 1,
           id: `KSEI:${move.day}:${move.holder}#${move.identity ?? 1}`,
           holder: move.holder ?? "",
+          director: /K\d*[02468]$/.test(move.holder ?? ""),
           buy: undefined,
         }))
         const expected = [...filed, ...ksei]
           .filter(
-            ({ source, holder, buy }) =>
+            ({ source, holder, director, buy }) =>
               (filter.source === undefined ||
                 source === (filter.source === "ksei" ? 1 : 0)) &&
               (filter.holder === undefined || holder === filter.holder) &&
+              (filter.role === undefined || director) &&
               (filter.hasBuy === undefined || buy === true) &&
               (filter.hasSell === undefined || buy === false)
           )
