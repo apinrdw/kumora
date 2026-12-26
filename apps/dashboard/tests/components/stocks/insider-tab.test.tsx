@@ -73,6 +73,7 @@ const show = async ({
       page={{ rows, older: undefined, newer: undefined, catchUp }}
       admin={false}
       filter={filter}
+      holder={filter.holder}
       setSearch={setSearch}
     />
   ))

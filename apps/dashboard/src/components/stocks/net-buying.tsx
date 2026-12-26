@@ -1,6 +1,7 @@
 // Insider net buying (GLOSSARY.md) as the Net buying table above the Insider
-// tab's list (spec apinrdw/kumora#1165): each group's figures over the last 3
-// months and the last year, then what was left out. A table where the card is
+// tab's list (spec apinrdw/kumora#1165): each group's figures, or those of the
+// one holder the tab is filtered to, over the last 3 months and the last year,
+// then what was left out. A table where the card is
 // 36rem wide, below it a block for each group, so nothing scrolls sideways.
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -39,7 +40,7 @@ const NOTES = (
   </>
 )
 
-const GROUP: Record<NetBuyingRow["group"], string> = {
+const GROUP: Record<Exclude<NetBuyingRow["group"], "holder">, string> = {
   directors: "Directors and commissioners",
   others: "Other holders",
 }
@@ -48,6 +49,7 @@ const PERIODS = [
   { key: "threeMonths", label: "Last 3 months" },
   { key: "year", label: "Last year" },
 ] as const
+type Period = (typeof PERIODS)[number]["key"]
 
 const LEFT_OUT: Record<LeftOutReason, string> = {
   "not-adding-up": "not adding up",
@@ -94,9 +96,11 @@ const holdersText = Effect.fnUntraced(function* ({ buyers, sellers }: Figures) {
 
 // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
 // (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
-function Cell({ figures }: { figures: Figures }) {
-  const { net, bought, sold } = figures
-  const holders = Effect.runSync(holdersText(figures))
+function Cell({ row, period }: { row: NetBuyingRow; period: Period }) {
+  const { net, bought, sold } = row[period]
+  // One holder's own figures have no holders to number.
+  const holders =
+    row.group === "holder" ? "" : Effect.runSync(holdersText(row[period]))
   return (
     <span className="flex flex-col text-[12px] leading-[18px] text-muted-foreground">
       <span
@@ -119,24 +123,37 @@ function Cell({ figures }: { figures: Figures }) {
 
 const CELL = "[&:is(td)]:py-2 [&:is(td)]:align-top"
 
-const COLUMNS: ReadonlyArray<KColumn<NetBuyingRow>> = [
+// A row under its name.
+type NamedRow = NetBuyingRow & { readonly name: string }
+
+const COLUMNS: ReadonlyArray<KColumn<NamedRow>> = [
   {
     key: "group",
     label: "Holders",
     className: cn(CELL, "w-[14rem]"),
-    cell: ({ group }) => <span className="font-medium">{GROUP[group]}</span>,
+    cell: ({ name }) => <span className="font-medium">{name}</span>,
   },
-  ...PERIODS.map(({ key, label }): KColumn<NetBuyingRow> => ({
+  ...PERIODS.map(({ key, label }): KColumn<NamedRow> => ({
     key,
     label,
     align: "right",
     className: CELL,
-    cell: (row) => <Cell figures={row[key]} />,
+    cell: (row) => <Cell row={row} period={key} />,
   })),
 ]
 
-export function NetBuyingTable({ netBuying }: { netBuying: NetBuying }) {
-  const { rows } = netBuying
+export function NetBuyingTable({
+  netBuying,
+  holder = "",
+}: {
+  netBuying: NetBuying
+  // The filtered holder's name.
+  holder: string | undefined
+}) {
+  const rows = netBuying.rows.map((row): NamedRow => ({
+    ...row,
+    name: row.group === "holder" ? holder : GROUP[row.group],
+  }))
   const counted = rows.some(({ year }) => year.bought > 0 || year.sold > 0)
   const leftOut = Effect.runSync(leftOutText(netBuying))
   return (
@@ -161,7 +178,7 @@ export function NetBuyingTable({ netBuying }: { netBuying: NetBuying }) {
           >
             {rows.map((row) => (
               <li key={row.group} className="flex flex-col gap-2">
-                <h3 className="text-[13px] font-medium">{GROUP[row.group]}</h3>
+                <h3 className="text-[13px] font-medium">{row.name}</h3>
                 <dl className="m-0 flex flex-col gap-2">
                   {PERIODS.map(({ key, label }) => (
                     <div key={key} className="flex flex-col">
@@ -169,7 +186,7 @@ export function NetBuyingTable({ netBuying }: { netBuying: NetBuying }) {
                         {label}
                       </dt>
                       <dd className="m-0">
-                        <Cell figures={row[key]} />
+                        <Cell row={row} period={key} />
                       </dd>
                     </div>
                   ))}

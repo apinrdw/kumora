@@ -94,12 +94,15 @@ export function InsiderTab({
   page,
   admin,
   filter,
+  holder,
   setSearch,
 }: {
   code: StockCode
   page: OwnershipChangesPage
   admin: boolean
   filter: InsiderFilter
+  // The filtered holder's name.
+  holder: string | undefined
   setSearch: (change: StockSearch) => void
 }) {
   const setFilter = (change: Partial<InsiderFilter>) =>
@@ -117,14 +120,7 @@ export function InsiderTab({
           title="Insider"
           notes={NOTES}
           controls={
-            <Filters
-              filter={filter}
-              holder={
-                page.rows.find(({ holderKey }) => holderKey === filter.holder)
-                  ?.holder
-              }
-              setFilter={setFilter}
-            />
+            <Filters filter={filter} holder={holder} setFilter={setFilter} />
           }
         />
         <p className="text-[13px] text-muted-foreground">{AS_FILED}</p>
@@ -245,7 +241,7 @@ const FILTERS = [
 ] as const
 
 // The role, buy and sell toggles, and the holder's chip while a holder name
-// filters the tab, named as its rows name it, else by its key.
+// filters the tab, named as the Net buying table names it.
 function Filters({
   filter,
   holder,
@@ -260,7 +256,7 @@ function Filters({
     <>
       {filter.holder !== undefined && (
         <span className="bg-selected inline-flex h-8 items-center gap-1 rounded-sm border border-primary pl-3 text-[13px] text-foreground">
-          Holder: {holder ?? filter.holder}
+          Holder: {holder}
           <KIconButton
             icon={IconX}
             label="Clear holder filter"
