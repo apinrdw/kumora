@@ -4,9 +4,9 @@ import { Worker } from "node:worker_threads"
 import { Effect } from "effect"
 import { build } from "vite"
 
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
-export const PARSE_HEAP_MIB = 48
+export const PARSE_HEAP_MIB = 40
 
 export type Report =
   | "ksei"
@@ -36,8 +36,8 @@ export const inBoundedHeap = (worker: URL, data: unknown, mib: number) =>
 
 // The worker `entry` and all it imports as one module, a `data:` URL that
 // inBoundedHeap runs: a worker that renders components, which plain Node
-// can't load (JSX, `@/`). React's production build is in it, the one a
-// Worker runs.
+// can't load (JSX, `@/`), or one that parses at PARSE_HEAP_MIB. React's
+// production build is in it, the one a Worker runs.
 export const bundled = (entry: URL) =>
   Effect.promise(() =>
     build({
@@ -72,11 +72,19 @@ export const bundled = (entry: URL) =>
     })
   )
 
-// What parsing `bytes` as `report` posts (parse-worker.ts), parsed in a
-// worker thread whose heap stops at PARSE_HEAP_MIB.
+// Runs the parse worker `entry` on what it is handed, its heap stopped at
+// PARSE_HEAP_MIB. It is bundled, once per test file: loaded module by module,
+// Node kept 27 MB of `effect` and the parsers it doesn't use, more than the
+// largest parse itself takes, and the tests ran out of memory at random when
+// the machine was busy (apinrdw/kumora#1148).
+export const atParseHeap = (entry: URL) => {
+  const worker = Effect.runSync(Effect.cached(bundled(entry)))
+  return (data: unknown) =>
+    Effect.flatMap(worker, (url) => inBoundedHeap(url, data, PARSE_HEAP_MIB))
+}
+
+const parse = atParseHeap(new URL("./parse-worker.ts", import.meta.url))
+
+// What parsing `bytes` as `report` posts (parse-worker.ts).
 export const parseInBoundedHeap = (report: Report, bytes: Uint8Array) =>
-  inBoundedHeap(
-    new URL("./parse-worker.ts", import.meta.url),
-    { report, bytes },
-    PARSE_HEAP_MIB
-  )
+  parse({ report, bytes })

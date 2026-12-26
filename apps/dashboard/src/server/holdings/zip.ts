@@ -12,11 +12,11 @@ class ZipUnreadable extends Schema.TaggedError<ZipUnreadable>()(
 
 const unreadable = (message: string) => new ZipUnreadable({ message })
 
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_ENTRY_BYTES = 8 * 1024 * 1024
 
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_DIRECTORY_BYTES = 64 * 1024
 

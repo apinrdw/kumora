@@ -37,7 +37,7 @@ const unreadable = (message: string) => new XlsxUnreadable({ message })
 const SHEET = "xl/worksheets/sheet1.xml"
 const SHARED_STRINGS = "xl/sharedStrings.xml"
 
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_SHARED_STRINGS_BYTES = 1024 * 1024
 

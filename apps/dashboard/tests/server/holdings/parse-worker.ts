@@ -1,14 +1,17 @@
 // A Node worker thread that parses the report it is given, KSEI's or one of
 // IDX's, and posts the number of stocks parsed or the parse's
-// failure message. It runs in plain Node, outside Vitest's aliases, so it
-// resolves `@/` to src/ itself (src-alias.ts).
-import "./src-alias.ts"
-
+// failure message. Vite bundles it (`atParseHeap` in bounded-heap.ts).
 import { parentPort, workerData } from "node:worker_threads"
 
 import { Effect } from "effect"
 
-import { HoldingsDb } from "../../../src/server/holdings/db.ts"
+import { parseAbove1Month } from "@/server/holdings/above-1"
+import { parseAbove5Day } from "@/server/holdings/above-5"
+import { parseClassificationMonth } from "@/server/holdings/classification"
+import { HoldingsDb } from "@/server/holdings/db"
+import { parseInvestorTypeMonth } from "@/server/holdings/investor-type"
+import { isEmptyHoldingsReport, parseKseiMonth } from "@/server/holdings/ksei"
+
 import type { Report } from "./bounded-heap.ts"
 
 const { report, bytes } = workerData as {
@@ -24,30 +27,20 @@ type Parse = (
 ) => Effect.Effect<number | "empty", { readonly message: string }, HoldingsDb>
 
 // A Deep backfill probe's read of a Securities holdings file.
-const { isEmptyHoldingsReport } =
-  await import("../../../src/server/holdings/ksei.ts")
 const probeRead: Parse = (_date, _sha256, file) =>
   isEmptyHoldingsReport(file).pipe(Effect.map((empty) => (empty ? "empty" : 0)))
 
-const parse: Parse =
-  report === "ksei-probe"
-    ? probeRead
-    : report === "ksei"
-      ? (await import("../../../src/server/holdings/ksei.ts")).parseKseiMonth
-      : report === "classification"
-        ? (await import("../../../src/server/holdings/classification.ts"))
-            .parseClassificationMonth
-        : report === "investor-type"
-          ? (await import("../../../src/server/holdings/investor-type.ts"))
-              .parseInvestorTypeMonth
-          : report === "above-1"
-            ? (await import("../../../src/server/holdings/above-1.ts"))
-                .parseAbove1Month
-            : (await import("../../../src/server/holdings/above-5.ts"))
-                .parseAbove5Day
+const parses: Readonly<Record<Report, Parse>> = {
+  ksei: parseKseiMonth,
+  "ksei-probe": probeRead,
+  classification: parseClassificationMonth,
+  "investor-type": parseInvestorTypeMonth,
+  "above-1": parseAbove1Month,
+  "above-5": parseAbove5Day,
+}
 
 Effect.runFork(
-  parse("2026-10-30", "sha", bytes, "2026-11-15T00:00:00Z").pipe(
+  parses[report]("2026-10-30", "sha", bytes, "2026-11-15T00:00:00Z").pipe(
     Effect.match({
       onSuccess: (stocks) =>
         stocks === "empty"
