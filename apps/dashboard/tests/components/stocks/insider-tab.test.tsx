@@ -353,6 +353,12 @@ describe("a KSEI move's row", () => {
     expect(text).not.toMatch(/Role not stated|Not counted|undefined|NaN/)
   })
 
+  test("with no broker in KSEI's record shows a dash for it", async () => {
+    await show({ rows: [{ ...MOVE, ksei: { ...MOVE.ksei, brokers: [] } }] })
+    expect(cells()[5]).toBe("—")
+    expect(card()).toContain("Brokers—Source")
+  })
+
   test("with no holding stated shows a dash for it, and the exact net change on focus", async () => {
     await show({
       rows: [{ ...MOVE, sharesBefore: undefined, sharesAfter: undefined }],
