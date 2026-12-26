@@ -1647,9 +1647,11 @@ test.describe.serial("the stock page", () => {
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       const rows = holderRows(page)
-      // Jul has BBRI only, so its column is all dots.
+      // Jul has BBRI only, so its column is all dots. The shareholding admin
+      // spec's Parse now adds Feb and Apr when it lands after this block's
+      // seed, so the columns here are the last three, not all.
       await expect(rows.first()).toContainText(
-        /Holder.*In scrip\s*Jul 26\s*Aug 26\s*Sep 26$/
+        /Holder.*In scrip.*Jul 26\s*Aug 26\s*Sep 26$/
       )
       const outlined = rows.first().locator('th[aria-current="true"]')
       await expect(outlined).toHaveText("Sep 26")
@@ -1670,7 +1672,7 @@ test.describe.serial("the stock page", () => {
       // Salim joined in Sep, so in Aug it is listed only later, greyed last.
       // Its Sep is a first listing, which no mark flags.
       await expect(rows.last()).toContainText(
-        /PT\. SALIM GROUP\s*First listed Sep 2026\s*··1\.50$/
+        /PT\. SALIM GROUP\s*First listed Sep 2026\s*·*··1\.50$/
       )
       await expect(rows.last()).toHaveAttribute("data-later", "true")
       await expect(
