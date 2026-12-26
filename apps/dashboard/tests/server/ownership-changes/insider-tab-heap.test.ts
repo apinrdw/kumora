@@ -28,6 +28,12 @@ const HOLDERS = 20
 
 const ONE_DAY = { oneName: true, holders: KSEI_LINES, days: 1 }
 
+const custodians = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, index) => `PT BANK KUSTODIAN CONTOH ${index}`
+  )
+
 describe("the Insider tab of the most rows read", () => {
   it.live.each([
     // Each of the page's rows is read whole against KSEI's record.
@@ -52,6 +58,18 @@ describe("the Insider tab of the most rows read", () => {
       { ...ONE_DAY, bought: 100 * KSEI_LINES },
       "50 of 50 filed, 0 KSEI",
     ],
+    // Text no parse bounds. A line named at most 8 custodians, and a stock.s
+    // lines held at most 9,676 characters of them, by 26 Dec 2026.
+    [
+      "every line through 400 custodians",
+      { custodians: custodians(400), source: "ksei" },
+      "0 of 0 filed, 50 KSEI",
+    ],
+    [
+      "every trade's date a page of text",
+      { date: "22 Desember 2026 ".repeat(1_000) },
+      "0 of 50 filed, 0 KSEI",
+    ],
   ] satisfies ReadonlyArray<
     readonly [name: string, stock: Partial<InsiderTabSeed>, rows: string]
   >)(
@@ -71,16 +89,14 @@ describe("the Insider tab of the most rows read", () => {
               totals: TOTALS,
               holders: HOLDERS,
               days: KSEI_LINES / HOLDERS + 1,
-              custodians: Array.from(
-                { length: 10 },
-                (_, index) => `PT BANK KUSTODIAN CONTOH ${index}`
-              ),
+              custodians: custodians(10),
               changes: Math.floor(NET_BUYING_ROWS / (2 + transactions)),
               transactions,
               bought: 100,
               change: 100,
               oneName: false,
               source: undefined,
+              date: "2026-12-22",
               purpose: "Investasi ".repeat(PURPOSE_LENGTH / 10),
               ...stock,
             } satisfies InsiderTabSeed,

@@ -35,6 +35,7 @@ export interface InsiderTabSeed {
   readonly bought: number
   readonly change: number
   readonly purpose: string
+  readonly date: string
   readonly source: "ksei" | undefined
 }
 
@@ -82,9 +83,14 @@ run(
 )
 run(
   `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key,
-    1, i, 'buy', 'direct', :bought, 100, '2026-12-22', :purpose || i
+    1, i, 'buy', 'direct', :bought, 100, :date, :purpose || i
     FROM ownership_change, n`,
-  { n: seed.transactions, bought: seed.bought, purpose: seed.purpose }
+  {
+    n: seed.transactions,
+    bought: seed.bought,
+    purpose: seed.purpose,
+    date: seed.date,
+  }
 )
 
 totals.database
