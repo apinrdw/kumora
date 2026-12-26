@@ -4,7 +4,7 @@
 // and every other move as a row of its own, in one list (ticket #1173), with
 // the role its holder's newest filing states (ticket #1174).
 import { assert, describe, it } from "@effect/vitest"
-import { StockCode, WibDate } from "@workspace/relay"
+import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
 import { HolderKey } from "@/domain/holdings"
@@ -15,6 +15,7 @@ import {
 } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { holderKey } from "@/server/holdings/holder-key"
+import { INFERRED_BROKER_VERSION } from "@/server/inferred-brokers/version"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
 import { FILED_ROWS } from "@/server/ownership-changes/ksei-moves"
 import {
@@ -46,6 +47,9 @@ interface Report {
   readonly correction?: boolean
   readonly director?: boolean | null
   readonly transactions: ReadonlyArray<Transaction>
+  // The broker inferred for each of them; matched against an older build of
+  // its day where `stale`.
+  readonly inferred?: { readonly broker: string; readonly stale?: boolean }
 }
 
 // A day's line of a holder in KSEI's record, as the above-5% parse run
@@ -69,6 +73,7 @@ interface Move {
 const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
   const holdings = memoryHoldingsDb()
   const archive = memoryArchiveDb()
+  const totals = memoryBrokerTotalsDb()
   const run = (sql: string, ...params: ReadonlyArray<string | number | null>) =>
     holdings.database.prepare(sql).run(...params)
   const keyOf = (name: string) => Effect.runSync(holderKey(name))
@@ -102,7 +107,7 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
       report.before ?? null,
       report.after ?? null
     )
-    report.transactions.forEach(([kind, shares, date], number) =>
+    report.transactions.forEach(([kind, shares, date], number) => {
       run(
         "INSERT INTO ownership_change_transaction VALUES (?, 1, ?, ?, 'direct', ?, 100, ?, NULL)",
         key,
@@ -111,7 +116,24 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
         shares,
         date
       )
-    )
+      if (report.inferred === undefined) return
+      totals.database
+        .prepare("INSERT OR IGNORE INTO built_days VALUES (?, 1, 'built', 0)")
+        .run(date)
+      run(
+        "INSERT INTO inferred_broker_match (disclosure_key, holder_number, " +
+          "kind, day, outcome, broker, fit, matched_day, broker_lots, " +
+          "parsed_at, built_at, rule_version) " +
+          "VALUES (?, 1, ?, ?, 'named', ?, 'exact', ?, 1, 'x', ?, ?)",
+        key,
+        kind,
+        date,
+        report.inferred.broker,
+        date,
+        report.inferred.stale === true ? "before" : "built",
+        INFERRED_BROKER_VERSION
+      )
+    })
   })
   moves.forEach((move, index) => {
     const holder = move.holder ?? "BUDI SANTOSO"
@@ -150,11 +172,7 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
         now
       )
   })
-  return Layer.mergeAll(
-    holdings.layer,
-    archive.layer,
-    memoryBrokerTotalsDb().layer
-  )
+  return Layer.mergeAll(holdings.layer, archive.layer, totals.layer)
 }
 
 // Each row's KSEI day and brokers, newest published first; undefined where
@@ -1066,6 +1084,8 @@ describe("one list of both sources", () => {
 })
 
 describe("the pages of both sources", () => {
+  const CC = BrokerCode.make("CC")
+  const CC_NAME = "MANDIRI SEKURITAS"
   const HOLDERS = ["ANI", "BUDI", "CITRA", "DEWI", "EKO", "FAJAR", "GITA"]
   // Six days of 30 filings, all published at one instant of the day, and six
   // of 28 KSEI moves, overlapping by three: every page boundary falls inside
@@ -1089,6 +1109,8 @@ describe("the pages of both sources", () => {
         transactions: [
           [index % 2 === 0 ? "buy" : "sell", 1 + index, "2026-10-01"],
         ] as const,
+        // One in three matched against an older build of the day, so not current.
+        inferred: { broker: "CC", stale: index % 3 === 2 },
       }))
     ),
   ]
@@ -1099,6 +1121,7 @@ describe("the pages of both sources", () => {
       // Two holders of one key on a day are two identities.
       ...(index >= 14 && { identity: 2 }),
       change: 1_000_000 + index,
+      through: ["PT BANK CONTOH", ...(index % 2 === 0 ? [CC_NAME] : [])],
     }))
   )
   const rowId = (row: InsiderRow) =>
@@ -1144,6 +1167,21 @@ describe("the pages of both sources", () => {
       { role: "director-or-commissioner", source: "ksei" },
       84,
     ],
+    ["a broker", { broker: CC }, 120 + 84],
+    ["a broker and Filed", { broker: CC, source: "filed" }, 120],
+    ["a broker and KSEI", { broker: CC, source: "ksei" }, 84],
+    ["a broker and Has buy", { broker: CC, hasBuy: true }, 60],
+    ["a broker and Has sell", { broker: CC, hasSell: true }, 60],
+    [
+      "a broker and a holder",
+      { broker: CC, holder: HolderKey.make("ANI K0") },
+      12,
+    ],
+    [
+      "a broker and Directors and commissioners",
+      { broker: CC, role: "director-or-commissioner" },
+      60 + 84,
+    ],
   ]
   it.effect.each(FILTERS)(
     "hold every row once and in order, Older and Newer alike: %s",
@@ -1160,6 +1198,7 @@ describe("the pages of both sources", () => {
           holder: report.holder ?? "",
           director: report.director === true,
           buy: report.transactions[0] && report.transactions[0][0] === "buy",
+          throughCC: report.inferred !== undefined && !report.inferred.stale,
         }))
         const ksei = MOVES.map((move) => ({
           day: move.day,
@@ -1168,14 +1207,16 @@ describe("the pages of both sources", () => {
           holder: move.holder ?? "",
           director: /K\d*[02468]$/.test(move.holder ?? ""),
           buy: undefined,
+          throughCC: move.through?.includes(CC_NAME) === true,
         }))
         const expected = [...filed, ...ksei]
           .filter(
-            ({ source, holder, director, buy }) =>
+            ({ source, holder, director, buy, throughCC }) =>
               (filter.source === undefined ||
                 source === (filter.source === "ksei" ? 1 : 0)) &&
               (filter.holder === undefined || holder === filter.holder) &&
               (filter.role === undefined || director) &&
+              (filter.broker === undefined || throughCC) &&
               (filter.hasBuy === undefined || buy === true) &&
               (filter.hasSell === undefined || buy === false)
           )

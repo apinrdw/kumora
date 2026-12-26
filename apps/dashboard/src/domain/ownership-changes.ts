@@ -2,7 +2,7 @@
 // #1151 and #1152; KSEI moves, apinrdw/kumora#1173), apart from its read
 // (server/ownership-changes/stock-page.ts), so the page's search params parse
 // them without the server's bindings.
-import { WibDate } from "@workspace/relay"
+import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { DisclosureKey } from "@/server/disclosures/key"
@@ -73,6 +73,8 @@ export const InsiderFilter = Schema.Struct({
   hasBuy: Schema.optional(Schema.Literal(true)),
   hasSell: Schema.optional(Schema.Literal(true)),
   holder: Schema.optional(HolderKey),
+  // One the row lists among its brokers, reported or inferred.
+  broker: Schema.optional(BrokerCode),
 })
 export type InsiderFilter = typeof InsiderFilter.Type
 
@@ -83,4 +85,5 @@ export const NO_INSIDER_FILTER = InsiderFilter.make({
   hasBuy: undefined,
   hasSell: undefined,
   holder: undefined,
+  broker: undefined,
 })

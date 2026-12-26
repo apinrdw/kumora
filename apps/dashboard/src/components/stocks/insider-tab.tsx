@@ -2,14 +2,19 @@
 // #1153): the stock's ownership changes, a row for each holder a change
 // reports, and the KSEI moves none of them accounts for (apinrdw/kumora#1173),
 // newest first, in pages with Older and Newer, filtered by source, role, a buy,
-// a sell or a holder, with how far back the changes are read so far. A row
+// a sell, a holder or a broker, with how far back the changes are read so far. A row
 // KSEI's record agrees with links to it and names its brokers
 // (apinrdw/kumora#1172); its other brokers are inferred from running trades
 // (apinrdw/kumora#1179). A wide table where the tab is 63rem wide, as on a
 // 1366 px screen, below it a card for each row, in one or two columns.
 import { IconX } from "@tabler/icons-react"
 import { Link, useHydrated } from "@tanstack/react-router"
-import { SHARES_PER_LOT, type StockCode, WibDate } from "@workspace/relay"
+import {
+  type BrokerCode,
+  SHARES_PER_LOT,
+  type StockCode,
+  WibDate,
+} from "@workspace/relay"
 import {
   createTooltipController,
   Tooltip,
@@ -26,6 +31,7 @@ import { KIconButton } from "@/components/k/button"
 import { type KColumn, KDataTable } from "@/components/k/data-table"
 import { KEmptyState } from "@/components/k/empty-state"
 import { KSegmentedControl } from "@/components/k/segmented-control"
+import { KSelect } from "@/components/k/select"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
 import {
@@ -139,6 +145,10 @@ const NOTES = (
       day&apos;s, only the row lists them, and those days count.
     </p>
     <p className="m-0">
+      The broker filter offers every broker code found for the stock, and keeps
+      the rows that list the one picked, with their other brokers.
+    </p>
+    <p className="m-0">
       Where no broker is named: Several possible, more than one fits; No match,
       none fits; No broker data, the day&apos;s broker codes aren&apos;t held;
       Not matched yet, a run each evening still has to reach it. None named: the
@@ -185,7 +195,12 @@ export function InsiderTab({
           title="Insider"
           notes={NOTES}
           controls={
-            <Filters filter={filter} holder={holder} setFilter={setFilter} />
+            <Filters
+              filter={filter}
+              holder={holder}
+              brokers={page.brokers}
+              setFilter={setFilter}
+            />
           }
         />
         <p className="text-[13px] text-muted-foreground">
@@ -330,33 +345,99 @@ const FILTERS = [
   { value: "hasSell", label: "Has sell" },
 ] as const
 
-// The source, the role, buy and sell toggles, and the holder's chip while a
-// holder name filters the tab, named as the Net buying table names it.
+// What a holder or a broker filters the tab to, and the button that clears it.
+function FilterChip({
+  name,
+  value,
+  onClear,
+}: {
+  name: "Holder" | "Broker"
+  value: string | undefined
+  onClear: () => void
+}) {
+  const hydrated = useHydrated()
+  return (
+    <span className="bg-selected inline-flex h-8 items-center gap-1 rounded-sm border border-primary pl-3 text-[13px] text-foreground">
+      {name}: {value}
+      <KIconButton
+        icon={IconX}
+        label={`Clear ${name.toLowerCase()} filter`}
+        tooltip={false}
+        size="sm"
+        disabled={!hydrated}
+        onClick={onClear}
+        className="h-full rounded-none"
+      />
+    </span>
+  )
+}
+
+const ALL_BROKERS = "all"
+
+// The brokers found for the stock to pick one from; none to show where none
+// is found.
+function BrokerSelect({
+  brokers,
+  picked,
+  onPick,
+}: {
+  brokers: ReadonlyArray<BrokerCode>
+  picked: BrokerCode | undefined
+  onPick: (broker: BrokerCode | undefined) => void
+}) {
+  const hydrated = useHydrated()
+  if (brokers.length === 0 && picked === undefined) return null
+  return (
+    <KSelect<BrokerCode | typeof ALL_BROKERS>
+      label="Broker"
+      hideLabel
+      size="xs"
+      disabled={!hydrated}
+      options={[
+        { value: ALL_BROKERS, label: "All brokers" },
+        ...brokers.map((broker) => ({ value: broker, label: broker })),
+      ]}
+      value={picked ?? ALL_BROKERS}
+      // One from a link that is found on no row.
+      placeholder={picked}
+      onValueChange={(value) =>
+        onPick(value === ALL_BROKERS ? undefined : value)
+      }
+      triggerClassName="w-32"
+    />
+  )
+}
+
+// The source, the broker, the role, buy and sell toggles, and a chip each for
+// the holder and the broker that filter the tab, the holder named as the Net
+// buying table names it.
 function Filters({
   filter,
   holder,
+  brokers,
   setFilter,
 }: {
   filter: InsiderFilter
   holder: string | undefined
+  brokers: ReadonlyArray<BrokerCode>
   setFilter: (change: Partial<InsiderFilter>) => void
 }) {
   const hydrated = useHydrated()
   return (
     <>
       {filter.holder !== undefined && (
-        <span className="bg-selected inline-flex h-8 items-center gap-1 rounded-sm border border-primary pl-3 text-[13px] text-foreground">
-          Holder: {holder}
-          <KIconButton
-            icon={IconX}
-            label="Clear holder filter"
-            tooltip={false}
-            size="sm"
-            disabled={!hydrated}
-            onClick={() => setFilter({ holder: undefined })}
-            className="h-full rounded-none"
-          />
-        </span>
+        <FilterChip
+          name="Holder"
+          value={holder}
+          onClear={() => setFilter({ holder: undefined })}
+        />
+      )}
+      {filter.broker !== undefined && (
+        <FilterChip
+          name="Broker"
+          value={filter.broker}
+          onClear={() => setFilter({ broker: undefined })}
+        />
       )}
       <div className="text-[13px]">
         <KSegmentedControl
@@ -369,6 +450,11 @@ function Filters({
           }
         />
       </div>
+      <BrokerSelect
+        brokers={brokers}
+        picked={filter.broker}
+        onPick={(broker) => setFilter({ broker })}
+      />
       {/* Toggles of their own, each changing only its param. */}
       <div
         role="group"
