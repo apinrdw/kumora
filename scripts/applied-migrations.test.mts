@@ -149,7 +149,7 @@ layer(NodeServices.layer)("checkAppliedMigrations", (it) => {
       }).pipe(Effect.scoped)
   )
 
-  it.effect("fails an uncommitted edit to an applied migration", () =>
+  it.effect("fails an edit only on disk, and one only in HEAD", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -158,9 +158,17 @@ layer(NodeServices.layer)("checkAppliedMigrations", (it) => {
         path.join(root, applied),
         "-- edited\nCREATE TABLE a (x);\n"
       )
-      const error = yield* Effect.flip(checkAppliedMigrations(root, "base"))
-      assert.instanceOf(error, CheckFailed)
-      assert.deepStrictEqual(error.findings, [applied])
+      const onDisk = yield* Effect.flip(checkAppliedMigrations(root, "base"))
+      assert.instanceOf(onDisk, CheckFailed)
+      assert.deepStrictEqual(onDisk.findings, [applied])
+
+      const git = (...args: ReadonlyArray<string>) =>
+        stdoutOf("git", args, { cwd: root })
+      yield* git("commit", "-q", "-am", "edit")
+      yield* git("restore", "--source=base", applied)
+      const inHead = yield* Effect.flip(checkAppliedMigrations(root, "base"))
+      assert.instanceOf(inHead, CheckFailed)
+      assert.deepStrictEqual(inHead.findings, [applied])
     }).pipe(Effect.scoped)
   )
 
@@ -184,18 +192,28 @@ layer(NodeServices.layer)("checkAppliedMigrations", (it) => {
           path.join(root, added),
           "CREATE TABLE c (x);\n"
         )
+        const uncommitted = yield* Effect.flip(
+          checkAppliedMigrations(root, "base")
+        )
+        assert.instanceOf(uncommitted, CheckFailed)
+        assert.deepStrictEqual(uncommitted.findings, [added])
+
         yield* git("commit", "-q", "-am", "edit on the child")
         const onChild = yield* Effect.flip(checkAppliedMigrations(root, "base"))
         assert.instanceOf(onChild, CheckFailed)
         assert.deepStrictEqual(onChild.findings, [added])
 
-        // Pushed as the child, the edit still breaks the parent's Preview.
+        // Pushed as the child, the edit still breaks the parent's Preview, and
+        // the parent's restore passes: its own Preview never applied the edit.
         yield* git("update-ref", "refs/remotes/origin/child", "HEAD")
         yield* git("checkout", "-q", "branch")
         yield* git("merge", "-q", "--ff-only", "child")
         const merged = yield* Effect.flip(checkAppliedMigrations(root, "base"))
         assert.instanceOf(merged, CheckFailed)
         assert.deepStrictEqual(merged.findings, [added])
+        yield* git("checkout", "-q", "origin/branch", "--", added)
+        yield* git("commit", "-q", "-m", "restore")
+        yield* checkAppliedMigrations(root, "base")
       }).pipe(Effect.scoped)
   )
 })

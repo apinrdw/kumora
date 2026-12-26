@@ -10,7 +10,7 @@ Use this when research, a measurement or a parser's test needs real data from a 
 
 ## Stored rows and files
 
-The owner's saved wrangler login reads both. It can also write, so send only `SELECT` and `get`. Wrangler isn't in the repo; run it as `npx -y wrangler@4`.
+The owner's saved wrangler login reads both. It can also write, so send only `SELECT` and `get`. Wrangler isn't in the repo; run it as `npx -y wrangler@4`. Every command and answer below was seen on 2026-12-26.
 
 - **Names.** Bucket names are cut short and many omit the stage, so read Production's databases and buckets from its Worker's bindings: `GET https://api.cloudflare.com/client/v4/accounts/<account id>/workers/scripts/kumora-dashboard/settings`, with `oauth_token` from `~/.config/.wrangler/config/default.toml` as the bearer token, read inside the command. `wrangler whoami` prints the account id and refreshes an expired token.
 - **Rows.** `wrangler d1 execute <database id> --remote --json --command "SELECT …"`.

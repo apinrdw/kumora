@@ -6,6 +6,8 @@
 // migration on the base branch, and a Preview applied every one its branch
 // pushed. Spec #479 edited one its Preview had applied and broke every
 // dashboard Workers Build; spec #643's apply nearly edited eight on Staging.
+// An edit already pushed passes here, and only the Workers Build is red; its
+// restore then differs from the pushed head and fails until it is pushed too.
 // Not a cached test: turbo can't key on git history, and CI's static job
 // checks out full history.
 import { Console, Effect } from "effect"
@@ -15,43 +17,37 @@ import { gitLines, stdoutOf } from "./lib/command.mts"
 
 const migrations = ":(glob)apps/*/*migrations/**"
 
-// The migrations that exist at `rev` and differ in the working tree, so an
-// edit fails before it is committed: spec #1099 checked one, saw it pass, then
-// committed and pushed it in one command.
+// The migrations that exist at `rev` and differ at HEAD, which a push would
+// ship, or in the working tree, so an edit fails before it is committed: spec
+// #1099 checked one, saw it pass, then committed and pushed it in one command.
 const touchedSince = Effect.fn("touchedSince")(function* (
   root: string,
   rev: string
 ) {
-  return yield* gitLines(root, [
-    "diff",
-    "--name-only",
-    "--no-renames",
-    "--diff-filter=a",
-    rev,
-    "--",
-    migrations,
-  ])
+  const diff = ["diff", "--name-only", "--no-renames", "--diff-filter=a", rev]
+  const committed = yield* gitLines(root, [...diff, "HEAD", "--", migrations])
+  const onDisk = yield* gitLines(root, [...diff, "--", migrations])
+  return [...committed, ...onDisk]
 })
 
-// Where this branch last met its own pushed head, or nothing on a detached HEAD
-// or a branch never pushed. The meeting point, not the pushed head itself, so a
+// The newest commits under HEAD that a Preview may have deployed. For a pushed
+// branch, where it last met its own pushed head: the meeting point, so a
 // migration pushed from elsewhere and not yet pulled doesn't read as deleted.
-const ownPushedHead = Effect.fn("ownPushedHead")(function* (root: string) {
-  const [branch] = yield* gitLines(root, ["branch", "--show-current"])
-  if (branch === undefined) return []
-  const [pushed] = yield* gitLines(root, [
-    "for-each-ref",
-    "--format=%(refname)",
-    `refs/remotes/origin/${branch}`,
-  ])
-  if (pushed === undefined) return []
-  return yield* gitLines(root, ["merge-base", pushed, "HEAD"])
-})
-
-// The newest commits under HEAD that any branch on origin holds. A fixer's child
-// branch has no pushed head of its own, and this finds the integration branch's
-// (spec #1045's round-1 fix renamed a table that branch had pushed).
+// For any other, the newest commits a branch on origin holds, which for a
+// fixer's child branch are the integration branch's (spec #1045's round-1 fix
+// renamed a table that branch had pushed).
 const newestPushed = Effect.fn("newestPushed")(function* (root: string) {
+  const [branch] = yield* gitLines(root, ["branch", "--show-current"])
+  const [own] =
+    branch === undefined
+      ? []
+      : yield* gitLines(root, [
+          "for-each-ref",
+          "--format=%(refname)",
+          `refs/remotes/origin/${branch}`,
+        ])
+  if (own !== undefined)
+    return yield* gitLines(root, ["merge-base", own, "HEAD"])
   const unpushed = yield* gitLines(root, [
     "rev-list",
     "--boundary",
@@ -71,12 +67,7 @@ export const checkAppliedMigrations = Effect.fn("checkAppliedMigrations")(
       cwd: root,
     })).trim()
     const onBase = yield* touchedSince(root, mergeBase)
-    // Both: a child branch pushed with the edit and then merged here is itself
-    // the newest pushed commit, and only this branch's own head predates it.
-    const pushed = [
-      ...(yield* ownPushedHead(root)),
-      ...(yield* newestPushed(root)),
-    ]
+    const pushed = yield* newestPushed(root)
     const onPreview = (yield* Effect.forEach(pushed, (rev) =>
       touchedSince(root, rev)
     )).flat()
