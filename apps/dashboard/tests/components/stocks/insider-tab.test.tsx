@@ -48,6 +48,7 @@ const ROW: InsiderTabRow = {
   correction: false,
   sources: [{ label: "IDX", url: "https://www.idx.id/a.pdf" }],
   ksei: undefined,
+  transactions: [],
   counting: { reasons: [], counted: 1, replacedOn: undefined },
 }
 

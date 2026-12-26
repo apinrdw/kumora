@@ -108,6 +108,16 @@ const netByDay = (report: FiledTrades) =>
 const sum = (each: ReadonlyArray<number>) =>
   Effect.succeed(each.reduce((total, n) => total + n, 0))
 
+// How a report accounts for its holder's moves: `moves`, all it accounts for;
+// `byDay`, for each of its transaction days, those the day alone agrees with;
+// `whole`, whether its whole total agrees with theirs, which so tells nothing
+// of which day is whose.
+export interface Accounting<M> {
+  readonly moves: ReadonlyArray<M>
+  readonly byDay: ReadonlyMap<string, ReadonlyArray<M>>
+  readonly whole: boolean
+}
+
 // The moves of `report`'s holder it accounts for, `showing` those that a
 // transaction day of its can show. Shares agree exactly or not at all:
 // - a move's with one day's buys less sells;
@@ -121,22 +131,30 @@ const accountedBy = Effect.fnUntraced(function* <M extends KseiLine>(
   showing: (day: string) => ReadonlyArray<M>
 ) {
   const days = [...(yield* netByDay(report))]
-  const agreeing = days.flatMap(([day, net]) =>
-    showing(day).filter(
-      ({ move, change }) =>
-        change === net ||
-        (move === "new" && change === report.sharesAfter) ||
-        (move === "off list" && -change === report.sharesBefore)
-    )
+  const byDay = new Map(
+    days.map(([day, net]) => [
+      day,
+      showing(day).filter(
+        ({ move, change }) =>
+          change === net ||
+          (move === "new" && change === report.sharesAfter) ||
+          (move === "off list" && -change === report.sharesBefore)
+      ),
+    ])
   )
   const traded = new Set(
     days.flatMap(([day, net]) => (net === undefined ? [] : showing(day)))
   )
   const bought = yield* sum(days.map(([, net]) => net ?? 0))
   const moved = yield* sum([...traded].map(({ change }) => change))
-  return new Set(
-    bought !== 0 && moved === bought ? [...agreeing, ...traded] : agreeing
-  )
+  const whole = bought !== 0 && moved === bought
+  return {
+    moves: [
+      ...new Set([...[...byDay.values()].flat(), ...(whole ? traded : [])]),
+    ],
+    byDay,
+    whole,
+  } satisfies Accounting<M>
 })
 
 // The moves of its holder each of a stock's `reports` accounts for, whatever
@@ -148,13 +166,13 @@ export const accountedMoves = Effect.fnUntraced(function* <
   R extends FiledTrades,
 >(moves: ReadonlyArray<M>, reports: ReadonlyArray<R>) {
   const shown = yield* byTransactionDay(moves)
-  const accounted = new Map<R, ReadonlyArray<M>>()
+  const accounted = new Map<R, Accounting<M>>()
   for (const report of reports) {
-    const matched = yield* accountedBy(
+    const accounting = yield* accountedBy(
       report,
       (day) => shown.get(`${day} ${report.holderKey}`) ?? []
     )
-    if (matched.size > 0) accounted.set(report, [...matched])
+    if (accounting.moves.length > 0) accounted.set(report, accounting)
   }
-  return accounted as ReadonlyMap<R, ReadonlyArray<M>>
+  return accounted as ReadonlyMap<R, Accounting<M>>
 })

@@ -23,6 +23,10 @@ const HEAP_MIB = 96
 
 const HOLDERS = 20
 const PAGE = 50
+// So each of the page's changes fills NET_BUYING_ROWS with the others: 19,900
+// transactions sent, where the busiest stock had filed about 2,500 in all
+// (CYBR, 26 Dec 2026).
+const LONG = NET_BUYING_ROWS / PAGE - 2
 
 describe("the Insider tab of the most rows read", () => {
   it.live.each([
@@ -30,6 +34,7 @@ describe("the Insider tab of the most rows read", () => {
     ["many reports", 1, PAGE],
     // One report over FILED_ROWS is the newest: none is matched.
     ["one report past the budget", FILED_ROWS, 0],
+    ["a page of long reports", LONG, Math.floor(FILED_ROWS / (1 + LONG))],
   ] as const)(
     `fits ${HEAP_MIB} MiB: %s`,
     ([, transactions, matched]) =>
@@ -57,7 +62,7 @@ describe("the Insider tab of the most rows read", () => {
             } satisfies InsiderTabSeed,
             HEAP_MIB
           ),
-          `${matched} of ${Math.min(changes, PAGE)}`
+          `${matched} of ${Math.min(changes, PAGE)}, ${Math.min(changes, PAGE) * transactions} transactions`
         )
       }),
     { timeout: 60_000 }

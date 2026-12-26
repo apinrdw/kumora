@@ -15,6 +15,7 @@ import { isCorrection } from "../disclosures/disclosure-category.ts"
 import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { KseiRecord, stockKseiRecords } from "./ksei-moves.ts"
+import { InsiderTransaction, insiderTransactions } from "./transactions.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The most changes a page holds. A change reports one holder or more, so a
@@ -77,6 +78,12 @@ const InsiderRow = Schema.Struct({
   sources: Schema.Array(InsiderSource),
   // Undefined where KSEI's record has no move the report accounts for.
   ksei: Schema.UndefinedOr(KseiRecord),
+  // Every one, sent with the page rather than read as a row opens. The page
+  // reads them all for the sums above; their brokers need the stock's whole
+  // KSEI record, which each opening would read again; and one is a few short
+  // fields, its purpose held once on the row. insider-tab-heap.test.ts holds
+  // the answer at far more than any stock has filed.
+  transactions: Schema.Array(InsiderTransaction),
 })
 export type InsiderRow = typeof InsiderRow.Type
 
@@ -288,10 +295,12 @@ const rowOf = Effect.fnUntraced(function* (
   transactions: ReadonlyArray<Transaction>,
   sources: ReadonlyArray<typeof InsiderSource.Type>,
   correction: boolean,
-  ksei: InsiderRow["ksei"]
+  ksei: InsiderRow["ksei"],
+  brokers: Parameters<typeof insiderTransactions>[2]
 ) {
   const before = holder.sharesBefore ?? undefined
   const after = holder.sharesAfter ?? undefined
+  const summed = yield* sums(transactions)
   return {
     disclosure: change.disclosure,
     number: holder.number,
@@ -306,11 +315,16 @@ const rowOf = Effect.fnUntraced(function* (
     percentAfter: holder.percentAfter ?? undefined,
     netChange:
       before === undefined || after === undefined ? undefined : after - before,
-    ...(yield* sums(transactions)),
+    ...summed,
     addsUp: holder.addsUp === 1,
     correction,
     sources,
     ksei,
+    transactions: yield* insiderTransactions(
+      transactions,
+      summed.purposes,
+      brokers
+    ),
   }
 })
 
@@ -455,7 +469,8 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
           read.transactions.get(`${change.disclosure} ${holder.number}`) ?? [],
           sources,
           corrections.has(change.disclosure),
-          records.recordOf(change.disclosure, holder.number)
+          records.recordOf(change.disclosure, holder.number),
+          records.brokersOf(change.disclosure, holder.number)
         )
       )
   }

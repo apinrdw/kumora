@@ -9,7 +9,14 @@ import {
 } from "@workspace/ui/components/table"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Schema } from "effect"
-import { memo, useCallback, useLayoutEffect, useRef, useState } from "react"
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import type { ComponentProps, ReactNode } from "react"
 
 import { asOf, compactIdr, idr, shares } from "@/lib/format"
@@ -71,6 +78,11 @@ export type KDataTableProps<TRow extends object> = {
   stickyFirst?: boolean
   selectedId?: string
   onRowClick?: (row: TRow) => void
+  /**
+   * Drawn across the table under a row, such as what an open one opens to;
+   * undefined for a row with nothing under it.
+   */
+  detail?: (row: TRow) => ReactNode | undefined
   /** Non-ready states replace the body. Ready with no rows shows `no-result`. */
   state?: KDataState
   className?: string
@@ -396,7 +408,7 @@ const LiveRow = memo(DataRow, sameRow) as typeof DataRow
 
 type TableRowsProps<TRow extends object> = Pick<
   KDataTableProps<TRow>,
-  "columns" | "getRowId" | "density" | "selectedId" | "onRowClick"
+  "columns" | "getRowId" | "density" | "selectedId" | "onRowClick" | "detail"
 > & {
   rows: ReadonlyArray<TRow>
   state: KDataState
@@ -410,6 +422,7 @@ function TableRows<TRow extends object>({
   density = "compact",
   selectedId,
   onRowClick,
+  detail,
   state,
   stickyFirst,
 }: TableRowsProps<TRow>) {
@@ -441,16 +454,28 @@ function TableRows<TRow extends object>({
     <BoundedRows rows={rows}>
       {(row) => {
         const id = getRowId(row)
+        const under = detail?.(row)
         return (
-          <LiveRow
-            key={id}
-            row={row}
-            columns={columns}
-            selected={selectedId === id}
-            rowHeight={rowHeight}
-            stickyFirst={stickyFirst}
-            onRowClick={onRowClick && click}
-          />
+          <Fragment key={id}>
+            <LiveRow
+              row={row}
+              columns={columns}
+              selected={selectedId === id}
+              rowHeight={rowHeight}
+              stickyFirst={stickyFirst}
+              onRowClick={onRowClick && click}
+            />
+            {under !== undefined && (
+              <TableRow className="group/row border-0 hover:bg-transparent">
+                <TableCell
+                  colSpan={columns.length}
+                  className="bg-surface border-b border-border px-3 pt-1 pb-3 whitespace-normal group-last/row:border-b-0"
+                >
+                  {under}
+                </TableCell>
+              </TableRow>
+            )}
+          </Fragment>
         )
       }}
     </BoundedRows>

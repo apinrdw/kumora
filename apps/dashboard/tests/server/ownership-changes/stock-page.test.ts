@@ -281,6 +281,49 @@ describe("the Insider tab's read", () => {
               },
             ],
             ksei: undefined,
+            // In the filing's order.
+            transactions: [
+              {
+                kind: "buy",
+                shares: 1000,
+                price: 9000,
+                day: "2026-11-05",
+                purpose: 0,
+                broker: undefined,
+              },
+              {
+                kind: "buy",
+                shares: 3000,
+                price: 9400,
+                day: "2026-11-03",
+                purpose: 0,
+                broker: undefined,
+              },
+              {
+                kind: "buy",
+                shares: 500,
+                price: undefined,
+                day: "2026-11-06",
+                purpose: undefined,
+                broker: undefined,
+              },
+              {
+                kind: "sell",
+                shares: 2000,
+                price: 9600,
+                day: "2026-11-04",
+                purpose: 1,
+                broker: undefined,
+              },
+              {
+                kind: "other",
+                shares: 1000,
+                price: undefined,
+                day: undefined,
+                purpose: 2,
+                broker: undefined,
+              },
+            ],
           },
         ])
       })

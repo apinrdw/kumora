@@ -1,8 +1,10 @@
 // A Node worker thread that seeds memory HoldingsDb, ArchiveDb and
 // BrokerTotalsDb with one stock's KSEI record, the ownership changes of its
 // holders and its close on each day of the last year, and reads its
-// Insider tab whole (insider-tab-heap.test.ts). It posts how many of the
-// page's rows KSEI's record agrees with, or the failure's message. Vite
+// Insider tab whole and writes the answer out, as the page is sent it
+// (insider-tab-heap.test.ts). It posts how many of the page's rows KSEI's
+// record agrees with and how many transactions the answer lists, or the
+// failure's message. Vite
 // bundles it (`bundled` in ../holdings/bounded-heap.ts), so it is handed the
 // migrations.
 import { parentPort, workerData } from "node:worker_threads"
@@ -101,10 +103,11 @@ parentPort?.postMessage(
       {},
       WibDate.make("2026-12-26")
     ).pipe(
-      Effect.map(
-        ({ changes: { rows } }) =>
-          `${rows.filter(({ ksei }) => ksei !== undefined).length} of ${rows.length}`
-      ),
+      Effect.map((answer) => {
+        const sent = JSON.stringify(answer)
+        const { rows } = answer.changes
+        return `${rows.filter(({ ksei }) => ksei !== undefined).length} of ${rows.length}, ${sent.split('"kind":').length - 1} transactions`
+      }),
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(HoldingsDb, HoldingsDb.of({ batch: rowsOf(holdings) })),
