@@ -149,6 +149,9 @@ export function InsiderTab({
     setSearch(Effect.runSync(insiderFilterSearch(change)))
   const [tip] = useState(() => createTooltipController<string>())
   const adminStock = admin ? code : undefined
+  const empty = page.rows.length === 0
+  // An empty page has a newer one only where a page key opened it.
+  const keyedEmpty = empty && page.newer !== undefined
   return (
     <section
       aria-labelledby="insider"
@@ -166,9 +169,11 @@ export function InsiderTab({
         <p className="text-[13px] text-muted-foreground">
           {AS_FILED} {KSEI_COVERS}
         </p>
-        {page.rows.length > 0 && <CatchUpNote catchUp={page.catchUp} />}
+        {(!empty || keyedEmpty) && <CatchUpNote catchUp={page.catchUp} />}
       </div>
-      {page.rows.length === 0 ? (
+      {keyedEmpty ? (
+        <EmptyKeyedPage openNewest={() => setFilter({})} />
+      ) : empty ? (
         <Empty
           code={code}
           catchUp={page.catchUp}
@@ -224,6 +229,26 @@ function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
   )
 }
 
+// A page key names a place, and nothing the filters keep may be past it: a
+// KSEI move that was folds into a filing's row, on a newer page. It says
+// nothing of the rest of the list, which wasn't read.
+function EmptyKeyedPage({ openNewest }: { openNewest: () => void }) {
+  const hydrated = useHydrated()
+  return (
+    <KEmptyState
+      bare
+      kind="no-data"
+      title="Nothing on this page"
+      description="The list has no row where this link opens. The newest page shows the list from its top."
+      action={{
+        label: "Newest page",
+        onClick: openNewest,
+        disabled: !hydrated,
+      }}
+    />
+  )
+}
+
 const NO_KSEI_MOVE = `There is no KSEI move since ${Effect.runSync(disclosureDayName(FIRST_KSEI_DAY))} either.`
 
 // What each source's rows are called where the filters keep none.
@@ -233,7 +258,7 @@ const NONE_MATCHES = {
   ksei: "No KSEI move matches these filters",
 } as const
 
-// Why the tab is empty: filters that keep no row, cleared by its button; no
+// Why the newest page is empty: filters that keep no row, cleared by its button; no
 // change read back to the day read so far; or none read since the
 // archive's first day, where one that failed to parse isn't told apart.
 // Unfiltered, there is no KSEI move either: a filing that accounts for one is

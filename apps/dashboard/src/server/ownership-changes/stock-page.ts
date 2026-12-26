@@ -341,8 +341,8 @@ const rowOf = Effect.fnUntraced(function* (
 
 // The older and newer pages' keys around `entries`, newest first, read
 // toward older or newer ones; `more` when a further one was there. A page
-// key no change has, or one past the newest, reads nothing: its Newer is the
-// newest page.
+// that reads nothing, its key a disclosure's that no ownership change has or a
+// place with nothing past it, has the newest page as its Newer.
 const linksOf = (
   entries: ReadonlyArray<ListEntry>,
   toward: "older" | "newer",
