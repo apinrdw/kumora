@@ -41,8 +41,12 @@ _Avoid_: Build trigger, pipeline
 **Release version**:
 The product's version, `version` in the root, `apps/dashboard` and `apps/web` `package.json`, always equal to each other. A Release tag names it, so it is bumped on `staging` before the tag is pushed.
 
+**Release bump**:
+A PR into `staging` that changes only the Release version, in its three files. A PR that changes anything else is not one.
+_Avoid_: Version bump (the relay extension's version is bumped separately)
+
 **Release tag**:
-A tag `v<version>-<YYYYMMDD>` pushed on a `staging` commit, waiting for its Release. Its version equals the Release version at that commit and is above Production's, and that commit passed CI and is the merge of that version's bump, with the bump head's files; its date is the day it is pushed in WIB. One never released stays and deploys nothing.
+A tag `v<version>-<YYYYMMDD>` pushed on a `staging` commit, waiting for its Release. Its version equals the Release version at that commit and is above Production's, and that commit passed CI and e2e on `staging` and is the merge of the PR that raised the Release version to it, with that PR head's files; its date is the day it is pushed in WIB. One never released stays and deploys nothing.
 _Avoid_: Candidate, RC, Production tag
 
 **Release**:
