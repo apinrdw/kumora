@@ -22,6 +22,10 @@ import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { issuerName, stockList, stockPage } from "@/server/holdings/stock-page"
+import {
+  brokerTrades,
+  type FiledSideKey,
+} from "@/server/inferred-brokers/trades"
 import { marketToday } from "@/server/market-live/market-clock"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
 
@@ -108,6 +112,19 @@ export const ownershipChangesView = Effect.fn("ownershipChangesView")(
     }
   }
 )
+
+// The trades behind an inferred broker on the Insider tab, and undefined once
+// its match is no longer current.
+export const brokerTradesView = Effect.fn("brokerTradesView")(function* (
+  headers: Headers,
+  code: string,
+  filed: FiledSideKey
+) {
+  // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+  // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+  yield* authorize(headers, yield* stockHref(code, "ownership-changes"))
+  return yield* brokerTrades(yield* stockCode(code), filed)
+})
 
 export const stockListView = Effect.fn("stockListView")(function* (
   headers: Headers,

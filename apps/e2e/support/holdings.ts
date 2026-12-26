@@ -823,6 +823,14 @@ export interface SeededBrokerMatch {
   readonly broker?: string
   /** The day it fits, when not `day`. */
   readonly matchedDay?: string
+  /** How it was named, `exact` when not given. */
+  readonly fit?: "exact" | "price"
+  /** The broker's lots that side, 1 when not given. */
+  readonly lots?: number
+  /** The trades behind it, in order; a null time is one that wasn't kept. */
+  readonly trades?: ReadonlyArray<
+    readonly [time: number | null, price: number, lots: number]
+  >
 }
 
 /**
@@ -840,7 +848,22 @@ export function seedInferredBrokers(
         "broker_lots, parsed_at, built_at, rule_version, earlier_day, " +
         "earlier_built_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
+    const trade = db.prepare(
+      "INSERT OR REPLACE INTO inferred_broker_trade (disclosure_key, " +
+        "holder_number, kind, day, number, time, price, lots) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    )
     for (const each of matches) {
+      each.trades?.forEach((figures, index) =>
+        trade.run(
+          change.key,
+          each.holder,
+          each.side,
+          each.day,
+          index + 1,
+          ...figures
+        )
+      )
       const named = each.broker !== undefined
       match.run(
         change.key,
@@ -849,9 +872,9 @@ export function seedInferredBrokers(
         each.day,
         each.outcome,
         each.broker ?? null,
-        named ? "exact" : null,
+        named ? (each.fit ?? "exact") : null,
         named ? (each.matchedDay ?? each.day) : null,
-        named ? 1 : null,
+        named ? (each.lots ?? 1) : null,
         change.publishedAt,
         BUILT_AT,
         INFERRED_BROKER_VERSION,

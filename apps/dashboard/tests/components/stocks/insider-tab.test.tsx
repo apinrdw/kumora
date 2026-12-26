@@ -3,6 +3,7 @@
 // ticket #1153), its figures in lots, a KSEI move's row (apinrdw/kumora#1173)
 // and what net buying left out of a row.
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import { Effect } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, onTestFinished, test, vi } from "vitest"
@@ -89,6 +90,7 @@ const show = async ({
       code={BBCA}
       page={{ rows, older: undefined, newer, catchUp, brokers }}
       admin={false}
+      readTrades={() => Effect.never}
       filter={filter}
       holder={filter.holder}
       setSearch={setSearch}

@@ -1,0 +1,146 @@
+// The running trades behind an inferred broker (spec apinrdw/kumora#1177,
+// ticket #1181), read when a member opens them on the Insider tab: those the
+// run stored with its answer (store.ts), while that answer is current.
+//
+// Decision: a broker is inferred only when one alone fits the filing
+// (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
+import {
+  type BrokerCode,
+  SHARES_PER_LOT,
+  type StockCode,
+  WibDate,
+} from "@workspace/relay"
+import { Effect, Schema } from "effect"
+
+import { reportKey } from "@/domain/ownership-changes"
+
+import { readBuiltDays } from "../broker-totals/db.ts"
+import { decodeRows } from "../d1.ts"
+import { DisclosureKey } from "../disclosures/key.ts"
+import { HoldingsDb } from "../holdings/db.ts"
+import { inferredBrokers, matchesIn } from "./read.ts"
+
+// What a broker is inferred for: a holder's buys, or its sells, of one day in
+// an ownership change.
+export const FiledSideKey = Schema.Struct({
+  disclosure: DisclosureKey,
+  // The holder's number in the change, 1 to N.
+  number: Schema.Int,
+  side: Schema.Literals(["buy", "sell"]),
+  // As filed.
+  day: WibDate,
+})
+export type FiledSideKey = typeof FiledSideKey.Type
+
+// The most trades listed. A match had 3 to 510 when measured (ADR 0200), but
+// nothing stops a broker trading thousands of times at a filed price.
+export const TRADES_LISTED = 2_000
+
+const Trade = Schema.Struct({
+  // Epoch ms; null for a trade a broker codes walk filled in.
+  time: Schema.NullOr(Schema.Number),
+  price: Schema.Number,
+  lots: Schema.Number,
+})
+
+const Figures = Schema.Struct({
+  fit: Schema.Literals(["exact", "price"]),
+  filedShares: Schema.Number,
+  brokerLots: Schema.Number,
+  keptLots: Schema.Number,
+  count: Schema.Number,
+})
+
+export interface BrokerTrades {
+  readonly broker: BrokerCode
+  readonly matchedDay: WibDate
+  // `price`: the trades are the broker's at the filed prices. `exact`: all it
+  // made that side.
+  readonly fit: "exact" | "price"
+  readonly filedLots: number
+  // The broker's lots the filing was matched against.
+  readonly brokerLots: number
+  // Those of the trades kept, `count` of them. Fewer than brokerLots only for
+  // an exact fit on a day matched from R2, whose tape lacks the trades a
+  // broker codes walk filled in.
+  readonly keptLots: number
+  readonly count: number
+  // In time order, the first TRADES_LISTED.
+  readonly trades: ReadonlyArray<{
+    // Undefined where it isn't kept.
+    readonly time: number | undefined
+    readonly price: number
+    readonly lots: number
+  }>
+}
+
+// Lots add up to whole shares, which a sum of fractions can miss by a hair.
+const wholeShares = (lots: number) =>
+  Math.round(lots * SHARES_PER_LOT) / SHARES_PER_LOT
+
+const KEY = "(disclosure_key, holder_number, kind, day) = (?, ?, ?, ?)"
+
+// Undefined when no broker is inferred for `filed`, in a change of `code`, or
+// the answer that named one is no longer current.
+export const brokerTrades = Effect.fnUntraced(function* (
+  code: StockCode,
+  filed: FiledSideKey
+) {
+  const { disclosure, number, side, day } = filed
+  const key = [disclosure, number, side, day]
+  // One batch, so the trades are of the answer they are read with.
+  const [[matches = [], figures = [], trades = []], built] = yield* Effect.all(
+    [
+      (yield* HoldingsDb).batch([
+        {
+          sql:
+            "WITH page AS (SELECT disclosure_key FROM ownership_change " +
+            "WHERE disclosure_key = ? AND stock_code = ?) " +
+            (yield* matchesIn("page")),
+          params: [disclosure, code],
+        },
+        {
+          sql: `SELECT m.fit, m.broker_lots AS brokerLots,
+            (SELECT coalesce(sum(shares), 0) FROM ownership_change_transaction
+              WHERE (disclosure_key, holder_number, kind, date) =
+                (m.disclosure_key, m.holder_number, m.kind, m.day)
+            ) AS filedShares,
+            count(t.number) AS count, coalesce(sum(t.lots), 0) AS keptLots
+            FROM (SELECT * FROM inferred_broker_match
+              WHERE ${KEY} AND outcome = 'named') m
+            LEFT JOIN inferred_broker_trade t
+              USING (disclosure_key, holder_number, kind, day)
+            GROUP BY m.day`,
+          params: key,
+        },
+        {
+          sql: `SELECT time, price, lots FROM inferred_broker_trade
+            WHERE ${KEY} ORDER BY number LIMIT ${TRADES_LISTED}`,
+          params: key,
+        },
+      ]),
+      readBuiltDays,
+    ],
+    { concurrency: "unbounded" }
+  )
+  const inferred = yield* (yield* inferredBrokers(matches, built))(
+    yield* reportKey(disclosure, number),
+    side,
+    day
+  )
+  const [found] = yield* decodeRows(Figures)(figures)
+  if (inferred._tag !== "Inferred" || found === undefined) return undefined
+  return {
+    broker: inferred.broker,
+    matchedDay: inferred.matchedDay,
+    fit: found.fit,
+    filedLots: found.filedShares / SHARES_PER_LOT,
+    brokerLots: wholeShares(found.brokerLots),
+    keptLots: wholeShares(found.keptLots),
+    count: found.count,
+    trades: (yield* decodeRows(Trade)(trades)).map(({ time, ...trade }) => ({
+      ...trade,
+      time: time ?? undefined,
+    })),
+  } satisfies BrokerTrades
+})
