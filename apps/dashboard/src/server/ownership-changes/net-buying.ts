@@ -105,26 +105,33 @@ const KEPT = `WITH sized AS (
     ) WHERE total <= ${NET_BUYING_ROWS}
   )`
 
+// The reports of those; undefined for a stock with no ownership change.
 const readReports = Effect.fnUntraced(function* (code: StockCode) {
-  const [reports = [], transactions = []] = yield* (yield* HoldingsDb).batch([
-    {
-      sql: `${KEPT} SELECT h.disclosure_key AS disclosure, h.number,
+  const [reports = [], transactions = [], any = []] =
+    yield* (yield* HoldingsDb).batch([
+      {
+        sql: `${KEPT} SELECT h.disclosure_key AS disclosure, h.number,
         k.published_at AS publishedAt, k.day, h.holder,
         h.holder_key AS holderKey, h.director_or_commissioner AS director,
         h.shares_before AS sharesBefore, h.shares_after AS sharesAfter,
         h.adds_up AS addsUp
         FROM kept k CROSS JOIN ownership_change_holder h USING (disclosure_key)`,
-      params: [code],
-    },
-    {
-      sql: `${KEPT} SELECT t.disclosure_key AS disclosure,
+        params: [code],
+      },
+      {
+        sql: `${KEPT} SELECT t.disclosure_key AS disclosure,
         t.holder_number AS holderNumber, t.kind, t.shares, t.price, t.date,
         t.purpose
         FROM kept k
         CROSS JOIN ownership_change_transaction t USING (disclosure_key)`,
-      params: [code],
-    },
-  ])
+        params: [code],
+      },
+      {
+        sql: "SELECT 1 FROM ownership_change WHERE stock_code = ? LIMIT 1",
+        params: [code],
+      },
+    ])
+  if (any.length === 0) return undefined
   const ofReport = yield* groupBy(
     yield* decodeRows(Transaction)(transactions),
     ({ disclosure, holderNumber }) =>
@@ -273,9 +280,8 @@ const closesOf = Effect.fnUntraced(function* (
 
 // `code`'s insider net buying as of `today`, or `holder`'s alone, its unread
 // count the stock's: whose reports those hold isn't known. With it, what was
-// counted of each report read, whoever's. Undefined while no report of the
-// stock is read and none of the last year's is parsed, which the tab's list
-// says.
+// counted of each report read, whoever's. Undefined while none of the
+// stock's ownership changes is parsed, which the tab's list says.
 export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
   code: StockCode,
   today: WibDate,
@@ -290,6 +296,7 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     ],
     { concurrency: "unbounded" }
   )
+  if (stored === undefined) return undefined
   const [corrections, parsed, closes] = yield* Effect.all(
     [
       correctionsOf([...new Set(stored.map(({ disclosure }) => disclosure))]),
@@ -300,7 +307,6 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     ],
     { concurrency: "unbounded" }
   )
-  if (stored.length === 0 && parsed.size === 0) return undefined
   const { rows, leftOut, reports } = yield* countNetBuying(
     stored.map((report): InsiderReport => ({
       ...report,

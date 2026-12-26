@@ -1130,9 +1130,9 @@ describe("what net buying's read covers", () => {
   // The list shows its row, which net buying must not pass over in silence.
   it.effect.each([
     ["of the last year", "2026-12-10", 1],
-    ["from before it", "2024-12-10", 0],
+    ["older than that", "2024-12-10", 0],
   ] as const)(
-    "is there when the only change parsed is one %s it can't read",
+    "is there when it can't read the only change parsed, one %s",
     ([, day, unread]) =>
       Effect.gen(function* () {
         const transactions = [
