@@ -13,6 +13,7 @@ import { HolderSize } from "@/components/stocks/holder-size"
 import { HoldingComposition } from "@/components/stocks/holding-composition"
 import { HoldingsBar } from "@/components/stocks/holdings-bar"
 import { InsiderTab } from "@/components/stocks/insider-tab"
+import type { ReadTrades } from "@/components/stocks/insider-trades"
 import { NetBuyingTable } from "@/components/stocks/net-buying"
 import { MajorHolders } from "@/components/stocks/major-holders"
 import { ShareholdersComposition } from "@/components/stocks/shareholders-composition"
@@ -56,6 +57,7 @@ import type { StockPage } from "@/server/holdings/stock-page"
 import type { InsiderTabRead } from "@/server/ownership-changes/insider-tab"
 import {
   brokerInventoryFn,
+  brokerTradesFn,
   ownershipChangesFn,
   stockPageFn,
 } from "@/server/stocks/stocks.functions"
@@ -75,6 +77,9 @@ type StockPageData = {
       readonly admin: boolean
     } & InsiderTabRead)
 )
+
+const readTrades: ReadTrades = (code, filed) =>
+  loadServerFn(() => brokerTradesFn({ data: { code, filed } }))
 
 const decodePageKey = Schema.decodeUnknownSync(PageKey)
 
@@ -337,6 +342,7 @@ function StockPageView() {
               filter={Effect.runSync(insiderFilterOf(search))}
               holder={data.holder}
               setSearch={setSearch}
+              readTrades={readTrades}
             />
           </>
         )

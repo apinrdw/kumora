@@ -8,6 +8,10 @@ import { Effect } from "effect"
 
 import { BrokerChip, ThroughChips } from "@/components/stocks/holder-cells"
 import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
+import {
+  type InferredSide,
+  OpenTrades,
+} from "@/components/stocks/insider-trades"
 import { NONE } from "@/lib/format"
 import type { UnnamedReason } from "@/server/inferred-brokers/read"
 import type { FiledRow } from "@/server/ownership-changes/stock-page"
@@ -98,33 +102,37 @@ function Reason({ reason, tip }: { reason: UnnamedReason; tip: Tip }) {
   )
 }
 
+// `filed` is the transaction's side of its day; none for one with neither.
 export function TransactionBrokers({
-  filedDay,
+  filed,
   broker,
   tip,
 }: {
-  filedDay: string | undefined
+  filed: InferredSide["filed"] | undefined
   broker: TransactionBroker | undefined
   tip: Tip
 }) {
-  if (broker === undefined || filedDay === undefined) return NONE
+  if (broker === undefined || filed === undefined) return NONE
   switch (broker._tag) {
     case "Reported":
       return <ThroughChips through={broker.brokers} transfer={undefined} />
     case "Inferred":
       return (
-        <Explained
-          tip={tip}
-          text={Effect.runSync(
-            inferredText(
-              broker.matchedDay === filedDay
-                ? []
-                : [{ day: filedDay, matchedDay: broker.matchedDay }]
-            )
-          )}
-        >
-          <BrokerChip broker={broker.broker} inferred />
-        </Explained>
+        <span className="flex flex-wrap items-center gap-x-1">
+          <Explained
+            tip={tip}
+            text={Effect.runSync(
+              inferredText(
+                broker.matchedDay === filed.day
+                  ? []
+                  : [{ day: filed.day, matchedDay: broker.matchedDay }]
+              )
+            )}
+          >
+            <BrokerChip broker={broker.broker} inferred />
+          </Explained>
+          <OpenTrades side={{ ...broker, filed }} tip={tip} />
+        </span>
       )
     case "Unnamed":
       return <Reason reason={broker.reason} tip={tip} />

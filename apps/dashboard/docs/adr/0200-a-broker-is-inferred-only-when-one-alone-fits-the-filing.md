@@ -25,7 +25,8 @@ Sites:
 - `apps/dashboard/src/server/inferred-brokers/match-run.ts`
 - `apps/dashboard/src/server/inferred-brokers/read.ts`
 - `apps/dashboard/src/server/inferred-brokers/store.ts`
+- `apps/dashboard/src/server/inferred-brokers/trades.ts`
 - `apps/dashboard/src/server/inferred-brokers/version.ts`
 - `apps/dashboard/src/server/ownership-changes/store.ts`
 
-Source: apinrdw/kumora#1177, apinrdw/kumora#1179, apinrdw/kumora#1180
+Source: apinrdw/kumora#1177, apinrdw/kumora#1179, apinrdw/kumora#1180, apinrdw/kumora#1181

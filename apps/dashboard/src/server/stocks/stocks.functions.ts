@@ -12,9 +12,11 @@ import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"
 import { brokerTotalsDbD1 } from "@/server/broker-totals/db"
 import { holdingsDbD1 } from "@/server/holdings/db"
+import { FiledSideKey } from "@/server/inferred-brokers/trades"
 
 import {
   brokerInventoryView,
+  brokerTradesView,
   investorHarborPageView,
   investorHarborSearchListView,
   investorTidesPageView,
@@ -89,6 +91,21 @@ export const ownershipChangesFn = createServerFn({ method: "GET" })
         data.page,
         data.filter
       ).pipe(Effect.provide(services))
+    )
+  )
+
+const decodeBrokerTrades = Schema.decodeUnknownSync(
+  Schema.Struct({ code: Schema.String, filed: FiledSideKey })
+)
+
+// The trades behind an inferred broker, read as a member opens them.
+export const brokerTradesFn = createServerFn({ method: "GET" })
+  .validator(decodeBrokerTrades)
+  .handler(({ data }) =>
+    runServerEffect(
+      brokerTradesView(getRequest().headers, data.code, data.filed).pipe(
+        Effect.provide(services)
+      )
     )
   )
 

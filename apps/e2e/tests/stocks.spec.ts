@@ -4912,8 +4912,23 @@ const BROKER_CHANGE: SeededInsiderChange = {
     brokerHolder("Eko Prasetyo", [["2026-06-02"], ["2026-06-03", 2_000_000]]),
   ],
 }
+// As many trades as the largest match measured had (ADR 0200).
+const MANY_TRADES = 510
 const BROKER_MATCHES: ReadonlyArray<SeededBrokerMatch> = [
-  { holder: 1, side: "buy", day: "2026-06-02", outcome: "named", broker: "YP" },
+  {
+    holder: 1,
+    side: "buy",
+    day: "2026-06-02",
+    outcome: "named",
+    broker: "YP",
+    fit: "price",
+    lots: MANY_TRADES * 25,
+    trades: Array.from({ length: MANY_TRADES }, (_, index) => [
+      Date.parse("2026-06-02T02:00:00.000Z") + index * 20_000,
+      500,
+      25,
+    ]),
+  },
   {
     holder: 1,
     side: "buy",
@@ -4921,6 +4936,13 @@ const BROKER_MATCHES: ReadonlyArray<SeededBrokerMatch> = [
     outcome: "named",
     broker: "PD",
     matchedDay: "2026-05-29",
+    lots: 30_000,
+    // Without the 500 lots of trades its day's tape lost.
+    trades: [
+      [Date.parse("2026-05-29T02:00:07.000Z"), 498, 12_000],
+      [null, 500, 2_500],
+      [Date.parse("2026-05-29T03:15:00.000Z"), 502, 15_000],
+    ],
   },
   { holder: 1, side: "buy", day: "2026-06-04", outcome: "several" },
   { holder: 2, side: "buy", day: "2026-06-02", outcome: "several" },
@@ -5035,6 +5057,134 @@ test.describe("the Insider tab's inferred brokers", () => {
     ).toBeFocused()
     await expect(tooltip("more than one broker")).toBeVisible()
   })
+
+  test("an inferred broker on a transaction opens its trades by keyboard, read only then, and a load that failed is tried again", async ({
+    page,
+  }) => {
+    await open(page)
+    let reads = 0
+    let fail = true
+    const isRead = (url: URL) =>
+      Buffer.from(url.pathname.replace("/_serverFn/", ""), "base64url")
+        .toString()
+        .includes("brokerTradesFn")
+    await page.route(isRead, async (route) => {
+      reads++
+      await (fail ? route.abort() : route.continue())
+    })
+    const toggle = insiderRow(page, "Budi Santoso").getByRole("button", {
+      name: /^5 transactions/,
+    })
+    await expect(toggle).toBeEnabled()
+    await toggle.click()
+    const table = insiderTable(page)
+    // None beside a reason, and one for each inferred broker.
+    await expect(
+      table.getByRole("button", { name: /^Trades behind/ })
+    ).toHaveCount(2)
+    // The next stop after the code.
+    await table
+      .getByRole("group", { name: /^Transactions of Budi Santoso/ })
+      .getByRole("button", { name: "~YP", exact: true })
+      .focus()
+    await page.keyboard.press("Tab")
+    const opener = table.getByRole("button", {
+      name: "Trades behind ~YP, buys of 2 Jun 2026",
+    })
+    await expect(opener).toBeFocused()
+    expect(reads).toBe(0)
+    await page.keyboard.press("Enter")
+    const dialog = page.getByRole("dialog", { name: "Trades behind ~YP" })
+    await expect(dialog.getByRole("alert")).toContainText(
+      "The trades didn't load."
+    )
+    fail = false
+    await dialog.getByRole("button", { name: "Try again" }).press("Enter")
+    await expect(dialog).toContainText(
+      "The filing covers 10,000 of the 12,750 lots YP bought at the filed prices."
+    )
+    await expect(dialog).toContainText("may be for YP's other clients")
+    const lines = dialog.locator("tbody tr")
+    await expect(lines).toHaveCount(MANY_TRADES)
+    await expect(lines.first()).toHaveText("09:00:0050025")
+    await expect(lines.last()).toHaveText("11:49:4050025")
+    await page.keyboard.press("Escape")
+    await expect(dialog).toBeHidden()
+    await expect(opener).toBeFocused()
+    // An exact fit on another day, with lots whose trades weren't kept.
+    await table
+      .getByRole("button", { name: "Trades behind ~PD, buys of 3 Jun 2026" })
+      .click()
+    const other = page.getByRole("dialog", { name: "Trades behind ~PD" })
+    await expect(other).toContainText(
+      "Buys of 29 May 2026, two trading days before the 3 Jun 2026 filed"
+    )
+    await expect(other).toContainText(
+      "The filing covers all 30,000 lots PD bought that day."
+    )
+    await expect(other).toContainText("500 of those lots are not listed")
+    await expect(other.locator("tbody tr")).toHaveText([
+      "09:00:0749812,000",
+      "—5002,500",
+      "10:15:0050215,000",
+    ])
+    await other.getByRole("button", { name: "Close" }).click()
+    // A reported broker opens none: the first day's are KSEI's.
+    await insiderRow(page, "Dana Lestari")
+      .getByRole("button", { name: /^3 transactions/ })
+      .click()
+    const reported = table
+      .getByRole("group", { name: /^Transactions of Dana Lestari/ })
+      .getByRole("row")
+      .filter({ hasText: "Custodian" })
+    await expect(reported).toHaveCount(1)
+    await expect(
+      reported.getByRole("button", { name: /^Trades behind/ })
+    ).toHaveCount(0)
+  })
+
+  for (const width of [390, 1280, 1366, 5120])
+    test(`the trades fit a ${width} px screen`, async ({ page }) => {
+      await open(page)
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+      await page
+        .getByRole("button", { name: /^5 transactions of Budi Santoso/ })
+        .click()
+      const shot = process.env["TRADES_SHOTS"]
+      if (shot) await page.screenshot({ path: `${shot}/${width}-list.png` })
+      await page.getByRole("button", { name: /^Trades behind ~YP/ }).click()
+      const dialog = page.getByRole("dialog", { name: "Trades behind ~YP" })
+      await expect(dialog.locator("tbody tr")).toHaveCount(MANY_TRADES)
+      if (shot) await page.screenshot({ path: `${shot}/${width}-many.png` })
+      const fits = () =>
+        dialog.evaluate((each) => {
+          const { left, right, top, bottom } = each.getBoundingClientRect()
+          return {
+            inside:
+              left >= 0 &&
+              right <= window.innerWidth &&
+              top >= 0 &&
+              bottom <= window.innerHeight,
+            sideways: each.scrollWidth > each.clientWidth,
+            page:
+              document.documentElement.scrollWidth >
+              document.documentElement.clientWidth,
+          }
+        })
+      expect(await fits()).toEqual({
+        inside: true,
+        sideways: false,
+        page: false,
+      })
+      // Its close button stays while it scrolls.
+      await dialog.locator("tbody tr").last().scrollIntoViewIfNeeded()
+      await dialog.getByRole("button", { name: "Close" }).click()
+      await expect(dialog).toBeHidden()
+      await page.getByRole("button", { name: /^Trades behind ~PD/ }).click()
+      const other = page.getByRole("dialog", { name: "Trades behind ~PD" })
+      await expect(other.locator("tbody tr")).toHaveCount(3)
+      if (shot) await page.screenshot({ path: `${shot}/${width}-few.png` })
+    })
 
   test("a phone's card shows the same", async ({ page }) => {
     await open(page)

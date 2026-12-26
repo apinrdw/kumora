@@ -3,6 +3,7 @@
 // apinrdw/kumora#1179 and #1180): plain or with a `~`, the count, each reason,
 // and what their tooltips say on keyboard focus.
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import { Effect } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, onTestFinished, test, vi } from "vitest"
@@ -82,6 +83,7 @@ const show = async (
         catchUp: { caughtUp: true },
       }}
       admin={false}
+      readTrades={() => Effect.never}
       filter={{}}
       holder={undefined}
       setSearch={() => {}}
