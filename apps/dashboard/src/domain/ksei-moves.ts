@@ -271,8 +271,71 @@ interface Matching<M extends KseiLine, R extends FiledTrades> {
   readonly trades: Effect.Success<ReturnType<typeof tradesOf<M>>>
 }
 
+// What a holding's move says of a trade that can be in it: it is the trade's
+// too unless the trade has one of its own size on a day `ownOn` allows.
+interface InHolding<M> {
+  readonly move: M
+  readonly ownOn: (day: WibDate) => boolean
+}
+
+// The day, among `shown`, of the trade a holding's move turns on, by the
+// shares held as `stated`'s trades add up: the New move's is the one that
+// reached the holding, and the Off list move's the first to leave it. Where
+// they don't add up to it, every trade shown is taken to have led to the New
+// move, and the first to have ended the Off list one.
+const turnOf = (
+  { report, nets }: Stated<FiledTrades>,
+  kind: "new" | "off list",
+  shown: ReadonlyArray<WibDate>
+) =>
+  Effect.sync(() => {
+    const holding = kind === "new" ? report.sharesAfter : report.sharesBefore
+    let held = report.sharesBefore ?? NaN
+    for (const day of [...nets.keys()].sort()) {
+      const before = held
+      held += nets.get(day) ?? NaN
+      if ((kind === "new" ? held : before) === holding && shown.includes(day))
+        return day
+    }
+    return kind === "new" ? shown.at(-1) : shown[0]
+  })
+
+const inHolding = <M extends KseiLine>(move: M, day: WibDate, turn: WibDate) =>
+  Effect.sync((): InHolding<M> | undefined => {
+    // KSEI lists the holding after these trades: their own moves came before.
+    if (move.move === "new")
+      return day <= turn ? { move, ownOn: (own) => own < move.day } : undefined
+    // The holding was unchanged until this trade took it off the list. A later
+    // trade can have settled with it, or on its own.
+    if (day < turn) return undefined
+    return { move, ownOn: () => day > turn }
+  })
+
+// The trades of `matching` that can be in its holding's `move`, by claim.
+const tradesIn = Effect.fnUntraced(function* <M extends KseiLine>(
+  { stated, trades }: Matching<M, FiledTrades>,
+  kind: "new" | "off list",
+  move: M
+) {
+  const shown = trades
+    .filter((trade) => trade.showing().some(({ day }) => day === move.day))
+    .sort((a, b) => a.day.localeCompare(b.day))
+  const turn = yield* turnOf(
+    stated,
+    kind,
+    shown.map(({ day }) => day)
+  )
+  if (turn === undefined) return []
+  const found = yield* Effect.forEach(shown, ({ claim, day }) =>
+    Effect.map(inHolding(move, day, turn), (holding) => ({ claim, holding }))
+  )
+  return found.flatMap(({ claim, holding }) =>
+    holding === undefined ? [] : [{ claim, holding }]
+  )
+})
+
 // Gives each of `own` the moves of its holdings, and returns, by its claim,
-// the earliest of them that a trade is part of.
+// the earliest of them that a trade is in.
 const matchHoldings = Effect.fnUntraced(function* <
   M extends KseiLine,
   R extends FiledTrades,
@@ -281,20 +344,17 @@ const matchHoldings = Effect.fnUntraced(function* <
   showing: Showing<M>,
   { take }: Claims<M>
 ) {
-  const partOf = new Map<string, M>()
-  for (const { stated, moves, trades } of own)
-    for (const { claim, agreeing } of yield* holdingsOf(stated, showing)) {
-      const move = take(claim, agreeing)?.move
+  const found: Array<{ claim: string; holding: InHolding<M> }> = []
+  for (const matching of own)
+    for (const each of yield* holdingsOf(matching.stated, showing)) {
+      const move = take(each.claim, each.agreeing)?.move
       if (move === undefined) continue
-      moves.add(move)
-      const shown = trades.filter((trade) =>
-        trade.showing().some(({ day }) => day === move.day)
-      )
-      for (const { claim: trade } of shown)
-        if (move.day < (partOf.get(trade)?.day ?? "9999"))
-          partOf.set(trade, move)
+      matching.moves.add(move)
+      found.push(...(yield* tradesIn(matching, each.kind, move)))
     }
-  return partOf as ReadonlyMap<string, M>
+  // The earliest last, so it is the one kept.
+  found.sort((a, b) => b.holding.move.day.localeCompare(a.holding.move.day))
+  return new Map(found.map(({ claim, holding }) => [claim, holding] as const))
 })
 
 // What each of `reports` accounts for, matched together: their holdings, then
@@ -312,7 +372,7 @@ const accountTogether = Effect.fnUntraced(function* <
       trades,
     }))
   )
-  const partOf = yield* matchHoldings(own, showing, claims)
+  const holdings = yield* matchHoldings(own, showing, claims)
   // By their day, the earliest first: a later trade of the same size can be
   // shown until as late a day or later, so none is left without a move that
   // another order would give it.
@@ -321,19 +381,14 @@ const accountTogether = Effect.fnUntraced(function* <
     .sort((a, b) => a.trade.day.localeCompare(b.trade.day))
   const unmatched = new Set<Stated<R>>()
   for (const { stated, moves, trade } of inOrder) {
-    const holding = partOf.get(trade.claim)
-    // The holding a New move shows can follow a move of the trade's own size.
-    // The one an Off list move ended was the holding before the trade, which
-    // then has no earlier move.
+    const holding = holdings.get(trade.claim)
     const claimed = claims.take(
       trade.claim,
       () =>
         holding === undefined
           ? trade.agreeing()
-          : trade
-              .agreeing()
-              .filter(({ day }) => holding.move === "new" && day < holding.day),
-      holding
+          : trade.agreeing().filter(({ day }) => holding.ownOn(day)),
+      holding?.move
     )
     if (claimed !== undefined) moves.add(claimed.move)
     if (claimed === undefined || claimed.shared) unmatched.add(stated)
