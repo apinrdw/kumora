@@ -26,6 +26,7 @@ const PEOPLE = [
 
 // Many are filed without their PT.
 const COMPANIES = [
+  "BANK NEGARA",
   "SAMUEL SEKURITAS INDONESIA",
   "SAMUEL TUMBUH BERSAMA",
   "SAMUEL INTERNATIONAL",
