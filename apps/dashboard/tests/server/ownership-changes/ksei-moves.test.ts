@@ -702,6 +702,231 @@ describe("a KSEI move no filing accounts for", () => {
   )
 })
 
+describe("a filed trade and the moves of its size", () => {
+  // Each filed row's KSEI day, newest published first, then the days of the
+  // moves listed as filed by nobody.
+  const days = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) =>
+    stockOwnershipChanges(BSML, undefined, {}).pipe(
+      Effect.provide(world(reports, moves)),
+      Effect.map(({ rows }) => ({
+        filed: rows.flatMap((row) =>
+          row.kind === "filed" ? [row.ksei?.day] : []
+        ),
+        unfiled: rows.flatMap((row) => (row.kind === "ksei" ? [row.key] : [])),
+      }))
+    )
+  const key = (day: string, identity = 1) =>
+    `KSEI:${day}:BUDI SANTOSO#${identity}`
+  const both: ReadonlyArray<Move> = [
+    { day: "2026-11-06", change: 1_000 },
+    { day: "2026-11-10", change: 1_000 },
+  ]
+  const boughtOn = (date: string, more: Partial<Report> = {}): Report => ({
+    transactions: [["buy", 1_000, date]],
+    ...more,
+  })
+
+  it.effect("accounts for one of them, the earliest: the other is listed", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* days([BOUGHT], both), {
+        filed: ["2026-11-06"],
+        unfiled: [key("2026-11-10")],
+      })
+      // On one day, two holders of its key: whose it is, no filing says.
+      assert.deepStrictEqual(
+        yield* days(
+          [BOUGHT],
+          [
+            { day: "2026-11-09", change: 1_000, identity: 2 },
+            { day: "2026-11-09", change: 1_000 },
+          ]
+        ),
+        { filed: ["2026-11-09"], unfiled: [key("2026-11-09", 2)] }
+      )
+    })
+  )
+
+  it.effect("leaves the next trade of the same size its own", () =>
+    Effect.gen(function* () {
+      // As KDTN's holder filed them.
+      const sold = (date: string, day: string): Report => ({
+        day,
+        transactions: [["sell", 500_000, date]],
+      })
+      const reports = [
+        sold("2026-11-27", "2026-12-03"),
+        sold("2026-11-30", "2026-12-04"),
+      ]
+      const moves = ["2026-12-01", "2026-12-02"].map((day) => ({
+        day,
+        change: -500_000,
+      }))
+      for (const stored of [reports, [...reports].reverse()])
+        assert.deepStrictEqual(yield* days(stored, moves), {
+          filed: ["2026-12-02", "2026-12-01"],
+          unfiled: [],
+        })
+      // As one report's two days, and with one move for the two.
+      const two: Report = {
+        transactions: [
+          ["sell", 500_000, "2026-11-30"],
+          ["sell", 500_000, "2026-11-27"],
+          ["buy", 7, "2026-10-01"],
+        ],
+      }
+      assert.deepStrictEqual(yield* days([two], moves), {
+        filed: ["2026-12-02"],
+        unfiled: [],
+      })
+      assert.deepStrictEqual(yield* days(reports, moves.slice(0, 1)), {
+        filed: ["2026-12-01", "2026-12-01"],
+        unfiled: [],
+      })
+    })
+  )
+
+  it.effect("is one trade however many reports state it", () =>
+    Effect.gen(function* () {
+      const one = {
+        filed: ["2026-11-06", "2026-11-06"],
+        unfiled: [key("2026-11-10")],
+      }
+      for (const again of [
+        boughtOn("2026-11-05", { day: "2026-11-13", correction: true }),
+        boughtOn("2026-11-05", { day: "2026-11-13" }),
+        // Its shares in two transactions.
+        {
+          day: "2026-11-13",
+          transactions: [
+            ["buy", 400, "2026-11-05"],
+            ["buy", 600, "2026-11-05"],
+          ],
+        } satisfies Report,
+      ])
+        assert.deepStrictEqual(yield* days([BOUGHT, again], both), one)
+    })
+  )
+
+  it.effect(
+    "is still one where a correction moves its day, the corrected day first",
+    () =>
+      Effect.gen(function* () {
+        const corrected = (from: string, to: string) => [
+          boughtOn(from, { before: 5_000, after: 6_000 }),
+          boughtOn(to, {
+            day: "2026-11-13",
+            before: 5_000,
+            after: 6_000,
+            correction: true,
+          }),
+        ]
+        for (const [from, to] of [
+          ["2026-11-05", "2026-11-06"],
+          ["2026-11-06", "2026-11-05"],
+        ] as const)
+          assert.deepStrictEqual(yield* days(corrected(from, to), both), {
+            filed: ["2026-11-06", "2026-11-06"],
+            unfiled: [key("2026-11-10")],
+          })
+        // Only the correction's day reaches the move, or only the other's.
+        assert.deepStrictEqual(
+          yield* days(corrected("2026-10-05", "2026-11-05"), both),
+          { filed: ["2026-11-06", undefined], unfiled: [key("2026-11-10")] }
+        )
+        assert.deepStrictEqual(
+          yield* days(corrected("2026-11-05", "2026-10-05"), both),
+          { filed: [undefined, "2026-11-06"], unfiled: [key("2026-11-10")] }
+        )
+      })
+  )
+
+  it.effect(
+    "has its move in the New or Off list one its holding agrees with, and none of its own size beside it",
+    () =>
+      Effect.gen(function* () {
+        const entered = boughtOn("2026-11-05", {
+          before: 5_199_000,
+          after: 5_200_000,
+        })
+        const joined: Move = {
+          day: "2026-11-06",
+          change: 5_200_000,
+          move: "new",
+        }
+        const up = { day: "2026-11-09", change: 1_000 }
+        assert.deepStrictEqual(yield* days([entered], [joined, up]), {
+          filed: ["2026-11-06"],
+          unfiled: [key("2026-11-09")],
+        })
+        // A correction that no longer states the holding.
+        assert.deepStrictEqual(
+          yield* days(
+            [
+              entered,
+              boughtOn("2026-11-05", { day: "2026-11-13", correction: true }),
+            ],
+            [joined, up]
+          ),
+          {
+            filed: ["2026-11-06", "2026-11-06"],
+            unfiled: [key("2026-11-09")],
+          }
+        )
+        // Off the list for a day, and back at the same holding.
+        const back: ReadonlyArray<Move> = [
+          joined,
+          { day: "2026-11-09", change: -5_200_000, move: "off list" },
+          { ...joined, day: "2026-11-10" },
+        ]
+        assert.deepStrictEqual(yield* days([entered], back), {
+          filed: ["2026-11-06"],
+          unfiled: [key("2026-11-10"), key("2026-11-09")],
+        })
+        const left: Report = {
+          before: 5_200_000,
+          after: 5_199_000,
+          transactions: [["sell", 1_000, "2026-11-05"]],
+        }
+        assert.deepStrictEqual(
+          yield* days(
+            [left],
+            [
+              { day: "2026-11-06", change: -5_200_000, move: "off list" },
+              { day: "2026-11-09", change: -1_000 },
+            ]
+          ),
+          { filed: ["2026-11-06"], unfiled: [key("2026-11-09")] }
+        )
+      })
+  )
+
+  it.effect(
+    "leaves one a filing past the read's row budget could account for unlisted, and one it couldn't listed",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* days(
+            [
+              boughtOn("2026-11-05", { day: "2026-11-20" }),
+              {
+                day: "2026-11-12",
+                transactions: Array.from(
+                  { length: FILED_ROWS - 1 },
+                  () => ["buy", 1, "2026-10-01"] as const
+                ),
+              },
+            ],
+            [...both, { day: "2026-11-18", change: 1_000 }]
+          ),
+          {
+            filed: ["2026-11-06", undefined],
+            unfiled: [key("2026-11-18")],
+          }
+        )
+      })
+  )
+})
+
 describe("a KSEI move's role", () => {
   const MOVE: Move = { day: "2026-11-09", change: 77 }
   const roles = (
