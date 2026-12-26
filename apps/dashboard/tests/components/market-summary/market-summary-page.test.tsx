@@ -42,8 +42,8 @@ const candleAt = (time: string): Candle => ({
   code: IHSG,
   minute: at(time),
   open: 7_000,
-  high: 7_000,
-  low: 7_000,
+  high: 7_012.5,
+  low: 6_990,
   close: 7_000,
   volume: 0,
   value: 0,
@@ -57,6 +57,7 @@ const unavailable = { state: "unavailable" } as const
 const SUMMARY: MarketSummary = {
   _tag: "Day",
   day: DAY,
+  totalValue: 10_470e9,
   todayPending: false,
   refreshIn: 60_000,
   parts: {
@@ -132,6 +133,36 @@ describe("Market Summary's recorded GETs", () => {
       expect(page.querySelector("output")?.textContent).toContain(
         "The relay missed 10:05–10:20 WIB. The figures miss what traded during that gap."
       )
+    )
+  })
+
+  test("a day that recorded no IHSG candles says so in the line's place, with no high or low", async () => {
+    mocks.gaps = Effect.succeed([])
+    mocks.candles = Effect.succeed(Option.none())
+    const page = mount()
+    await vi.waitFor(() =>
+      expect(page.textContent).toContain("No 1-minute line for this day")
+    )
+    expect(page.textContent).not.toContain("High")
+  })
+
+  test("a failed IHSG candles GET says there is no line", async () => {
+    mocks.gaps = Effect.succeed([])
+    mocks.candles = Effect.fail("recorded day not served")
+    const page = mount()
+    await vi.waitFor(() =>
+      expect(page.textContent).toContain("No 1-minute line for this day")
+    )
+  })
+
+  test("IHSG's candles give its high and low", async () => {
+    mocks.gaps = Effect.succeed([])
+    mocks.candles = Effect.succeed(
+      Option.some({ code: IHSG, candles: [candleAt("09:00")] })
+    )
+    const page = mount()
+    await vi.waitFor(() =>
+      expect(page.textContent).toContain("High 7,012.50 · Low 6,990")
     )
   })
 
