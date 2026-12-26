@@ -455,6 +455,51 @@ describe("a filing one broker or several fit on its day", () => {
     )
 })
 
+describe("a filing only a broker with missing trades could fit on its day", () => {
+  for (const [what, seen, missing] of [
+    [
+      "one",
+      [
+        ["BUMI", "EE", "CC", 200, 95],
+        ["BUMI", "EE", "CC", 205, 60],
+      ],
+      [["BUMI", "EE", "CC", 200, 5]],
+    ],
+    [
+      "several",
+      [
+        ["BUMI", "EE", "CC", 205, 150],
+        ["BUMI", "FF", "CC", 205, 150],
+      ],
+      [
+        ["BUMI", "EE", "CC", 200, 100],
+        ["BUMI", "FF", "CC", 200, 100],
+      ],
+    ],
+  ] as ReadonlyArray<
+    readonly [string, ReadonlyArray<Trade>, ReadonlyArray<Trade>]
+  >)
+    it.effect(
+      `is named no broker with ${what}, though one fits the earlier day`,
+      () =>
+        Effect.gen(function* () {
+          const { build, file, matches, objects, run } = world()
+          // The totals count trades the day's tape lacks.
+          yield* build(DAY, seen)
+          const tape = objects.get(DAY)!
+          yield* build(DAY, [...seen, ...missing])
+          objects.set(DAY, tape)
+          yield* build(EARLIER, TRADES)
+          yield* file("change-1", "BUMI", BUY)
+          assert.deepStrictEqual((yield* run).asked, [DAY])
+          assert.deepStrictEqual(matches(), [`change-1 1 buy ${DAY} several`])
+          // The earlier day's next build isn't tried either.
+          yield* build(EARLIER, TRADES, REBUILT)
+          assert.deepStrictEqual((yield* run).asked, [])
+        })
+    )
+})
+
 // The trading day the harness records.
 const RECORDED = WibDate.make("2026-11-09")
 const wib = (time: string) => DateTime.makeUnsafe(`${RECORDED}T${time}+07:00`)

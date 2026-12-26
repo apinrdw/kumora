@@ -180,6 +180,16 @@ describe("an exact fit", () => {
     ],
     "several"
   )
+  says(
+    "by two brokers names neither, though one alone fits by price",
+    filed("buy", [100, 200]),
+    [
+      ["AA", "CC", 200, 100],
+      ["BB", "CC", 199, 50],
+      ["BB", "CC", 201, 50],
+    ],
+    "several"
+  )
 })
 
 describe("a fit by price", () => {
@@ -338,5 +348,35 @@ describe("a day whose trades lack some the broker totals count", () => {
     seen,
     "AA price 150: 150@1000",
     [...seen, ["BB", "CC", 1_005, 8]]
+  )
+  // 95 of AA's 100 lots at 200 are seen.
+  const short: ReadonlyArray<Row> = [
+    ["AA", "CC", 200, 95],
+    ["AA", "CC", 205, 60],
+  ]
+  says(
+    "names no one, and says one may fit, when the lots it lacks may be the missing ones",
+    filed("buy", [100, 200]),
+    short,
+    "several",
+    [...short, ["AA", "CC", 200, 5]]
+  )
+  says(
+    "says none fits when the missing lots are too few to make up any broker's",
+    filed("buy", [100, 200]),
+    short,
+    "none",
+    [...short, ["AA", "CC", 200, 3]]
+  )
+  const pair: ReadonlyArray<Row> = [
+    ["AA", "CC", 200, 150],
+    ["BB", "CC", 200, 150],
+  ]
+  says(
+    "says several may fit when each lacks only missing lots",
+    filed("buy", [100, 100]),
+    pair,
+    "several",
+    [...pair, ["AA", "CC", 100, 100], ["BB", "CC", 100, 100]]
   )
 })
