@@ -22,6 +22,7 @@ import {
   type DayBucket,
   type DayKeys,
 } from "./cold-bucket.ts"
+import type { CodedTradeRow } from "./coded-trades.ts"
 import { SNAPSHOT_TRADES } from "./recorded-answers.ts"
 import { TIME_SKEW_MS } from "./tape-backing.ts"
 
@@ -365,4 +366,66 @@ export const coldTapeAnswer = Effect.fnUntraced(function* (
         }),
     "plain"
   )
+}, Effect.orDie)
+
+// A block as its JSON holds it, read without a decode: this module wrote it,
+// and decoding a whole busy day's 1.2 million trades would take most of a
+// step's CPU.
+type EncodedBlock = typeof TapeBlock.Encoded
+
+// Hands `take` each trade of `codes` in a block that has its broker codes.
+const takeBlock = (
+  { trades, codes: coded }: EncodedBlock,
+  codes: ReadonlySet<string>,
+  take: (trade: CodedTradeRow) => void
+) =>
+  Effect.sync(() => {
+    const byNumber = new Map(coded)
+    for (const { tradeNumber, time, code, price, lots, board } of trades) {
+      if (!codes.has(code)) continue
+      const of = byNumber.get(tradeNumber)
+      if (of !== undefined)
+        take([time, code, price, lots, board, of.buyer, of.seller])
+    }
+  })
+
+// Hands `take` each trade of `codes` in the day's stored tape with its broker
+// codes, in trade number order; false when the day stored no tape index. A
+// whole segment is read at a time, so a busy day is about 120 GETs, and one
+// block's JSON is held.
+export const coldCodedTrades = Effect.fnUntraced(function* (
+  bucket: DayBucket,
+  date: WibDate,
+  codes: ReadonlySet<string>,
+  take: (trade: CodedTradeRow) => void
+) {
+  const keys = yield* dayKeys(date)
+  const index = yield* indexOf(bucket, keys.tapeIndex)
+  if (index === undefined) return false
+  for (let from = 0; from < index.blocks.length;) {
+    const { segment } = index.blocks[from]!
+    const stored = yield* Effect.promise(() =>
+      bucket.get(keys.tapeSegment(segment))
+    )
+    if (stored === null)
+      return yield* Effect.die(`Tape segment ${segment} is missing`)
+    const bytes = new Uint8Array(
+      yield* Effect.promise(() => new Response(stored.body).arrayBuffer())
+    )
+    for (
+      let block = index.blocks[from];
+      block?.segment === segment;
+      block = index.blocks[++from]
+    ) {
+      const json = gunzipSync(
+        bytes.subarray(block.offset, block.offset + block.length)
+      )
+      yield* takeBlock(
+        JSON.parse(new TextDecoder().decode(json)) as EncodedBlock,
+        codes,
+        take
+      )
+    }
+  }
+  return true
 }, Effect.orDie)

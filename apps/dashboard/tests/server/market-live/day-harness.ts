@@ -384,6 +384,9 @@ export const tradingDay = Effect.fnUntraced(function* (
     day.brokerCodes
       .orderNumbers(new URLSearchParams(search))
       .pipe(Effect.provide(env))
+  // The day's answer to the inferred broker run's ask.
+  const codedTrades = (search: URLSearchParams) =>
+    day.brokerCodes.codedTrades(search).pipe(Effect.provide(env))
   // A code's recorded day candles answer, decoded, with its Cache-Control.
   const recordedCandles = Effect.fnUntraced(function* (code: string) {
     const response = yield* recorded({
@@ -482,6 +485,7 @@ export const tradingDay = Effect.fnUntraced(function* (
     orderQueue,
     status,
     orderNumbers,
+    codedTrades,
     recordedCandles,
     recordedSweeps,
     alarm: day.alarm.pipe(Effect.provide(env)),

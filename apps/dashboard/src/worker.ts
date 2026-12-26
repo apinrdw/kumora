@@ -12,6 +12,7 @@ export { DayIndexObject as DayIndex } from "./server/market-live/day-index-objec
 export { TradingDayObject as TradingDay } from "./server/market-live/trading-day-object.ts"
 export { AttachmentMigration } from "./server/attachment-migration/workflow.ts"
 export { DisclosureArchive } from "./server/disclosures/workflow.ts"
+export { InferredBrokerMatch } from "./server/inferred-brokers/workflow.ts"
 export { KseiArchive } from "./server/ksei/workflow.ts"
 export { KseiParse } from "./server/ksei/parse-workflow.ts"
 export { ProfileSnapshot } from "./server/profile-snapshots/workflow.ts"
