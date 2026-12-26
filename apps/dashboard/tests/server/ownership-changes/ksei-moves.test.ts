@@ -786,6 +786,40 @@ describe("a trade day's reported broker, where the ownership change has other mo
           ),
           [["CC 2026-11-05 2026-11-05", "SQ 2026-11-05 2026-11-05"]]
         )
+        // Such a day counts for its own brokers alone: a broker of another day
+        // has neither its shares, which would list it first, nor its day.
+        assert.deepStrictEqual(
+          yield* linkDaysOf(
+            [
+              {
+                transactions: [
+                  ["sell", 500, "2026-11-05"],
+                  ["buy", 1_500, "2026-11-05"],
+                  ["buy", 100, "2026-11-20"],
+                ],
+              },
+            ],
+            [
+              {
+                day: "2026-11-09",
+                change: 1_000,
+                through: ["MANDIRI SEKURITAS", "BCA SEKURITAS"],
+              },
+              {
+                day: "2026-11-24",
+                change: 100,
+                through: ["AJAIB SEKURITAS ASIA"],
+              },
+            ]
+          ),
+          [
+            [
+              "CC 2026-11-05 2026-11-05",
+              "SQ 2026-11-05 2026-11-05",
+              "XC 2026-11-20 2026-11-20",
+            ],
+          ]
+        )
         // A corrected report, with its own trade's day.
         const corrected = {
           before: 4_000,
@@ -866,6 +900,35 @@ describe("a trade day's reported broker, where the ownership change has other mo
             moves
           ),
           ["CC 0/1: —", "CC 1/1: CC"]
+        )
+      })
+  )
+
+  it.effect(
+    "is no sum's whose moves another ownership change's sum has too, unless one corrects the other",
+    () =>
+      Effect.gen(function* () {
+        const summing = (first: number, more?: Partial<Report>): Report => ({
+          before: 5_000,
+          after: 8_000,
+          transactions: [
+            ["buy", first, "2026-11-05"],
+            ["buy", 3_000 - first, "2026-11-06"],
+          ],
+          ...more,
+        })
+        const moves = [{ day: "2026-11-09", change: 3_000 }]
+        const later = { day: "2026-11-13" }
+        assert.deepStrictEqual(
+          yield* brokersOf([summing(1_200, later), summing(1_000)], moves),
+          ["CC 0/2: —, —", "CC 0/2: —, —"]
+        )
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [summing(1_000, { ...later, correction: true }), summing(1_000)],
+            moves
+          ),
+          ["CC 2/2: CC, CC", "CC 2/2: CC, CC"]
         )
       })
   )
