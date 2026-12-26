@@ -10,7 +10,10 @@ import { HolderKey } from "@/domain/holdings"
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
-import { stockNetBuying } from "@/server/ownership-changes/net-buying"
+import {
+  NET_BUYING_ROWS,
+  stockNetBuying,
+} from "@/server/ownership-changes/net-buying"
 import { OWNERSHIP_PARSER_VERSION } from "@/server/ownership-changes/version"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
@@ -1066,6 +1069,19 @@ describe("what net buying's read covers", () => {
         ])
         assert.strictEqual(unread, 4)
       })
+  )
+
+  it.effect("counts every change not read, more than the rows read too", () =>
+    Effect.gen(function* () {
+      const { unread } = yield* summary([
+        READ,
+        ...Array.from({ length: NET_BUYING_ROWS + 1 }, () => ({
+          day: "2026-12-11",
+          read: "waiting" as const,
+        })),
+      ])
+      assert.strictEqual(unread, NET_BUYING_ROWS + 1)
+    })
   )
 
   // The attachments' readers bound no text, and a key has 1 to 256
