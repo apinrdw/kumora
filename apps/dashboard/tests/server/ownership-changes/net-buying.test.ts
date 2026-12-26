@@ -1310,11 +1310,13 @@ describe("what net buying counted of each row of the list", () => {
     insiderTab(CYBR, page, filter, TODAY).pipe(
       Effect.provide(world(changes)),
       Effect.map((tab) =>
-        tab.changes.rows.map(({ day, holder, counting }) => ({
-          day: String(day),
-          holder,
-          counting,
-        }))
+        tab.changes.rows
+          .flatMap((row) => (row.kind === "filed" ? [row] : []))
+          .map(({ day, holder, counting }) => ({
+            day: String(day),
+            holder,
+            counting,
+          }))
       )
     )
   // The rows' answers, newest first.

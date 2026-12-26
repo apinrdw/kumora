@@ -800,6 +800,29 @@ describe("the Insider tab's search params", () => {
   )
 
   it.effect(
+    "keeps a KSEI move's page key, read back from its URL, and drops a stray one",
+    () =>
+      Effect.gen(function* () {
+        const move = "KSEI:2026-11-09:DANA & CO LESTARI#1"
+        const url = stringifySearch(
+          yield* parseStockSearch({ tab: "ownership-changes", newer: move })
+        )
+        expect((yield* parseStockSearch(defaultParseSearch(url))).newer).toBe(
+          move
+        )
+        for (const key of [
+          "KSEI:2026-02-30:DANA#1",
+          "KSEI:2026-11-09:DANA",
+          "KSEI:2026-11-09",
+          "ksei:2026-11-09:DANA#1",
+        ])
+          expect(
+            yield* parseStockSearch({ tab: "ownership-changes", older: key })
+          ).toMatchObject({ older: undefined })
+      })
+  )
+
+  it.effect(
     "leaves the Holdings panels' params and its page behind between tabs",
     () =>
       Effect.gen(function* () {
@@ -831,12 +854,14 @@ describe("the Insider tab's filters in the URL", () => {
   const KEY = "20261124230949-02894/FMS/OPS-BTIM/XI/26"
   const ALL = {
     tab: "ownership-changes",
+    source: "ksei",
     role: "director-or-commissioner",
     hasBuy: true,
     hasSell: true,
     holder: "BUDI SANTOSO",
   }
   const NONE = {
+    source: undefined,
     role: undefined,
     hasBuy: undefined,
     hasSell: undefined,
@@ -846,7 +871,13 @@ describe("the Insider tab's filters in the URL", () => {
   it.effect("keeps each filter that parses, with the tab", () =>
     Effect.gen(function* () {
       expect(yield* parseStockSearch(ALL)).toMatchObject(ALL)
-      for (const key of ["role", "hasBuy", "hasSell", "holder"] as const)
+      for (const key of [
+        "source",
+        "role",
+        "hasBuy",
+        "hasSell",
+        "holder",
+      ] as const)
         expect(
           yield* parseStockSearch({ tab: ALL.tab, [key]: ALL[key] })
         ).toMatchObject({ ...NONE, [key]: ALL[key] })
@@ -856,6 +887,8 @@ describe("the Insider tab's filters in the URL", () => {
   it.effect("drops a stray value, and every filter without the tab", () =>
     Effect.gen(function* () {
       for (const [key, value] of [
+        ["source", "all"],
+        ["source", "KSEI"],
         ["role", "director"],
         ["role", "neither"],
         ["role", ""],
@@ -887,7 +920,7 @@ describe("the Insider tab's filters in the URL", () => {
           yield* parseStockSearch({ ...ALL, older: KEY })
         )
         expect(url).toBe(
-          "?tab=ownership-changes&older=20261124230949-02894%2FFMS%2FOPS-BTIM%2FXI%2F26&role=director-or-commissioner&hasBuy=true&hasSell=true&holder=BUDI+SANTOSO"
+          "?tab=ownership-changes&older=20261124230949-02894%2FFMS%2FOPS-BTIM%2FXI%2F26&source=ksei&role=director-or-commissioner&hasBuy=true&hasSell=true&holder=BUDI+SANTOSO"
         )
         expect(yield* parseStockSearch(defaultParseSearch(url))).toMatchObject({
           ...ALL,
@@ -924,6 +957,7 @@ describe("the Insider tab's filters in the URL", () => {
           }).toMatchObject(NONE)
         const picked = yield* pickerSearch(filtered)
         expect(picked).toMatchObject({
+          source: "ksei",
           role: "director-or-commissioner",
           hasBuy: true,
           hasSell: true,

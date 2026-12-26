@@ -11,9 +11,12 @@ import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Option, Schema, Struct } from "effect"
 
 import { Month, SplitOrigin } from "@/domain/holdings"
-import { InsiderFilter, NO_INSIDER_FILTER } from "@/domain/ownership-changes"
+import {
+  InsiderFilter,
+  NO_INSIDER_FILTER,
+  PlaceKey,
+} from "@/domain/ownership-changes"
 import { stringifySearch } from "@/lib/search-url"
-import { DisclosureKey } from "@/server/disclosures/key"
 import {
   BrokerPair,
   type Chip,
@@ -74,7 +77,7 @@ const ScaleParam = Schema.Literals(["shared"])
 const SegmentParam = Schema.Literals(["buyers", "sellers"])
 
 const decodeGroup = Schema.decodeUnknownOption(ChipGroup)
-const decodeKey = Schema.decodeUnknownOption(DisclosureKey)
+const decodeKey = Schema.decodeUnknownOption(PlaceKey)
 const decodeFilter = Schema.decodeUnknownOption(InsiderFilter)
 const FILTER_KEYS = Struct.keys(InsiderFilter.fields)
 const decodeBroker = Schema.decodeUnknownOption(BrokerCode)
@@ -124,10 +127,10 @@ export interface StockSearch extends InsiderFilter {
   readonly sort?: SummaryColumn | undefined
   readonly sortDir?: SortDir | undefined
   readonly segment?: typeof SegmentParam.Type | undefined
-  // The Insider tab's page: the ownership changes older, or newer, than the
-  // one keyed; neither for the newest. Only with the tab.
-  readonly older?: DisclosureKey | undefined
-  readonly newer?: DisclosureKey | undefined
+  // The Insider tab's page: what is older, or newer, than the ownership change
+  // or KSEI move keyed; neither for the newest. Only with the tab.
+  readonly older?: PlaceKey | undefined
+  readonly newer?: PlaceKey | undefined
 }
 
 const decodeDate = Schema.decodeUnknownOption(WibDate)

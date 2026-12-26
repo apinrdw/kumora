@@ -6,11 +6,12 @@ import { Effect, Schema } from "effect"
 
 import { shiftDay } from "../lib/broker-inventory.ts"
 
-// A holder's line of one day in KSEI's above-5% record, shares exact.
+// A holder's line of one day in KSEI's above-5% record, shares exact. A
+// Transfer is none: its total is unchanged.
 export interface KseiLine {
   readonly day: WibDate
   readonly holderKey: string
-  readonly move: "new" | "up" | "down" | "transfer" | "off list"
+  readonly move: "new" | "up" | "down" | "off list"
   // Against the trading day before; New's its whole holding, Off list's its
   // whole last one out.
   readonly change: number
@@ -21,12 +22,11 @@ export interface KseiLine {
   readonly held: number | null
 }
 
-// A line that is a KSEI move: neither a Transfer, whose total is unchanged,
-// nor a stock split or the like, which changes the shares by over 1% and
-// leaves the percentage as it was. No trade does that at 5% or more.
+// A line that is a KSEI move: not a stock split or the like, which changes
+// the shares by over 1% and leaves the percentage as it was. No trade does
+// that at 5% or more.
 export const isKseiMove = (line: KseiLine) =>
   Effect.sync(() => {
-    if (line.move === "transfer") return false
     if (line.held === null || line.stakeBefore !== line.stakeNow) return true
     return Math.abs(line.change) <= (line.held - line.change) / 100
   })
@@ -157,4 +157,26 @@ export const accountedMoves = Effect.fnUntraced(function* <
     if (matched.size > 0) accounted.set(report, [...matched])
   }
   return accounted as ReadonlyMap<R, ReadonlyArray<M>>
+})
+
+// The `moves` none of the reports in `accounted` accounts for. `unreadThrough`
+// holds, by holder key, the day the newest of a holder's reports left unread
+// was published: a move one of those could account for is left out too, since
+// listed, a filed trade could show twice.
+export const unfiledMoves = Effect.fnUntraced(function* <M extends KseiLine>(
+  moves: ReadonlyArray<M>,
+  accounted: Iterable<ReadonlyArray<M>>,
+  unreadThrough: ReadonlyMap<string, WibDate>
+) {
+  const filed = new Set([...accounted].flat())
+  const unfiled = moves.filter((move) => !filed.has(move))
+  return yield* Effect.filter(unfiled, ({ day, holderKey }) => {
+    const through = unreadThrough.get(holderKey)
+    return through === undefined
+      ? Effect.succeed(true)
+      : Effect.map(
+          transactionDays(day),
+          (days) => (days.at(-1) ?? day) > through
+        )
+  })
 })

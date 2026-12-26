@@ -1,8 +1,9 @@
 // The stock page's Insider tab (spec apinrdw/kumora#1150, tickets #1151 to
-// #1153): the stock's ownership changes, newest published first, a row for
-// each holder a change reports, in pages with Older and Newer, filtered by
-// role, a buy, a sell or a holder, with how far back they are read so far.
-// A row KSEI's record agrees with links to it and names its brokers
+// #1153): the stock's ownership changes, a row for each holder a change
+// reports, and the KSEI moves none of them accounts for (apinrdw/kumora#1173),
+// newest first, in pages with Older and Newer, filtered by source, role, a buy,
+// a sell or a holder, with how far back the changes are read so far. A row
+// KSEI's record agrees with links to it and names its brokers
 // (apinrdw/kumora#1172). A wide table where the tab is 63rem wide, as on a
 // 1366 px screen, below it a card for each row, in one or two columns.
 import { IconX } from "@tabler/icons-react"
@@ -24,9 +25,16 @@ import { KBadge } from "@/components/k/badge"
 import { KIconButton } from "@/components/k/button"
 import { type KColumn, KDataTable } from "@/components/k/data-table"
 import { KEmptyState } from "@/components/k/empty-state"
+import { KSegmentedControl } from "@/components/k/segmented-control"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
-import { lotsChangeSize, ThroughChips } from "@/components/stocks/holder-cells"
+import {
+  lotsChangeSize,
+  MoveChip,
+  offListText,
+  ThroughChips,
+  THRESHOLDS,
+} from "@/components/stocks/holder-cells"
 import { PanelHead } from "@/components/stocks/panel-head"
 import {
   changeText,
@@ -51,9 +59,11 @@ import {
 } from "@/domain/ownership-changes"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
+  FiledTabRow,
   InsiderTabPage,
   InsiderTabRow,
 } from "@/server/ownership-changes/insider-tab"
+import type { KseiMoveRow } from "@/server/ownership-changes/ksei-moves"
 import type { InsiderCatchUp } from "@/server/ownership-changes/stock-page"
 
 // As filed, so a row matches the PDF a member checks it against; an
@@ -61,13 +71,22 @@ import type { InsiderCatchUp } from "@/server/ownership-changes/stock-page"
 const AS_FILED =
   "Lots and prices as filed, never adjusted for corporate actions."
 
+// The first day of KSEI's record the dashboard keeps.
+const FIRST_KSEI_DAY = WibDate.make("2026-05-29")
+const KSEI_COVERS = `KSEI moves start on ${Effect.runSync(disclosureDayName(FIRST_KSEI_DAY))} and cover only holders above ${THRESHOLDS.daily}.`
+
+// A side of a stake KSEI doesn't list.
+const BELOW = `below ${THRESHOLDS.daily}`
+
 const NOTES = (
   <>
     <p className="m-0">
-      Ownership changes the holder reported to IDX, read from each disclosure: a
-      row for each holder, newest published first. Insider covers directors and
-      commissioners, and holders above 5% who are neither. One still waiting to
-      be read, or whose figures couldn't be read, isn't listed.
+      Ownership changes the holder reported to IDX, read from each disclosure,
+      and KSEI moves, in one list, newest first: a reported row by the day it
+      was published, a row for each holder, and a KSEI move by its trading day.
+      Insider covers directors and commissioners, and holders above 5% who are
+      neither. One still waiting to be read, or whose figures couldn't be read,
+      isn't listed.
     </p>
     <p className="m-0">
       {AS_FILED} A lot is {SHARES_PER_LOT} shares: hover over a row&apos;s lots,
@@ -78,9 +97,13 @@ const NOTES = (
     <p className="m-0">
       A row with a KSEI link agrees with KSEI&apos;s daily record of holders
       above 5%, in shares and to within 3 trading days. The link opens the
-      stock&apos;s Daily holders on that day. Brokers are those the shares moved
-      through in that record, largest change first; Custodian is a bank or other
-      custodian that isn&apos;t an exchange member.
+      stock&apos;s Daily holders on that day. A move in that record no ownership
+      change read so far accounts for is a row of its own, a KSEI move, tagged
+      Up, Down, New or Off list. KSEI states no price, purpose or transactions,
+      and doesn&apos;t list a holder {BELOW}: New and Off list have no net
+      change. Transfers and stock splits are left out. Brokers are those the
+      shares moved through in that record, largest change first; Custodian is a
+      bank or other custodian that isn&apos;t an exchange member.
     </p>
     <p className="m-0">
       A row net buying left something out of says so, with the reason, whatever
@@ -137,14 +160,16 @@ export function InsiderTab({
             <Filters filter={filter} holder={holder} setFilter={setFilter} />
           }
         />
-        <p className="text-[13px] text-muted-foreground">{AS_FILED}</p>
+        <p className="text-[13px] text-muted-foreground">
+          {AS_FILED} {KSEI_COVERS}
+        </p>
         {page.rows.length > 0 && <CatchUpNote catchUp={page.catchUp} />}
       </div>
       {page.rows.length === 0 ? (
         <Empty
           code={code}
           catchUp={page.catchUp}
-          filtered={Object.values(filter).some((set) => set !== undefined)}
+          filter={filter}
           clearFilters={() => setFilter(NO_INSIDER_FILTER)}
         />
       ) : (
@@ -196,28 +221,39 @@ function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
   )
 }
 
+const NO_KSEI_MOVE = `There is no KSEI move since ${Effect.runSync(disclosureDayName(FIRST_KSEI_DAY))} either.`
+
+// What each source's rows are called where the filters keep none.
+const NONE_MATCHES = {
+  all: "No ownership change or KSEI move matches these filters",
+  filed: "No ownership change matches these filters",
+  ksei: "No KSEI move matches these filters",
+} as const
+
 // Why the tab is empty: filters that keep no row, cleared by its button; no
 // change read back to the day read so far; or none read since the
 // archive's first day, where one that failed to parse isn't told apart.
+// Unfiltered, there is no KSEI move either: a filing that accounts for one is
+// a row.
 function Empty({
   code,
   catchUp,
-  filtered,
+  filter,
   clearFilters,
 }: {
   code: StockCode
   catchUp: InsiderCatchUp
-  filtered: boolean
+  filter: InsiderFilter
   clearFilters: () => void
 }) {
   const hydrated = useHydrated()
-  if (filtered)
+  if (Object.values(filter).some((set) => set !== undefined))
     return (
       <KEmptyState
         bare
         kind="no-result"
-        title="No ownership change matches these filters"
-        description={`Clear them to see every ownership change read for ${code}.`}
+        title={NONE_MATCHES[filter.source ?? "all"]}
+        description={`Clear them to see every ownership change and KSEI move read for ${code}.`}
         action={{
           label: "Clear filters",
           onClick: clearFilters,
@@ -235,7 +271,7 @@ function Empty({
             ? `No ownership changes read for ${code} yet`
             : `No ownership changes read for ${code} back to ${Effect.runSync(disclosureDayName(catchUp.readBack))}`
         }
-        description="Older ownership changes are still being read."
+        description={`Older ownership changes are still being read. ${NO_KSEI_MOVE}`}
       />
     )
   return (
@@ -243,10 +279,16 @@ function Empty({
       bare
       kind="no-data"
       title={`No ownership changes read for ${code} since ${Effect.runSync(disclosureMonthName(FIRST_DISCLOSURE_DAY))}`}
-      description="An ownership change whose figures couldn't be read isn't listed."
+      description={`An ownership change whose figures couldn't be read isn't listed. ${NO_KSEI_MOVE}`}
     />
   )
 }
+
+const SOURCES = [
+  { value: "all", label: "All" },
+  { value: "filed", label: "Filed" },
+  { value: "ksei", label: "KSEI" },
+] as const
 
 const FILTERS = [
   { value: "role", label: "Directors and commissioners" },
@@ -254,7 +296,7 @@ const FILTERS = [
   { value: "hasSell", label: "Has sell" },
 ] as const
 
-// The role, buy and sell toggles, and the holder's chip while a holder name
+// The source, the role, buy and sell toggles, and the holder's chip while a holder name
 // filters the tab, named as the Net buying table names it.
 function Filters({
   filter,
@@ -282,6 +324,16 @@ function Filters({
           />
         </span>
       )}
+      <div className="text-[13px]">
+        <KSegmentedControl
+          label="Source"
+          options={SOURCES}
+          value={filter.source ?? "all"}
+          onPick={(source) =>
+            setFilter({ source: source === "all" ? undefined : source })
+          }
+        />
+      </div>
       {/* Toggles of their own, each changing only its param. */}
       <div
         role="group"
@@ -318,6 +370,8 @@ function Filters({
 
 // The holder's name, a link to the tab filtered to its holder key.
 function HolderName({ row }: { row: InsiderTabRow }) {
+  if (row.holderKey === undefined)
+    return <span className="font-medium">{row.holder}</span>
   return (
     <Link
       from="/stocks/$code"
@@ -334,11 +388,17 @@ function HolderName({ row }: { row: InsiderTabRow }) {
   )
 }
 
+// A row as a cell reads it: what only a filed row states is absent from a
+// KSEI move.
+type ListRow = InsiderTabRow & Partial<Omit<FiledTabRow, keyof KseiMoveRow>>
+
 const rowKey = (row: InsiderTabRow) =>
-  Effect.succeed(`${row.disclosure} ${row.number}`)
+  Effect.succeed(
+    row.kind === "ksei" ? row.key : `${row.disclosure} ${row.number}`
+  )
 
 // The row's shares before → after, each drawn by `size`, and their unit;
-// undefined when the filing states neither.
+// undefined when neither is stated.
 const beforeAfter = Effect.fnUntraced(function* (
   { sharesBefore, sharesAfter }: InsiderTabRow,
   size: (shares: number) => Effect.Effect<string>,
@@ -352,17 +412,22 @@ const beforeAfter = Effect.fnUntraced(function* (
   return `${before} → ${after} ${unit}`
 })
 
-// The exact shares behind a row's lots, to check against its PDF.
-const sharesAsFiled = Effect.fnUntraced(function* (row: InsiderTabRow) {
-  const held = yield* beforeAfter(row, plain, "shares as filed")
+// The exact shares behind a row's lots, to check against its PDF or the
+// stock's Daily holders.
+const exactShares = Effect.fnUntraced(function* (row: InsiderTabRow) {
+  const held = yield* beforeAfter(
+    row,
+    plain,
+    row.kind === "ksei" ? "shares in KSEI's record" : "shares as filed"
+  )
   if (held === undefined || row.netChange === undefined) return held
   const change = yield* changeText(row.netChange, (n) => plain(Math.abs(n)))
   return `${held}\nNet change ${change} shares`
 })
 
-const percent = (n: number | undefined) =>
+const percent = (n: number | undefined, unstated: string) =>
   n === undefined
-    ? Effect.succeed(NONE)
+    ? Effect.succeed(unstated)
     : Effect.map(plain(n, 2), (text) => `${text}%`)
 
 const price = (n: number | undefined) =>
@@ -377,7 +442,7 @@ const day = (date: string | undefined) =>
     : Effect.succeed(date ?? NONE)
 
 // The first and last transaction days, one a line; one day once.
-function TransactionDays({ row }: { row: InsiderTabRow }) {
+function TransactionDays({ row }: { row: ListRow }) {
   const first = Effect.runSync(day(row.firstDay))
   if (row.firstDay === undefined || row.firstDay === row.lastDay) return first
   return (
@@ -396,7 +461,7 @@ const ROLE = {
 // What net buying counted of the row, where that needs saying: its figures
 // don't add up, one badge that says too whether its shares count, or
 // something of it was left out, with the reason beside the badge.
-function CountedTag({ row, tip }: { row: InsiderTabRow; tip: Tip }) {
+function CountedTag({ row, tip }: { row: FiledTabRow; tip: Tip }) {
   const { addsUp, counting, buys, sells, others } = row
   const transactions = buys + sells + others
   if (!addsUp)
@@ -428,9 +493,17 @@ function CountedTag({ row, tip }: { row: InsiderTabRow; tip: Tip }) {
   )
 }
 
-// The holder's tags: its role, an indirect transaction, a correction, and
-// what net buying counted of it.
+// The holder's tags: a KSEI move's kind; or a filed row's role, an indirect
+// transaction, a correction, and what net buying counted of it.
 function Tags({ row, tip }: { row: InsiderTabRow; tip: Tip }) {
+  if (row.kind === "ksei")
+    return (
+      <MoveChip
+        move={row.move}
+        since={undefined}
+        offListTip={Effect.runSync(offListText("daily"))}
+      />
+    )
   return (
     <span className="flex flex-wrap gap-1">
       {row.role !== "neither" && (
@@ -449,11 +522,12 @@ function Tags({ row, tip }: { row: InsiderTabRow; tip: Tip }) {
 }
 
 function Stake({ row, end }: { row: InsiderTabRow; end: boolean }) {
+  const unstated = row.kind === "ksei" ? BELOW : NONE
   return (
     <span className={cn("flex flex-col", end ? "items-end" : "items-start")}>
       <span className="num">
-        {Effect.runSync(percent(row.percentBefore))} →{" "}
-        {Effect.runSync(percent(row.percentAfter))}
+        {Effect.runSync(percent(row.percentBefore, unstated))} →{" "}
+        {Effect.runSync(percent(row.percentAfter, unstated))}
       </span>
       <span className="num text-[12px] text-muted-foreground">
         {Effect.runSync(beforeAfter(row, lotsOfShares, "lots")) ??
@@ -499,16 +573,27 @@ function Holding({
       <NetChange change={row.netChange} />
     </>
   )
-  const filed = Effect.runSync(sharesAsFiled(row))
-  if (filed === undefined) return <span className={className}>{figures}</span>
+  const exact = Effect.runSync(exactShares(row))
+  if (exact === undefined) return <span className={className}>{figures}</span>
   return (
     <TooltipTrigger
       controller={tip}
-      payload={filed}
+      payload={exact}
       className={cn(PLAIN_TRIGGER, className)}
     >
       {figures}
     </TooltipTrigger>
+  )
+}
+
+// How many buys, sells and other transactions the row sums.
+function Transactions({ row }: { row: ListRow }) {
+  if (row.kind === "ksei")
+    return <span className="text-muted-foreground">{NONE}</span>
+  return (
+    <span className="num">
+      {row.buys} · {row.sells} · {row.others}
+    </span>
   )
 }
 
@@ -549,12 +634,12 @@ function Sources({
   row,
   adminStock,
 }: {
-  row: InsiderTabRow
+  row: ListRow
   adminStock: StockCode | undefined
 }) {
   return (
     <span className="flex flex-wrap gap-x-2">
-      {row.sources.map(({ label, url }) => (
+      {row.sources?.map(({ label, url }) => (
         <a
           key={url}
           href={url}
@@ -581,7 +666,7 @@ function Sources({
           KSEI
         </Link>
       )}
-      {adminStock !== undefined && (
+      {adminStock !== undefined && row.kind === "filed" && (
         <Link
           to="/admin/disclosures/list"
           search={{
@@ -608,10 +693,10 @@ const CELL = "whitespace-pre-line [&:is(td)]:py-2 [&:is(td)]:align-top"
 // The row as KDataTable's columns. A cell reads only its row, `tip` and
 // `adminStock`, which make a new array when they change.
 const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
-  Effect.succeed<ReadonlyArray<KColumn<InsiderTabRow>>>([
+  Effect.succeed<ReadonlyArray<KColumn<ListRow>>>([
     {
       key: "day",
-      label: "Published\nTransactions",
+      label: "Published or KSEI day\nTransactions",
       className: cn(CELL, "min-w-[7rem]"),
       cell: (row) => (
         <span className="flex flex-col">
@@ -652,7 +737,7 @@ const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
       label: "Buys · Sells · Other",
       align: "right",
       className: cn(CELL, "min-w-[8.75rem]"),
-      cell: (row) => `${row.buys} · ${row.sells} · ${row.others}`,
+      cell: (row) => <Transactions row={row} />,
     },
     {
       key: "averageBuyPrice",
@@ -678,7 +763,7 @@ const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
       // The header's full width, and no width of the cell's own: the
       // purposes take what the other columns leave, cut to it.
       className: cn(CELL, "w-full min-w-[8rem] [&:is(td)]:max-w-0"),
-      cell: (row) => <Purposes purposes={row.purposes} tip={tip} />,
+      cell: (row) => <Purposes purposes={row.purposes ?? []} tip={tip} />,
     },
     {
       key: "sources",
@@ -693,7 +778,7 @@ function InsiderTable({
   tip,
   adminStock,
 }: {
-  rows: ReadonlyArray<InsiderTabRow>
+  rows: ReadonlyArray<ListRow>
   tip: Tip
   adminStock: StockCode | undefined
 }) {
@@ -724,13 +809,13 @@ function InsiderCard({
   tip,
   adminStock,
 }: {
-  row: InsiderTabRow
+  row: ListRow
   tip: Tip
   adminStock: StockCode | undefined
 }) {
   return (
     <li
-      aria-label={`${row.holder}, ${Effect.runSync(day(row.day))}`}
+      aria-label={`${row.holder}, ${Effect.runSync(day(row.day))}${row.kind === "ksei" ? ", KSEI move" : ""}`}
       className="flex flex-col gap-2 rounded-md border border-border p-3 text-[13px]"
     >
       <div className="flex flex-col items-start gap-1">
@@ -744,11 +829,11 @@ function InsiderCard({
         className="flex w-full items-start justify-between gap-3 text-left whitespace-normal"
       />
       <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-2">
-        <Field label="Published">{Effect.runSync(day(row.day))}</Field>
+        <Field label={row.kind === "ksei" ? "KSEI day" : "Published"}>
+          {Effect.runSync(day(row.day))}
+        </Field>
         <Field label="Buys · Sells · Other">
-          <span className="num">
-            {row.buys} · {row.sells} · {row.others}
-          </span>
+          <Transactions row={row} />
         </Field>
         <Field label="Avg buy">
           <span className="num">
@@ -771,7 +856,7 @@ function InsiderCard({
         </Field>
         <div className="col-span-2 min-w-0">
           <Field label="Purpose">
-            <Purposes purposes={row.purposes} tip={tip} />
+            <Purposes purposes={row.purposes ?? []} tip={tip} />
           </Field>
         </div>
       </dl>

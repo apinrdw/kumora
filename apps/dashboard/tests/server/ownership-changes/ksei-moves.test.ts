@@ -1,14 +1,28 @@
 // The Insider tab's filed rows and KSEI's record at the page's read (spec
-// apinrdw/kumora#1171, ticket #1172): which KSEI moves an ownership change's
-// report accounts for, the day its KSEI link opens and the brokers it names.
+// apinrdw/kumora#1171): which KSEI moves an ownership change's report accounts
+// for, the day its KSEI link opens and the brokers it names (ticket #1172),
+// and every other move as a row of its own, in one list (ticket #1173).
 import { assert, describe, it } from "@effect/vitest"
-import { StockCode } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
+import { HolderKey } from "@/domain/holdings"
+import {
+  type InsiderFilter,
+  KseiMoveKey,
+  type PageKey,
+} from "@/domain/ownership-changes"
+import { DisclosureKey } from "@/server/disclosures/key"
 import { holderKey } from "@/server/holdings/holder-key"
-import { stockOwnershipChanges } from "@/server/ownership-changes/stock-page"
+import { insiderTab } from "@/server/ownership-changes/insider-tab"
+import { FILED_ROWS } from "@/server/ownership-changes/ksei-moves"
+import {
+  type InsiderRow,
+  stockOwnershipChanges,
+} from "@/server/ownership-changes/stock-page"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
 const BSML = StockCode.make("BSML")
@@ -39,6 +53,8 @@ interface Move {
   readonly holder?: string
   // The name its identity was first listed under, when renamed since.
   readonly firstListedAs?: string
+  // Which of its key's identities it is, the first unless stated.
+  readonly identity?: number
   readonly stock?: string
   readonly move?: "new" | "up" | "down" | "transfer" | "off list"
   readonly change: number
@@ -110,7 +126,7 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
         "stake_now, trend) VALUES (?, ?, ?, 'Issuer', ?, '[]', ?, ?, ?, ?, ?, '[]')",
       move.day,
       stock,
-      `${keyOf(move.firstListedAs ?? holder)}#1`,
+      `${keyOf(move.firstListedAs ?? holder)}#${move.identity ?? 1}`,
       holder,
       kind,
       JSON.stringify(move.through ?? ["MANDIRI SEKURITAS"]),
@@ -139,7 +155,9 @@ const matched = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) =>
   stockOwnershipChanges(BSML, undefined, {}).pipe(
     Effect.provide(world(reports, moves)),
     Effect.map(({ rows }) =>
-      rows.map(({ ksei }) => ksei && [ksei.day, ...ksei.brokers].join(" "))
+      rows
+        .filter(({ kind }) => kind === "filed")
+        .map(({ ksei }) => ksei && [ksei.day, ...ksei.brokers].join(" "))
     )
   )
 
@@ -399,6 +417,536 @@ describe("a filed row KSEI's record agrees with", () => {
             ]
           ),
           [undefined]
+        )
+      })
+  )
+})
+
+// `row` as its day, its source and its holder.
+const named = ({ day, kind, holder }: InsiderRow) => `${day} ${kind} ${holder}`
+
+const listed = (
+  reports: ReadonlyArray<Report>,
+  moves: ReadonlyArray<Move>,
+  filter: InsiderFilter = {}
+) =>
+  stockOwnershipChanges(BSML, undefined, filter).pipe(
+    Effect.provide(world(reports, moves)),
+    Effect.map(({ rows }) => rows.map(named))
+  )
+
+describe("a KSEI move no filing accounts for", () => {
+  it.effect(
+    "is a row of its own at its KSEI day: the stake and shares on both sides, the net change, the brokers and the KSEI day",
+    () =>
+      Effect.gen(function* () {
+        const { rows } = yield* stockOwnershipChanges(BSML, undefined, {}).pipe(
+          Effect.provide(
+            world(
+              [],
+              [
+                {
+                  day: "2026-11-09",
+                  holder: "PT Dana Lestari",
+                  change: -1_054,
+                  stake: [612, 611],
+                  held: 9_000_000,
+                  through: ["PT BANK CONTOH", "MANDIRI SEKURITAS"],
+                },
+              ]
+            )
+          )
+        )
+        assert.deepStrictEqual<ReadonlyArray<unknown>>(rows, [
+          {
+            kind: "ksei",
+            key: "KSEI:2026-11-09:DANA LESTARI#1",
+            day: "2026-11-09",
+            holder: "PT Dana Lestari",
+            holderKey: "DANA LESTARI",
+            move: "down",
+            percentBefore: 6.12,
+            percentAfter: 6.11,
+            sharesBefore: 9_001_054,
+            sharesAfter: 9_000_000,
+            netChange: -1_054,
+            ksei: { day: "2026-11-09", brokers: ["custodian", "CC"] },
+          },
+        ])
+      })
+  )
+
+  it.effect(
+    "states only KSEI's side of New and Off list, and no net change",
+    () =>
+      Effect.gen(function* () {
+        const { rows } = yield* stockOwnershipChanges(BSML, undefined, {}).pipe(
+          Effect.provide(
+            world(
+              [],
+              [
+                {
+                  day: "2026-11-10",
+                  change: 5_200_000,
+                  held: 5_200_000,
+                  move: "new",
+                  stake: [null, 512],
+                },
+                {
+                  day: "2026-11-09",
+                  change: -5_100_000,
+                  move: "off list",
+                  stake: [503, null],
+                },
+              ]
+            )
+          )
+        )
+        assert.deepStrictEqual(
+          rows.map((row) => [
+            row.percentBefore,
+            row.percentAfter,
+            row.sharesBefore,
+            row.sharesAfter,
+            row.netChange,
+          ]),
+          [
+            [undefined, 5.12, undefined, 5_200_000, undefined],
+            [5.03, undefined, 5_100_000, undefined, undefined],
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "folds into a filing once it is read, and is no row where a filing on another page accounts for it",
+    () =>
+      Effect.gen(function* () {
+        const moves = [{ day: "2026-11-09", change: 1_000 }]
+        assert.deepStrictEqual(yield* listed([], moves), [
+          "2026-11-09 ksei BUDI SANTOSO",
+        ])
+        assert.deepStrictEqual(yield* listed([BOUGHT], moves), [
+          "2026-11-12 filed BUDI SANTOSO",
+        ])
+        // The filing that accounts for it is the oldest of 51, on page 2.
+        const { rows, older } = yield* stockOwnershipChanges(
+          BSML,
+          undefined,
+          {}
+        ).pipe(
+          Effect.provide(
+            world(
+              [
+                BOUGHT,
+                ...Array.from({ length: 50 }, () => ({
+                  holder: "SARI WIJAYA",
+                  day: "2026-12-01",
+                  transactions: [],
+                })),
+              ],
+              moves
+            )
+          )
+        )
+        assert.lengthOf(rows, 50)
+        assert.isTrue(rows.every(({ kind }) => kind === "filed"))
+        assert.isDefined(older)
+        // Filtered to KSEI, whose rows no filing is on.
+        assert.deepStrictEqual(
+          yield* listed([BOUGHT], moves, { source: "ksei" }),
+          []
+        )
+      })
+  )
+
+  it.effect("is neither a Transfer nor a split", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* listed(
+          [],
+          [
+            {
+              day: "2026-11-09",
+              change: 0,
+              move: "transfer",
+              stake: [600, 600],
+            },
+            {
+              day: "2026-11-10",
+              change: 8_000_000,
+              held: 10_000_000,
+              stake: [600, 600],
+            },
+          ]
+        ),
+        []
+      )
+    })
+  )
+
+  it.effect(
+    "isn't listed where a filing past the read's row budget could account for it",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* listed(
+            [
+              BOUGHT,
+              // Alone fills the budget, so BOUGHT, of 12 November, isn't read.
+              {
+                day: "2026-11-20",
+                transactions: Array.from(
+                  { length: FILED_ROWS - 1 },
+                  () => ["buy", 1, "2026-10-01"] as const
+                ),
+              },
+            ],
+            [
+              // BOUGHT's own.
+              { day: "2026-11-09", change: 1_000 },
+              // Three trading days after 12 November, and four.
+              { day: "2026-11-17", change: 3 },
+              { day: "2026-11-18", change: 4 },
+              // A holder whose every filing is read.
+              { day: "2026-11-09", change: 1_000, holder: "SARI WIJAYA" },
+            ],
+            { source: "ksei" }
+          ),
+          ["2026-11-18 ksei BUDI SANTOSO", "2026-11-09 ksei SARI WIJAYA"]
+        )
+      })
+  )
+
+  it.effect("has a name of no word its key keeps", () =>
+    Effect.gen(function* () {
+      const { rows } = yield* stockOwnershipChanges(BSML, undefined, {}).pipe(
+        Effect.provide(
+          world([], [{ day: "2026-11-09", change: 1_000, holder: "PT. TBK" }])
+        )
+      )
+      assert.deepStrictEqual(
+        rows.map(({ holder, holderKey: key }) => [holder, key]),
+        [["PT. TBK", undefined]]
+      )
+    })
+  )
+})
+
+describe("one list of both sources", () => {
+  it.effect(
+    "goes by the published day and the KSEI day, newest first, filed first within a day",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* listed(
+            [
+              { holder: "ANI", day: "2026-11-10", transactions: [] },
+              { holder: "BUDI", day: "2026-11-12", transactions: [] },
+              // Traded long before it was published.
+              {
+                holder: "CITRA",
+                day: "2026-11-11",
+                transactions: [["buy", 7, "2026-09-01"]],
+              },
+            ],
+            [
+              { holder: "DEWI", day: "2026-11-13", change: 1 },
+              { holder: "FAJAR", day: "2026-11-11", change: 1 },
+              { holder: "EKO", day: "2026-11-11", change: 9 },
+              { holder: "GITA", day: "2026-11-09", change: 1 },
+            ]
+          ),
+          [
+            "2026-11-13 ksei DEWI",
+            "2026-11-12 filed BUDI",
+            "2026-11-11 filed CITRA",
+            "2026-11-11 ksei EKO",
+            "2026-11-11 ksei FAJAR",
+            "2026-11-10 filed ANI",
+            "2026-11-09 ksei GITA",
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "is filtered to filed or KSEI rows, alone and with the other filters",
+    () =>
+      Effect.gen(function* () {
+        const reports: ReadonlyArray<Report> = [
+          {
+            holder: "PT Dana Lestari",
+            day: "2026-11-12",
+            transactions: [["buy", 5, "2026-11-10"]],
+          },
+          {
+            holder: "BUDI",
+            day: "2026-11-11",
+            transactions: [["sell", 5, "2026-11-10"]],
+          },
+        ]
+        const moves: ReadonlyArray<Move> = [
+          { holder: "DANA LESTARI PT", day: "2026-11-10", change: 77 },
+          { holder: "SARI", day: "2026-11-09", change: 78 },
+        ]
+        const dana = "2026-11-12 filed PT Dana Lestari"
+        const budi = "2026-11-11 filed BUDI"
+        const danaKsei = "2026-11-10 ksei DANA LESTARI PT"
+        const sariKsei = "2026-11-09 ksei SARI"
+        const holder = HolderKey.make("DANA LESTARI")
+        for (const [filter, expected] of [
+          [{}, [dana, budi, danaKsei, sariKsei]],
+          [{ source: "filed" }, [dana, budi]],
+          [{ source: "ksei" }, [danaKsei, sariKsei]],
+          [{ holder }, [dana, danaKsei]],
+          [{ holder, source: "filed" }, [dana]],
+          [{ holder, source: "ksei" }, [danaKsei]],
+          [{ hasBuy: true }, [dana]],
+          [{ hasSell: true }, [budi]],
+          [{ hasBuy: true, source: "filed" }, [dana]],
+          [{ hasBuy: true, source: "ksei" }, []],
+          [{ hasSell: true, source: "ksei" }, []],
+          // KSEI states no role.
+          [{ role: "director-or-commissioner" }, []],
+        ] satisfies ReadonlyArray<
+          readonly [InsiderFilter, ReadonlyArray<string>]
+        >)
+          assert.deepStrictEqual(
+            yield* listed(reports, moves, filter),
+            expected,
+            JSON.stringify(filter)
+          )
+      })
+  )
+})
+
+describe("the pages of both sources", () => {
+  const HOLDERS = ["ANI", "BUDI", "CITRA", "DEWI", "EKO", "FAJAR", "GITA"]
+  // Six days of 30 filings, all published at one instant of the day, and six
+  // of 28 KSEI moves, overlapping by three: every page boundary falls inside
+  // a tie of one source or the other.
+  const days = (from: number) =>
+    Array.from({ length: 6 }, (_, index) => `2026-11-0${from + index}`)
+  const REPORTS: ReadonlyArray<Report> = days(1).flatMap((day) =>
+    Array.from({ length: 30 }, (_, index) => ({
+      day,
+      holder: `${HOLDERS[index % 7]} F${index}`,
+      transactions: [
+        [index % 2 === 0 ? "buy" : "sell", 1 + index, "2026-10-01"],
+      ] as const,
+    }))
+  )
+  const MOVES: ReadonlyArray<Move> = days(4).flatMap((day) =>
+    Array.from({ length: 28 }, (_, index) => ({
+      day,
+      holder: `${HOLDERS[index % 7]} K${index % 14}`,
+      // Two holders of one key on a day are two identities.
+      ...(index >= 14 && { identity: 2 }),
+      change: 1_000_000 + index,
+    }))
+  )
+  const rowId = (row: InsiderRow) =>
+    row.kind === "ksei" ? row.key : `${row.disclosure} ${row.number}`
+
+  // The rows of each page, Older from the newest to the end, then Newer from
+  // the last back to the newest, each walk newest first.
+  const walk = Effect.fnUntraced(function* (filter: InsiderFilter) {
+    const layer = world(REPORTS, MOVES)
+    const at = (page?: PageKey) =>
+      stockOwnershipChanges(BSML, page, filter).pipe(Effect.provide(layer))
+    const older = [yield* at()]
+    for (let next = older[0]?.older; next !== undefined;) {
+      const page = yield* at(next)
+      older.push(page)
+      next = page.older
+    }
+    const newer = []
+    let last = older.at(-1)
+    while (last !== undefined) {
+      newer.unshift(last)
+      last = last.newer === undefined ? undefined : yield* at(last.newer)
+    }
+    return { older, newer }
+  })
+
+  const FILTERS: ReadonlyArray<
+    readonly [name: string, filter: InsiderFilter, rows: number]
+  > = [
+    ["no filter", {}, 348],
+    ["Filed", { source: "filed" }, 180],
+    ["KSEI", { source: "ksei" }, 168],
+    ["Has buy", { hasBuy: true }, 90],
+    ["Has sell and Filed", { hasSell: true, source: "filed" }, 90],
+    ["a holder", { holder: HolderKey.make("ANI K0") }, 12],
+  ]
+  it.effect.each(FILTERS)(
+    "hold every row once and in order, Older and Newer alike: %s",
+    ([, filter, total]) =>
+      Effect.gen(function* () {
+        const { older, newer } = yield* walk(filter)
+        // Every row the seed makes, in the list's order, by the rule stated
+        // apart from the read: day, filed first, then the later key for a
+        // filing and the earlier for a move.
+        const filed = REPORTS.map((report, index) => ({
+          day: report.day ?? "",
+          source: 0,
+          id: `${(report.day ?? "").replaceAll("-", "")}120000-${String(index).padStart(5, "0")} 1`,
+          holder: "",
+          buy: report.transactions[0]?.[0] === "buy",
+        }))
+        const ksei = MOVES.map((move) => ({
+          day: move.day,
+          source: 1,
+          id: `KSEI:${move.day}:${move.holder}#${move.identity ?? 1}`,
+          holder: move.holder ?? "",
+          buy: undefined,
+        }))
+        const expected = [...filed, ...ksei]
+          .filter(
+            ({ source, holder, buy }) =>
+              (filter.source === undefined ||
+                source === (filter.source === "ksei" ? 1 : 0)) &&
+              (filter.holder === undefined || holder === filter.holder) &&
+              (filter.hasBuy === undefined || buy === true) &&
+              (filter.hasSell === undefined || buy === false)
+          )
+          .sort((a, b) => {
+            if (a.day !== b.day) return a.day < b.day ? 1 : -1
+            if (a.source !== b.source) return a.source - b.source
+            return (a.id < b.id ? 1 : -1) * (a.source === 0 ? 1 : -1)
+          })
+          .map(({ id }) => id)
+        assert.lengthOf(expected, total)
+        for (const pages of [older, newer]) {
+          assert.deepStrictEqual(
+            pages.flatMap(({ rows }) => rows.map(rowId)),
+            expected
+          )
+          // Older's pages are full but the last; Newer's lead back to the
+          // very same ones.
+          assert.deepStrictEqual(
+            pages.map(({ rows }) => rows.length),
+            older.map(({ rows }) => rows.length)
+          )
+        }
+        assert.isUndefined(older[0]?.newer)
+        assert.isUndefined(older.at(-1)?.older)
+      })
+  )
+
+  it.effect(
+    "open from a page key shared before KSEI's rows: the list from that filing on, or up to it",
+    () =>
+      Effect.gen(function* () {
+        const layer = world(
+          [
+            { holder: "ANI", day: "2026-11-10", transactions: [] },
+            { holder: "BUDI", day: "2026-11-10", transactions: [] },
+            { holder: "CITRA", day: "2026-11-12", transactions: [] },
+          ],
+          [
+            { holder: "DEWI", day: "2026-11-12", change: 1 },
+            { holder: "EKO", day: "2026-11-10", change: 1 },
+            { holder: "FAJAR", day: "2026-11-09", change: 1 },
+          ]
+        )
+        const at = (page: PageKey) =>
+          stockOwnershipChanges(BSML, page, {}).pipe(
+            Effect.provide(layer),
+            Effect.map(({ rows }) => rows.map(named))
+          )
+        const budi = DisclosureKey.make("20261110120000-00001")
+        assert.deepStrictEqual(yield* at({ older: budi }), [
+          "2026-11-10 filed ANI",
+          "2026-11-10 ksei EKO",
+          "2026-11-09 ksei FAJAR",
+        ])
+        assert.deepStrictEqual(yield* at({ newer: budi }), [
+          "2026-11-12 filed CITRA",
+          "2026-11-12 ksei DEWI",
+        ])
+      })
+  )
+
+  it.effect(
+    "open from a KSEI move's page key once a filing accounts for it: its place in the list stays",
+    () =>
+      Effect.gen(function* () {
+        const moves: ReadonlyArray<Move> = [
+          { holder: "DEWI", day: "2026-11-10", change: 1 },
+          { day: "2026-11-09", change: 1_000 },
+          { holder: "SARI", day: "2026-11-09", change: 1 },
+          { holder: "EKO", day: "2026-11-06", change: 1 },
+        ]
+        const at = (reports: ReadonlyArray<Report>, page: PageKey) =>
+          stockOwnershipChanges(BSML, page, {}).pipe(
+            Effect.provide(world(reports, moves)),
+            Effect.map(({ rows }) => rows.map(named))
+          )
+        const key = KseiMoveKey.make("KSEI:2026-11-09:BUDI SANTOSO#1")
+        for (const reports of [[], [BOUGHT]])
+          assert.deepStrictEqual(yield* at(reports, { older: key }), [
+            "2026-11-09 ksei SARI",
+            "2026-11-06 ksei EKO",
+          ])
+        assert.deepStrictEqual(yield* at([BOUGHT], { newer: key }), [
+          "2026-11-12 filed BUDI SANTOSO",
+          "2026-11-10 ksei DEWI",
+        ])
+      })
+  )
+})
+
+describe("the whole tab with KSEI moves", () => {
+  const tab = (
+    reports: ReadonlyArray<Report>,
+    moves: ReadonlyArray<Move>,
+    filter: InsiderFilter = {}
+  ) =>
+    insiderTab(BSML, undefined, filter, WibDate.make("2026-12-01")).pipe(
+      Effect.provide(
+        Layer.merge(world(reports, moves), memoryBrokerTotalsDb().layer)
+      )
+    )
+  const UNFILED: ReadonlyArray<Move> = [
+    { day: "2026-11-09", change: 5_000 },
+    { day: "2026-11-10", change: 6_000, holder: "PT Dana Lestari" },
+  ]
+
+  it.effect(
+    "leaves them out of insider net buying, and says nothing of what it counted of them",
+    () =>
+      Effect.gen(function* () {
+        const filed = yield* tab([BOUGHT], [])
+        const both = yield* tab([BOUGHT], UNFILED)
+        assert.isDefined(filed.netBuying)
+        assert.deepStrictEqual(both.netBuying, filed.netBuying)
+        assert.deepStrictEqual(
+          both.changes.rows.map((row) => [row.kind, "counting" in row]),
+          [
+            ["filed", true],
+            ["ksei", false],
+            ["ksei", false],
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "names a filtered holder with no filing as KSEI's record does, else as its filing",
+    () =>
+      Effect.gen(function* () {
+        const holder = HolderKey.make("DANA LESTARI")
+        assert.strictEqual(
+          (yield* tab([BOUGHT], UNFILED, { holder })).holder,
+          "PT Dana Lestari"
+        )
+        assert.strictEqual(
+          (yield* tab([{ ...BOUGHT, holder: "Dana Lestari, PT" }], UNFILED, {
+            holder,
+          })).holder,
+          "Dana Lestari, PT"
         )
       })
   )
