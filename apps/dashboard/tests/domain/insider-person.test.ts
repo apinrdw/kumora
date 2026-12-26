@@ -1,5 +1,6 @@
 // Whether a name filed as a director or commissioner reads as a person's.
-// Every name is one Production held on 26 Dec 2026.
+// Every name is one Production held on 26 Dec 2026, but "Satia Negara" and
+// "BANK NEGARA", made up for a surname right after one word.
 import { assert, it } from "@effect/vitest"
 import { Effect } from "effect"
 
@@ -15,6 +16,7 @@ const PEOPLE = [
   "Tan Ho Hien/Subur (Subur Tan)",
   "Noel Aelyo Laras Kusuma Negara",
   "Sonny Satia Negara",
+  "Satia Negara",
   "TIMOTHY UTAMA",
   "ANDI JAYA",
   "KI SYAHGOLANG PERMATA",
