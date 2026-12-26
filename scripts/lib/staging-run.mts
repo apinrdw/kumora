@@ -18,7 +18,7 @@ const poll = Duration.seconds(15)
 // never a staging push: its checks ran on the merge that brought it, not on it.
 const pollsForAny = 8
 // On a staging push, CI's longest job is stopped at 15 minutes (ci.yml), and
-// e2e's three in turn at 22 (e2e.yml: reuse, suite, e2e). The rest is for
+// e2e's three in turn at 25 (e2e.yml: reuse, suite, e2e). The rest is for
 // queueing. workflow-deps.repo.test.mts adds them up.
 export const longestWait = Duration.minutes(30)
 const pollsForEnd = Duration.toMillis(longestWait) / Duration.toMillis(poll)

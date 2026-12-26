@@ -419,9 +419,11 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
 
         // e2e's suite is a job of its own, with a limit of its own.
         const { reuse } = (yield* e2eWorkflow).jobs
-        // 5 more for the setup before the wait.
-        assert.isAtLeast(minutes(reuse, bump), wait + 10)
-        assert.strictEqual(minutes(reuse, pushTo("staging")), 5)
+        const asked = reuse?.steps?.find((step) =>
+          runs(step, /judge-suite-reuse/)
+        )
+        assert.isAtLeast(minutes(asked, bump), wait + 5)
+        assert.strictEqual(minutes(asked, pushTo("staging")), 2)
       })
   )
 

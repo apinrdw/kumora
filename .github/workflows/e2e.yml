@@ -101,8 +101,9 @@ jobs:
       github.event.pull_request.changed_files == 3 &&
       github.event.pull_request.additions == 3)
     runs-on: ubuntu-latest
-    # A Release bump waits up to 30 (longestWait in scripts/lib/staging-run.mts).
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 40 || 5 }}
+    # More than its steps' limits together, each action's twice for its cleanup
+    # and 1 for the runner's setup: a job stopped by its own limit is red.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 41 || 8 }}
     permissions:
       actions: read # the earlier runs
       contents: read
@@ -111,11 +112,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         continue-on-error: true
+        timeout-minutes: 1
         with:
           # A merge's parents, which the judge compares it with.
           fetch-depth: 2
       - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         continue-on-error: true
+        timeout-minutes: 1
         with:
           version: 1.11.1
           node-version: 24
@@ -123,8 +126,12 @@ jobs:
           run-install: false
       - run: vp install --frozen-lockfile
         continue-on-error: true
+        timeout-minutes: 1
       - id: judge
         continue-on-error: true
+        # A Release bump waits up to 30 (longestWait in
+        # scripts/lib/staging-run.mts).
+        timeout-minutes: ${{ github.event_name == 'pull_request' && 35 || 2 }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/judge-suite-reuse.mts e2e "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"
