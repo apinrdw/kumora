@@ -1,7 +1,11 @@
 // The purposes, as filed, that make a buy or sell of an ownership change no
 // insider trade (GLOSSARY.md): the one place their keywords are, so one a
 // report spells another way is a word added here and a line in
-// tests/domain/insider-purpose.test.ts.
+// tests/domain/insider-purpose.test.ts. That test also holds every purpose
+// filed by 26 December 2026 to its group in fixtures/insider-purposes.tsv
+// beside it. After a change here, this writes the new groups there, from
+// apps/dashboard, and the diff shows each purpose moved:
+//   vp exec vitest run tests/domain/insider-purpose.test.ts -u
 //
 // Decision: insider net buying counts insider trades alone, each once, on read
 // (apps/dashboard/docs/adr/0199-insider-net-buying-counts-insider-trades-alone-each-once-on-read.md)

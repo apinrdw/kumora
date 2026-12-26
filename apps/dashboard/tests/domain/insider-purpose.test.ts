@@ -1,10 +1,17 @@
 // Which purposes make a buy or sell no insider trade: most as filed on
 // Production by 26 December 2026, some shortened, and a few not filed by then,
 // a word or a language away from one that was.
-import { assert, describe, it } from "@effect/vitest"
+import { assert, describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 
 import { purposeGroup } from "@/domain/insider-purpose"
+
+import filed from "./fixtures/insider-purposes.tsv?raw"
+
+// Every distinct purpose stated on a buy or sell filed on Production by 26
+// December 2026, as filed, after its group and a tab. Those alike but for case
+// and marks are one line, as the most filed spells it.
+const FILED = "./fixtures/insider-purposes.tsv"
 
 describe("a purpose's group", () => {
   it.effect.each([
@@ -145,6 +152,26 @@ describe("a purpose's group", () => {
   ])("%s is a trade", (purpose) =>
     Effect.gen(function* () {
       assert.isUndefined(yield* purposeGroup(purpose))
+    })
+  )
+
+  // A change of keyword that moves a purpose fails here, with its line under
+  // the old group and the new; `-u` writes the new groups to the file.
+  it.effect("each purpose filed is in the group the list gives it", () =>
+    Effect.gen(function* () {
+      const purposes = filed
+        .trimEnd()
+        .split("\n")
+        .map((line) => line.slice(line.indexOf("\t") + 1))
+      const lines = yield* Effect.forEach(purposes, (purpose) =>
+        Effect.map(
+          purposeGroup(purpose),
+          (group) => `${group ?? "trade"}\t${purpose}\n`
+        )
+      )
+      yield* Effect.promise(() =>
+        expect(lines.sort().join("")).toMatchFileSnapshot(FILED)
+      )
     })
   )
 })
