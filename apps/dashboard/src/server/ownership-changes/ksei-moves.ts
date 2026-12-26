@@ -101,8 +101,9 @@ const Transaction = Schema.Struct({
 })
 
 // What KSEI's record says of a filed row it agrees with: the newest day of
-// the moves the row accounts for, and the brokers of them all, largest
-// change first, "custodian" for those with no code.
+// the moves the row accounts for, and the brokers of them all, the largest
+// move's first and each move's in its own order, "custodian" for those with no
+// code.
 export const KseiRecord = Schema.Struct({
   day: WibDate,
   brokers: Schema.Array(
@@ -293,8 +294,9 @@ const reportsOf = Effect.fnUntraced(function* (
   }
 })
 
-// A KSEI record whose brokers have the largest change that went through each,
-// buy or sell, that one first.
+// A KSEI record whose brokers have the change of the largest move each was
+// part of, buy or sell, that one first: a line doesn't say how much of its
+// move went through which.
 interface Part {
   readonly day: WibDate
   readonly through: ReadonlyArray<

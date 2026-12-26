@@ -110,8 +110,9 @@ const NOTES = (
       list have no net change. A KSEI move is tagged as a director&apos;s or
       commissioner&apos;s when the holder&apos;s newest ownership change for
       this stock says so. Transfers and stock splits are left out. Brokers are
-      those the shares moved through in that record, largest change first;
-      Custodian is a bank or other custodian that isn&apos;t an exchange member.
+      those the shares moved through in that record, largest change first, and
+      where a row has several moves, the largest move&apos;s first; Custodian is
+      a bank or other custodian that isn&apos;t an exchange member.
     </p>
     <p className="m-0">
       A row net buying left something out of says so, with the reason, whatever
@@ -242,7 +243,7 @@ function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
 
 // A page key names a place, and nothing the filters keep may be past it: a
 // KSEI move that was folds into an ownership change's row, on another page. It
-// says nothing of the rest of the list, which wasn't read.
+// says nothing of the rest of the list, whose ownership changes weren't read.
 function EmptyKeyedPage({ openNewest }: { openNewest: () => void }) {
   const hydrated = useHydrated()
   return (
@@ -678,7 +679,7 @@ function Purposes({
   )
 }
 
-// The brokers KSEI's record names, largest change first: none where the
+// The brokers KSEI's record names, in its order: none where the
 // report left the account out.
 function Brokers({ row }: { row: InsiderTabRow }) {
   if (row.ksei === undefined || row.ksei.brokers.length === 0)
