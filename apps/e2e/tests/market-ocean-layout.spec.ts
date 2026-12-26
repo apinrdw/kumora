@@ -828,6 +828,38 @@ test("a tab pick keeps the page's scroll and replaces its history entry, and the
   await expect(page).toHaveURL(/[?&]code=BBRI(&|$)/)
 })
 
+// Both in one task, so the page can't show the first before the second.
+for (const [how, twice] of [
+  [
+    "click",
+    (bar: Element) => {
+      const [, sonar, events] = bar.querySelectorAll<HTMLElement>("[role=tab]")
+      events!.click()
+      sonar!.click()
+    },
+  ],
+  [
+    "arrow key",
+    (bar: Element) => {
+      bar.querySelectorAll<HTMLElement>("[role=tab]")[1]!.focus()
+      for (const key of ["ArrowRight", "ArrowLeft"])
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+        )
+    },
+  ],
+] as const)
+  test(`a quick ${how} back to the tab before opens it`, async ({ page }) => {
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
+    const { market } = bars(page)
+    await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
+    await market.evaluate(twice)
+    // The first pick would have opened by then.
+    await page.waitForTimeout(1000)
+    await expect(page).toHaveURL(/[?&]market=sonar(&|$)/)
+    await shows(page, market, "Sonar", WITH_EVENTS)
+  })
+
 test("a tab a wider bar lacks shows its stand-in there, and shows again once narrower, the URL kept until a pick", async ({
   page,
 }) => {
