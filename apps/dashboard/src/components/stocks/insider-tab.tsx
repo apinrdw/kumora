@@ -38,10 +38,13 @@ import {
   lotsChangeSize,
   MoveChip,
   offListText,
-  ThroughChips,
   THRESHOLDS,
 } from "@/components/stocks/holder-cells"
-import { FiledRowBrokers } from "@/components/stocks/insider-brokers"
+import {
+  BuiltDays,
+  FiledRowBrokers,
+  KseiBrokers,
+} from "@/components/stocks/insider-brokers"
 import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
 import {
   CardTransactions,
@@ -63,6 +66,7 @@ import {
   NONE,
   plain,
 } from "@/lib/format"
+import type { BuiltSpan } from "@/lib/broker-inventory"
 import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
 import { notAddingUpText, notCounted } from "@/lib/left-out-text"
 import {
@@ -154,6 +158,12 @@ const NOTES = (
       Not matched yet, a run each evening still has to reach it. None named: the
       row&apos;s days differ in why.
     </p>
+    <p className="m-0">
+      A broker code opens Broker inventory with that broker plotted, from a
+      month before its first day on the row or transaction to a month after its
+      last, as far as the built days and the longest range go. The day is the
+      one its trades were matched on.
+    </p>
   </>
 )
 
@@ -165,6 +175,7 @@ const NARROW = "@min-[63rem]:hidden"
 export function InsiderTab({
   code,
   page,
+  built,
   admin,
   filter,
   holder,
@@ -173,6 +184,8 @@ export function InsiderTab({
 }: {
   code: StockCode
   page: InsiderTabPage
+  // The days Broker inventory can show.
+  built: BuiltSpan
   admin: boolean
   filter: InsiderFilter
   // The filtered holder's name.
@@ -216,32 +229,38 @@ export function InsiderTab({
           clearFilters={() => setFilter(NO_INSIDER_FILTER)}
         />
       ) : (
-        <TradesDialog code={code} read={readTrades}>
-          <OpenedRows>
-            <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
-            <ul
-              aria-label="Ownership changes"
-              // An open card leaves the one beside it its own height.
-              className={cn(
-                "grid gap-3 has-aria-expanded:items-start @min-[40rem]:grid-cols-2",
-                NARROW
-              )}
-            >
-              {/* Decision: a page renders a list of stored rows through BoundedRows
-                (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
-              <BoundedRows rows={page.rows}>
-                {(row) => (
-                  <InsiderCard
-                    key={Effect.runSync(rowKey(row))}
-                    row={row}
-                    tip={tip}
-                    adminStock={adminStock}
-                  />
+        <BuiltDays value={built}>
+          <TradesDialog code={code} read={readTrades}>
+            <OpenedRows>
+              <InsiderTable
+                rows={page.rows}
+                tip={tip}
+                adminStock={adminStock}
+              />
+              <ul
+                aria-label="Ownership changes"
+                // An open card leaves the one beside it its own height.
+                className={cn(
+                  "grid gap-3 has-aria-expanded:items-start @min-[40rem]:grid-cols-2",
+                  NARROW
                 )}
-              </BoundedRows>
-            </ul>
-          </OpenedRows>
-        </TradesDialog>
+              >
+                {/* Decision: a page renders a list of stored rows through BoundedRows
+                    (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+                <BoundedRows rows={page.rows}>
+                  {(row) => (
+                    <InsiderCard
+                      key={Effect.runSync(rowKey(row))}
+                      row={row}
+                      tip={tip}
+                      adminStock={adminStock}
+                    />
+                  )}
+                </BoundedRows>
+              </ul>
+            </OpenedRows>
+          </TradesDialog>
+        </BuiltDays>
       )}
       <Paging page={page} />
       <Tooltip controller={tip}>
@@ -753,7 +772,7 @@ function Purposes({
 function Brokers({ row, tip }: { row: ListRow; tip: Tip }) {
   if (row.kind === "filed")
     return <FiledRowBrokers brokers={row.brokers} tip={tip} />
-  return <ThroughChips through={row.ksei.brokers} transfer={undefined} />
+  return <KseiBrokers brokers={row.ksei.brokers} on={row.ksei.day} tip={tip} />
 }
 
 // Each file the row was read from, named by its source, then the stock's

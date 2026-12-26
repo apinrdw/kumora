@@ -105,6 +105,8 @@ type KseiRecord = typeof KseiRecord.Type
 // is one the record agrees with too, through several brokers it can't be told
 // among.
 export interface ReportedOfRow {
+  // The newest day of the record's moves.
+  readonly day: WibDate
   readonly all: ReportedBrokers
   readonly byDay: ReadonlyMap<string, ReportedBrokers>
   readonly undivided: ReadonlySet<string>
@@ -350,7 +352,11 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
       const ksei = yield* recordOf(accounting.moves)
       filed.set(report.row, {
         ksei,
-        reported: { all: ksei.brokers, ...(yield* reportedByDay(accounting)) },
+        reported: {
+          day: ksei.day,
+          all: ksei.brokers,
+          ...(yield* reportedByDay(accounting)),
+        },
       })
     }
     unfiled = yield* Effect.forEach(
