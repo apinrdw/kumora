@@ -45,8 +45,10 @@ const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
   ],
   [
     "restructuring",
-    // A portfolio restructured is an investor's own trades.
-    /^(?!.*\bporto?folio\b).*\b(restrukturisa|restructuring|reorgani[sz]a)|\bkonsolidasi internal\b|\bkelompok usaha\b|\bantar afiliasi\b|\bpenyederhanaan struktur\b|\binbreng\b/,
+    // A portfolio restructured or consolidated is an investor's own trades. A
+    // merger (`penggabungan usaha`) and a capital reduction (`penurunan modal`)
+    // are a company's.
+    /^(?!.*\bporto?folio\b).*\b(restrukturisa|restructuring|reorgani[sz]a|konsolidas?i\b)|\bkelompok (usaha|pihak terafiliasi)\b|\bantar (afiliasi|pengendali)\b|\bpenyederhanaan struktur\b|\binbreng\b|\bpenggabungan usaha\b|\bpenurunan modal\b/,
   ],
   [
     "pay-in-shares",
