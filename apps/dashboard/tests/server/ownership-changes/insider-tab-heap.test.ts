@@ -120,7 +120,7 @@ describe("the Insider tab of the most rows read", () => {
         custodians: MEMBERS,
         broker: MEMBER,
       },
-      "50 of 50 filed, 0 KSEI, 50 transactions, 50 inferred",
+      "50 of 50 filed, 0 KSEI, 50 transactions, 0 inferred",
     ],
     // Text no parse bounds to what one read can hold. A line named at most 8 custodians, and a stock's
     // lines held at most 9,676 characters of them, by 26 Dec 2026.

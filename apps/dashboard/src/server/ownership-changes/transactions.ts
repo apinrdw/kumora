@@ -88,17 +88,27 @@ interface TradeDay {
 const isRealDay = Schema.is(WibDate)
 
 // What names the broker of a trade day: a reported one stands over what is
-// `inferred`.
-const tradeBroker = (
+// `inferred`. So on an undivided day an inferred one stands only if it is one
+// of those KSEI's record names, or that leaves it open.
+const tradeBroker = Effect.fnUntraced(function* (
   day: string,
   reported: Evidence["reported"],
   inferred: Effect.Effect<InferredBroker>
-): Effect.Effect<TransactionBroker> => {
+) {
   const brokers = reported?.byDay.get(day)
-  return brokers === undefined
-    ? inferred
-    : Effect.succeed({ _tag: "Reported", brokers })
-}
+  if (brokers !== undefined)
+    return { _tag: "Reported", brokers } satisfies TransactionBroker
+  const answer = yield* inferred
+  const undivided = reported?.undivided.get(day)
+  if (
+    answer._tag === "Unnamed" ||
+    undivided === undefined ||
+    undivided.isOpen ||
+    undivided.brokers.includes(answer.broker)
+  )
+    return answer
+  return { _tag: "Unnamed", reason: "several" } satisfies TransactionBroker
+})
 
 // The brokers the shares of a trade day went through, each with the day it was
 // matched on: the filed one where KSEI reports it. KSEI's all count for an

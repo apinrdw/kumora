@@ -5071,7 +5071,7 @@ test.describe("the Insider tab's inferred brokers", () => {
     await expect(
       each.nth(2).getByRole("button", { name: "Several possible" })
     ).toBeFocused()
-    await expect(tooltip("more than one broker")).toBeVisible()
+    await expect(tooltip("don't point to one broker alone")).toBeVisible()
   })
 
   test("a broker code opens Broker inventory with it plotted, a month either side of the day it was matched on, from a row by keyboard and from a transaction, a custodian nothing", async ({

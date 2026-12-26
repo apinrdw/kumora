@@ -190,7 +190,7 @@ test("a transaction's reported broker is plain, an inferred one has its ~ and a 
     `${INFERRED}\nFiled for 5 Nov 2026, matched on 3 Nov 2026, two trading days earlier.`
   )
   for (const [index, label, detail] of [
-    [3, "Several possible", "more than one broker"],
+    [3, "Several possible", "one broker alone"],
     [4, "No match", "No broker's running trades"],
     [5, "No broker data", "aren't held"],
     [6, "Not matched yet", "yet"],

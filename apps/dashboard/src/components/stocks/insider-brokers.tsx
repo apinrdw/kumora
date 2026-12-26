@@ -32,7 +32,7 @@ const REASONS = {
   several: {
     label: "Several possible",
     detail:
-      "The running trades of more than one broker fit the filing, so none is named.",
+      "The running trades and KSEI's record don't point to one broker alone, so none is named.",
   },
   none: {
     label: "No match",

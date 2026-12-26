@@ -118,6 +118,15 @@ export const KseiRecord = Schema.Struct({
 })
 type KseiRecord = typeof KseiRecord.Type
 
+// The brokers a transaction day's trades went through some of, and whether
+// that leaves it `isOpen` that they went through another: a custodian without a
+// code trades through any broker, and an account the record doesn't name can be
+// anyone's.
+interface UndividedDay {
+  readonly brokers: ReportedBrokers
+  readonly isOpen: boolean
+}
+
 // The brokers KSEI's record names for a filed row it agrees with: all of
 // them, and those of each transaction day it tells apart. An `undivided` day
 // is one the record agrees with too, through several brokers it can't be told
@@ -127,7 +136,7 @@ export interface ReportedOfRow {
   readonly day: WibDate
   readonly all: ReportedBrokers
   readonly byDay: ReadonlyMap<string, ReportedBrokers>
-  readonly undivided: ReadonlySet<string>
+  readonly undivided: ReadonlyMap<string, UndividedDay>
 }
 
 const Stated = Schema.UndefinedOr(Schema.Number)
@@ -360,24 +369,30 @@ const reportedByDay = Effect.fnUntraced(function* (
   summed: Part | undefined
 ) {
   const reported = new Map<string, ReportedBrokers>()
-  const undivided = new Set<string>()
+  const undivided = new Map<string, UndividedDay>()
   const ofSum = {
     brokers: isSumItsOwn
       ? (summed?.through.map(([broker]) => broker) ?? [])
       : [],
     isTold: summed?.through.length === 1 && summed.isWhole,
+    isWhole: summed?.isWhole ?? false,
   }
   for (const [day, { net, isOneSided, own }] of byDay) {
-    const { brokers, isTold } =
+    const { brokers, isTold, isWhole } =
       own === undefined
         ? ofSum
         : yield* Effect.map(throughOf(own.custodians), (through) => ({
             brokers: through,
             isTold: through.length === 1 || (isOneSided && own.change === net),
+            isWhole: true,
           }))
     if (brokers.length === 0) continue
     if (isTold) reported.set(day, brokers)
-    else undivided.add(day)
+    else
+      undivided.set(day, {
+        brokers,
+        isOpen: !isWhole || brokers.includes("custodian"),
+      })
   }
   return { byDay: reported, undivided }
 })

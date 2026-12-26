@@ -27,8 +27,10 @@ const Match = Schema.Struct({
   earlierBuiltAt: Schema.NullOr(Schema.String),
 })
 
-// Why no broker is inferred: several fit the filing; none does; the filed day
-// has no broker data; or it has, and no current answer yet.
+// Why no broker is named: the evidence points to several (they fit the trades,
+// or could but for missing ones, or KSEI's record names others than the one
+// that fits); none fits; the filed day has no broker data; or it has, and no
+// current answer yet.
 export const UnnamedReason = Schema.Literals([
   "several",
   "none",

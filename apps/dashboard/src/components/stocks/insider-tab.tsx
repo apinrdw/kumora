@@ -151,17 +151,20 @@ const NOTES = (
       the settlement day. &quot;3 of 5 days&quot; says how many of the
       row&apos;s days have a broker, a day with both buys and sells counting as
       two. Where KSEI&apos;s record names several brokers for a row but not each
-      day&apos;s, only the row lists them, and those days count.
+      day&apos;s, only the row lists them, and those days count. A ~ broker that
+      isn&apos;t one of them is left out there, unless one is a Custodian or an
+      account isn&apos;t named, as those can trade through any broker.
     </p>
     <p className="m-0">
       The broker filter offers every broker code found for the stock, and keeps
       the rows that list the one picked, with their other brokers.
     </p>
     <p className="m-0">
-      Where no broker is named: Several possible, more than one fits; No match,
-      none fits; No broker data, the day&apos;s broker codes aren&apos;t held;
-      Not matched yet, a run each evening still has to reach it. None named: the
-      row&apos;s days differ in why.
+      Where no broker is named: Several possible, the running trades and
+      KSEI&apos;s record don&apos;t point to one alone; No match, none fits; No
+      broker data, the day&apos;s broker codes aren&apos;t held; Not matched
+      yet, a run each evening still has to reach it. None named: the row&apos;s
+      days differ in why.
     </p>
     <p className="m-0">
       A broker code opens Broker inventory with that broker plotted, from a
