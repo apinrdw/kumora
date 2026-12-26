@@ -10,7 +10,9 @@ import { DisclosureKey } from "@/server/disclosures/key"
 import { HolderKey } from "./holdings.ts"
 
 // One holder's report in an ownership change, among every change's: the
-// change's disclosure and the holder's number in it.
+// change's disclosure and the holder's number in it. The Insider tab's broker
+// filter builds the same key in SQL (`keptOf`,
+// server/ownership-changes/stock-page.ts), so the two change together.
 export const reportKey = (disclosure: DisclosureKey, number: number) =>
   Effect.succeed(`${disclosure} ${number}`)
 

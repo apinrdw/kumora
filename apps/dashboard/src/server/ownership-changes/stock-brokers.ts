@@ -20,11 +20,14 @@ import { listedBrokers } from "./transactions.ts"
 // list `chosen`, a KSEI move's own brokers telling for it. The custodian
 // without a code is no broker to choose.
 //
-// It reads every named match of the stock on each page, since the filter
-// offers them all: about 700 D1 rows for the stock with the most filings
-// (CYBR's 182 filings and 332 holder-days since October 2025, on 26 Dec 2026).
-// The matches come in batches folded one by one, so what is held grows only
-// with the rows `chosen` keeps.
+// It reads every named match of the stock on each page, since the filter offers
+// them all: about 700 D1 rows for the stock with the most ownership changes
+// (CYBR's 182 ownership changes and 332 holder-days since October 2025, on 26
+// Dec 2026). The matches come in batches folded one by one, so what is held
+// grows only with the rows `chosen` keeps.
+//
+// Decision: a stock's holders are read from its newest periods that fit a
+// row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 export const stockBrokers = Effect.fn("stockBrokers")(function* (
   code: StockCode,
   chosen: BrokerCode | undefined

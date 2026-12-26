@@ -211,6 +211,7 @@ const keptOf = (
             `AND t.holder_number = h.number AND t.kind = '${kind}')`
         )
     if (reports !== undefined) {
+      // `reportKey` (domain/ownership-changes.ts) in SQL.
       terms.push(
         "h.disclosure_key || ' ' || h.number IN " +
           "(SELECT value FROM json_each(?))"

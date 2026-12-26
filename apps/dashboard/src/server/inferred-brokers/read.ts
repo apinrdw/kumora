@@ -64,6 +64,9 @@ export const matchesIn = (page: string) =>
 
 // The most named matches read at once: 15 times those of the stock with the
 // most holder-days filed (CYBR's 332 since October 2025, on 26 Dec 2026).
+//
+// Decision: a stock's holders are read from its newest periods that fit a
+// row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 const NAMED_MATCHES = 5_000
 
 const Place = Schema.Struct({
