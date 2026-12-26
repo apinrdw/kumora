@@ -37,9 +37,9 @@ const NOTES = (
     <p className="m-0">
       The value is the lots at the price filed, never at a close. A price more
       than {PRICE_RANGE} times over or under the stock's close around that day
-      is read as the trade's total when that fits, and gives no value when it
-      doesn't or there is no close within {PRICE_DAYS} days. The % is of the
-      newest monthly listed shares.
+      is read as the trade's total when that fits. When it doesn't, or the trade
+      states no price, or there is no close within {PRICE_DAYS} days, the trade
+      has no value. The % is of the newest monthly listed shares.
     </p>
   </>
 )
