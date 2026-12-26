@@ -1,6 +1,7 @@
 // The inferred brokers in HoldingsDb (holdings-migrations/
-// 0025_inferred_broker.sql): which filed days wait to be matched, and what a
-// match found with the trades behind it.
+// 0025_inferred_broker.sql and 0026_inferred_broker_earlier_day.sql): which
+// filed days wait to be matched, and what a match found with the trades
+// behind it.
 //
 // Decision: a broker is inferred only when one alone fits the filing
 // (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
@@ -18,12 +19,19 @@ import {
 import { HoldingsDb } from "../holdings/db.ts"
 import { INFERRED_BROKER_VERSION } from "./version.ts"
 
-// A day built in the broker totals, and when.
-const BuiltDay = Schema.Struct({ day: WibDate, builtAt: Schema.String })
-export type BuiltDay = typeof BuiltDay.Type
+// A filed day built in the broker totals, and when, with the day tried where
+// no broker fits it: two trading days earlier, null when IDX's baked schedule
+// doesn't reach it, and when that one was built, null when it isn't.
+const FiledDay = Schema.Struct({
+  day: WibDate,
+  builtAt: Schema.String,
+  earlierDay: Schema.NullOr(WibDate),
+  earlierBuiltAt: Schema.NullOr(Schema.String),
+})
+export type FiledDay = typeof FiledDay.Type
 
 // One holder's buys, or its sells, of one day in an ownership change.
-interface FiledUnit extends FiledSide {
+export interface FiledUnit extends FiledSide {
   readonly disclosure: string
   readonly holderNumber: number
   readonly code: string
@@ -31,12 +39,16 @@ interface FiledUnit extends FiledSide {
   readonly parsedAt: string
 }
 
-// The buys and sells filed on the built days of ?1, `[day, built_at]` each,
-// whose match is missing or of another read of the change, another build of
-// the day or another version of the rule, ?2.
+// The buys and sells filed on the days of ?1, `FiledDay`s as arrays, whose
+// match is missing or of another read of the change, another build of the day
+// or another version of the rule, ?2. One that no broker fits on the filed day
+// is due again too once the earlier day is another, or another build of it,
+// its first included.
 const DUE = `
   FROM (
-    SELECT value->>0 AS day, value->>1 AS built_at FROM json_each(?1)
+    SELECT value->>0 AS day, value->>1 AS built_at,
+      value->>2 AS earlier_day, value->>3 AS earlier_built_at
+    FROM json_each(?1)
   ) b
   CROSS JOIN ownership_change_transaction t ON t.date = b.day
   JOIN ownership_change c ON c.disclosure_key = t.disclosure_key
@@ -47,27 +59,43 @@ const DUE = `
     AND (
       m.disclosure_key IS NULL OR m.parsed_at <> c.parsed_at
       OR m.built_at <> b.built_at OR m.rule_version <> ?2
+      OR (
+        (m.outcome = 'none' OR m.matched_day <> m.day)
+        AND (
+          m.earlier_day IS NOT b.earlier_day
+          OR m.earlier_built_at IS NOT b.earlier_built_at
+        )
+      )
     )`
 
-const dueParams = (built: ReadonlyArray<BuiltDay>) => [
-  JSON.stringify(built.map(({ day, builtAt }) => [day, builtAt])),
+const dueParams = (days: ReadonlyArray<FiledDay>) => [
+  JSON.stringify(
+    days.map(({ day, builtAt, earlierDay, earlierBuiltAt }) => [
+      day,
+      builtAt,
+      earlierDay,
+      earlierBuiltAt,
+    ])
+  ),
   INFERRED_BROKER_VERSION,
 ]
 
-// The newest `limit` of the `built` days with a filing to match.
+// The newest `limit` of `days` with a filing to match.
 export const dueDays = Effect.fnUntraced(function* (
-  built: ReadonlyArray<BuiltDay>,
+  days: ReadonlyArray<FiledDay>,
   limit: number
 ) {
   const [rows = []] = yield* (yield* HoldingsDb).batch([
     {
       sql:
-        `SELECT DISTINCT b.day, b.built_at AS builtAt ${DUE} ` +
+        "SELECT DISTINCT b.day, b.built_at AS builtAt, " +
+        "b.earlier_day AS earlierDay, b.earlier_built_at AS earlierBuiltAt " +
+        `${DUE} ` +
         "ORDER BY b.day DESC LIMIT ?3",
-      params: [...dueParams(built), limit],
+      params: [...dueParams(days), limit],
     },
   ])
-  return yield* decodeRows(BuiltDay)(rows)
+  return yield* decodeRows(FiledDay)(rows)
 })
 
 const DueRow = Schema.Struct({
@@ -80,8 +108,8 @@ const DueRow = Schema.Struct({
   price: Schema.NullOr(Schema.Number),
 })
 
-// What is filed on `built` and waits to be matched, a stock's together.
-export const dueUnits = Effect.fnUntraced(function* (built: BuiltDay) {
+// What is filed on `filed` and waits to be matched, a stock's together.
+export const dueUnits = Effect.fnUntraced(function* (filed: FiledDay) {
   const [rows = []] = yield* (yield* HoldingsDb).batch([
     {
       sql:
@@ -90,7 +118,7 @@ export const dueUnits = Effect.fnUntraced(function* (built: BuiltDay) {
         "c.stock_code AS code, c.parsed_at AS parsedAt, t.shares, t.price " +
         `${DUE} ORDER BY c.stock_code, t.disclosure_key, t.holder_number, ` +
         "t.kind, t.number",
-      params: dueParams([built]),
+      params: dueParams([filed]),
     },
   ])
   const units = new Map<
@@ -123,7 +151,8 @@ const valuesOf = (columns: string) =>
 
 // Gathers a day's matches as JSON text, their trades too, so a day holds no
 // match's trades as objects once its stock is done; `store` then writes them,
-// matched against the day built at `builtAt`.
+// matched against `day` as built at `builtAt`, or, given `earlier`, against
+// that day and its build once no broker fit `day`.
 //
 // Each unit's old match goes first and its new one last, so a write that
 // stops halfway leaves it unmatched, for the next run.
@@ -131,7 +160,8 @@ const valuesOf = (columns: string) =>
 // (apps/dashboard/docs/adr/0018-d1-inserts-go-in-json-each-chunks-under-statement-limits.md)
 export const matchesOf = Effect.fnUntraced(function* (
   day: WibDate,
-  builtAt: string
+  builtAt: string,
+  earlier?: Pick<FiledDay, "earlierDay" | "earlierBuiltAt">
 ) {
   const matches = yield* jsonChunker()
   const trades = yield* jsonChunker()
@@ -184,10 +214,17 @@ export const matchesOf = Effect.fnUntraced(function* (
       ...each(
         units,
         "INSERT INTO inferred_broker_match (day, built_at, rule_version, " +
-          `${MATCH_COLUMNS}, matched_day) SELECT ?1, ?2, ?3, ` +
-          `${valuesOf(MATCH_COLUMNS)}, ` +
-          "CASE value->>3 WHEN 'named' THEN ?1 END FROM json_each(?4)",
-        [day, builtAt, INFERRED_BROKER_VERSION]
+          `earlier_day, earlier_built_at, ${MATCH_COLUMNS}, matched_day) ` +
+          `SELECT ?1, ?2, ?3, ?4, ?5, ${valuesOf(MATCH_COLUMNS)}, ` +
+          "CASE value->>3 WHEN 'named' THEN coalesce(?4, ?1) END " +
+          "FROM json_each(?6)",
+        [
+          day,
+          builtAt,
+          INFERRED_BROKER_VERSION,
+          earlier?.earlierDay ?? null,
+          earlier?.earlierBuiltAt ?? null,
+        ]
       ),
     ]
     const db = yield* HoldingsDb

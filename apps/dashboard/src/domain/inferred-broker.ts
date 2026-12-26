@@ -92,6 +92,13 @@ const filedAt = ({ transactions }: FiledSide) =>
   })
 type FiledAt = ReadonlyMap<number, number>
 
+// A broker whose whole day on the filed side equals the filing, and its lots
+// that side.
+export interface ExactFit {
+  readonly broker: string
+  readonly lots: number
+}
+
 // The brokers whose whole day on `side` equals the filing.
 const exactFits = (
   filed: FiledAt,
@@ -210,6 +217,40 @@ const tradesOf = (
     return own
   })
 
+// `filed` named by `fit`, with all its broker traded that side in `trades`,
+// those of the day it fits.
+export const exactMatch = Effect.fnUntraced(function* (
+  { side }: FiledSide,
+  { broker, lots }: ExactFit,
+  trades: StockDay["trades"]
+): Effect.fn.Return<BrokerMatch> {
+  return {
+    outcome: "named",
+    broker,
+    fit: "exact",
+    lots,
+    trades: yield* tradesOf(
+      trades,
+      side === "buy" ? "buyer" : "seller",
+      broker
+    ),
+  }
+})
+
+// The one broker whose whole day, two trading days before the filed one,
+// equals the filing: some filings state the settlement day. Asked only when
+// `matchBroker` finds none on the filed day, and by the day's totals alone, as
+// nothing weaker names a broker there.
+export const earlierDayFit = Effect.fnUntraced(function* (
+  filed: FiledSide,
+  totals: StockDay["totals"]
+): Effect.fn.Return<ExactFit | undefined> {
+  const at = yield* filedAt(filed)
+  if (at === undefined) return undefined
+  const fits = yield* exactFits(at, filed.side, totals)
+  return fits.length === 1 ? fits[0] : undefined
+})
+
 // The broker `day` points to for `filed`, both of one stock and one day. A
 // broker that fits exactly is named before one that fits by price.
 export const matchBroker = Effect.fnUntraced(function* (
@@ -218,20 +259,14 @@ export const matchBroker = Effect.fnUntraced(function* (
 ): Effect.fn.Return<BrokerMatch> {
   const at = yield* filedAt(filed)
   if (at === undefined) return { outcome: "none" }
-  const side = filed.side === "buy" ? "buyer" : "seller"
   const exact = yield* exactFits(at, filed.side, day.totals)
   const [only] = exact
   if (only !== undefined && exact.length === 1)
-    return {
-      outcome: "named",
-      broker: only.broker,
-      fit: "exact",
-      lots: only.lots,
-      trades: yield* tradesOf(day.trades, side, only.broker),
-    }
+    return yield* exactMatch(filed, only, day.trades)
   const { fits, possible } = yield* priceFits(at, filed, day)
   const [broker] = fits
   if (broker !== undefined && possible === 1) {
+    const side = filed.side === "buy" ? "buyer" : "seller"
     const trades = yield* tradesOf(day.trades, side, broker, at)
     const shares = trades.reduce((sum, { lots }) => sum + sharesOf(lots), 0)
     return {

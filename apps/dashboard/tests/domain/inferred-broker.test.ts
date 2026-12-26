@@ -7,6 +7,7 @@ import { Effect } from "effect"
 import {
   type BrokerDay,
   type CodedTrade,
+  earlierDayFit,
   type FiledSide,
   matchBroker,
 } from "@/domain/inferred-broker"
@@ -225,6 +226,53 @@ describe("a fit by price", () => {
     filed("buy", [100, 1_000]),
     [["AA", "CC", 1_005, 500]],
     "none"
+  )
+})
+
+describe("the day two trading days earlier", () => {
+  const fitsEarlier = (
+    name: string,
+    side: FiledSide,
+    rows: ReadonlyArray<Row>,
+    expected: { readonly broker: string; readonly lots: number } | undefined
+  ) =>
+    it.effect(name, () =>
+      Effect.map(earlierDayFit(side, totalsOf(tradesOf(rows))), (fit) =>
+        assert.deepStrictEqual(
+          fit && { broker: fit.broker, lots: fit.lots },
+          expected
+        )
+      )
+    )
+  fitsEarlier(
+    "names the one broker whose whole day equals the filing",
+    filed("sell", [100, 1_000]),
+    [
+      ["CC", "AA", 1_000, 100],
+      ["AA", "BB", 1_000, 500],
+    ],
+    { broker: "AA", lots: 100 }
+  )
+  fitsEarlier(
+    "names no one by a fit by price",
+    filed("buy", [100, 1_000]),
+    [["AA", "CC", 1_000, 150]],
+    undefined
+  )
+  fitsEarlier(
+    "names neither of two exact fits",
+    filed("buy", [100, 1_000]),
+    [
+      ["AA", "CC", 1_000, 100],
+      ["BB", "CC", 1_000, 100],
+    ],
+    undefined
+  )
+  fitsEarlier(
+    "names no one when a transaction has no price",
+    filed("buy", [100, 1_000], [50, null]),
+    [["AA", "CC", 1_000, 100]],
+    undefined
   )
 })
 

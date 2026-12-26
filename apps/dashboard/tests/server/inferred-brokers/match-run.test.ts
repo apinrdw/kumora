@@ -265,6 +265,196 @@ describe("an inferred broker run", () => {
   )
 })
 
+// DAY is a Tuesday, so two trading days earlier is the Friday before.
+const EARLIER = "2026-12-11"
+// A day no broker fits a buy of 100 lots at 200 on.
+const OTHERS: ReadonlyArray<Trade> = [["BUMI", "BB", "CC", 205, 300]]
+const BUY = [[["buy", 10_000, 200, DAY]]] as const
+const onEarlier = `change-1 1 buy ${DAY} named AA exact ${EARLIER} 100`
+const noOne = `change-1 1 buy ${DAY} none`
+
+describe("a filing no broker fits on its day", () => {
+  it.effect(
+    "is matched two trading days earlier, whose trades are read only for its stock",
+    () =>
+      Effect.gen(function* () {
+        const { asks, build, file, matches, objects, run, trades } = world()
+        yield* build(DAY, OTHERS)
+        yield* build(EARLIER, TRADES)
+        const answer = objects.get(EARLIER)!
+        const stocks = new Set<string | null>()
+        objects.set(EARLIER, (url) => {
+          stocks.add(url.searchParams.get("codes"))
+          return answer(url)
+        })
+        yield* file("change-1", "BUMI", BUY)
+        yield* file("change-2", "TLKM", BUY)
+        assert.deepStrictEqual(yield* run, {
+          matched: 1,
+          failed: 0,
+          asked: [DAY, EARLIER],
+        })
+        assert.deepStrictEqual([...stocks], ["BUMI"])
+        // A page of the filed day's one trade and three of the earlier's
+        // five, each with the end.
+        assert.strictEqual(asks.length, 6)
+        assert.deepStrictEqual(matches(), [
+          onEarlier,
+          `change-2 1 buy ${DAY} none`,
+        ])
+        const friday = Date.parse(`${EARLIER}T02:00:00.000Z`)
+        assert.deepStrictEqual(trades("change-1"), [
+          [friday, 200, 60],
+          [friday + 3_000, 200, 40],
+        ])
+        assert.deepStrictEqual((yield* run).asked, [])
+      })
+  )
+
+  it.effect("counts the two days past a weekend and a holiday", () =>
+    Effect.gen(function* () {
+      const { build, file, matches, run } = world()
+      // A Monday after two holidays, so the Tuesday before. The Wednesday
+      // between isn't built, which counts all the same.
+      yield* build("2026-12-28", OTHERS)
+      yield* build("2026-12-22", TRADES)
+      yield* file("change-1", "BUMI", [[["buy", 10_000, 200, "2026-12-28"]]])
+      yield* run
+      assert.deepStrictEqual(matches(), [
+        "change-1 1 buy 2026-12-28 named AA exact 2026-12-22 100",
+      ])
+    })
+  )
+
+  for (const [what, day] of [
+    ["one", "2026-12-14"],
+    ["three", "2026-12-10"],
+  ] as const)
+    it.effect(`names no one by ${what} trading days earlier`, () =>
+      Effect.gen(function* () {
+        const { build, file, matches, run } = world()
+        yield* build(DAY, OTHERS)
+        yield* build(day, TRADES)
+        yield* file("change-1", "BUMI", BUY)
+        assert.deepStrictEqual((yield* run).asked, [DAY])
+        assert.deepStrictEqual(matches(), [noOne])
+      })
+    )
+
+  for (const [what, earlier] of [
+    ["a fit by price", [["BUMI", "AA", "CC", 200, 150]]],
+    [
+      "two exact fits",
+      [
+        ["BUMI", "AA", "CC", 200, 100],
+        ["BUMI", "BB", "CC", 200, 100],
+      ],
+    ],
+  ] as ReadonlyArray<readonly [string, ReadonlyArray<Trade>]>)
+    it.effect(
+      `names no one by ${what} there, and reads none of its trades`,
+      () =>
+        Effect.gen(function* () {
+          const { build, file, matches, run } = world()
+          yield* build(DAY, OTHERS)
+          yield* build(EARLIER, earlier)
+          yield* file("change-1", "BUMI", BUY)
+          assert.deepStrictEqual((yield* run).asked, [DAY])
+          assert.deepStrictEqual(matches(), [noOne])
+        })
+    )
+
+  it.effect("is matched again once the earlier day is built, or rebuilt", () =>
+    Effect.gen(function* () {
+      const { build, file, matches, run, trades } = world()
+      yield* build(DAY, OTHERS)
+      yield* file("change-1", "BUMI", BUY)
+      yield* run
+      assert.deepStrictEqual(matches(), [noOne])
+      assert.deepStrictEqual((yield* run).asked, [])
+
+      yield* build(EARLIER, TRADES)
+      yield* run
+      assert.deepStrictEqual(matches(), [onEarlier])
+      assert.deepStrictEqual((yield* run).asked, [])
+
+      yield* build(EARLIER, OTHERS, REBUILT)
+      yield* run
+      assert.deepStrictEqual(matches(), [noOne])
+      assert.deepStrictEqual(trades("change-1"), [])
+      assert.deepStrictEqual((yield* run).asked, [])
+
+      yield* build(
+        EARLIER,
+        [["BUMI", "DD", "CC", 200, 100]],
+        "2026-12-23T08:00:00.000Z"
+      )
+      yield* run
+      assert.deepStrictEqual(matches(), [
+        `change-1 1 buy ${DAY} named DD exact ${EARLIER} 100`,
+      ])
+    })
+  )
+
+  it.effect("waits while its own day isn't built", () =>
+    Effect.gen(function* () {
+      const { build, file, matches, run } = world()
+      yield* build(EARLIER, TRADES)
+      yield* file("change-1", "BUMI", BUY)
+      assert.deepStrictEqual((yield* run).asked, [])
+      assert.deepStrictEqual(matches(), [])
+    })
+  )
+
+  it.effect(
+    "waits when the earlier day can't be read, the day's other filings matched",
+    () =>
+      Effect.gen(function* () {
+        const { build, failing, file, matches, run } = world()
+        yield* build(DAY, OTHERS)
+        yield* build(EARLIER, TRADES)
+        yield* file("change-1", "BUMI", BUY)
+        yield* file("change-2", "BUMI", [[["sell", 30_000, 205, DAY]]])
+        const other = `change-2 1 sell ${DAY} named CC exact ${DAY} 300`
+        failing.add(EARLIER)
+        assert.strictEqual((yield* run).failed, 1)
+        assert.deepStrictEqual(matches(), [other])
+
+        failing.clear()
+        assert.strictEqual((yield* run).failed, 0)
+        assert.deepStrictEqual(matches(), [onEarlier, other])
+      })
+  )
+})
+
+describe("a filing one broker or several fit on its day", () => {
+  for (const [what, trades, answer] of [
+    ["one", [["BUMI", "EE", "CC", 200, 150]], `named EE price ${DAY} 150`],
+    [
+      "several",
+      [
+        ["BUMI", "EE", "CC", 200, 150],
+        ["BUMI", "FF", "CC", 200, 150],
+      ],
+      "several",
+    ],
+  ] as ReadonlyArray<readonly [string, ReadonlyArray<Trade>, string]>)
+    it.effect(
+      `stands with ${what}, whatever the earlier day holds or becomes`,
+      () =>
+        Effect.gen(function* () {
+          const { build, file, matches, run } = world()
+          yield* build(DAY, trades)
+          yield* build(EARLIER, TRADES)
+          yield* file("change-1", "BUMI", BUY)
+          assert.deepStrictEqual((yield* run).asked, [DAY])
+          assert.deepStrictEqual(matches(), [`change-1 1 buy ${DAY} ${answer}`])
+          yield* build(EARLIER, TRADES, REBUILT)
+          assert.deepStrictEqual((yield* run).asked, [])
+        })
+    )
+})
+
 // The trading day the harness records.
 const RECORDED = WibDate.make("2026-11-09")
 const wib = (time: string) => DateTime.makeUnsafe(`${RECORDED}T${time}+07:00`)
@@ -368,6 +558,18 @@ describe("a day the relay recorded", () => {
         assert.deepStrictEqual(again, { matched: 1, failed: 0, asked: [] })
         assert.deepStrictEqual(seeded.matches(), matched)
         assert.deepStrictEqual(seeded.trades("change-1"), [[first, 23_000, 10]])
+
+        // A filing that states the settlement day is matched to it there too.
+        yield* seeded.build("2026-11-11", [])
+        yield* seeded.file("change-2", "UNTR", [
+          [["buy", 1_400, 23_000, "2026-11-11"]],
+        ])
+        yield* seeded.run
+        assert.deepStrictEqual(seeded.matches(), [
+          ...matched,
+          `change-2 1 buy 2026-11-11 named AK exact ${RECORDED} 14`,
+        ])
+        assert.deepStrictEqual(seeded.trades("change-2"), [[first, 23_000, 10]])
       })
   )
 })
