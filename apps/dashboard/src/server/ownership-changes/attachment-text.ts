@@ -26,7 +26,7 @@ const SAME_LINE = 1
 // a page alone (pdf-content.ts), and a file can repeat a page's worth 100
 // times. The most is ten times the largest of 150 real attachments, 1,465
 // runs and 11,192 characters.
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_ATTACHMENT_RUNS = 15_000
 export const MAX_ATTACHMENT_TEXT = 120_000

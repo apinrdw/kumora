@@ -9,7 +9,7 @@ import {
   MAX_ATTACHMENT_TEXT,
 } from "@/server/ownership-changes/attachment-text"
 
-import { inBoundedHeap, PARSE_HEAP_MIB } from "../holdings/bounded-heap.ts"
+import { atParseHeap, PARSE_HEAP_MIB } from "../holdings/bounded-heap.ts"
 import { pdfOf, pdfOfObjects, streamObject } from "../holdings/pdf-of.ts"
 
 // `count` runs of `words`, each a line of its own.
@@ -81,20 +81,17 @@ const SHAPES: ReadonlyArray<{
   },
 ]
 
+const readInBoundedHeap = atParseHeap(
+  new URL("./attachment-text-worker.ts", import.meta.url)
+)
+
 describe(`the largest attachment, read in ${PARSE_HEAP_MIB} MiB of heap`, () => {
   for (const { shape, file, posts } of SHAPES)
     it.effect(
       shape,
       () =>
         Effect.gen(function* () {
-          assert.strictEqual(
-            yield* inBoundedHeap(
-              new URL("./attachment-text-worker.ts", import.meta.url),
-              { bytes: file() },
-              PARSE_HEAP_MIB
-            ),
-            posts
-          )
+          assert.strictEqual(yield* readInBoundedHeap({ bytes: file() }), posts)
         }),
       { timeout: 30_000 }
     )

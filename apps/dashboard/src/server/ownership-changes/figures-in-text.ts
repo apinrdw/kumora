@@ -77,7 +77,7 @@ const readingOf = Effect.fnUntraced(function* (
 // the piece after it. Readings are handed over, never held: a page full of
 // digits has a million.
 //
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 const eachReading = Effect.fnUntraced(function* (
   pieces: ReadonlyArray<string>,

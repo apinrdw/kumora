@@ -8,7 +8,7 @@ import { Effect } from "effect"
 import { jsonChunker, type SqlValue, type Statement } from "../d1.ts"
 import { HoldingsDb } from "./db.ts"
 
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_STOCKS = 2_000
 

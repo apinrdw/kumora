@@ -6,12 +6,16 @@ import { Effect } from "effect"
 
 import { MAX_ATTACHMENT_TEXT } from "@/server/ownership-changes/attachment-text"
 
-import { inBoundedHeap, PARSE_HEAP_MIB } from "../holdings/bounded-heap.ts"
+import { atParseHeap } from "../holdings/bounded-heap.ts"
 
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 const filled = (words: string) =>
   words.repeat(Math.floor(MAX_ATTACHMENT_TEXT / words.length))
+
+const lookInBoundedHeap = atParseHeap(
+  new URL("./figures-in-text-worker.ts", import.meta.url)
+)
 
 describe("a share figure looked for in the most text", () => {
   for (const [shape, text, figure, posts] of [
@@ -24,14 +28,7 @@ describe("a share figure looked for in the most text", () => {
       `fits the parse's heap: ${shape}`,
       () =>
         Effect.gen(function* () {
-          assert.strictEqual(
-            yield* inBoundedHeap(
-              new URL("./figures-in-text-worker.ts", import.meta.url),
-              { figure, text },
-              PARSE_HEAP_MIB
-            ),
-            posts
-          )
+          assert.strictEqual(yield* lookInBoundedHeap({ figure, text }), posts)
         }),
       { timeout: 30_000 }
     )

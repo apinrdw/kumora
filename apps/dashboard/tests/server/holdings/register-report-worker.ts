@@ -1,14 +1,11 @@
 // A Node worker thread that reads the register report it is given, and posts
-// how many rows it has or the read's failure message. It runs in plain Node,
-// outside Vitest's aliases, as parse-worker.ts does.
-import "./src-alias.ts"
-
+// how many rows it has or the read's failure message. Vite bundles
+// it, as it does parse-worker.ts.
 import { parentPort, workerData } from "node:worker_threads"
 
 import { Effect } from "effect"
 
-const { readRegisterReport } =
-  await import("../../../src/server/holdings/register-report.ts")
+import { readRegisterReport } from "@/server/holdings/register-report"
 
 Effect.runFork(
   readRegisterReport((workerData as { readonly bytes: Uint8Array }).bytes).pipe(
