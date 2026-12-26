@@ -113,7 +113,7 @@ describe("a purpose's group", () => {
     "Strategi investasi",
     "Strategi Investasi (Restrukturisasi Portfolio)",
     "Portfolio restructuring",
-    "Restructuring of the portfolio",
+    "Restructuring of the investment portfolio",
     "Reorganisasi portofolio",
     "Investasi lainnya",
     "Trading",
