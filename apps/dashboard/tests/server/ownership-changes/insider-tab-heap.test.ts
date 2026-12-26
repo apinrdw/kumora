@@ -1,6 +1,6 @@
 // The Insider tab's whole read at its bounds (CODING_STANDARDS.md, "Bounded
 // memory on a Worker"): a stock past KSEI_LINES of KSEI's record, over 20
-// times the moves of the stock with the most (BSML's 205 in seven months),
+// times the moves of the stock with the most (NSSS's 242 in seven months),
 // nearly all of them moves nobody filed (apinrdw/kumora#1173), whose
 // holders' reports pass FILED_ROWS and fill insider net buying's own budget,
 // read beside them. The broker filter's read of the whole stock's inferred
@@ -122,8 +122,9 @@ describe("the Insider tab of the most rows read", () => {
       },
       "50 of 50 filed, 0 KSEI, 50 transactions, 0 inferred",
     ],
-    // Text no parse bounds to what one read can hold. A line named at most 8 custodians, and a stock's
-    // lines held at most 9,676 characters of them, by 26 Dec 2026.
+    // Text no parse bounds to what one read can hold. A line named at most 8
+    // custodians, and a stock's lines held at most 9,676 characters of them,
+    // by 26 Dec 2026.
     [
       "every line through 400 custodians",
       { custodians: custodians(400), source: "ksei" },

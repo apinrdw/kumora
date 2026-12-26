@@ -387,7 +387,7 @@ describe("holdings in lots", () => {
   test("the note says lots, not shares", async () => {
     const { text } = await show({ rows: [ROW] })
     expect(text).toContain(
-      "Lots and prices as filed, never adjusted for corporate actions."
+      "Lots and prices as filed, a KSEI move's lots as KSEI lists them, never adjusted for corporate actions."
     )
     expect(text).not.toContain("Shares and prices")
   })

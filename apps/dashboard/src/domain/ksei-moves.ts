@@ -21,7 +21,8 @@ export const KseiMoveKind = Schema.Literals([
 // Transfer is none: its total is unchanged.
 export interface KseiLine {
   readonly day: WibDate
-  // Undefined for a name of no word a holder key keeps, which no report has.
+  // Undefined for a name of no word a holder key keeps, which matches no
+  // report.
   readonly holderKey: HolderKey | undefined
   readonly move: typeof KseiMoveKind.Type
   // Against the trading day before; New's its whole holding, Off list's its

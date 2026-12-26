@@ -48,7 +48,7 @@ export const NET_BUYING_ROWS = 20_000
 // The most characters of a purpose and of a transaction's date, whose length
 // no parse bounds. The longest purpose filed by 26 Dec 2026 had 844.
 export const PURPOSE_LENGTH = 1_000
-const DATE_LENGTH = 32
+export const DATE_LENGTH = 32
 
 const Report = Schema.Struct({
   disclosure: DisclosureKey,

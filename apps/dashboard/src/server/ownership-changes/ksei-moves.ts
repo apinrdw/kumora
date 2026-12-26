@@ -29,11 +29,12 @@ import { HoldingsDb } from "../holdings/db.ts"
 import { holderKey } from "../holdings/holder-key.ts"
 import { correctionsOf } from "./corrections.ts"
 import { roleOf, StatedRole } from "./insider-role.ts"
+import { DATE_LENGTH } from "./net-buying.ts"
 
 // The most lines read of a stock's KSEI record, Transfers left out, and the
 // most rows of its holders' reports, a report's own and its transactions', the
-// newest that fit. In the seven months to 26 Dec 2026 one stock had at most 205 moves
-// nobody filed (BSML), and at most 2,500 filed transactions (CYBR). Older
+// newest that fit. In the seven months to 26 Dec 2026 one stock had at most 242
+// such lines (NSSS), and at most 2,500 filed transactions (CYBR). Older
 // moves than these aren't listed, nor those an unread report could account
 // for, or a trade on a day whose lines aren't all read.
 //
@@ -47,8 +48,6 @@ export const FILED_ROWS = 10_000
 // that fit. No stock's held over 9,676 by
 // 26 Dec 2026 (ENRG).
 const CUSTODIAN_TEXT = 2_000_000
-// Those read of a transaction's date, no real day being longer than 10.
-const DATE_TEXT = 11
 
 const Line = Schema.Struct({
   day: WibDate,
@@ -110,8 +109,8 @@ export const ReportedBrokers = Schema.Array(
 export type ReportedBrokers = typeof ReportedBrokers.Type
 
 // What KSEI's record says of a filed row it agrees with: the newest day of
-// the moves the row accounts for, and the brokers of them all, largest
-// change first.
+// the moves the row accounts for, and the brokers of them all, the largest
+// move's first and each move's in its own order.
 export const KseiRecord = Schema.Struct({
   day: WibDate,
   brokers: ReportedBrokers,
@@ -276,7 +275,7 @@ const reportsOf = Effect.fnUntraced(function* (
       {
         sql: `${REPORTED} SELECT t.disclosure_key AS disclosure,
         t.holder_number AS holderNumber, t.kind, t.shares,
-        substr(t.date, 1, ${DATE_TEXT}) AS date
+        substr(t.date, 1, ${DATE_LENGTH + 1}) AS date
         FROM reported r CROSS JOIN ownership_change_transaction t
         ON t.disclosure_key = r.disclosure_key AND t.holder_number = r.number`,
         params,
@@ -321,8 +320,9 @@ const reportsOf = Effect.fnUntraced(function* (
   }
 })
 
-// A KSEI record whose brokers have the largest change that went through each,
-// buy or sell, that one first.
+// A KSEI record whose brokers have the change of the largest move each was
+// part of, buy or sell, that one first: a line doesn't say how much of its
+// move went through which.
 interface Part {
   readonly day: WibDate
   // Each of its moves names one: the report can leave the account out.

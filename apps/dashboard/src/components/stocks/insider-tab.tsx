@@ -90,10 +90,11 @@ import type {
 import type { KseiMoveRow } from "@/server/ownership-changes/ksei-moves"
 import type { InsiderCatchUp } from "@/server/ownership-changes/stock-page"
 
-// As filed, so a row matches the PDF a member checks it against; an
-// adjusted figure would match neither the PDF nor today's price.
+// As filed, so a row matches the PDF a member checks it against, or as KSEI
+// lists them, so it matches Daily holders; an adjusted figure would match
+// neither, nor today's price.
 const AS_FILED =
-  "Lots and prices as filed, never adjusted for corporate actions."
+  "Lots and prices as filed, a KSEI move's lots as KSEI lists them, never adjusted for corporate actions."
 
 // The first day of KSEI's record the dashboard keeps.
 const FIRST_KSEI_DAY = WibDate.make("2026-05-29")
@@ -309,7 +310,7 @@ function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
 
 // A page key names a place, and nothing the filters keep may be past it: a
 // KSEI move that was folds into an ownership change's row, on another page. It
-// says nothing of the rest of the list, which wasn't read.
+// says nothing of the rest of the list, whose ownership changes weren't read.
 function EmptyKeyedPage({ openNewest }: { openNewest: () => void }) {
   const hydrated = useHydrated()
   return (
@@ -808,7 +809,7 @@ function Purposes({
   )
 }
 
-// A KSEI move's brokers, largest change first, none where the report left the
+// A KSEI move's brokers, in its record's order, none where the report left the
 // account out; or a filed row's.
 function Brokers({ row, tip }: { row: ListRow; tip: Tip }) {
   if (row.kind === "filed")
