@@ -1068,23 +1068,41 @@ describe("what net buying's read covers", () => {
       })
   )
 
-  // The attachments' readers bound no name, and a key has 1 to 256
-  // characters.
+  // The attachments' readers bound no text, and a key has 1 to 256
+  // characters. Cut, a purpose could lose the words that keep it out.
+  const BUY = ["buy", 10_000, "2026-12-01"] as const
   it.effect.each([
-    ["longer than a published one", "BUDI ".repeat(100)],
-    ["with no word its key keeps", ""],
-  ] as const)(
-    "leaves a change with a holder's name %s unread, and counts the rest",
-    ([, holderKey]) =>
+    [
+      "a holder's key longer than a published name",
+      { holderKey: "BUDI ".repeat(100), transactions: [BUY] },
+    ],
+    [
+      "a holder's name with no word its key keeps",
+      { holderKey: "", transactions: [BUY] },
+    ],
+    [
+      "a holder's name longer than a published one",
+      { holder: "SE ".repeat(100), holderKey: "BUDI", transactions: [BUY] },
+    ],
+    [
+      "a date longer than any text of one",
+      { transactions: [["buy", 10_000, "1 Desember 2026 ".repeat(20)]] },
+    ],
+    [
+      "a purpose that says repo past its first 1,000 characters",
+      { transactions: [[...BUY, `${"Investasi ".repeat(100)}repo`]] },
+    ],
+  ] satisfies ReadonlyArray<readonly [string, Report]>)(
+    "leaves a change with %s unread, and counts the rest",
+    ([, report]) =>
       Effect.gen(function* () {
-        const transactions = [["buy", 10_000, "2026-12-01"]] as const
         const net = yield* stockNetBuying(CYBR, TODAY).pipe(
           Effect.provide(
             world([
-              { day: "2026-12-02", reports: [{ transactions }] },
+              { day: "2026-12-02", reports: [{ transactions: [BUY] }] },
               {
                 day: "2026-12-03",
-                reports: [{ transactions }, { holderKey, transactions }],
+                reports: [{ transactions: [BUY] }, report],
               },
             ])
           )
