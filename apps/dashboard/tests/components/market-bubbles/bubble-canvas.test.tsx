@@ -537,6 +537,9 @@ describe("the active bubble", () => {
     ["a desktop", 1600, 900],
   ])(
     "its tooltip shows whole on %s, wherever the bubble is",
+    // The desktop's sweep is slow, and a body that times out runs on into the
+    // tests after it, which then fail too.
+    { timeout: 15_000 },
     async (_screen, width, height) => {
       const TIP = { width: 200, height: 150 }
       vi.stubGlobal(

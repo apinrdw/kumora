@@ -12,7 +12,8 @@ import { projectDirs } from "./lib/workspace.mts"
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })
 )
-const turboRun = /^turbo run (.+)$/
+// A script may set variables for its turbo run, as check:test sets FULL_CHECK.
+const turboRun = /^(?:\w+=\S+ )*turbo run (.+)$/
 
 const rootScripts = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

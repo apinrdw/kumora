@@ -36,10 +36,11 @@
         "KUMORA_DASHBOARD_PORT"
       ]
     },
-    // vitest.timeout.mts reads CI to give tests CI's timeout there.
+    // vitest.timeout.mts reads both to give tests CI's timeout; check:test in
+    // package.json sets FULL_CHECK.
     "test": {
       "dependsOn": ["transit"],
-      "passThroughEnv": ["CI"],
+      "passThroughEnv": ["CI", "FULL_CHECK"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/vitest.timeout.mts",

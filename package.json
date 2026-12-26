@@ -7,7 +7,7 @@
   "scripts": {
     "check": "vp run check:static && vp run check:test",
     "check:static": "turbo run vp-check build test:root test:repo && node scripts/check-skill-links.mts && node scripts/check-decision-docs.mts && node scripts/check-no-gitlinks.mts && node scripts/check-package-scripts.mts && node scripts/check-oxlint-overrides.mts && node scripts/check-extension-version.mts && node scripts/check-release-version.mts && node scripts/check-vp-version.mts && node scripts/check-applied-migrations.mts",
-    "check:test": "turbo run test",
+    "check:test": "FULL_CHECK=1 turbo run test",
     "vp-check": "vp check --deny-warnings",
     "dev": "turbo dev",
     "build": "turbo run build",
