@@ -23,7 +23,7 @@ import { investorHarborSearchList } from "@/server/holdings/investor-harbor-sear
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { issuerName, stockList, stockPage } from "@/server/holdings/stock-page"
 import { marketToday } from "@/server/market-live/market-clock"
-import { stockOwnershipChanges } from "@/server/ownership-changes/stock-page"
+import { insiderTab } from "@/server/ownership-changes/insider-tab"
 
 // The account, once the policy lets it view stocks.
 const authorize = Effect.fnUntraced(function* (headers: Headers, href: string) {
@@ -74,7 +74,7 @@ export const brokerInventoryView = Effect.fn("brokerInventoryView")(function* (
 })
 
 // The Insider tab's page of the stock's ownership changes, the rows `filter`
-// keeps, the stock's code and issuer name for the page's header, and whether
+// keeps, its insider net buying as of today on Market Live Waves' clock, the stock's code and issuer name for the page's header, and whether
 // the viewer may open the admin Disclosure list, which each row then links.
 export const ownershipChangesView = Effect.fn("ownershipChangesView")(
   function* (
@@ -90,9 +90,9 @@ export const ownershipChangesView = Effect.fn("ownershipChangesView")(
       yield* stockHref(code, "ownership-changes")
     )
     const stock = yield* stockCode(code)
-    const [read, name, admin] = yield* Effect.all(
+    const [tab, name, admin] = yield* Effect.all(
       [
-        stockOwnershipChanges(stock, page, filter),
+        insiderTab(stock, page, filter, yield* marketToday),
         issuerName(stock),
         decide(account, "admin.view-disclosure-archive", { feature: "admin" }),
       ],
@@ -100,7 +100,7 @@ export const ownershipChangesView = Effect.fn("ownershipChangesView")(
     )
     return {
       code: stock,
-      read,
+      ...tab,
       issuerName: name,
       admin: admin._tag === "Allow",
     }
