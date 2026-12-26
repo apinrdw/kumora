@@ -22,8 +22,6 @@ Undoing this means a new rule version, a match of every filing again, and the re
 Sites:
 
 - `apps/dashboard/src/domain/inferred-broker.ts`
-- `apps/dashboard/holdings-migrations/0025_inferred_broker.sql`
-- `apps/dashboard/holdings-migrations/0026_inferred_broker_earlier_day.sql`
 - `apps/dashboard/src/server/inferred-brokers/match-run.ts`
 - `apps/dashboard/src/server/inferred-brokers/store.ts`
 - `apps/dashboard/src/server/inferred-brokers/version.ts`
