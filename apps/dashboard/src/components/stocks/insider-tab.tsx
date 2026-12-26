@@ -2,8 +2,9 @@
 // #1153): the stock's ownership changes, newest published first, a row for
 // each holder a change reports, in pages with Older and Newer, filtered by
 // role, a buy, a sell or a holder, with how far back they are read so far.
-// A wide table where the tab is 57rem wide, as from a 1280 px screen, below
-// it a card for each row, in one or two columns.
+// A row KSEI's record agrees with links to it and names its brokers
+// (apinrdw/kumora#1172). A wide table where the tab is 63rem wide, as on a
+// 1440 px screen, below it a card for each row, in one or two columns.
 import { IconX } from "@tabler/icons-react"
 import { Link, useHydrated } from "@tanstack/react-router"
 import { SHARES_PER_LOT, type StockCode, WibDate } from "@workspace/relay"
@@ -25,7 +26,7 @@ import { type KColumn, KDataTable } from "@/components/k/data-table"
 import { KEmptyState } from "@/components/k/empty-state"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
-import { lotsChangeSize } from "@/components/stocks/holder-cells"
+import { lotsChangeSize, ThroughChips } from "@/components/stocks/holder-cells"
 import { PanelHead } from "@/components/stocks/panel-head"
 import {
   changeText,
@@ -37,7 +38,11 @@ import {
 } from "@/lib/format"
 import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
 import { dayDateLabel } from "@/lib/stock-page-display"
-import { insiderFilterSearch, type StockSearch } from "@/lib/stock-search"
+import {
+  insiderFilterSearch,
+  type StockSearch,
+  tabSearch,
+} from "@/lib/stock-search"
 import {
   type InsiderFilter,
   NO_INSIDER_FILTER,
@@ -72,6 +77,13 @@ const NOTES = (
       before. Average prices are weighted by lots, over the transactions that
       state a price.
     </p>
+    <p className="m-0">
+      A row with a KSEI link agrees with KSEI&apos;s daily record of holders
+      above 5%, in shares and to within 3 trading days. The link opens the
+      stock&apos;s Daily holders on that day. Brokers are those the shares moved
+      through in that record, largest change first; Custodian is a bank or other
+      custodian that isn&apos;t an exchange member.
+    </p>
   </>
 )
 
@@ -84,10 +96,10 @@ const PLAIN_TRIGGER = cn(
   kFocus
 )
 
-// Where the tab is wide enough for the table's 56.25rem, as beside the
-// Shell's sidebar on a 1280 px screen; a card for each row below.
-const WIDE = "@min-[57rem]:block"
-const NARROW = "@min-[57rem]:hidden"
+// Where the tab is wide enough for the table's 62.25rem, as beside the
+// Shell's sidebar on a 1440 px screen; a card for each row below.
+const WIDE = "@min-[63rem]:block"
+const NARROW = "@min-[63rem]:hidden"
 
 export function InsiderTab({
   code,
@@ -497,7 +509,15 @@ function Purposes({
   )
 }
 
-// Each file the row was read from, named by its source, then for an admin
+// The brokers KSEI's record names, largest change first.
+function Brokers({ row }: { row: InsiderRow }) {
+  if (row.ksei === undefined)
+    return <span className="text-muted-foreground">{NONE}</span>
+  return <ThroughChips through={row.ksei.brokers} transfer={undefined} />
+}
+
+// Each file the row was read from, named by its source, then the stock's
+// Daily holders on the day of KSEI's record that agrees, then for an admin
 // its disclosure in the Disclosure list: `adminStock`'s ownership changes
 // published that day.
 function Sources({
@@ -521,6 +541,21 @@ function Sources({
           {label}
         </a>
       ))}
+      {row.ksei !== undefined && (
+        <Link
+          from="/stocks/$code"
+          to="."
+          search={{
+            ...Effect.runSync(tabSearch("holdings")),
+            holdersDay: row.ksei.day,
+          }}
+          hash="daily-holders"
+          aria-label={`KSEI's record of ${row.holder}, ${Effect.runSync(day(row.ksei.day))}`}
+          className={cn("text-info rounded-xs", kFocus)}
+        >
+          KSEI
+        </Link>
+      )}
       {adminStock !== undefined && (
         <Link
           to="/admin/disclosures/list"
@@ -542,7 +577,7 @@ function Sources({
 
 // Each column's width in rem, wrapping inside it, a two-figure cell's
 // figures one over the other, so the row fits the tab beside the Shell's
-// sidebar on a 1280 px screen: 56.25rem without Purpose's growth.
+// sidebar on a 1440 px screen: 62.25rem without Purpose's growth.
 const CELL = "whitespace-pre-line [&:is(td)]:py-2 [&:is(td)]:align-top"
 
 // The row as KDataTable's columns. A cell reads only its row, `tip` and
@@ -605,6 +640,12 @@ const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
           <span>{Effect.runSync(price(row.averageSellPrice))}</span>
         </span>
       ),
+    },
+    {
+      key: "ksei",
+      label: "Brokers",
+      className: cn(CELL, "min-w-[6rem] @min-[100rem]:min-w-[12rem]"),
+      cell: (row) => <Brokers row={row} />,
     },
     {
       key: "purposes",
@@ -696,6 +737,9 @@ function InsiderCard({
         </Field>
         <Field label="Transactions">
           <TransactionDays row={row} />
+        </Field>
+        <Field label="Brokers">
+          <Brokers row={row} />
         </Field>
         <Field label="Source">
           <Sources row={row} adminStock={adminStock} />
