@@ -169,8 +169,9 @@ const Oldest = Schema.Struct({ day: Schema.NullOr(WibDate) })
 // oldest ownership change the disclosure index holds, or while it holds
 // none. A parse run reads newest first (parse-run.ts), and a new version
 // reads every change again, so the oldest day it read is how far back the
-// tab's list goes for every stock. The archive's own first day would not do:
-// with no ownership change published on it, no read would ever reach it.
+// list's ownership changes go for every stock. The archive's own first day
+// would not do: with no ownership change published on it, no read would ever
+// reach it.
 const catchUpOf = (
   oldestRead: WibDate | undefined,
   oldestChange: WibDate | undefined

@@ -15,7 +15,7 @@ const DAYS = [2, 3, 4, 5, 6, 9, 10, 11, 12, 13].map((day) =>
   WibDate.make(`2026-11-${String(day).padStart(2, "0")}`)
 )
 
-// `count` moves or trades of a few sizes, a day and size each, from `seed`.
+// Up to `count` moves or trades of a few sizes, a day and size each, from `seed`.
 const random = (seed: number) => {
   let state = seed
   const next = (below: number) => {

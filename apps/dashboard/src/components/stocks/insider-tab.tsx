@@ -134,7 +134,8 @@ const NOTES = (
     </p>
     <p className="m-0">
       A row net buying left something out of says so, with the reason, whatever
-      its age, though net buying covers only the last year.
+      its age, though net buying covers only the last year. A row it
+      couldn&apos;t read says nothing.
     </p>
     <p className="m-0">
       A reported row opens to its transactions, each as filed, in the
@@ -288,9 +289,10 @@ export function InsiderTab({
   )
 }
 
-// While the current parser version reads its way back, the list stops at
-// the oldest day it read, not at the stock's first change: said, so a short
-// list isn't taken for a quiet stock. An empty unfiltered list says it itself.
+// While the current parser version reads its way back, the list's ownership
+// changes stop at the oldest day it read, not at the stock's first change:
+// said, so a short list isn't taken for a quiet stock. An empty unfiltered
+// list says it itself.
 function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
   if (catchUp.caughtUp) return null
   return (

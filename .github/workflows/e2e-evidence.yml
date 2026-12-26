@@ -72,7 +72,8 @@ jobs:
               per_page: 100,
             })
             // e2e.yml's changes job decides whether to run the suite by
-            // the same rule, so change the two together.
+            // the same rule, and scripts/suite-reuse.mts what a push to
+            // staging reuses, so change the three together.
             const app = /^(apps\/(web|dashboard|extension|e2e)|packages)\//
             const touchesApp = files.some(
               (f) =>

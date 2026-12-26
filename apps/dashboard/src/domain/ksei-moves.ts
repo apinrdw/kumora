@@ -195,7 +195,8 @@ export interface Accounted<M> extends Matched<M> {
 }
 
 // A claim is one trade, a day's buys less sells, or one holding, the shares
-// before or after, as filed, however many reports state it. It has one move of
+// before or after with its report's transaction days, as filed, however many
+// reports state it. It has one move of
 // its own at most: the earliest that agrees with it and that no other claim
 // has. Where others have them all it shares the earliest: KSEI's record still
 // agrees with it, and no other move is left out of the list for it. A trade
@@ -656,8 +657,8 @@ const accountInTurn = Effect.fnUntraced(function* <
 //
 // `replaced` gives the later report that states one again
 // (replaced-reports.ts). The two state the same trades, so the
-// earlier accounts only for moves of the one that stands for it, where its own
-// figures agree with them (accountInTurn).
+// earlier accounts only for moves the later does, where its own figures agree
+// with them, unless the later accounts for none (accountInTurn).
 //
 // `moves` are all the stock's after `cutThrough`, or all it has.
 //

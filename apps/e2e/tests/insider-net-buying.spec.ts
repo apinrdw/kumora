@@ -395,7 +395,13 @@ test.describe("the Insider tab's Net buying table", () => {
         })
       ).toBeVisible()
 
-      await expect(tags.last()).toHaveAttribute("data-slot", "tooltip-trigger")
+      // ui-sdk marks its triggers once hydrated, which a browser's first
+      // stock page took over 5 s to do: it loads 520 modules in dev.
+      await expect(tags.last()).toHaveAttribute(
+        "data-slot",
+        "tooltip-trigger",
+        { timeout: 20_000 }
+      )
       await tags.last().hover()
       const replaced = page.getByRole("tooltip").filter({
         hasText: `Net buying doesn't count this report: replaced by the report of ${dayName(15)}.`,
@@ -414,7 +420,7 @@ test.describe("the Insider tab's Net buying table", () => {
       await expect(
         page.getByRole("tooltip").filter({
           hasText:
-            "Net buying counts 1 of this report's 2 transactions. Not counted: repo.",
+            "Insider trades: 1 of this report's 2 transactions. Not counted: repo.",
         })
       ).toBeVisible()
       expect(await fitsAcross(page)).toBe(true)

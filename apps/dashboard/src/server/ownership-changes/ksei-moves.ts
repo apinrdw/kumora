@@ -42,8 +42,9 @@ import { roleOf, StatedRole } from "./insider-role.ts"
 export const KSEI_LINES = 5_000
 export const FILED_ROWS = 10_000
 
-// The most characters read of those lines' custodians, whose number no parse
-// bounds: with more, the newest lines that fit. No stock's held over 9,676 by
+// The most characters read of those lines' custodians, which a parse
+// bounds only by a whole day's 8,000 accounts: with more, the newest lines
+// that fit. No stock's held over 9,676 by
 // 26 Dec 2026 (ENRG).
 const CUSTODIAN_TEXT = 2_000_000
 // Those read of a transaction's date, no real day being longer than 10.

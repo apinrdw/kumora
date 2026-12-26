@@ -32,7 +32,7 @@ export type Value =
 
 // A value nested deeper, of more values in all, or of a longer name, number
 // or word is malformed. A report's nest 5, hold ~700 and take ~20 characters.
-// Decision: a report's parse is bounded to fit 48 MiB of the Worker's heap
+// Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 const MAX_DEPTH = 32
 const MAX_VALUES = 5_000
