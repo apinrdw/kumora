@@ -166,6 +166,84 @@ describe("an empty tab says why", () => {
   })
 })
 
+describe("holdings in lots", () => {
+  // The table's cell, and the card's line, of the one row.
+  const holdings = () => {
+    const found = [
+      document.querySelector("td:nth-child(3)"),
+      document.querySelector("li > :nth-child(2)"),
+    ]
+    return found.map((each) => each?.textContent)
+  }
+
+  test("an odd lot shows its hundredths, in the table and on the card", async () => {
+    await show({
+      rows: [
+        { ...ROW, sharesBefore: 1000, sharesAfter: 15_754, netChange: 14_754 },
+      ],
+    })
+    expect(holdings()).toEqual([
+      "1.00% → 1.50%10 → 157.54 lots▲ 147.54 lots",
+      "1.00% → 1.50%10 → 157.54 lots▲ 147.54 lots",
+    ])
+  })
+
+  test("focus shows the shares as filed, from one tab stop in each row", async () => {
+    await show({
+      rows: [
+        { ...ROW, sharesBefore: 15_754, sharesAfter: 1000, netChange: -14_754 },
+      ],
+    })
+    const stops = document.querySelectorAll<HTMLElement>("td:nth-child(3) *")
+    const focusable = [...stops].filter(({ tabIndex }) => tabIndex >= 0)
+    expect(focusable).toHaveLength(1)
+    // ui-sdk opens a tooltip on focus only when a key moved it.
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+      )
+      focusable[0]?.focus()
+    })
+    await vi.waitFor(() =>
+      expect(
+        [...document.querySelectorAll('[role="tooltip"]')].map(
+          ({ textContent }) => textContent
+        )
+      ).toContain("15,754 → 1,000 shares as filed\nNet change ▼ 14,754 shares")
+    )
+  })
+
+  test("an unstated side has no figure, and no net change", async () => {
+    await show({
+      rows: [{ ...ROW, sharesBefore: undefined, netChange: undefined }],
+    })
+    expect(holdings()[0]).toBe("1.00% → 1.50%— → 15 lots—")
+  })
+
+  test("with neither side stated there are no shares to show", async () => {
+    await show({
+      rows: [
+        {
+          ...ROW,
+          sharesBefore: undefined,
+          sharesAfter: undefined,
+          netChange: undefined,
+        },
+      ],
+    })
+    expect(holdings()[0]).toBe("1.00% → 1.50%— → ——")
+    expect(document.querySelector("td:nth-child(3) button")).toBeNull()
+  })
+
+  test("the note says lots, not shares", async () => {
+    const { text } = await show({ rows: [ROW] })
+    expect(text).toContain(
+      "Lots and prices as filed, never adjusted for corporate actions."
+    )
+    expect(text).not.toContain("Shares and prices")
+  })
+})
+
 // The parser keeps a date that isn't real as filed, its row not adding up.
 test("a transaction day that isn't a real date shows as filed", async () => {
   const { text } = await show({
