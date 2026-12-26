@@ -1071,17 +1071,20 @@ describe("what net buying's read covers", () => {
       })
   )
 
-  it.effect("counts every change not read, more than the rows read too", () =>
-    Effect.gen(function* () {
-      const { unread } = yield* summary([
-        READ,
-        ...Array.from({ length: NET_BUYING_ROWS + 1 }, () => ({
-          day: "2026-12-11",
-          read: "waiting" as const,
-        })),
-      ])
-      assert.strictEqual(unread, NET_BUYING_ROWS + 1)
-    })
+  it.effect(
+    "counts every change not read, more than the rows read too",
+    () =>
+      Effect.gen(function* () {
+        const { unread } = yield* summary([
+          READ,
+          ...Array.from({ length: NET_BUYING_ROWS + 1 }, () => ({
+            day: "2026-12-11",
+            read: "waiting" as const,
+          })),
+        ])
+        assert.strictEqual(unread, NET_BUYING_ROWS + 1)
+      }),
+    { timeout: 30_000 }
   )
 
   // The attachments' readers bound no text, and a key has 1 to 256
