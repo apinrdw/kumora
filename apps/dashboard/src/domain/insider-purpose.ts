@@ -21,13 +21,15 @@ type PurposeGroup =
 const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
   [
     "repo",
-    /\bre[pv]o\b|\brepu[a-z]{0,2}chase?\b|\btop ?up\b|\btop down\b|\bsubs?titution\b/,
+    // Placed and paid out (`pencairan`) with nothing named is a repo; an
+    // investment paid out is a sale.
+    /\bre[pv]o\b|\brepu[a-z]{0,2}chase?\b|\btop ?up\b|\btop down\b|\bsubs?titu(tion|si)\b|^ ?(penempatan dan )?pencairan ?$/,
   ],
   [
     "share-lending",
     // A loan repaid (`pembayaran pinjaman`) is a reason to sell, not a loan
     // of shares.
-    /\bpinjam\b|\b(peminjaman|pinjaman|meminjamkan|pengembalian) saham\b|\bsecurities l[ae]nding\b/,
+    /\bpinjam\b|\b(peminjaman|pinjaman|meminjamkan|pengembalian) (saham|efek)\b|\bsecurities l[ae]nding\b/,
   ],
   [
     "restructuring",
@@ -39,7 +41,7 @@ const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
   ],
   [
     "corporate-action",
-    /\btender\b|\bmto\b|\bpelaksanaan to\b|hmetd\b|\bright issue\b|\bwaran\b|\bbuy ?back\b|\bdividen (saham|dalam bentuk saham)\b|\bkonversi\b|\bconversion\b|\bexchangeable bonds?\b/,
+    /\btender\b|\bmto\b|\bpelaksanaan to\b|hmetd\b|\bhak memesan efek\b|\brights? issue\b|\bwaran\b|\bwarrants?\b|\bbuy ?back\b|\bdividen (saham|dalam bentuk saham)\b|\b(share|stock) dividend\b|\bkonversi\b|\bconversion\b|\bexchangeable bonds?\b/,
   ],
 ]
 
