@@ -14,6 +14,7 @@ import {
   type KseiDay,
   type KseiLine,
   KseiMoveKind,
+  TransactionKind,
   unfiledMoves,
 } from "@/domain/ksei-moves"
 import { HolderKey } from "@/domain/holdings"
@@ -94,7 +95,7 @@ const Report = Schema.Struct({
 const Transaction = Schema.Struct({
   disclosure: DisclosureKey,
   holderNumber: Schema.Number,
-  kind: Schema.Literals(["buy", "sell", "other"]),
+  kind: TransactionKind,
   shares: Schema.NullOr(Schema.Number),
   date: Schema.NullOr(Schema.String),
 })

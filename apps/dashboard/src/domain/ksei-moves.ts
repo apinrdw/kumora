@@ -6,10 +6,16 @@ import { Effect, Schema } from "effect"
 
 import { shiftDay } from "../lib/broker-inventory.ts"
 import { groupBy } from "../lib/group-by.ts"
+import type { Move } from "../lib/holder-identity.ts"
 import type { HolderKey } from "./holdings.ts"
 
 // What the holder did, as its Daily holders line says.
-export const KseiMoveKind = Schema.Literals(["new", "up", "down", "off list"])
+export const KseiMoveKind = Schema.Literals([
+  "new",
+  "up",
+  "down",
+  "off list",
+] satisfies ReadonlyArray<Move>)
 
 // A holder's line of one day in KSEI's above-5% record, shares exact. A
 // Transfer is none: its total is unchanged.
@@ -39,6 +45,8 @@ export const isKseiMove = (line: KseiLine) =>
     return Math.abs(change) <= (heldAbout - change) / 100
   })
 
+export const TransactionKind = Schema.Literals(["buy", "sell", "other"])
+
 // A holder's report in an ownership change, as filed, null what it doesn't
 // state.
 export interface FiledTrades {
@@ -46,7 +54,7 @@ export interface FiledTrades {
   readonly sharesBefore: number | null
   readonly sharesAfter: number | null
   readonly transactions: ReadonlyArray<{
-    readonly kind: "buy" | "sell" | "other"
+    readonly kind: typeof TransactionKind.Type
     readonly shares: number | null
     readonly date: string | null
   }>

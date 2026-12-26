@@ -238,7 +238,7 @@ function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
 }
 
 // A page key names a place, and nothing the filters keep may be past it: a
-// KSEI move that was folds into an ownership change's row, on a newer page. It
+// KSEI move that was folds into an ownership change's row, on another page. It
 // says nothing of the rest of the list, which wasn't read.
 function EmptyKeyedPage({ openNewest }: { openNewest: () => void }) {
   const hydrated = useHydrated()

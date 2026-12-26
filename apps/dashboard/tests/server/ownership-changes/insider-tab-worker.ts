@@ -28,7 +28,7 @@ export interface InsiderTabSeed {
   readonly days: number
   readonly oneName: boolean
   readonly custodians: ReadonlyArray<string>
-  // Ownership changes on those days, a minute apart, newest last.
+  // Ownership changes of one day, published a minute apart, newest last.
   readonly changes: number
   readonly transactions: number
   // The shares each of them buys, and those each line goes up by.

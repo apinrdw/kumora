@@ -1682,8 +1682,8 @@ describe("one list of both sources", () => {
 describe("the pages of both sources", () => {
   const HOLDERS = ["ANI", "BUDI", "CITRA", "DEWI", "EKO", "FAJAR", "GITA"]
   // Six days of 30 reports, all published at one instant of the day, and six
-  // of 28 KSEI moves, overlapping by three: every page boundary falls inside
-  // a tie of one source or the other. A third of the reports are directors',
+  // of 28 KSEI moves, overlapping by three: nearly every page boundary falls
+  // inside a tie of one source or the other. A third of the reports are directors',
   // and so, by the report each made before them all, is every other holder
   // with moves.
   const days = (from: number) =>
