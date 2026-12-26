@@ -12,7 +12,11 @@ import {
   runningInferredBrokerResult,
 } from "./run-result.ts"
 
-const INFERRED_BROKER_RUNS = {
+const INFERRED_BROKER_RUNS: ArchiveSource<
+  InferredBrokerTrigger,
+  InferredBrokerResult,
+  InferredBrokerResult
+> = {
   runName: "Inferred broker run",
   archive: "disclosure",
   runKind: "match-inferred-brokers",
@@ -24,11 +28,7 @@ const INFERRED_BROKER_RUNS = {
   summaryCounts: {},
   readersPastRetention: {},
   running: runningInferredBrokerResult,
-} satisfies ArchiveSource<
-  InferredBrokerTrigger,
-  InferredBrokerResult,
-  InferredBrokerResult
->
+}
 
 export const writeInferredBrokerRun = (result: InferredBrokerResult) =>
   writeRunRow(INFERRED_BROKER_RUNS, result)
