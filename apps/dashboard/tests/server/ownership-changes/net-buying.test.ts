@@ -1127,6 +1127,21 @@ describe("what net buying's read covers", () => {
     })
   )
 
+  // The list shows its row, which net buying must not pass over in silence.
+  it.effect("says so when the only change parsed is one it can't read", () =>
+    Effect.gen(function* () {
+      const transactions = [
+        ["buy", 10_000, "2026-12-01", "Investasi ".repeat(101)],
+      ] as const
+      const net = yield* netBuying([change("2026-12-10", { transactions })])
+      assert.strictEqual(net?.unread, 1)
+      assert.deepStrictEqual(
+        net?.rows.map(({ year }) => year.bought),
+        [0, 0]
+      )
+    })
+  )
+
   it.effect("is the same whatever the list's filters and page", () =>
     Effect.gen(function* () {
       const changes = Array.from({ length: 60 }, (_, index) =>

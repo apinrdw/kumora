@@ -296,8 +296,8 @@ describe("what net buying left out of a row", () => {
     [
       "a rights issue",
       counting(0, ["share-offer"]),
-      "Not counted Tender, rights or buyback",
-      "Net buying doesn't count this report: tender, rights or buyback.",
+      "Not counted Tender, rights, buyback or similar",
+      "Net buying doesn't count this report: tender, rights, buyback or similar.",
     ],
     [
       "all of it, as a later report states it again",
