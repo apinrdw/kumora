@@ -34,9 +34,9 @@ const MONTHS_HEAP_LIMIT_MIB = 48
 // holders and Major holders panels, as the page's server render does
 // (stock-page-worker.tsx): about 30 MiB is its own, React with it, and the
 // read, the panels' view models and their render take the rest. Every case
-// fit 88 MiB on 25 Nov 2026 and the tightest not 84; a worker thread's limit
-// isn't exact, so the bound leaves room.
-const PAGE_HEAP_MIB = 96
+// fit 80 MiB on 26 Dec 2026 and the tightest not always 72; a worker thread's
+// limit isn't exact, so the bound leaves room.
+const PAGE_HEAP_MIB = 88
 
 // The table rows the server renders of a list longer than BoundedRows'
 // bound: its header and the rows within the bound.
@@ -52,19 +52,18 @@ interface Seeded {
 
 // What the stock page of a stock seeded so shows (stock-page-worker.tsx):
 // the periods read, each panel's summary and the table rows rendered.
+const pageWorker = bundled(new URL("./stock-page-worker.tsx", import.meta.url))
 const pageInBoundedHeap = ({ days, months }: Seeded) =>
-  Effect.flatMap(
-    bundled(new URL("./stock-page-worker.tsx", import.meta.url)),
-    (worker) =>
-      inBoundedHeap(
-        worker,
-        {
-          migrations: MIGRATIONS,
-          days: days ?? { dates: [], holders: 0, accounts: 1, churn: false },
-          months: months ?? { dates: [], holders: 0, churn: false },
-        } satisfies StockPageSeed,
-        PAGE_HEAP_MIB
-      )
+  Effect.flatMap(pageWorker, (worker) =>
+    inBoundedHeap(
+      worker,
+      {
+        migrations: MIGRATIONS,
+        days: days ?? { dates: [], holders: 0, accounts: 1, churn: false },
+        months: months ?? { dates: [], holders: 0, churn: false },
+      } satisfies StockPageSeed,
+      PAGE_HEAP_MIB
+    )
   )
 
 describe("the stock page's Daily holders read", () => {
@@ -106,7 +105,7 @@ describe("the stock page's Daily holders read and render", () => {
   // 26,100 rows: 181 MiB when each day kept its own list of earlier holders
   // (apinrdw/kumora#673's review).
   it.effect(
-    "show 450 days of 19 new holders each in 96 MiB of heap",
+    "show 450 days of 19 new holders each in 88 MiB of heap",
     () =>
       Effect.gen(function* () {
         assert.strictEqual(
@@ -206,7 +205,7 @@ describe("the stock page's Major holders read and render", () => {
   // 29,760 rows: every month's holders are new, so each is a row of the
   // table, 240 month cells wide.
   it.effect(
-    "show the most months read, each of 124 new holders, in 96 MiB of heap",
+    "show the most months read, each of 124 new holders, in 88 MiB of heap",
     () =>
       Effect.gen(function* () {
         const holders = Math.floor(MONTHLY_WINDOW.budget / periods) - 1
@@ -252,7 +251,7 @@ describe("the stock page's read and render of both Daily holders and Major holde
   // 62,004 rows read together took 144 MiB of heap, more than a Worker has
   // (apinrdw/kumora#673's review). The months leave no day at the cap room.
   it.effect(
-    "fits 96 MiB of heap for a stock at both parses' caps",
+    "fits 88 MiB of heap for a stock at both parses' caps",
     () =>
       Effect.gen(function* () {
         assert.strictEqual(

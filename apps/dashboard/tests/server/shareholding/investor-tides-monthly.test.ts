@@ -9,7 +9,7 @@ import {
   investorTidesView,
   type MoveLine,
 } from "@/lib/investor-tides"
-import { majorHolders } from "@/lib/major-holders"
+import { majorHolders, monthMoves, monthTrend } from "@/lib/major-holders"
 import { Month } from "@/domain/holdings"
 import { staleMoveMonths } from "@/server/holdings/above-1-moves"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
@@ -67,34 +67,34 @@ const assertMajorHolders = Effect.fnUntraced(function* (
   const moves = yield* movesOf(w, month.slice(0, 7))
   assert.strictEqual(moves.period, month)
   for (const code of STOCKS) {
-    const held = yield* majorHolders(
-      (yield* pageOf(w, code)).majorHolders,
-      month.slice(0, 7)
-    )
-    const expected =
+    const months = (yield* pageOf(w, code)).majorHolders
+    const held = yield* majorHolders(months, month.slice(0, 7))
+    const every = yield* monthMoves(months)
+    const index = months.findIndex(({ dataDate }) => dataDate === month)
+    const moved =
       held?.dataDate === month
-        ? [...held.listed, ...held.offList]
-            .filter(
-              ({ change }) => change !== undefined && change !== "unchanged"
-            )
-            .map((line) =>
-              JSON.stringify([
-                line.holder,
-                line.name,
-                line.change,
-                // Lots: a New holder's whole holding in, an Off-list one's
-                // last out.
-                line.change === "new"
-                  ? line.total
-                  : line.change === "off list"
-                    ? -line.total
-                    : line.shareChange,
-                line.percentageChange,
-                line.trend,
-              ])
-            )
-            .sort()
+        ? [...held.listed, ...held.offList].filter(
+            ({ change }) => change !== undefined && change !== "unchanged"
+          )
         : []
+    const expected = (yield* Effect.forEach(moved, (line) =>
+      Effect.map(monthTrend(every, index, line.holder), (trend) =>
+        JSON.stringify([
+          line.holder,
+          line.name,
+          line.change,
+          // Lots: a New holder's whole holding in, an Off-list one's
+          // last out.
+          line.change === "new"
+            ? line.total
+            : line.change === "off list"
+              ? -line.total
+              : line.shareChange,
+          line.percentageChange,
+          trend,
+        ])
+      )
+    )).sort()
     const shown = moves.lines
       .filter((line) => line.code === code)
       .map((line) =>

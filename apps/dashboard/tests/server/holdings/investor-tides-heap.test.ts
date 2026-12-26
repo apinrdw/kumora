@@ -156,10 +156,12 @@ const PAGE_HEAP_MIB = 96
 
 // What the Investor Tides page of `lines` lines of `kind` shows: the moves its
 // headline counts and the table rows rendered.
+const pageWorker = bundled(
+  new URL("./investor-tides-page-worker.tsx", import.meta.url)
+)
 const pageInBoundedHeap = (kind: "daily" | "monthly", lines: number) =>
-  Effect.flatMap(
-    bundled(new URL("./investor-tides-page-worker.tsx", import.meta.url)),
-    (worker) => inBoundedHeap(worker, { kind, lines }, PAGE_HEAP_MIB)
+  Effect.flatMap(pageWorker, (worker) =>
+    inBoundedHeap(worker, { kind, lines }, PAGE_HEAP_MIB)
   )
 
 // The server renders the table's header, the first stock's line and the

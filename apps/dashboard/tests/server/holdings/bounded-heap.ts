@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url"
 import { Worker } from "node:worker_threads"
 
-import { Effect } from "effect"
+import { NodeServices } from "@effect/platform-node"
+import { afterAll } from "@effect/vitest"
+import { Effect, Exit, FileSystem, Path, Scope } from "effect"
 import { build } from "vite"
 
 // Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
@@ -34,11 +36,11 @@ export const inBoundedHeap = (worker: URL, data: unknown, mib: number) =>
     return Effect.promise(() => thread.terminate())
   })
 
-// The worker `entry` and all it imports as one module, a `data:` URL that
-// inBoundedHeap runs: a worker that renders components, which plain Node
-// can't load (JSX, `@/`), or one that parses at PARSE_HEAP_MIB. React's
-// production build is in it, the one a Worker runs.
-export const bundled = (entry: URL) =>
+// The worker `entry` and all it imports as one module's code: a worker that
+// renders components, which plain Node can't load (JSX, `@/`), or one that
+// parses at PARSE_HEAP_MIB. React's production build is in it, the one a
+// Worker runs.
+const codeOf = (entry: URL) =>
   Effect.promise(() =>
     build({
       configFile: false,
@@ -65,20 +67,43 @@ export const bundled = (entry: URL) =>
       const [{ output }] = [built].flat() as Array<{
         output: ReadonlyArray<{ type: string; code?: string }>
       }>
-      const code = output.find(({ type }) => type === "chunk")?.code ?? ""
-      return new URL(
-        `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`
-      )
+      return output.find(({ type }) => type === "chunk")?.code ?? ""
     })
   )
 
+// The URL of `entry` bundled (codeOf), for inBoundedHeap to run: built once,
+// at the first use, and removed after the tests of the file or `describe`
+// that calls this. It is a file's and not a `data:` URL, since each frame of
+// a stack trace spells its module's URL out: one error of React's stream then
+// took 14.6 MB of the heap measured (apinrdw/kumora#1198).
+export const bundled = (entry: URL) => {
+  const scope = Scope.makeUnsafe()
+  afterAll(() => Effect.runPromise(Scope.close(scope, Exit.void)))
+  return Effect.runSync(
+    Effect.cached(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "bundled-" })
+        const file = path.join(dir, "worker.mjs")
+        yield* fs.writeFileString(file, yield* codeOf(entry))
+        return yield* path.toFileUrl(file)
+      }).pipe(
+        Scope.provide(scope),
+        Effect.provide(NodeServices.layer),
+        Effect.orDie
+      )
+    )
+  )
+}
+
 // Runs the parse worker `entry` on what it is handed, its heap stopped at
-// PARSE_HEAP_MIB. It is bundled, once per test file: loaded module by module,
+// PARSE_HEAP_MIB. It is bundled: loaded module by module,
 // Node kept 27 MB of `effect` and the parsers it doesn't use, more than the
 // largest parse itself takes, and the tests ran out of memory at random when
 // the machine was busy (apinrdw/kumora#1148).
 export const atParseHeap = (entry: URL) => {
-  const worker = Effect.runSync(Effect.cached(bundled(entry)))
+  const worker = bundled(entry)
   return (data: unknown) =>
     Effect.flatMap(worker, (url) => inBoundedHeap(url, data, PARSE_HEAP_MIB))
 }

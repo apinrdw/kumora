@@ -13,7 +13,13 @@
 import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import { type HolderLine, majorHoldersOn } from "@/lib/major-holders"
+import type { TrendCell } from "@/lib/holder-identity"
+import {
+  type HolderLine,
+  majorHoldersOn,
+  monthMoves,
+  monthTrend,
+} from "@/lib/major-holders"
 
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb } from "./db.ts"
@@ -97,7 +103,7 @@ type StockRows = Effect.Success<ReturnType<typeof readStocks>>
 // A Major holders line of the month, when it moved: no aliases, rename or
 // Through, and the stake under 1% on the side it isn't listed. A New
 // holder's whole holding came in, an Off-list one's last went out.
-const moveLine = (line: HolderLine) =>
+const moveLine = (line: HolderLine, trend: ReadonlyArray<TrendCell>) =>
   Effect.sync((): StockMoveLine | undefined => {
     const { change } = line
     if (change === undefined || change === "unchanged") return undefined
@@ -125,7 +131,7 @@ const moveLine = (line: HolderLine) =>
             },
       percentageChange: line.percentageChange,
       transfer: undefined,
-      trend: line.trend,
+      trend,
     }
   })
 
@@ -138,17 +144,20 @@ const monthlyLines = Effect.fnUntraced(function* (
   month: WibDate
 ) {
   const holdings = yield* decodeRows(HoldingOfStock)(rows.get(code) ?? [])
-  const held = yield* majorHoldersOn(
-    yield* above1Months(
-      read.map((data_date) => ({ data_date })),
-      holdings
-    ),
-    month
+  const months = yield* above1Months(
+    read.map((data_date) => ({ data_date })),
+    holdings
   )
+  const moves = yield* monthMoves(months)
+  const held = yield* majorHoldersOn(months, month, moves)
+  const index = months.findIndex(({ dataDate }) => dataDate === month)
   const lines: Array<StockMoveLine> = []
   if (held?.dataDate === month)
     for (const line of [...held.listed, ...held.offList]) {
-      const moved = yield* moveLine(line)
+      const moved = yield* moveLine(
+        line,
+        yield* monthTrend(moves, index, line.holder)
+      )
       if (moved !== undefined) lines.push(moved)
     }
   return { issuerName: holdings.at(-1)?.issuer_name ?? "", lines }
