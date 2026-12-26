@@ -1,6 +1,7 @@
 // A stock's KSEI moves and the ownership-change reports that account for them
-// (spec apinrdw/kumora#1171): both from HoldingsDb, matched on read by
-// domain/ksei-moves.ts. Nothing of it is stored, so a filing read later
+// (spec apinrdw/kumora#1171): both from HoldingsDb, and whether a report is a
+// correction from its title in ArchiveDb, matched on read by
+// domain/ksei-moves.ts. Nothing of it is stored, so a report read later
 // accounts for its moves at once. A move none accounts for is a row of its
 // own, with the role its holder's newest report states.
 import { BrokerCode, type StockCode, WibDate } from "@workspace/relay"
@@ -13,6 +14,7 @@ import {
   type KseiDay,
   type KseiLine,
   KseiMoveKind,
+  TransactionKind,
   unfiledMoves,
 } from "@/domain/ksei-moves"
 import { HolderKey } from "@/domain/holdings"
@@ -26,7 +28,7 @@ import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { holderKey } from "../holdings/holder-key.ts"
 import { correctionsOf } from "./corrections.ts"
-import { roleOf } from "./insider-role.ts"
+import { roleOf, StatedRole } from "./insider-role.ts"
 
 // The most lines read of a stock's KSEI record, Transfers left out, and the
 // most rows of its holders' reports, a report's own and its transactions', the
@@ -72,15 +74,13 @@ export interface StockMove extends KseiLine {
   readonly custodians: ReadonlyArray<string>
 }
 
-const StatedRole = Schema.UndefinedOr(
-  Schema.Literals(["director-or-commissioner", "neither"])
-)
-type StatedRole = typeof StatedRole.Type
+const MoveRole = Schema.UndefinedOr(StatedRole)
+type MoveRole = typeof MoveRole.Type
 
-// A move no filing accounts for, with the role its holder's newest report for
+// A move no report accounts for, with the role its holder's newest report for
 // the stock states: undefined with no report, or where that one states none.
 export interface UnfiledMove extends StockMove {
-  readonly role: StatedRole
+  readonly role: MoveRole
   readonly ksei: KseiRecord
 }
 
@@ -96,7 +96,7 @@ const Report = Schema.Struct({
 const Transaction = Schema.Struct({
   disclosure: DisclosureKey,
   holderNumber: Schema.Number,
-  kind: Schema.Literals(["buy", "sell", "other"]),
+  kind: TransactionKind,
   shares: Schema.NullOr(Schema.Number),
   date: Schema.NullOr(Schema.String),
 })
@@ -129,7 +129,7 @@ export interface ReportedOfRow {
 
 const Stated = Schema.UndefinedOr(Schema.Number)
 
-// A KSEI move no filing accounts for, as the Insider tab lists it. The side
+// A KSEI move no report accounts for, as the Insider tab lists it. The side
 // of New and Off list KSEI doesn't list is undefined, and so is their net
 // change: the holder may have held shares below 5%.
 export const KseiMoveRow = Schema.Struct({
@@ -141,7 +141,7 @@ export const KseiMoveRow = Schema.Struct({
   // Undefined for a name of no word a holder key keeps.
   holderKey: Schema.UndefinedOr(HolderKey),
   // As its newest ownership change states it: KSEI states none.
-  role: StatedRole,
+  role: MoveRole,
   move: KseiMoveKind,
   percentBefore: Stated,
   percentAfter: Stated,
@@ -295,7 +295,7 @@ const reportsOf = Effect.fnUntraced(function* (
     }))
   )
   const unreadThrough = new Map<HolderKey, WibDate>()
-  const roles = new Map<HolderKey, StatedRole>()
+  const roles = new Map<HolderKey, MoveRole>()
   for (const each of yield* decodeRows(Reporter)(reporters)) {
     if (each.unreadThrough !== null)
       unreadThrough.set(each.holderKey, each.unreadThrough)
@@ -446,9 +446,9 @@ export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
 })
 
 // The report keys of `code`'s filed rows KSEI's record agrees with; `recordOf`,
-// what it says of one, and its reported brokers; and the KSEI moves no filing
+// what it says of one, and its reported brokers; and the KSEI moves no report
 // accounts for: matched over the whole stock, so a page never lists a move that
-// a filing on another accounts for.
+// a report on another accounts for.
 export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
   code: StockCode
 ) {
@@ -459,6 +459,8 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
     const { reports, unreadThrough, roles } = yield* reportsOf(code, [
       ...new Set(moves.flatMap((move) => move.holderKey ?? [])),
     ])
+    // Decision: insider net buying counts insider trades alone, each once, on read
+    // (apps/dashboard/docs/adr/0199-insider-net-buying-counts-insider-trades-alone-each-once-on-read.md)
     const { byReport, filed } = yield* accountedMoves(
       moves,
       reports,

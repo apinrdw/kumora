@@ -2,9 +2,12 @@
 // company, neither, or nothing.
 import { Effect, Schema } from "effect"
 
-export const InsiderRole = Schema.Literals([
+export const StatedRole = Schema.Literals([
   "director-or-commissioner",
   "neither",
+])
+export const InsiderRole = Schema.Literals([
+  ...StatedRole.literals,
   "not-stated",
 ])
 type InsiderRole = typeof InsiderRole.Type

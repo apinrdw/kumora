@@ -4143,8 +4143,8 @@ const UNREAD_CHANGE = {
   category: "ownership-change",
 }
 
-// The Insider tab, which reads only ownership changes: it seeds none of the
-// other tabs' data.
+// The Insider tab's ownership changes: no KSEI line is seeded for their stocks,
+// nor any of the other tabs' data.
 test.describe("the Insider tab", () => {
   test.beforeAll(() => {
     seedOwnershipChanges([...INSIDER_CHANGES, ...PAGED_CHANGES])
@@ -5383,7 +5383,7 @@ test.describe("the Insider tab's KSEI moves", () => {
     page,
   }) => {
     const rows = insiderTable(page).getByRole("row")
-    // Past the oldest move, as once a filing accounted for a page's last.
+    // Past the oldest move, as once a report accounted for a page's last.
     await opened(page, "&source=ksei&older=KSEI:2026-10-05:EKO%231", () =>
       expect(page.getByText("Nothing on this page")).toBeVisible(FAST)
     )
@@ -5395,7 +5395,7 @@ test.describe("the Insider tab's KSEI moves", () => {
     await expect(rows).toHaveCount(5)
   })
 
-  test("tags a director's KSEI moves by the newest filing, says so on hover and focus, and keeps them under the role filter, in the table and on a card", async ({
+  test("tags a director's KSEI moves by the newest report, says so on hover and focus, and keeps them under the role filter, in the table and on a card", async ({
     page,
   }) => {
     const rows = insiderTable(page).getByRole("row")
@@ -5431,7 +5431,7 @@ test.describe("the Insider tab's KSEI moves", () => {
     await expect(tag).toBeFocused()
     await expect(source).toHaveText(said)
 
-    // The role filter alone: her move, and each filing that calls its holder
+    // The role filter alone: her move, and each report that calls its holder
     // a director.
     await opened(
       page,

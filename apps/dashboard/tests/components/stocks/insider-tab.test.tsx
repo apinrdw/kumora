@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The Insider tab's catch-up note and empty states (spec apinrdw/kumora#1150,
-// ticket #1153).
+// ticket #1153), its figures in lots, a KSEI move's row (apinrdw/kumora#1173)
+// and what net buying left out of a row.
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
@@ -218,6 +219,15 @@ describe("an empty tab says why", () => {
         newer: undefined,
       })
     }
+  })
+
+  // Older ownership changes the filters keep can still be unread.
+  test("nothing matching the filters so far, while catching up", async () => {
+    const filter = { source: "filed", hasBuy: true } as const
+    expect((await show({ filter })).text).toContain(NOTE)
+    expect(
+      (await show({ filter, catchUp: { caughtUp: true } })).text
+    ).not.toContain("still being read")
   })
 
   // Its last move can have folded into a row on a newer page, and a filter may
@@ -439,7 +449,7 @@ describe("a KSEI move's row", () => {
     )
   })
 
-  test("tags a director or commissioner, and says on focus which filing the role comes from, in the table and on the card", async () => {
+  test("tags a director or commissioner, and says on focus which report the role comes from, in the table and on the card", async () => {
     await show({ rows: [{ ...MOVE, role: "director-or-commissioner" }] })
     expect(cells()[1]).toBe("PT Dana LestariUpDirector/commissioner")
     for (const at of ["td:nth-child(2) button", "li > :first-child button"]) {

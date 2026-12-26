@@ -1,6 +1,7 @@
 // The Insider tab's read: a stock's ownership changes in HoldingsDb, newest
 // published first, a row for each holder with its transactions summed, in
-// pages of 50 (spec apinrdw/kumora#1150, tickets #1151 and #1152).
+// pages of 50 (spec apinrdw/kumora#1150, tickets #1151 and #1152). The KSEI
+// moves among them are ksei-moves.test.ts's.
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"

@@ -21,12 +21,12 @@ import { NUMBERS, workerDbs, type WorkerMigrations } from "./worker-dbs.ts"
 
 export interface InsiderTabSeed extends WorkerMigrations {
   // Holders with a line on each of `days` days, HOLDER1 and on, or all of
-  // them HOLDER1 to every filing where `oneName`, as identities of one key.
+  // them HOLDER1 to every report where `oneName`, as identities of one key.
   readonly holders: number
   readonly days: number
   readonly oneName: boolean
   readonly custodians: ReadonlyArray<string>
-  // Ownership changes on those days, a minute apart, newest last.
+  // Ownership changes of one day, published a minute apart, newest last.
   readonly changes: number
   readonly transactions: number
   // The days a change's transactions fall on in turn, each with a stored

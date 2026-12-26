@@ -182,6 +182,7 @@ export function InsiderTab({
   const [tip] = useState(() => createTooltipController<string>())
   const adminStock = admin ? code : undefined
   const empty = page.rows.length === 0
+  const filtered = Object.values(filter).some((set) => set !== undefined)
   // An empty page has a newer one only where a page key opened it.
   const keyedEmpty = empty && page.newer !== undefined
   return (
@@ -206,7 +207,9 @@ export function InsiderTab({
         <p className="text-[13px] text-muted-foreground">
           {AS_FILED} {KSEI_COVERS}
         </p>
-        {(!empty || keyedEmpty) && <CatchUpNote catchUp={page.catchUp} />}
+        {(!empty || keyedEmpty || filtered) && (
+          <CatchUpNote catchUp={page.catchUp} />
+        )}
       </div>
       {keyedEmpty ? (
         <EmptyKeyedPage openNewest={() => setFilter({})} />
@@ -214,7 +217,8 @@ export function InsiderTab({
         <Empty
           code={code}
           catchUp={page.catchUp}
-          filter={filter}
+          filtered={filtered}
+          source={filter.source}
           clearFilters={() => setFilter(NO_INSIDER_FILTER)}
         />
       ) : (
@@ -258,7 +262,7 @@ export function InsiderTab({
 
 // While the current parser version reads its way back, the list stops at
 // the oldest day it read, not at the stock's first change: said, so a short
-// list isn't taken for a quiet stock.
+// list isn't taken for a quiet stock. An empty unfiltered list says it itself.
 function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
   if (catchUp.caughtUp) return null
   return (
@@ -271,8 +275,8 @@ function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
 }
 
 // A page key names a place, and nothing the filters keep may be past it: a
-// KSEI move that was folds into a filing's row, on a newer page. It says
-// nothing of the rest of the list, which wasn't read.
+// KSEI move that was folds into an ownership change's row, on another page. It
+// says nothing of the rest of the list, which wasn't read.
 function EmptyKeyedPage({ openNewest }: { openNewest: () => void }) {
   const hydrated = useHydrated()
   return (
@@ -299,29 +303,31 @@ const NONE_MATCHES = {
   ksei: "No KSEI move matches these filters",
 } as const
 
-// Why the newest page is empty: filters that keep no row, cleared by its button; no
-// change read back to the day read so far; or none read since the
+// Why the newest page is empty: filters that keep no row, cleared by its
+// button; no change read back to the day read so far; or none read since the
 // archive's first day, where one that failed to parse isn't told apart.
-// Unfiltered, there is no KSEI move either: a filing that accounts for one is
-// a row.
+// Unfiltered, there is no KSEI move either: an ownership change that accounts
+// for one is a row.
 function Empty({
   code,
   catchUp,
-  filter,
+  filtered,
+  source,
   clearFilters,
 }: {
   code: StockCode
   catchUp: InsiderCatchUp
-  filter: InsiderFilter
+  filtered: boolean
+  source: InsiderFilter["source"]
   clearFilters: () => void
 }) {
   const hydrated = useHydrated()
-  if (Object.values(filter).some((set) => set !== undefined))
+  if (filtered)
     return (
       <KEmptyState
         bare
         kind="no-result"
-        title={NONE_MATCHES[filter.source ?? "all"]}
+        title={NONE_MATCHES[source ?? "all"]}
         description={`Clear them to see every ownership change and KSEI move read for ${code}.`}
         action={{
           label: "Clear filters",
