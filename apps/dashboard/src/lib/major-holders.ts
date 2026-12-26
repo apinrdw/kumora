@@ -12,8 +12,8 @@ import {
   mostFirst,
   type Move,
   type MoveRule,
+  type PeriodMoves,
   trendOf,
-  type TrendCell,
   type Unlisted,
 } from "@/lib/holder-identity"
 import type {
@@ -48,8 +48,6 @@ export interface HolderLine {
   readonly shareChange: number | undefined
   // An earlier holder's: the month after its last listing.
   readonly offListSince: string | undefined
-  // Its change in shares over the last months up to this one.
-  readonly trend: ReadonlyArray<TrendCell>
 }
 
 // What the month's changes are against: the report month before, or why
@@ -131,8 +129,7 @@ const lineOf = Effect.fnUntraced(function* (
   now: Above1Holder,
   before: Above1Holder | undefined,
   change: Move | undefined,
-  offListSince: string | undefined,
-  trend: ReadonlyArray<TrendCell>
+  offListSince: string | undefined
 ) {
   const largest = yield* largestRow(now)
   return {
@@ -151,54 +148,41 @@ const lineOf = Effect.fnUntraced(function* (
       before && now.percentageHundredths - before.percentageHundredths,
     shareChange: before && now.total - before.total,
     offListSince,
-    trend,
   } satisfies HolderLine
 })
 
+// `holder`'s change in shares over the last months of `moves` up to the one
+// at `index`. Investor Tides alone shows it: worked out for every earlier
+// holder too, it took a fifth of the stock page's render heap
+// (apinrdw/kumora#1198).
+export const monthTrend = (
+  moves: ReadonlyArray<PeriodMoves<Above1Holder>>,
+  index: number,
+  holder: HolderId
+) => trendOf(moves, index, holder, BY_PERCENTAGE)
+
 // The report dated `dataDate` when the stock has holders in it, else its
-// newest such report; undefined when it has none in any.
+// newest such report; undefined when it has none in any. `every` is the
+// months' moves (monthMoves), for a caller that has them.
 export const majorHoldersOn = Effect.fnUntraced(function* (
   months: ReadonlyArray<MajorHoldersMonth>,
-  dataDate: string | undefined
+  dataDate: string | undefined,
+  every?: ReadonlyArray<PeriodMoves<Above1Holder>>
 ) {
   const held = months.filter(({ holders }) => holders.length > 0)
   const selected =
     held.find((each) => each.dataDate === dataDate) ?? held.at(-1)
   if (selected === undefined) return undefined
-  const every = yield* monthMoves(months)
+  const periods = every ?? (yield* monthMoves(months))
   const index = months.indexOf(selected)
-  const moves = every[index]
+  const moves = periods[index]
   if (moves === undefined) return undefined
-  const trend = (holder: HolderId) =>
-    trendOf(every, index, holder, BY_PERCENTAGE)
-  const listedLine = Effect.fnUntraced(function* ({
-    holder,
-    now,
-    before,
-    move,
-  }: Listed<Above1Holder>) {
-    return yield* lineOf(
-      holder,
-      now,
-      before,
-      move,
-      undefined,
-      yield* trend(holder)
-    )
-  })
-  const unlistedLine = Effect.fnUntraced(function* (
+  const listedLine = ({ holder, now, before, move }: Listed<Above1Holder>) =>
+    lineOf(holder, now, before, move, undefined)
+  const unlistedLine = (
     { holder, last }: Unlisted<Above1Holder>,
     offListSince: string | undefined
-  ) {
-    return yield* lineOf(
-      holder,
-      last,
-      undefined,
-      "off list",
-      offListSince,
-      yield* trend(holder)
-    )
-  })
+  ) => lineOf(holder, last, undefined, "off list", offListSince)
   const comparison: Comparison =
     moves.comparison.kind === "first"
       ? moves.comparison
@@ -214,7 +198,7 @@ export const majorHoldersOn = Effect.fnUntraced(function* (
     ({ percentageHundredths }) => percentageHundredths
   )
   const unsorted = yield* Effect.forEach(
-    yield* earlierHolders(every, index),
+    yield* earlierHolders(periods, index),
     (each) => unlistedLine(each, each.since)
   )
   const history = unsorted.sort(

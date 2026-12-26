@@ -16,6 +16,10 @@ import type { NetBuyingSeed } from "./net-buying-worker.ts"
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 const HEAP_MIB = 96
 
+const netBuyingWorker = bundled(
+  new URL("./net-buying-worker.ts", import.meta.url)
+)
+
 describe("insider net buying of the most rows read", () => {
   it.live.each([
     {
@@ -50,12 +54,9 @@ describe("insider net buying of the most rows read", () => {
       expected,
     }) =>
       Effect.gen(function* () {
-        const worker = yield* bundled(
-          new URL("./net-buying-worker.ts", import.meta.url)
-        )
         assert.strictEqual(
           yield* inBoundedHeap(
-            worker,
+            yield* netBuyingWorker,
             {
               holdings: HOLDINGS,
               archive: ARCHIVE,
