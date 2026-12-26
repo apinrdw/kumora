@@ -152,9 +152,10 @@ const NOTES = (
       changes state the settlement day. &quot;3 of 5 days&quot; says how many of
       the row&apos;s days have a broker, a day with both buys and sells counting
       as two. Where KSEI&apos;s record names several brokers for a row but not
-      each day&apos;s, only the row lists them, and those days count. A ~ broker
-      that isn&apos;t one of them is left out there, unless KSEI&apos;s record
-      leaves the broker open, as a Custodian does.
+      each day&apos;s, only the row lists them, and those days count, unless
+      another ownership change&apos;s trades agree with the same moves. A ~
+      broker that isn&apos;t one of them is left out there, unless KSEI&apos;s
+      record leaves the broker open, as a Custodian does.
     </p>
     <p className="m-0">
       The broker filter offers every broker code found for the stock, and keeps

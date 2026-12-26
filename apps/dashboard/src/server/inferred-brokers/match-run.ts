@@ -170,7 +170,7 @@ const matchEarlierDay = Effect.fnUntraced(function* (
   yield* matches.store
 })
 
-// Matches everything filed on `filed` that waits. The filed day's matches are
+// Matches what is filed on `filed` and waits, as much as dueUnits reads. The filed day's matches are
 // stored, and its trades let go, before the earlier day's are read: a step
 // holds one day's trades at a time, and a retry goes on from there.
 //

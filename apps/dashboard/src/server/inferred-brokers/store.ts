@@ -109,7 +109,13 @@ const DueRow = Schema.Struct({
   price: Schema.NullOr(Schema.Number),
 })
 
-// What is filed on `filed` and waits to be matched, a stock's together.
+// The transactions of a day read at once: more than one ownership change has,
+// whose three files at most hold 360,000 characters (attachment-text.ts).
+const TRANSACTIONS_READ = 20_000
+
+// What is filed on `filed` and waits to be matched, a stock's together. With
+// more than TRANSACTIONS_READ, the first sides that fit whole: the day stays
+// due, so the next run reads on from there.
 export const dueUnits = Effect.fnUntraced(function* (filed: FiledDay) {
   const [rows = []] = yield* (yield* HoldingsDb).batch([
     {
@@ -118,7 +124,7 @@ export const dueUnits = Effect.fnUntraced(function* (filed: FiledDay) {
         "t.holder_number AS holderNumber, t.kind AS side, " +
         "c.stock_code AS code, c.parsed_at AS parsedAt, t.shares, t.price " +
         `${DUE} ORDER BY c.stock_code, t.disclosure_key, t.holder_number, ` +
-        "t.kind, t.number",
+        `t.kind, t.number LIMIT ${TRANSACTIONS_READ + 1}`,
       params: yield* dueParams([filed]),
     },
   ])
@@ -132,7 +138,9 @@ export const dueUnits = Effect.fnUntraced(function* (filed: FiledDay) {
     if (held !== undefined) held.transactions.push({ shares, price })
     else units.set(key, { ...unit, transactions: [{ shares, price }] })
   }
-  return [...units.values()]
+  const read = [...units.values()]
+  // The last one's further transactions, if any, weren't read.
+  return rows.length > TRANSACTIONS_READ ? read.slice(0, -1) : read
 })
 
 const DayCounts = Schema.Struct({
