@@ -4943,11 +4943,14 @@ test.describe("the Insider tab's inferred brokers", () => {
   const open = (page: Page) =>
     expect(async () => {
       seedBuiltDays([
+        // A month and more either side, so no broker's link is cut.
+        "2026-04-28",
         "2026-05-29",
         "2026-06-02",
         "2026-06-03",
         "2026-06-04",
         "2026-06-05",
+        "2026-07-06",
       ])
       seedKseiLines([
         {
@@ -5007,7 +5010,7 @@ test.describe("the Insider tab's inferred brokers", () => {
       page.getByRole("tooltip").filter({ hasText: text })
     const toggle = row.getByRole("button", { name: /^5 transactions/ })
     await expect(toggle).toBeEnabled()
-    await row.getByRole("button", { name: "~PD" }).hover()
+    await row.getByRole("link", { name: "~PD" }).hover()
     await expect(tooltip("Matched from running trades")).toContainText(
       "It can be wrong."
     )
@@ -5034,6 +5037,55 @@ test.describe("the Insider tab's inferred brokers", () => {
       each.nth(2).getByRole("button", { name: "Several possible" })
     ).toBeFocused()
     await expect(tooltip("more than one broker")).toBeVisible()
+  })
+
+  test("a broker code opens Broker inventory with it plotted, a month either side of the day it was matched on, from a row by keyboard and from a transaction, a custodian nothing", async ({
+    page,
+  }) => {
+    const opened = async (broker: string, from: string, to: string) => {
+      await expect(page).toHaveURL(
+        `${DASHBOARD}/stocks/E2IB?from=${from}&to=${to}&brokers=${broker}`
+      )
+      await expect(
+        page.getByRole("tab", { name: "Broker inventory" })
+      ).toHaveAttribute("aria-selected", "true")
+      await expect(
+        page
+          .getByRole("list", { name: "Plotted brokers" })
+          .getByRole("button", { name: /^Remove/ })
+      ).toHaveAccessibleName(`Remove ${broker}`)
+      await expect(page.getByLabel("From", { exact: true })).toHaveValue(from)
+      await expect(page.getByLabel("To", { exact: true })).toHaveValue(to)
+    }
+    await open(page)
+    const budi = insiderRow(page, "Budi Santoso")
+    const toggle = budi.getByRole("button", { name: /^5 transactions/ })
+    await expect(toggle).toBeEnabled()
+    // Filed for 3 June and matched on 29 May.
+    await toggle.focus()
+    await page.keyboard.press("Tab")
+    await expect(
+      budi.getByRole("link", {
+        name: "~PD in Broker inventory, 29 Apr 2026 to 29 Jun 2026",
+      })
+    ).toBeFocused()
+    await page.keyboard.press("Enter")
+    await opened("PD", "2026-04-29", "2026-06-29")
+
+    await open(page)
+    const dana = insiderRow(page, "Dana Lestari")
+    await expect(dana.getByRole("cell").nth(5).getByRole("link")).toHaveText([
+      "CC",
+      "~AK",
+    ])
+    const list = dana.getByRole("button", { name: /^3 transactions/ })
+    await expect(list).toBeEnabled()
+    await list.click()
+    await insiderTable(page)
+      .getByRole("group", { name: "Transactions of Dana Lestari, 12 Jun 2026" })
+      .getByRole("link", { name: "CC in Broker inventory" })
+      .click()
+    await opened("CC", "2026-05-02", "2026-07-02")
   })
 
   test("a phone's card shows the same", async ({ page }) => {
