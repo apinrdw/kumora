@@ -469,7 +469,7 @@ function TableRows<TRow extends object>({
               <TableRow className="group/row border-0 hover:bg-transparent">
                 <TableCell
                   colSpan={columns.length}
-                  className="bg-surface border-b border-border px-3 pt-1 pb-3 whitespace-normal group-last/row:border-b-0"
+                  className="border-b border-border bg-background px-3 pt-1 pb-3 whitespace-normal group-last/row:border-b-0"
                 >
                   {under}
                 </TableCell>

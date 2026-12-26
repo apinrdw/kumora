@@ -119,7 +119,7 @@ const TABLE_ROWS = 20
 // The columns on one line where the list is 40rem wide, and on two below: the
 // day over the side, the lots and the price over the broker and the purpose.
 const LINE =
-  "grid items-baseline gap-x-2 border-b border-border py-1 grid-cols-[5.25rem_4.25rem_minmax(0,1fr)_4.5rem] @min-[40rem]:grid-cols-[6rem_3rem_7.5rem_5rem_6.5rem_minmax(0,1fr)] @min-[40rem]:gap-x-3"
+  "grid items-baseline gap-x-2 border-b border-border py-1 grid-cols-[5.25rem_4.25rem_minmax(0,1fr)_4.5rem] @min-[40rem]:grid-cols-[6rem_3rem_7.5rem_5rem_7rem_minmax(0,1fr)] @min-[40rem]:gap-x-3"
 
 const ONE_LINE = "@min-[40rem]:col-auto @min-[40rem]:row-auto"
 const COLUMNS = [
@@ -136,7 +136,11 @@ const COLUMNS = [
     label: "Price",
     className: cn("num col-start-4 row-start-1 text-right", ONE_LINE),
   },
-  { label: "Broker", className: cn("col-start-2 row-start-2", ONE_LINE) },
+  {
+    label: "Broker",
+    // Off the price, which ends where it starts.
+    className: cn("col-start-2 row-start-2 @min-[40rem]:pl-2", ONE_LINE),
+  },
   {
     label: "Purpose",
     className: cn("col-span-2 col-start-3 row-start-2", ONE_LINE),

@@ -23,8 +23,8 @@ const HEAP_MIB = 96
 
 const HOLDERS = 20
 const PAGE = 50
-// So each of the page's changes fills NET_BUYING_ROWS with the others: 19,900
-// transactions sent, where the busiest stock had filed about 2,500 in all
+// The transactions of each change where a page's together fill
+// NET_BUYING_ROWS: 19,900 sent, where the busiest stock had filed about 2,500 in all
 // (CYBR, 26 Dec 2026).
 const LONG = NET_BUYING_ROWS / PAGE - 2
 
