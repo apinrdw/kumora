@@ -13,6 +13,7 @@ import { HolderSize } from "@/components/stocks/holder-size"
 import { HoldingComposition } from "@/components/stocks/holding-composition"
 import { HoldingsBar } from "@/components/stocks/holdings-bar"
 import { InsiderTab } from "@/components/stocks/insider-tab"
+import { NetBuyingTable } from "@/components/stocks/net-buying"
 import { MajorHolders } from "@/components/stocks/major-holders"
 import { ShareholdersComposition } from "@/components/stocks/shareholders-composition"
 import { StockHeader } from "@/components/stocks/stock-header"
@@ -52,7 +53,7 @@ import {
 } from "@/lib/stock-search"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 import type { StockPage } from "@/server/holdings/stock-page"
-import type { OwnershipChangesPage } from "@/server/ownership-changes/stock-page"
+import type { InsiderTabRead } from "@/server/ownership-changes/insider-tab"
 import {
   brokerInventoryFn,
   ownershipChangesFn,
@@ -68,12 +69,11 @@ type StockPageData = {
 } & (
   | { readonly tab: "brokers"; readonly inventory: BrokerInventoryRead }
   | { readonly tab: "holdings"; readonly page: StockPage }
-  | {
+  | ({
       readonly tab: "ownership-changes"
-      readonly changes: OwnershipChangesPage
       // The viewer may open the admin Disclosure list.
       readonly admin: boolean
-    }
+    } & InsiderTabRead)
 )
 
 const decodePageKey = Schema.decodeUnknownSync(PageKey)
@@ -158,13 +158,7 @@ export const Route = createFileRoute("/_app/stocks/$code")({
                   },
                 })
               ),
-              ({ code, read, issuerName, admin }) => ({
-                code,
-                issuerName,
-                tab: "ownership-changes",
-                changes: read,
-                admin,
-              })
+              (read) => ({ ...read, tab: "ownership-changes" })
             )
           : Effect.map(
               loadServerFn(() =>
@@ -332,13 +326,18 @@ function StockPageView() {
         <Holdings page={data.page} setSearch={setSearch} />
       ) : (
         data.tab === "ownership-changes" && (
-          <InsiderTab
-            code={code}
-            page={data.changes}
-            admin={data.admin}
-            filter={Effect.runSync(insiderFilterOf(search))}
-            setSearch={setSearch}
-          />
+          <>
+            {data.netBuying !== undefined && (
+              <NetBuyingTable netBuying={data.netBuying} />
+            )}
+            <InsiderTab
+              code={code}
+              page={data.changes}
+              admin={data.admin}
+              filter={Effect.runSync(insiderFilterOf(search))}
+              setSearch={setSearch}
+            />
+          </>
         )
       )}
     </div>

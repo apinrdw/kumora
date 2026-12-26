@@ -211,11 +211,30 @@ const dateReason = Effect.fnUntraced(function* (
   return null
 })
 
+// Which of a report's figures contradict each other, and why.
+export interface Misfit {
+  readonly of: "shares" | "date"
+  readonly reason: string
+}
+
+// What of a holder's report in a disclosure of `day` doesn't add up; null
+// when it does. The shares come before a date: they are what a change
+// reports.
+export const misfitOf = Effect.fnUntraced(function* (
+  report: ReportedChange,
+  day: WibDate
+): Effect.fn.Return<Misfit | null> {
+  const shares = yield* sharesReason(report)
+  if (shares !== null) return { of: "shares", reason: shares }
+  const date = yield* dateReason(report, day)
+  return date === null ? null : { of: "date", reason: date }
+})
+
 // Why a holder's report in a disclosure of `day` doesn't add up; null when
-// it does. The shares come before a date: they are what a change reports.
+// it does.
 export const notAddingUp = Effect.fnUntraced(function* (
   report: ReportedChange,
   day: WibDate
 ) {
-  return (yield* sharesReason(report)) ?? (yield* dateReason(report, day))
+  return (yield* misfitOf(report, day))?.reason ?? null
 })
