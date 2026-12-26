@@ -3,7 +3,8 @@
 // times the moves of the stock with the most (BSML's 205 in seven months),
 // nearly all of them moves nobody filed (apinrdw/kumora#1173), whose
 // holders' reports pass FILED_ROWS and fill insider net buying's own budget,
-// read beside them.
+// read beside them. No less for one whose every line and report could be
+// matched, 25 million pairs.
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
@@ -25,27 +26,42 @@ const HEAP_MIB = 96
 
 const HOLDERS = 20
 
+const ONE_DAY = { oneName: true, holders: KSEI_LINES, days: 1 }
+
 describe("the Insider tab of the most rows read", () => {
   it.live.each([
     // Each of the page's rows is read whole against KSEI's record.
-    ["many reports", 1, undefined, "50 of 50 filed, 0 KSEI"],
-    ["many reports, KSEI's rows", 1, "ksei", "0 of 0 filed, 50 KSEI"],
+    ["many reports", {}, "50 of 50 filed, 0 KSEI"],
+    ["many reports, KSEI's rows", { source: "ksei" }, "0 of 0 filed, 50 KSEI"],
     // One report over FILED_ROWS is the newest: none is matched, and only the
     // other holders' moves are listed.
     [
       "one report past the budget",
-      FILED_ROWS,
-      undefined,
+      { transactions: FILED_ROWS, change: FILED_ROWS * 100 },
       "0 of 1 filed, 49 KSEI",
     ],
-  ] as const)(
+    // Every line of the read is of one key and one day, so each report could
+    // be matched to each line: by its size, or by them all together.
+    [
+      "every line of the size of every report's trade",
+      ONE_DAY,
+      "50 of 50 filed, 0 KSEI",
+    ],
+    [
+      "every line in the sum of every report",
+      { ...ONE_DAY, bought: 100 * KSEI_LINES },
+      "50 of 50 filed, 0 KSEI",
+    ],
+  ] satisfies ReadonlyArray<
+    readonly [name: string, stock: Partial<InsiderTabSeed>, rows: string]
+  >)(
     `fits ${HEAP_MIB} MiB: %s`,
-    ([, transactions, source, rows]) =>
+    ([, stock, rows]: readonly [string, Partial<InsiderTabSeed>, string]) =>
       Effect.gen(function* () {
         const worker = yield* bundled(
           new URL("./insider-tab-worker.ts", import.meta.url)
         )
-        const changes = Math.floor(NET_BUYING_ROWS / (2 + transactions))
+        const { transactions = 1 } = stock
         assert.strictEqual(
           yield* inBoundedHeap(
             worker,
@@ -59,10 +75,14 @@ describe("the Insider tab of the most rows read", () => {
                 { length: 10 },
                 (_, index) => `PT BANK KUSTODIAN CONTOH ${index}`
               ),
-              changes,
+              changes: Math.floor(NET_BUYING_ROWS / (2 + transactions)),
               transactions,
-              source,
+              bought: 100,
+              change: 100,
+              oneName: false,
+              source: undefined,
               purpose: "Investasi ".repeat(PURPOSE_LENGTH / 10),
+              ...stock,
             } satisfies InsiderTabSeed,
             HEAP_MIB
           ),

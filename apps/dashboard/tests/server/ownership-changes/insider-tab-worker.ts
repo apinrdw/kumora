@@ -22,13 +22,18 @@ export interface InsiderTabSeed {
   readonly holdings: Record<string, string>
   readonly archive: Record<string, string>
   readonly totals: Record<string, string>
-  // Holders with a line on each of `days` days, HOLDER1 and on.
+  // Holders with a line on each of `days` days, HOLDER1 and on, or all of
+  // them HOLDER1 to every filing where `oneName`, as identities of one key.
   readonly holders: number
   readonly days: number
+  readonly oneName: boolean
   readonly custodians: ReadonlyArray<string>
   // Ownership changes on those days, a minute apart, newest last.
   readonly changes: number
   readonly transactions: number
+  // The shares each of them buys, and those each line goes up by.
+  readonly bought: number
+  readonly change: number
   readonly purpose: string
   readonly source: "ksei" | undefined
 }
@@ -48,15 +53,18 @@ run(
   `${NUMBERS}, h(k) AS (SELECT i FROM n WHERE i <= :holders)
   INSERT INTO above_5_move (data_date, stock_code, holder, issuer_name, name,
     aliases, move, through, share_change, stake_before, stake_now, trend)
-  SELECT date('2026-12-23', (1 - i) || ' days'), 'CAPS', 'HOLDER' || k || '#1',
-    'Issuer', 'HOLDER' || k, '[]', 'up', :through, :shares, 600, 601, '[]'
+  SELECT date('2026-12-23', (1 - i) || ' days'), 'CAPS',
+    CASE WHEN :oneName THEN 'HOLDER1#' || k ELSE 'HOLDER' || k || '#1' END,
+    'Issuer', 'HOLDER' || CASE WHEN :oneName THEN 1 ELSE k END, '[]', 'up',
+    :through, :change, 600, 601, '[]'
   FROM n, h WHERE i <= :days`,
   {
     n: Math.max(seed.days, seed.holders),
     days: seed.days,
     holders: seed.holders,
     through: JSON.stringify(seed.custodians),
-    shares: seed.transactions * 100,
+    change: seed.change,
+    oneName: Number(seed.oneName),
   }
 )
 run(
@@ -74,9 +82,9 @@ run(
 )
 run(
   `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key,
-    1, i, 'buy', 'direct', 100, 100, '2026-12-22', :purpose || i
+    1, i, 'buy', 'direct', :bought, 100, '2026-12-22', :purpose || i
     FROM ownership_change, n`,
-  { n: seed.transactions, purpose: seed.purpose }
+  { n: seed.transactions, bought: seed.bought, purpose: seed.purpose }
 )
 
 totals.database
