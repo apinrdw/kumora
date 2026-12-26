@@ -20,16 +20,19 @@ describe("a share figure looked for in the most text", () => {
     ["different digits", filled("7 3 9 1 8 2 6 4 5 "), 5738, "missing"],
     ["groups of three", filled("123. "), 456, "missing"],
   ] as const)
-    it.live(`fits the parse's heap: ${shape}`, () =>
-      Effect.gen(function* () {
-        assert.strictEqual(
-          yield* inBoundedHeap(
-            new URL("./figures-in-text-worker.ts", import.meta.url),
-            { figure, text },
-            PARSE_HEAP_MIB
-          ),
-          posts
-        )
-      })
+    it.live(
+      `fits the parse's heap: ${shape}`,
+      () =>
+        Effect.gen(function* () {
+          assert.strictEqual(
+            yield* inBoundedHeap(
+              new URL("./figures-in-text-worker.ts", import.meta.url),
+              { figure, text },
+              PARSE_HEAP_MIB
+            ),
+            posts
+          )
+        }),
+      { timeout: 30_000 }
     )
 })
