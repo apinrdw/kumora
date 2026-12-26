@@ -866,6 +866,50 @@ describe("a trade day's reported broker, where the filing has other moves", () =
   )
 
   it.effect(
+    "is none on a replaced report for a trade that found the move of one both state, or whose own is by a holding it doesn't state",
+    () =>
+      Effect.gen(function* () {
+        // Two trades of one size against the correction's one.
+        const TWO: Report = {
+          transactions: [
+            ["buy", 1_000, "2026-11-05"],
+            ["buy", 1_000, "2026-11-06"],
+          ],
+        }
+        const ONE: Report = {
+          day: "2026-11-13",
+          correction: true,
+          transactions: [["buy", 1_000, "2026-11-06"]],
+        }
+        assert.deepStrictEqual(
+          yield* brokersOf([ONE, TWO], [{ day: "2026-11-09", change: 1_000 }]),
+          ["CC 1/1: CC", "CC 1/2: —, CC"]
+        )
+        const FIRST: Report = {
+          before: 3_800,
+          after: 5_100,
+          transactions: [
+            ["buy", 200, "2026-11-03"],
+            ["buy", 1_000, "2026-11-05"],
+          ],
+        }
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              { ...FIRST, day: "2026-11-13", after: 5_000, correction: true },
+              FIRST,
+            ],
+            [
+              { day: "2026-11-04", change: 200, through: ["BCA SEKURITAS"] },
+              { day: "2026-11-09", move: "new", change: 5_000 },
+            ]
+          ),
+          ["CC SQ 2/2: SQ, CC", "SQ 1/2: SQ, —"]
+        )
+      })
+  )
+
+  it.effect(
     "is none on a replaced report either, where the one that stands for it only shares another filing's move",
     () =>
       Effect.gen(function* () {
