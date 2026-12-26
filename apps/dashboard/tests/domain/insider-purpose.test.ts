@@ -37,6 +37,8 @@ describe("a purpose's group", () => {
       "Securities Landing, dimana transaksi tidak mengakibatkan perubahan kepemilikan manfaat atas saham yang dialihkan",
       "share-lending",
     ],
+    ["Untuk tujuan penataan kembali jaminan saham", "collateral"],
+    ["Untuk tujuan penataan kembali jaminan saham.", "collateral"],
     ["Restrukturisasi kepemilikan saham dalam kelompok usaha", "restructuring"],
     ["Restrukturisasi", "restructuring"],
     ["Restrukturisai Permodalan", "restructuring"],
