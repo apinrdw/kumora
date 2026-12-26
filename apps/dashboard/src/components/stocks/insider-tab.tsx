@@ -72,6 +72,7 @@ import {
   type PageKey,
   reportKey,
 } from "@/domain/ownership-changes"
+import { MOST_LAG } from "@/domain/ksei-moves"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
   FiledTabRow,
@@ -89,6 +90,9 @@ const AS_FILED =
 // The first day of KSEI's record the dashboard keeps.
 const FIRST_KSEI_DAY = WibDate.make("2026-05-29")
 const KSEI_COVERS = `KSEI moves start on ${Effect.runSync(disclosureDayName(FIRST_KSEI_DAY))} and cover only holders above ${THRESHOLDS.daily}.`
+
+// What the list's rows are, as its parts are named to a screen reader.
+const ROWS = "ownership changes and KSEI moves"
 
 // A side of a stake KSEI doesn't list.
 const BELOW = `below ${THRESHOLDS.daily}`
@@ -111,14 +115,14 @@ const NOTES = (
     </p>
     <p className="m-0">
       A row with a KSEI link agrees with KSEI&apos;s daily record of holders
-      above 5%, in shares and to within 3 trading days. The link opens the
-      stock&apos;s Daily holders on that day. A move in that record no ownership
-      change read so far accounts for is a row of its own, a KSEI move, tagged
-      Up, Down, New or Off list. KSEI states no price, purpose, transactions or
-      role, and doesn&apos;t list a holder {BELOW}: New and Off list have no net
-      change. A KSEI move is tagged as a director&apos;s or commissioner&apos;s
-      when the holder&apos;s newest ownership change for this stock says so.
-      Transfers and stock splits are left out.
+      above 5%, in shares and to within {MOST_LAG} trading days. The link opens
+      the stock&apos;s Daily holders on that day. A move in that record no
+      ownership change read so far accounts for is a row of its own, a KSEI
+      move, tagged Up, Down, New or Off list. KSEI states no price, purpose,
+      transactions or role, and doesn&apos;t list a holder {BELOW}: New and Off
+      list have no net change. A KSEI move is tagged as a director&apos;s or
+      commissioner&apos;s when the holder&apos;s newest ownership change for
+      this stock says so. Transfers and stock splits are left out.
     </p>
     <p className="m-0">
       A row net buying left something out of says so, with the reason, whatever
@@ -177,6 +181,9 @@ export function InsiderTab({
     setSearch(Effect.runSync(insiderFilterSearch(change)))
   const [tip] = useState(() => createTooltipController<string>())
   const adminStock = admin ? code : undefined
+  const empty = page.rows.length === 0
+  // An empty page has a newer one only where a page key opened it.
+  const keyedEmpty = empty && page.newer !== undefined
   return (
     <section
       aria-labelledby="insider"
@@ -199,9 +206,11 @@ export function InsiderTab({
         <p className="text-[13px] text-muted-foreground">
           {AS_FILED} {KSEI_COVERS}
         </p>
-        {page.rows.length > 0 && <CatchUpNote catchUp={page.catchUp} />}
+        {(!empty || keyedEmpty) && <CatchUpNote catchUp={page.catchUp} />}
       </div>
-      {page.rows.length === 0 ? (
+      {keyedEmpty ? (
+        <EmptyKeyedPage openNewest={() => setFilter({})} />
+      ) : empty ? (
         <Empty
           code={code}
           catchUp={page.catchUp}
@@ -212,7 +221,7 @@ export function InsiderTab({
         <OpenedRows>
           <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
           <ul
-            aria-label="Ownership changes"
+            aria-label={ROWS}
             // An open card leaves the one beside it its own height.
             className={cn(
               "grid gap-3 has-aria-expanded:items-start @min-[40rem]:grid-cols-2",
@@ -261,6 +270,26 @@ function CatchUpNote({ catchUp }: { catchUp: InsiderCatchUp }) {
   )
 }
 
+// A page key names a place, and nothing the filters keep may be past it: a
+// KSEI move that was folds into a filing's row, on a newer page. It says
+// nothing of the rest of the list, which wasn't read.
+function EmptyKeyedPage({ openNewest }: { openNewest: () => void }) {
+  const hydrated = useHydrated()
+  return (
+    <KEmptyState
+      bare
+      kind="no-data"
+      title="Nothing on this page"
+      description="The list has no row where this link opens. The newest page shows the list from its top."
+      action={{
+        label: "Newest page",
+        onClick: openNewest,
+        disabled: !hydrated,
+      }}
+    />
+  )
+}
+
 const NO_KSEI_MOVE = `There is no KSEI move since ${Effect.runSync(disclosureDayName(FIRST_KSEI_DAY))} either.`
 
 // What each source's rows are called where the filters keep none.
@@ -270,7 +299,7 @@ const NONE_MATCHES = {
   ksei: "No KSEI move matches these filters",
 } as const
 
-// Why the tab is empty: filters that keep no row, cleared by its button; no
+// Why the newest page is empty: filters that keep no row, cleared by its button; no
 // change read back to the day read so far; or none read since the
 // archive's first day, where one that failed to parse isn't told apart.
 // Unfiltered, there is no KSEI move either: a filing that accounts for one is
@@ -449,7 +478,7 @@ function Filters({
       {/* Toggles of their own, each changing only its param. */}
       <div
         role="group"
-        aria-label="Filter ownership changes"
+        aria-label={`Filter ${ROWS}`}
         className="border-strong inline-flex max-w-full overflow-hidden rounded-sm border p-0"
       >
         {FILTERS.map(({ value, label }) => (
@@ -532,9 +561,9 @@ const exactShares = Effect.fnUntraced(function* (row: InsiderTabRow) {
     plain,
     row.kind === "ksei" ? "shares in KSEI's record" : "shares as filed"
   )
-  if (held === undefined || row.netChange === undefined) return held
+  if (row.netChange === undefined) return held
   const change = yield* changeText(row.netChange, (n) => plain(Math.abs(n)))
-  return `${held}\nNet change ${change} shares`
+  return [held ?? [], `Net change ${change} shares`].flat().join("\n")
 })
 
 const percent = (n: number | undefined, unstated: string) =>
@@ -740,10 +769,13 @@ function Purposes({
   )
 }
 
-// A KSEI move's brokers, largest change first, or a filed row's.
+// A KSEI move's brokers, largest change first, none where the report left the
+// account out; or a filed row's.
 function Brokers({ row, tip }: { row: ListRow; tip: Tip }) {
   if (row.kind === "filed")
     return <FiledRowBrokers brokers={row.brokers} tip={tip} />
+  if (row.ksei.brokers.length === 0)
+    return <span className="text-muted-foreground">{NONE}</span>
   return <ThroughChips through={row.ksei.brokers} transfer={undefined} />
 }
 
@@ -915,7 +947,7 @@ function InsiderTable({
   const isOpened = useIsOpened()
   return (
     <KDataTable
-      label="Ownership changes"
+      label={ROWS}
       columns={Effect.runSync(columnsOf(tip, adminStock))}
       rows={rows}
       getRowId={(row) => Effect.runSync(rowKey(row))}
@@ -1005,7 +1037,7 @@ function InsiderCard({
 function Paging({ page }: { page: InsiderTabPage }) {
   if (page.older === undefined && page.newer === undefined) return null
   return (
-    <nav aria-label="Ownership change pages" className="flex justify-end gap-2">
+    <nav aria-label={`Pages of ${ROWS}`} className="flex justify-end gap-2">
       <PageLink to={page.newer} label="Newer" />
       <PageLink to={page.older} label="Older" />
     </nav>

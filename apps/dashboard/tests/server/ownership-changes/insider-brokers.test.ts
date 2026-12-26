@@ -300,7 +300,7 @@ describe("an Insider tab row's brokers", () => {
         assert.deepStrictEqual(yield* shown(whole), [
           { row: "CC SQ ~YP 3/3", each: ["~YP", "~CC", "no-data"] },
         ])
-        // One day agrees with both; the other day with none.
+        // One day agrees with both, and has the earlier; the other with none.
         const day = world()
         yield* day.file("A", "CUAN", [
           [
@@ -311,7 +311,7 @@ describe("an Insider tab row's brokers", () => {
         ksei(day, WED, 1_000, SQ)
         ksei(day, THU, 1_000, CC)
         assert.deepStrictEqual(yield* shown(day), [
-          { row: "CC SQ 1/2 no-data", each: ["no-data", "no-data"] },
+          { row: "SQ 1/2 no-data", each: ["SQ", "no-data"] },
         ])
       })
   )

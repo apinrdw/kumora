@@ -15,7 +15,7 @@ import { currentAnswers, namedMatches } from "../inferred-brokers/read.ts"
 import { type ReportedBrokers, stockKseiRecords } from "./ksei-moves.ts"
 import { listedBrokers } from "./transactions.ts"
 
-// `code`'s KSEI records and the built days, which a page's rows need too; the
+// `code`'s KSEI records (stockKseiRecords) and the built days, which a page's rows need too; the
 // broker codes found, in order; and the report keys of the filed rows that
 // list `chosen`, a KSEI move's own brokers telling for it. The custodian
 // without a code is no broker to choose.
@@ -29,7 +29,7 @@ export const stockBrokers = Effect.fn("stockBrokers")(function* (
   code: StockCode,
   chosen: BrokerCode | undefined
 ) {
-  const [{ filed, unfiled }, built, first] = yield* Effect.all(
+  const [records, built, first] = yield* Effect.all(
     [stockKseiRecords(code), readBuiltDays, namedMatches(code, undefined)],
     { concurrency: "unbounded" }
   )
@@ -43,18 +43,17 @@ export const stockBrokers = Effect.fn("stockBrokers")(function* (
         if (broker === chosen && report !== undefined) kept.add(report)
       }
     })
-  for (const { ksei } of unfiled) yield* found(ksei.brokers)
-  for (const [report, { reported }] of filed)
-    yield* found(yield* listedBrokers([], reported), report)
+  for (const { ksei } of records.unfiled) yield* found(ksei.brokers)
+  const reportedOf = (report: string) =>
+    Effect.map(records.recordOf(report), (record) => record?.reported)
+  for (const report of records.filed)
+    yield* found(yield* listedBrokers([], yield* reportedOf(report)), report)
   let batch: Effect.Success<ReturnType<typeof namedMatches>> | undefined = first
   while (batch !== undefined) {
     const answers = yield* currentAnswers(batch.rows, built)
     for (const [report, own] of yield* groupBy(answers, (each) => each.report))
-      yield* found(
-        yield* listedBrokers(own, filed.get(report)?.reported),
-        report
-      )
+      yield* found(yield* listedBrokers(own, yield* reportedOf(report)), report)
     batch = batch.after && (yield* namedMatches(code, batch.after))
   }
-  return { filed, unfiled, built, codes: [...codes].sort(), kept }
+  return { records, built, codes: [...codes].sort(), kept }
 })

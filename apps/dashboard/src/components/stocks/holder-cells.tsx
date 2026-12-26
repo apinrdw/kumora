@@ -38,7 +38,7 @@ export const THRESHOLDS = {
   monthly: "1%",
 } as const satisfies Record<MoveKind, string>
 
-// Off list's tooltip on Daily holders and Investor Tides.
+// Off list's tooltip on Daily holders, Investor Tides and the Insider tab.
 export const offListText = (kind: MoveKind) =>
   Effect.succeed(
     `Sold out or fell below ${THRESHOLDS[kind]}; the report can't tell which`

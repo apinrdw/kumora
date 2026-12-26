@@ -5,21 +5,28 @@ import { isTradingDay, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { shiftDay } from "../lib/broker-inventory.ts"
+import { groupBy } from "../lib/group-by.ts"
+import type { HolderKey } from "./holdings.ts"
+
+// What the holder did, as its Daily holders line says.
+export const KseiMoveKind = Schema.Literals(["new", "up", "down", "off list"])
 
 // A holder's line of one day in KSEI's above-5% record, shares exact. A
 // Transfer is none: its total is unchanged.
 export interface KseiLine {
   readonly day: WibDate
-  readonly holderKey: string
-  readonly move: "new" | "up" | "down" | "off list"
+  // Undefined for a name of no word a holder key keeps, which no filing has.
+  readonly holderKey: HolderKey | undefined
+  readonly move: typeof KseiMoveKind.Type
   // Against the trading day before; New's its whole holding, Off list's its
   // whole last one out.
   readonly change: number
   // % × 100, the day before's and the day's; null off the list.
   readonly stakeBefore: number | null
   readonly stakeNow: number | null
-  // Its shares that day; null off the list.
-  readonly held: number | null
+  // Its shares that day, or those of another holder of its name and
+  // percentage, which are within 0.2% of its own; null off the list.
+  readonly heldAbout: number | null
 }
 
 // A line that is a KSEI move: not a stock split or the like, which changes
@@ -27,13 +34,15 @@ export interface KseiLine {
 // that at 5% or more.
 export const isKseiMove = (line: KseiLine) =>
   Effect.sync(() => {
-    if (line.held === null || line.stakeBefore !== line.stakeNow) return true
-    return Math.abs(line.change) <= (line.held - line.change) / 100
+    const { change, heldAbout, stakeBefore, stakeNow } = line
+    if (heldAbout === null || stakeBefore !== stakeNow) return true
+    return Math.abs(change) <= (heldAbout - change) / 100
   })
 
-// A holder's report in an ownership change, as filed.
+// A holder's report in an ownership change, as filed, null what it doesn't
+// state.
 export interface FiledTrades {
-  readonly holderKey: string
+  readonly holderKey: HolderKey
   readonly sharesBefore: number | null
   readonly sharesAfter: number | null
   readonly transactions: ReadonlyArray<{
@@ -45,7 +54,7 @@ export interface FiledTrades {
 
 // The most trading days KSEI's record follows a transaction by: most settle
 // two after.
-const MOST_LAG = 3
+export const MOST_LAG = 3
 
 // The days a transaction can fall on for KSEI's record to show it on `day`;
 // none past the baked schedule, where the lag can't be judged.
@@ -65,132 +74,547 @@ const transactionDays = Effect.fnUntraced(
   )
 )
 
-// `moves` by holder key and each transaction day they can show.
-const byTransactionDay = Effect.fnUntraced(function* <M extends KseiLine>(
+// One holder key's moves on one KSEI day.
+export interface KseiDay<M> {
+  readonly day: WibDate
+  readonly moves: ReadonlyArray<M>
+  readonly byChange: ReadonlyMap<number, ReadonlyArray<M>>
+  // All their changes, summed.
+  readonly change: number
+}
+
+// The KSEI days that can show what `holderKey` did on `day`, the earliest
+// first.
+type Showing<M> = (
+  holderKey: HolderKey,
+  day: WibDate
+) => ReadonlyArray<KseiDay<M>>
+
+const showingOf = Effect.fnUntraced(function* <M extends KseiLine>(
   moves: ReadonlyArray<M>
 ) {
-  const covered = new Map<WibDate, ReadonlyArray<WibDate>>()
-  const found = new Map<string, Array<M>>()
-  for (const move of moves) {
-    const days = covered.get(move.day) ?? (yield* transactionDays(move.day))
-    covered.set(move.day, days)
-    for (const day of days) {
-      const key = `${day} ${move.holderKey}`
-      const held = found.get(key)
-      if (held === undefined) found.set(key, [move])
-      else held.push(move)
+  const shown = new Map<string, Array<KseiDay<M>>>()
+  const days = yield* groupBy(moves, ({ day }) => day)
+  for (const day of [...days.keys()].sort()) {
+    const transacted = yield* transactionDays(day)
+    const holders = yield* groupBy(
+      days.get(day) ?? [],
+      (move) => move.holderKey
+    )
+    for (const [holderKey, own] of holders) {
+      if (holderKey === undefined) continue
+      const kseiDay = {
+        day,
+        moves: own,
+        byChange: yield* groupBy(own, ({ change }) => change),
+        change: own.reduce((sum, { change }) => sum + change, 0),
+      }
+      for (const at of transacted) {
+        const key = `${at} ${holderKey}`
+        shown.set(key, [...(shown.get(key) ?? []), kseiDay])
+      }
     }
   }
-  return found
+  const showing: Showing<M> = (holderKey, day) =>
+    shown.get(`${day} ${holderKey}`) ?? []
+  return showing
 })
 
 const isRealDay = Schema.is(WibDate)
 
-// A report's transaction days, each with its buys less its sells, or
-// undefined on a day it states neither. A transaction without a real day is
-// left out, and one that states no shares counts only its day.
-const netByDay = (report: FiledTrades) =>
-  Effect.sync(() => {
-    const days = new Map<string, number | undefined>()
-    for (const { kind, shares, date } of report.transactions) {
-      if (date === null || !isRealDay(date)) continue
-      const net = days.get(date)
-      days.set(
-        date,
-        kind === "other" || shares === null
-          ? net
-          : (net ?? 0) + (kind === "buy" ? shares : -shares)
-      )
-    }
-    return days
-  })
-
-const sum = (each: ReadonlyArray<number>) =>
-  Effect.succeed(each.reduce((total, n) => total + n, 0))
-
-// How a report accounts for its holder's moves: `moves`, all it accounts for;
-// `byDay`, for each of its transaction days, those the day alone agrees with;
-// `whole`, whether its whole total agrees with theirs, which so tells nothing
-// of which day is whose.
-export interface Accounting<M> {
-  readonly moves: ReadonlyArray<M>
-  readonly byDay: ReadonlyMap<string, ReadonlyArray<M>>
-  readonly whole: boolean
+// A report by its days. What it doesn't state is NaN, which equals nothing:
+// no move agrees with a net or a sum it is part of.
+interface Stated<R> {
+  readonly report: R
+  // Every day of a transaction the record is read for, the earliest first.
+  readonly days: ReadonlyArray<WibDate>
+  // The buys less the sells of each day with either.
+  readonly nets: ReadonlyMap<WibDate, number>
 }
 
-// The moves of `report`'s holder it accounts for, `showing` those that a
-// transaction day of its can show. Shares agree exactly or not at all:
-// - a move's with one day's buys less sells;
-// - a New move's with the holding the report ends at, an Off list move's with
-//   the one it starts from: KSEI doesn't list the other side, so the move's
-//   change is the whole holding, no trade;
-// - all the moves' its trades can show with all its buys less sells. One that
-//   comes to 0 agrees with nothing: moves that cancel out would match any.
-const accountedBy = Effect.fnUntraced(function* <M extends KseiLine>(
-  report: FiledTrades,
-  showing: (day: string) => ReadonlyArray<M>
+// Given `cutThrough`, a trade up to that day states nothing: its moves can be
+// among those the record's read cut off.
+const statedOf = <R extends FiledTrades>(
+  report: R,
+  cutThrough: WibDate | undefined
+) =>
+  Effect.sync((): Stated<R> => {
+    const days = new Set<WibDate>()
+    const nets = new Map<WibDate, number>()
+    // A buy or sell without a usable day can be any day's.
+    const undated = report.transactions.some(
+      ({ kind, date }) => kind !== "other" && !isRealDay(date)
+    )
+    const isCut = (day: WibDate) =>
+      cutThrough !== undefined && day <= cutThrough
+    for (const { kind, shares, date } of report.transactions) {
+      if (!isRealDay(date)) continue
+      if (!isCut(date)) days.add(date)
+      if (kind === "other") continue
+      const net = nets.get(date) ?? (undated || isCut(date) ? NaN : 0)
+      nets.set(date, net + (kind === "buy" ? 1 : -1) * (shares ?? NaN))
+    }
+    return { report, days: [...days].sort(), nets }
+  })
+
+// One day's trade of a report, its buys less its sells, and the move of its
+// own: undefined with none, though its report can have one the trade shares, or
+// an Off list move an earlier trade made.
+interface TradeMove<M> {
+  readonly net: number
+  readonly own: M | undefined
+}
+
+// What KSEI's record has of a report: the moves of its trades and holdings,
+// the days whose every move its trades sum to, and by its day each trade that
+// has a move to find.
+export interface Accounted<M> {
+  readonly moves: ReadonlySet<M>
+  readonly days: ReadonlySet<KseiDay<M>>
+  readonly byDay: ReadonlyMap<WibDate, TradeMove<M>>
+}
+
+// A claim is one trade, a day's buys less sells, or one holding, the shares
+// before or after, as filed, however many reports state it. It has one move of
+// its own at most: the earliest that agrees with it and that no other claim
+// has. Where others have them all it shares the earliest: KSEI's record still
+// agrees with it, and no other move is left out of the list for it. A trade
+// that is part of a holding has that one's move before it shares another's.
+interface Claimed<M> {
+  readonly move: M
+  readonly shared: boolean
+}
+
+const makeClaims = <M extends KseiLine>() =>
+  Effect.sync(() => {
+    const has = new Map<string, Claimed<M> | undefined>()
+    const taken = new Set<M>()
+    // `agreeing` gives the earliest first.
+    const take = (
+      claim: string,
+      agreeing: () => ReadonlyArray<M>,
+      holding?: M
+    ) => {
+      if (has.has(claim)) return has.get(claim)
+      const moves = agreeing()
+      const free = moves.find((each) => !taken.has(each))
+      const own = free ?? holding
+      const move = own ?? moves[0]
+      const claimed = move && { move, shared: own === undefined }
+      has.set(claim, claimed)
+      if (move !== undefined) taken.add(move)
+      return claimed
+    }
+    return { take, taken: taken as ReadonlySet<M> }
+  })
+type Claims<M extends KseiLine> = Effect.Success<
+  ReturnType<typeof makeClaims<M>>
+>
+
+// A report's trades whose shares are known, but a day that bought as much as
+// it sold: it has no move to find.
+const tradesOf = <M extends KseiLine>(
+  { report: { holderKey }, nets }: Stated<FiledTrades>,
+  showing: Showing<M>
+) =>
+  Effect.sync(() =>
+    [...nets]
+      .filter(([, net]) => !Number.isNaN(net) && net !== 0)
+      .map(([day, net]) => ({
+        day,
+        net,
+        claim: `trade ${day} ${net} ${holderKey}`,
+        showing: () => showing(holderKey, day),
+        agreeing: () =>
+          showing(holderKey, day).flatMap(
+            ({ byChange }) => byChange.get(net) ?? []
+          ),
+      }))
+  )
+
+// A report's holdings: the New move with the one it ends at and the Off list
+// move with the one it starts from. KSEI doesn't list the other side, so such
+// a move's change is the whole holding, no trade.
+const holdingsOf = <M extends KseiLine>(
+  { report, days }: Stated<FiledTrades>,
+  showing: Showing<M>
+) =>
+  Effect.sync(() => {
+    const { holderKey, sharesBefore, sharesAfter } = report
+    return (
+      [
+        ["new", sharesAfter ?? NaN],
+        ["off list", -(sharesBefore ?? NaN)],
+      ] as const
+    ).map(([kind, change]) => ({
+      kind,
+      claim: `${kind} ${change} ${days.join()} ${holderKey}`,
+      agreeing: () =>
+        days
+          .flatMap((day) => showing(holderKey, day))
+          .flatMap(({ byChange }) => byChange.get(change) ?? [])
+          .filter(({ move }) => move === kind),
+    }))
+  })
+
+// The KSEI days that can show `stated`'s trades, where all the holder's moves
+// on them come to all its buys less sells. One that comes to 0 agrees with
+// none: moves that cancel out would match any.
+const summedDays = <M>(
+  { report, nets }: Stated<FiledTrades>,
+  showing: Showing<M>
+) =>
+  Effect.sync((): ReadonlySet<KseiDay<M>> => {
+    const days = new Set(
+      [...nets.keys()].flatMap((day) => showing(report.holderKey, day))
+    )
+    let bought = 0
+    for (const net of nets.values()) bought += net
+    let moved = 0
+    for (const { change } of days) moved += change
+    return bought !== 0 && moved === bought ? days : new Set()
+  })
+
+// A report being matched: the moves it has so far, those of its holdings that
+// another report has, its trades, and what each has.
+interface Matching<M extends KseiLine, R extends FiledTrades> {
+  readonly stated: Stated<R>
+  readonly moves: Set<M>
+  readonly shared: Set<M>
+  readonly byDay: Map<WibDate, TradeMove<M>>
+  readonly trades: Effect.Success<ReturnType<typeof tradesOf<M>>>
+}
+
+// What a holding's move says of a trade that can be in it: it is the trade's
+// too unless the trade has one of its own size on a day `ownOn` allows. An
+// Off list move's is `after` the trade it turns on where it is a later one's,
+// which can have settled with it: only its report's sum can tell.
+interface InHolding<M> {
+  readonly move: M
+  readonly after: boolean
+  readonly ownOn: (day: WibDate) => boolean
+}
+
+// The day, among `shown`, of the trade a holding's move turns on, by the
+// shares held as `stated`'s trades add up: the New move's is the one that
+// reached the holding, by a buy up to it, and the Off list move's the one that
+// left it, by a sell from it. None where no such day is shown, or where the
+// report's trades also start from the New move's holding or end at the Off list
+// move's: another's trade made the move. Where they don't add up, every trade
+// shown is taken to have led to the New move, and the first to have ended the
+// Off list one.
+const turnOf = (
+  { report: { sharesBefore, sharesAfter }, nets }: Stated<FiledTrades>,
+  kind: "new" | "off list",
+  shown: ReadonlyArray<WibDate>
+) =>
+  Effect.sync(() => {
+    const days = [...nets.keys()].sort()
+    const reached = new Map<WibDate, number>()
+    let held = sharesBefore ?? NaN
+    for (const day of days) {
+      held += nets.get(day) ?? NaN
+      reached.set(day, held)
+    }
+    if (held !== sharesAfter) return kind === "new" ? shown.at(-1) : shown[0]
+    if (sharesBefore === sharesAfter) return undefined
+    const net = (day: WibDate) => nets.get(day) ?? 0
+    return kind === "new"
+      ? shown.find(
+          (day) =>
+            reached.get(day) === sharesAfter &&
+            shown.some((each) => each <= day && net(each) > 0)
+        )
+      : shown.find(
+          (day) =>
+            (reached.get(day) ?? NaN) - net(day) === sharesBefore &&
+            shown.some((each) => each >= day && net(each) < 0)
+        )
+  })
+
+const inHolding = <M extends KseiLine>(move: M, day: WibDate, turn: WibDate) =>
+  Effect.sync((): InHolding<M> | undefined => {
+    // KSEI lists the holding after these trades: their own moves came before.
+    if (move.move === "new")
+      return day <= turn
+        ? { move, after: false, ownOn: (own) => own < move.day }
+        : undefined
+    // The holding was unchanged until this trade took it off the list. A later
+    // trade can have settled with it, or on its own.
+    if (day < turn) return undefined
+    return { move, after: day > turn, ownOn: () => day > turn }
+  })
+
+// The trades of `matching` that can be in its holding's `move`, by claim.
+const tradesIn = Effect.fnUntraced(function* <M extends KseiLine>(
+  { stated, trades }: Matching<M, FiledTrades>,
+  kind: "new" | "off list",
+  move: M
 ) {
-  const days = [...(yield* netByDay(report))]
-  const byDay = new Map(
-    days.map(([day, net]) => [
-      day,
-      showing(day).filter(
-        ({ move, change }) =>
-          change === net ||
-          (move === "new" && change === report.sharesAfter) ||
-          (move === "off list" && -change === report.sharesBefore)
-      ),
-    ])
+  const shown = trades
+    .filter((trade) => trade.showing().some(({ day }) => day === move.day))
+    .sort((a, b) => a.day.localeCompare(b.day))
+  const turn = yield* turnOf(
+    stated,
+    kind,
+    shown.map(({ day }) => day)
   )
-  const traded = new Set(
-    days.flatMap(([day, net]) => (net === undefined ? [] : showing(day)))
+  if (turn === undefined) return []
+  const found = yield* Effect.forEach(shown, ({ claim, day }) =>
+    Effect.map(inHolding(move, day, turn), (holding) => ({ claim, holding }))
   )
-  const bought = yield* sum(days.map(([, net]) => net ?? 0))
-  const moved = yield* sum([...traded].map(({ change }) => change))
-  const whole = bought !== 0 && moved === bought
-  return {
-    moves: [
-      ...new Set([...[...byDay.values()].flat(), ...(whole ? traded : [])]),
-    ],
-    byDay,
-    whole,
-  } satisfies Accounting<M>
+  return found.flatMap(({ claim, holding }) =>
+    holding === undefined ? [] : [{ claim, holding }]
+  )
 })
 
-// The moves of its holder each of a stock's `reports` accounts for, whatever
-// other reports account for them too; a report that accounts for none isn't
-// in it. `moves` are the stock's KSEI moves, so one in no report's is a move
-// nobody filed.
+// Gives each of `own` the moves of its holdings, and returns, by its claim,
+// the earliest of them that a trade is in.
+const matchHoldings = Effect.fnUntraced(function* <
+  M extends KseiLine,
+  R extends FiledTrades,
+>(
+  own: ReadonlyArray<Matching<M, R>>,
+  showing: Showing<M>,
+  { take }: Claims<M>
+) {
+  const found: Array<{ claim: string; holding: InHolding<M> }> = []
+  for (const matching of own)
+    for (const each of yield* holdingsOf(matching.stated, showing)) {
+      const claimed = take(each.claim, each.agreeing)
+      if (claimed === undefined) continue
+      const { move, shared } = claimed
+      if (shared) {
+        matching.shared.add(move)
+        continue
+      }
+      matching.moves.add(move)
+      found.push(...(yield* tradesIn(matching, each.kind, move)))
+    }
+  // The earliest last, so it is the one kept.
+  found.sort((a, b) => b.holding.move.day.localeCompare(a.holding.move.day))
+  return new Map(found.map(({ claim, holding }) => [claim, holding] as const))
+})
+
+// What each of `reports` accounts for, matched together: their holdings, then
+// their trades, then the sum of a report with a trade that has no move of its
+// own: where each has one, the other moves of its days are no part of it. One
+// that accounts for nothing is left out.
+const accountTogether = Effect.fnUntraced(function* <
+  M extends KseiLine,
+  R extends FiledTrades,
+>(reports: ReadonlyArray<Stated<R>>, showing: Showing<M>, claims: Claims<M>) {
+  const own = yield* Effect.forEach(reports, (stated) =>
+    Effect.map(tradesOf(stated, showing), (trades): Matching<M, R> => ({
+      stated,
+      moves: new Set(),
+      shared: new Set(),
+      byDay: new Map(),
+      trades,
+    }))
+  )
+  const holdings = yield* matchHoldings(own, showing, claims)
+  // By their day, the earliest first: a later trade of the same size can be
+  // shown until as late a day or later, so none is left without a move that
+  // another order would give it.
+  const inOrder = own
+    .flatMap((each) => each.trades.map((trade) => ({ ...each, trade })))
+    .sort((a, b) => a.trade.day.localeCompare(b.trade.day))
+  const unmatched = new Set<Stated<R>>()
+  for (const { stated, moves, byDay, trade } of inOrder) {
+    const holding = holdings.get(trade.claim)
+    const claimed = claims.take(
+      trade.claim,
+      () =>
+        holding === undefined
+          ? trade.agreeing()
+          : trade.agreeing().filter(({ day }) => holding.ownOn(day)),
+      holding?.move
+    )
+    if (claimed !== undefined) moves.add(claimed.move)
+    const isItsOwn =
+      claimed !== undefined &&
+      !claimed.shared &&
+      !(holding?.after === true && claimed.move === holding.move)
+    byDay.set(trade.day, {
+      net: trade.net,
+      own: isItsOwn ? claimed.move : undefined,
+    })
+    if (!isItsOwn) unmatched.add(stated)
+  }
+  // A holding another report has is KSEI's record of this one only where its
+  // trades have none.
+  for (const { moves, shared } of own)
+    if (moves.size === 0) for (const move of shared) moves.add(move)
+  const accounted = yield* Effect.forEach(own, ({ stated, moves, byDay }) =>
+    Effect.map(
+      unmatched.has(stated)
+        ? summedDays(stated, showing)
+        : Effect.succeed<ReadonlySet<KseiDay<M>>>(new Set()),
+      (days) => [stated.report, { moves, days, byDay }] as const
+    )
+  )
+  return accounted.filter(([, { moves, days }]) => moves.size + days.size > 0)
+})
+
+// The own move of each of a replaced report's `trades`, given `moves`, all it
+// accounts for. The two are one filing, so a trade both state has the move it
+// has in `standing`, and any other the one it was found, where that is the own
+// one there of a trade this report doesn't state.
+const ownWithin = <M>(
+  { byDay }: Accounted<M>,
+  moves: ReadonlySet<M>,
+  trades: ReadonlyArray<{ day: WibDate; net: number; move: M | undefined }>
+) =>
+  Effect.sync(() => {
+    const both = new Map(
+      trades.flatMap(({ day, net }) => {
+        const same = byDay.get(day)
+        return same?.net === net ? [[day, same.own] as const] : []
+      })
+    )
+    const others = new Set([...byDay.values()].map(({ own }) => own))
+    for (const own of both.values()) others.delete(own)
+    return new Map(
+      trades.map(({ day, net, move }) => {
+        const found = others.has(move) ? move : undefined
+        const own = both.has(day) ? both.get(day) : found
+        const isItsOwn = own !== undefined && moves.has(own)
+        return [day, { net, own: isItsOwn ? own : undefined }] as const
+      })
+    )
+  })
+
+// What a replaced report accounts for: those of `standing`, the moves of the
+// report that stands for it, that its own figures agree with. It claims none.
+const accountWithin = Effect.fnUntraced(function* <M extends KseiLine>(
+  stated: Stated<FiledTrades>,
+  showing: Showing<M>,
+  standing: Accounted<M>
+) {
+  const summed = new Set([...standing.days].map(({ day }) => day))
+  const stands = (move: M) => standing.moves.has(move) || summed.has(move.day)
+  const moves = new Set<M>()
+  for (const { agreeing } of yield* holdingsOf(stated, showing)) {
+    const move = agreeing().find(stands)
+    if (move !== undefined) moves.add(move)
+  }
+  const trades = (yield* tradesOf(stated, showing)).map((trade) => {
+    const move = trade
+      .agreeing()
+      .find((each) => stands(each) && !moves.has(each))
+    if (move !== undefined) moves.add(move)
+    return { ...trade, move }
+  })
+  const unmatched = trades.some(({ move }) => move === undefined)
+  const days = unmatched ? yield* summedDays(stated, showing) : new Set<never>()
+  const within = [...days].every(
+    (day) => standing.days.has(day) || day.moves.every(stands)
+  )
+  return {
+    moves,
+    days: within ? days : new Set<never>(),
+    byDay: yield* ownWithin(standing, moves, trades),
+  } satisfies Accounted<M>
+})
+
+// The moves each of a stock's `reports` accounts for, and `filed`, those any
+// does; a report that accounts for none isn't in `byReport`. `moves` are the
+// stock's KSEI moves, so one not in `filed` is a move nobody filed. Shares
+// agree exactly or not at all, on a KSEI day that can show the transaction:
+// - one day's buys less sells with one move's change;
+// - the holding after or before with a New or an Off list move's;
+// - all its buys less sells with all the moves its trades can show, where one
+//   of those trades has no move of its own.
+//
+// `replaced` gives the later report that states one again
+// (replaced-reports.ts). The two are one filing, so the earlier accounts only
+// for moves of the one that stands for it, where its own figures agree with
+// them, unless that one has none.
+//
+// `moves` are all the stock's after `cutThrough`, or all it has.
+//
+// What it returns grows with the moves and with the transactions, not with
+// one times the other: a sum names its KSEI days, which reports share, not
+// their moves, and a trade its own move at most.
 export const accountedMoves = Effect.fnUntraced(function* <
   M extends KseiLine,
   R extends FiledTrades,
->(moves: ReadonlyArray<M>, reports: ReadonlyArray<R>) {
-  const shown = yield* byTransactionDay(moves)
-  const accounted = new Map<R, Accounting<M>>()
-  for (const report of reports) {
-    const accounting = yield* accountedBy(
-      report,
-      (day) => shown.get(`${day} ${report.holderKey}`) ?? []
-    )
-    if (accounting.moves.length > 0) accounted.set(report, accounting)
+>(
+  moves: ReadonlyArray<M>,
+  reports: ReadonlyArray<R>,
+  replaced: ReadonlyMap<R, R>,
+  cutThrough?: WibDate
+) {
+  const showing = yield* showingOf(moves)
+  const claims = yield* makeClaims<M>()
+  const stated = (yield* Effect.forEach(reports, (each) =>
+    statedOf(each, cutThrough)
+  )).sort((a, b) => (a.days[0] ?? "").localeCompare(b.days[0] ?? ""))
+  const standsFor = (report: R) => {
+    let last = report
+    for (let next = replaced.get(last); next !== undefined;) {
+      last = next
+      next = replaced.get(last)
+    }
+    return last
   }
-  return accounted as ReadonlyMap<R, Accounting<M>>
+  const standing = new Map(
+    yield* accountTogether(
+      stated.filter(({ report }) => !replaced.has(report)),
+      showing,
+      claims
+    )
+  )
+  const earlier = stated.filter(({ report }) => replaced.has(report))
+  const alone = yield* accountTogether(
+    earlier.filter(({ report }) => !standing.has(standsFor(report))),
+    showing,
+    claims
+  )
+  const within = yield* Effect.forEach(
+    earlier,
+    Effect.fnUntraced(function* (each) {
+      const own = standing.get(standsFor(each.report))
+      if (own === undefined) return []
+      const has = yield* accountWithin(each, showing, own)
+      return has.moves.size + has.days.size === 0
+        ? []
+        : [[each.report, has] as const]
+    })
+  )
+  const byReport = new Map<R, Accounted<M>>([
+    ...standing,
+    ...alone,
+    ...within.flat(),
+  ])
+  const summed = new Set(
+    [...byReport.values()].flatMap(({ days }) => [...days])
+  )
+  const filed = new Set(claims.taken)
+  for (const day of summed) for (const move of day.moves) filed.add(move)
+  return {
+    byReport: byReport as ReadonlyMap<R, Accounted<M>>,
+    filed: filed as ReadonlySet<M>,
+  }
 })
 
-// The `moves` none of the reports in `accounted` accounts for. `unreadThrough`
-// holds, by holder key, the day the newest of a holder's reports left unread
-// was published: a move one of those could account for is left out too, since
-// listed, a filed trade could show twice.
+// The `moves` that aren't among the `filed`. `unreadThrough` holds, by holder
+// key, the day the newest of a holder's reports left unread was published: a
+// move one of those could account for is left out too, since listed, a filed
+// trade could show twice. So is one a trade up to `cutThrough` could have made,
+// which accountedMoves doesn't judge.
 export const unfiledMoves = Effect.fnUntraced(function* <M extends KseiLine>(
   moves: ReadonlyArray<M>,
-  accounted: Iterable<ReadonlyArray<M>>,
-  unreadThrough: ReadonlyMap<string, WibDate>
+  filed: ReadonlySet<M>,
+  unreadThrough: ReadonlyMap<HolderKey, WibDate>,
+  cutThrough?: WibDate
 ) {
-  const filed = new Set([...accounted].flat())
   const unfiled = moves.filter((move) => !filed.has(move))
   return yield* Effect.filter(unfiled, ({ day, holderKey }) => {
-    const through = unreadThrough.get(holderKey)
-    return through === undefined
+    const unread = holderKey && unreadThrough.get(holderKey)
+    const through = [unread ?? "", cutThrough ?? ""].sort()[1] ?? ""
+    return through === ""
       ? Effect.succeed(true)
       : Effect.map(
           transactionDays(day),

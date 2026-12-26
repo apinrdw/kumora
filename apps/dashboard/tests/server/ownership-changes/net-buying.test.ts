@@ -10,7 +10,10 @@ import { HolderKey } from "@/domain/holdings"
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
-import { stockNetBuying } from "@/server/ownership-changes/net-buying"
+import {
+  NET_BUYING_ROWS,
+  stockNetBuying,
+} from "@/server/ownership-changes/net-buying"
 import { OWNERSHIP_PARSER_VERSION } from "@/server/ownership-changes/version"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
@@ -1068,6 +1071,22 @@ describe("what net buying's read covers", () => {
       })
   )
 
+  it.effect(
+    "counts every change not read, more than the rows read too",
+    () =>
+      Effect.gen(function* () {
+        const { unread } = yield* summary([
+          READ,
+          ...Array.from({ length: NET_BUYING_ROWS + 1 }, () => ({
+            day: "2026-12-11",
+            read: "waiting" as const,
+          })),
+        ])
+        assert.strictEqual(unread, NET_BUYING_ROWS + 1)
+      }),
+    { timeout: 30_000 }
+  )
+
   // The attachments' readers bound no text, and a key has 1 to 256
   // characters. Cut, a purpose could lose the words that keep it out.
   const BUY = ["buy", 10_000, "2026-12-01"] as const
@@ -1127,6 +1146,26 @@ describe("what net buying's read covers", () => {
     })
   )
 
+  // The list shows its row, which net buying must not pass over in silence.
+  it.effect.each([
+    ["of the last year", "2026-12-10", 1],
+    ["older than that", "2024-12-10", 0],
+  ] as const)(
+    "is there when it can't read the only change parsed, one %s",
+    ([, day, unread]) =>
+      Effect.gen(function* () {
+        const transactions = [
+          ["buy", 10_000, day, "Investasi ".repeat(101)],
+        ] as const
+        const net = yield* netBuying([change(day, { transactions })])
+        assert.strictEqual(net?.unread, unread)
+        assert.deepStrictEqual(
+          net?.rows.map(({ year }) => year.bought),
+          [0, 0]
+        )
+      })
+  )
+
   it.effect("is the same whatever the list's filters and page", () =>
     Effect.gen(function* () {
       const changes = Array.from({ length: 60 }, (_, index) =>
@@ -1172,7 +1211,7 @@ describe("what net buying's read covers", () => {
                 String(detail),
                 // Not the subqueries', nor every stock's reads of a version.
                 // The built days are read whole, a row a day.
-                /^SCAN (?!json_each|page|built_days|CONSTANT ROW|\()|by_version \(parser_version=\? AND/
+                /^SCAN (?!json_each|page|sized|built_days|CONSTANT ROW|\()|by_version \(parser_version=\? AND/
               )
       })
   )

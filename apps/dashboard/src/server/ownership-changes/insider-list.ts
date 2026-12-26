@@ -8,7 +8,7 @@
 // Decision: the Insider tab's page key names a place in either source
 // (apps/dashboard/docs/adr/0201-the-insider-tabs-page-key-names-a-place-in-either-source.md)
 import type { WibDate } from "@workspace/relay"
-import { Effect, Schema } from "effect"
+import { Effect, Order, Schema } from "effect"
 
 import {
   kseiMoveKey,
@@ -56,16 +56,16 @@ export type Entry<C, M> = { readonly day: WibDate; readonly key: PlaceKey } & (
   | { readonly move: M; readonly change?: undefined }
 )
 
-// By day, then identity, below 0 when `a` comes first in the list.
-const inOrder = (a: Move, b: Move) => {
-  if (a.day !== b.day) return a.day > b.day ? -1 : 1
-  if (a.identity === b.identity) return 0
-  return a.identity < b.identity ? -1 : 1
-}
+// The moves' order in the list: the newest day first, then by identity.
+const LIST_ORDER = Order.combine<Move>(
+  Order.flip(Order.mapInput(Order.String, ({ day }) => day)),
+  Order.mapInput(Order.String, ({ identity }) => identity)
+)
+const OLDEST_FIRST = Order.flip(LIST_ORDER)
 
 // Whether a move is past the place in the direction read. A change's place is
-// on `keyedDay`, undefined when the stock has no such change, and before
-// every move of that day.
+// on `keyedDay`, undefined when no stock has such a change, and before every
+// move of that day.
 const past = (
   place: Place | undefined,
   keyedDay: WibDate | undefined,
@@ -74,7 +74,7 @@ const past = (
   Effect.succeed((move: Move) => {
     if (place === undefined) return true
     if (place.source === "ksei") {
-      const order = inOrder(move, place)
+      const order = LIST_ORDER(move, place)
       return older ? order > 0 : order < 0
     }
     if (keyedDay === undefined) return false
@@ -100,7 +100,7 @@ export const listPage = Effect.fnUntraced(function* <
   const isPast = yield* past(yield* placeOf(page), keyedDay, older)
   const near = moves
     .filter(isPast)
-    .sort((a, b) => (older ? inOrder(a, b) : inOrder(b, a)))
+    .sort(older ? LIST_ORDER : OLDEST_FIRST)
     .slice(0, size + 1)
   const filed = changes.map((change): Entry<C, M> => ({
     day: change.day,

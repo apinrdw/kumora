@@ -9,7 +9,11 @@ import { describe, expect, onTestFinished, test, vi } from "vitest"
 import { InsiderTab } from "@/components/stocks/insider-tab"
 import { HolderKey } from "@/domain/holdings"
 import type { LeftOutReason } from "@/domain/net-buying"
-import { type InsiderFilter, KseiMoveKey } from "@/domain/ownership-changes"
+import {
+  type InsiderFilter,
+  KseiMoveKey,
+  type PageKey,
+} from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import type { KseiMoveRow } from "@/server/ownership-changes/ksei-moves"
 import type {
@@ -68,11 +72,13 @@ const show = async ({
   catchUp = CATCHING_UP,
   filter = {},
   brokers = [],
+  newer,
 }: {
   rows?: ReadonlyArray<InsiderTabRow>
   catchUp?: InsiderCatchUp
   filter?: InsiderFilter
   brokers?: ReadonlyArray<BrokerCode>
+  newer?: PageKey
 }) => {
   const setSearch = vi.fn<(change: StockSearch) => void>()
   const container = document.body.appendChild(document.createElement("div"))
@@ -80,7 +86,7 @@ const show = async ({
   await mountAt(root, "/stocks/BBCA?tab=ownership-changes", () => (
     <InsiderTab
       code={BBCA}
-      page={{ rows, older: undefined, newer: undefined, catchUp, brokers }}
+      page={{ rows, older: undefined, newer, catchUp, brokers }}
       admin={false}
       filter={filter}
       holder={filter.holder}
@@ -213,6 +219,29 @@ describe("an empty tab says why", () => {
       })
     }
   })
+
+  // Its last move can have folded into a row on a newer page, and a filter may
+  // keep rows there.
+  test.each([
+    ["caught up", { catchUp: { caughtUp: true } }],
+    ["catching up", {}],
+    ["filtered", { filter: { source: "ksei", hasBuy: true } }],
+  ] as const)(
+    "a link's page with no row: only that, and the way to the newest page, %s",
+    async (_, world) => {
+      const { text, button, setSearch } = await show({ ...world, newer: {} })
+      expect(text).toContain("Nothing on this page")
+      expect(text).not.toMatch(
+        /No ownership change|There is no KSEI move|matches these filters/
+      )
+      expect(button("Clear filters")).toBeUndefined()
+      await act(async () => button("Newest page")?.click())
+      expect(setSearch).toHaveBeenCalledWith({
+        older: undefined,
+        newer: undefined,
+      })
+    }
+  )
 
   test("no Clear filters without a filter", async () => {
     expect((await show({})).button("Clear filters")).toBeUndefined()
@@ -391,6 +420,25 @@ describe("a KSEI move's row", () => {
     expect(text).not.toMatch(/Role not stated|Not counted|undefined|NaN/)
   })
 
+  test("with no broker in KSEI's record shows a dash for it", async () => {
+    await show({ rows: [{ ...MOVE, ksei: { ...MOVE.ksei, brokers: [] } }] })
+    expect(cells()[5]).toBe("—")
+    expect(card()).toContain("Brokers—Source")
+  })
+
+  test("with no holding stated shows a dash for it, and the exact net change on focus", async () => {
+    await show({
+      rows: [{ ...MOVE, sharesBefore: undefined, sharesAfter: undefined }],
+    })
+    expect(cells()[2]).toBe("6.11% → 6.12%— → —▲ 10.54 lots")
+    await focusByKey(
+      document.querySelector<HTMLElement>("td:nth-child(3) button") ?? undefined
+    )
+    await vi.waitFor(() =>
+      expect(tooltips()).toContain("Net change ▲ 1,054 shares")
+    )
+  })
+
   test("tags a director or commissioner, and says on focus which filing the role comes from, in the table and on the card", async () => {
     await show({ rows: [{ ...MOVE, role: "director-or-commissioner" }] })
     expect(cells()[1]).toBe("PT Dana LestariUpDirector/commissioner")
@@ -545,8 +593,8 @@ describe("what net buying left out of a row", () => {
     [
       "a rights issue",
       counting(0, ["share-offer"]),
-      "Not counted Tender, rights or buyback",
-      "Net buying doesn't count this report: tender, rights or buyback.",
+      "Not counted Tender, rights, buyback or similar",
+      "Net buying doesn't count this report: tender, rights, buyback or similar.",
     ],
     [
       "all of it, as a later report states it again",

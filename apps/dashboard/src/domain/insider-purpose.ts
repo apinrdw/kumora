@@ -21,9 +21,9 @@ type PurposeGroup =
 const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
   [
     "repo",
-    // Placed and paid out (`pencairan`) with nothing named is a repo; an
-    // investment paid out is a sale.
-    /\bre[pv]o\b|\brepu[a-z]{0,2}chase?\b|\btop ?up\b|\btop down\b|\bsubs?titu(tion|si)\b|^ ?(penempatan dan )?pencairan ?$/,
+    // Placed and paid out (`pencairan`) with nothing named is a repo, as is
+    // one ended early; an investment paid out is a sale.
+    /\bre[pv]o\b|\brepu[a-z]{0,2}chase?\b|\btop ?up\b|\btop down\b|\bsubs?titu(tion|si)\b|^ ?(penempatan dan )?pencairan ?$|\bpreterminat(e|ion)\b/,
   ],
   [
     "share-lending",

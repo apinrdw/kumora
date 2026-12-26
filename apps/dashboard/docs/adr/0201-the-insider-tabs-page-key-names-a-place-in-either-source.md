@@ -8,7 +8,7 @@ So a page key is one of two forms, told apart by how it starts, and both name a 
 - **A KSEI move's** is `KSEI:<its trading day>:<its holder's identity in the stock>`: `KSEI:2026-11-09:DANA LESTARI#1`. One holder identity has one line a day, so no two moves tie.
 - **The order** is by day, newest first, an ownership change's published day and a move's trading day. Within a day ownership changes come first, by publish time and then disclosure key, the latest first, and the moves follow by identity.
 
-A move's key is compared by its own day and identity, never looked up. A filing read later folds the move into its row, and the link still opens at the same place. A disclosure key no ownership change has still opens an empty page that links the newest.
+A move's key is compared by its own day and identity, never looked up. A filing read later folds the move into its row, and the link still opens at the same place. A disclosure key no ownership change has still opens an empty page that links the newest, and so does a place with nothing past it any more, once a page's last move folds. The tab says of such a page only that it is empty: the rest of the list isn't read.
 
 Rejected:
 
@@ -22,5 +22,6 @@ Sites:
 
 - `apps/dashboard/src/domain/ownership-changes.ts`
 - `apps/dashboard/src/server/ownership-changes/insider-list.ts`
+- `apps/dashboard/src/server/ownership-changes/stock-page.ts`
 
 Source: apinrdw/kumora#1173

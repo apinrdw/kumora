@@ -13,9 +13,9 @@ const REASON: Record<LeftOutReason, string> = {
   "share-lending": "share lending",
   restructuring: "restructuring",
   "pay-in-shares": "pay in shares",
-  "share-offer": "tender, rights or buyback",
+  "share-offer": "tender, rights, buyback or similar",
   "other-transaction": "other transaction",
-  unstated: "no shares stated",
+  unstated: "zero or unstated shares",
 }
 
 // What joins "2 reports" to a reason: none for one of the report as a whole.
