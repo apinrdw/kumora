@@ -4969,6 +4969,9 @@ test.describe("the Insider tab's inferred brokers", () => {
   })
 
   const FAST = { timeout: 2000 }
+  // For a control disabled until the page hydrates, which a browser's first
+  // stock page can take over 5 s to do.
+  const HYDRATED = { timeout: 20_000 }
   const seed = () => {
     seedBuiltDays([
       // A month and more either side, so no broker's link is cut.
@@ -5044,7 +5047,7 @@ test.describe("the Insider tab's inferred brokers", () => {
     const tooltip = (text: string) =>
       page.getByRole("tooltip").filter({ hasText: text })
     const toggle = row.getByRole("button", { name: /^5 transactions/ })
-    await expect(toggle).toBeEnabled()
+    await expect(toggle).toBeEnabled(HYDRATED)
     await row.getByRole("link", { name: "~PD" }).hover()
     await expect(tooltip("Matched from running trades")).toContainText(
       "It can be wrong."
@@ -5095,7 +5098,7 @@ test.describe("the Insider tab's inferred brokers", () => {
     await open(page)
     const budi = insiderRow(page, "Budi Santoso")
     const toggle = budi.getByRole("button", { name: /^5 transactions/ })
-    await expect(toggle).toBeEnabled()
+    await expect(toggle).toBeEnabled(HYDRATED)
     // Filed for 3 June and matched on 29 May.
     await toggle.focus()
     await page.keyboard.press("Tab")
@@ -5114,7 +5117,7 @@ test.describe("the Insider tab's inferred brokers", () => {
       "~AK",
     ])
     const list = dana.getByRole("button", { name: /^3 transactions/ })
-    await expect(list).toBeEnabled()
+    await expect(list).toBeEnabled(HYDRATED)
     await list.click()
     await insiderTable(page)
       .getByRole("group", { name: "Transactions of Dana Lestari, 12 Jun 2026" })
@@ -5140,7 +5143,7 @@ test.describe("the Insider tab's inferred brokers", () => {
     const toggle = insiderRow(page, "Budi Santoso").getByRole("button", {
       name: /^5 transactions/,
     })
-    await expect(toggle).toBeEnabled()
+    await expect(toggle).toBeEnabled(HYDRATED)
     await toggle.click()
     const table = insiderTable(page)
     // None beside a reason, and one for each inferred broker.
@@ -5166,7 +5169,7 @@ test.describe("the Insider tab's inferred brokers", () => {
     fail = false
     await dialog.getByRole("button", { name: "Try again" }).press("Enter")
     await expect(dialog).toContainText(
-      "The filing covers 10,000 of the 12,750 lots YP bought at the filed prices."
+      "The ownership change covers 10,000 of the 12,750 lots YP bought at the filed prices."
     )
     await expect(dialog).toContainText("may be for YP's other clients")
     const lines = dialog.locator("tbody tr")
@@ -5185,7 +5188,7 @@ test.describe("the Insider tab's inferred brokers", () => {
       "Buys of 29 May 2026, two trading days before the 3 Jun 2026 filed"
     )
     await expect(other).toContainText(
-      "The filing covers all 30,000 lots PD bought that day."
+      "The ownership change covers all 30,000 lots PD bought that day."
     )
     await expect(other).toContainText("500 of those lots are not listed")
     await expect(other.locator("tbody tr")).toHaveText([
@@ -5215,12 +5218,9 @@ test.describe("the Insider tab's inferred brokers", () => {
       await page
         .getByRole("button", { name: /^5 transactions of Budi Santoso/ })
         .click()
-      const shot = process.env["TRADES_SHOTS"]
-      if (shot) await page.screenshot({ path: `${shot}/${width}-list.png` })
       await page.getByRole("button", { name: /^Trades behind ~YP/ }).click()
       const dialog = page.getByRole("dialog", { name: "Trades behind ~YP" })
       await expect(dialog.locator("tbody tr")).toHaveCount(MANY_TRADES)
-      if (shot) await page.screenshot({ path: `${shot}/${width}-many.png` })
       const fits = () =>
         dialog.evaluate((each) => {
           const { left, right, top, bottom } = each.getBoundingClientRect()
@@ -5248,7 +5248,6 @@ test.describe("the Insider tab's inferred brokers", () => {
       await page.getByRole("button", { name: /^Trades behind ~PD/ }).click()
       const other = page.getByRole("dialog", { name: "Trades behind ~PD" })
       await expect(other.locator("tbody tr")).toHaveCount(3)
-      if (shot) await page.screenshot({ path: `${shot}/${width}-few.png` })
     })
 
   test("filters to a broker found for the stock, reported or inferred, in the URL and kept on reload, shown as a chip that clears it", async ({
@@ -5259,20 +5258,20 @@ test.describe("the Insider tab's inferred brokers", () => {
     const options = page.getByRole("option")
     const clear = page.getByRole("button", { name: "Clear broker filter" })
     // Seeded and opened until `shown` holds, as `open` is: each pick reads
-    // the tab again.
+    // the tab again. Its first click waits for the page to hydrate, however
+    // long, since a shorter wait would open the page anew each time.
     const opened = (search: string, shown: () => Promise<void>) =>
       expect(async () => {
         seed()
         await page.goto(
           `${DASHBOARD}/stocks/E2IB?tab=ownership-changes${search}`
         )
-        await expect(select).toBeEnabled(FAST)
         await shown()
       }).toPass()
 
     await opened("", async () => {
       await expect(rows).toHaveCount(9, FAST)
-      await select.click(FAST)
+      await select.click(HYDRATED)
       await expect(options).toHaveText(
         ["All brokers", "AK", "CC", "PD", "SQ", "YP"],
         FAST
@@ -5287,7 +5286,7 @@ test.describe("the Insider tab's inferred brokers", () => {
     })
 
     await opened("&broker=YP", async () => {
-      await select.click(FAST)
+      await select.click(HYDRATED)
       await options.filter({ hasText: "CC" }).click(FAST)
       await expect(page).toHaveURL(/[?&]broker=CC$/, FAST)
       await expect(rows).toHaveCount(3, FAST)
@@ -5295,7 +5294,7 @@ test.describe("the Insider tab's inferred brokers", () => {
       await expect(rows.nth(2)).toContainText("Eko Prasetyo", FAST)
       await page.reload()
       await expect(rows).toHaveCount(3, FAST)
-      await clear.click(FAST)
+      await clear.click(HYDRATED)
       await expect(page).toHaveURL(
         /\/stocks\/E2IB\?tab=ownership-changes$/,
         FAST
