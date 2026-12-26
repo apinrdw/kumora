@@ -1,0 +1,53 @@
+# Fills turbo's cache for a staging push whose unit-tests job reused its PR's
+# pass (ci.yml): a PR replays staging's entries and never another PR's, so
+# without this run the next PR would test packages it never touched. It is a
+# workflow of its own because a Release tag waits for the whole CI run. Nothing
+# requires it.
+# Decision: a staging commit reuses a pass on the same files
+# (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+name: Unit tests cache
+
+on:
+  push:
+    branches: [staging]
+
+# Only the newest push's entries matter to the next PR.
+concurrency:
+  group: unit-tests-cache
+  cancel-in-progress: true
+
+permissions:
+  actions: read # the PR's runs, for the reuse step
+  contents: read
+
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # A merge's parents, which the reuse step compares it with.
+          fetch-depth: 2
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          version: 1.10.0
+          node-version: 24
+          cache: true
+          run-install: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: vp install --frozen-lockfile
+      # With no reuse, ci.yml runs the tests and fills the cache itself.
+      - id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/judge-suite-reuse.mts "$GITHUB_SHA" "$GITHUB_OUTPUT"
+      # The same turbo cache as ci.yml's, pinned to the same commit.
+      # Decision: turbo replays tasks from the GitHub Actions cache, pinned by commit
+      # (docs/adr/0005-turbo-replays-tasks-from-the-github-actions-cache.md)
+      - if: steps.reuse.outputs.reused == 'true'
+        uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e
+      - if: steps.reuse.outputs.reused == 'true'
+        run: vp run check:test --concurrency=1

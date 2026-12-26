@@ -5,5 +5,6 @@ CI's turbo replays tasks from the GitHub Actions cache. It needs no secret, and 
 Sites:
 
 - `.github/workflows/ci.yml`
+- `.github/workflows/unit-tests-cache.yml`
 
 Source: none
