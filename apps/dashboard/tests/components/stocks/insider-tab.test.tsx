@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The Insider tab's catch-up note and empty states (spec apinrdw/kumora#1150,
 // ticket #1153).
-import { StockCode, WibDate } from "@workspace/relay"
+import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, onTestFinished, test, vi } from "vitest"
@@ -67,10 +67,12 @@ const show = async ({
   rows = [],
   catchUp = CATCHING_UP,
   filter = {},
+  brokers = [],
 }: {
   rows?: ReadonlyArray<InsiderTabRow>
   catchUp?: InsiderCatchUp
   filter?: InsiderFilter
+  brokers?: ReadonlyArray<BrokerCode>
 }) => {
   const setSearch = vi.fn<(change: StockSearch) => void>()
   const container = document.body.appendChild(document.createElement("div"))
@@ -78,7 +80,7 @@ const show = async ({
   await mountAt(root, "/stocks/BBCA?tab=ownership-changes", () => (
     <InsiderTab
       code={BBCA}
-      page={{ rows, older: undefined, newer: undefined, catchUp }}
+      page={{ rows, older: undefined, newer: undefined, catchUp, brokers }}
       admin={false}
       filter={filter}
       holder={filter.holder}
@@ -205,6 +207,7 @@ describe("an empty tab says why", () => {
         hasBuy: undefined,
         hasSell: undefined,
         holder: undefined,
+        broker: undefined,
         older: undefined,
         newer: undefined,
       })
@@ -213,6 +216,68 @@ describe("an empty tab says why", () => {
 
   test("no Clear filters without a filter", async () => {
     expect((await show({})).button("Clear filters")).toBeUndefined()
+  })
+})
+
+describe("the broker filter", () => {
+  const [CC, YP, ZP] = ["CC", "YP", "ZP"].map((code) => BrokerCode.make(code))
+  const select = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="combobox"]')].find(
+      (each) => each.labels[0]?.textContent === "Broker"
+    )
+  const options = async () => {
+    await act(async () => select()?.click())
+    return [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+  }
+
+  test("offers the brokers found for the stock, and one picked opens the newest page of its rows", async () => {
+    const { setSearch, text } = await show({
+      rows: [ROW],
+      brokers: [CC!, YP!],
+    })
+    expect(text).not.toContain("Broker: ")
+    expect(select()?.textContent).toBe("All brokers")
+    const offered = await options()
+    expect(offered.map(({ textContent }) => textContent)).toEqual([
+      "All brokers",
+      "CC",
+      "YP",
+    ])
+    await act(async () => offered[2]?.click())
+    expect(setSearch.mock.calls).toEqual([
+      [{ broker: YP, older: undefined, newer: undefined }],
+    ])
+  })
+
+  test("shows the chosen one as a chip that clears it, as All brokers does", async () => {
+    const { setSearch, text } = await show({
+      rows: [ROW],
+      brokers: [CC!, YP!],
+      filter: { broker: YP },
+    })
+    expect(text).toContain("Broker: YP")
+    expect(select()?.textContent).toBe("YP")
+    const cleared = { broker: undefined, older: undefined, newer: undefined }
+    await act(async () =>
+      document
+        .querySelector<HTMLElement>('[aria-label="Clear broker filter"]')
+        ?.click()
+    )
+    expect(setSearch.mock.calls).toEqual([[cleared]])
+    await act(async () => (await options())[0]?.click())
+    expect(setSearch.mock.calls).toEqual([[cleared], [cleared]])
+  })
+
+  test("names a chosen one found on no row, and says why the list is empty", async () => {
+    const { text } = await show({ brokers: [CC!], filter: { broker: ZP } })
+    expect(text).toContain("Broker: ZP")
+    expect(select()?.textContent).toBe("ZP")
+    expect(text).toContain("matches these filters")
+  })
+
+  test("is left out where no broker is found and none is chosen", async () => {
+    await show({ rows: [ROW] })
+    expect(select()).toBeUndefined()
   })
 })
 

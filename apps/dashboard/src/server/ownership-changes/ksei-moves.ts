@@ -65,6 +65,7 @@ type StatedRole = typeof StatedRole.Type
 // the stock states: undefined with no report, or where that one states none.
 export interface UnfiledMove extends StockMove {
   readonly role: StatedRole
+  readonly ksei: KseiRecord
 }
 
 const Report = Schema.Struct({
@@ -98,6 +99,16 @@ export const KseiRecord = Schema.Struct({
   brokers: ReportedBrokers,
 })
 type KseiRecord = typeof KseiRecord.Type
+
+// The brokers KSEI's record names for a filed row it agrees with: all of
+// them, and those of each transaction day it tells apart. An `undivided` day
+// is one the record agrees with too, through several brokers it can't be told
+// among.
+export interface ReportedOfRow {
+  readonly all: ReportedBrokers
+  readonly byDay: ReadonlyMap<string, ReportedBrokers>
+  readonly undivided: ReadonlySet<string>
+}
 
 const Stated = Schema.UndefinedOr(Schema.Number)
 
@@ -298,7 +309,7 @@ export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
     move,
     percentBefore: yield* percentOf(unfiled.stakeBefore),
     percentAfter: yield* percentOf(unfiled.stakeNow),
-    ksei: yield* recordOf([unfiled]),
+    ksei: unfiled.ksei,
   }
   if (move === "new" || move === "off list")
     return KseiMoveRow.make({
@@ -316,19 +327,18 @@ export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
   })
 })
 
-// KSEI's record of each of `code`'s filed rows it agrees with and the
-// reported brokers of the row's transaction days, both by the row's
-// disclosure and holder number, and the KSEI moves no filing accounts for:
+// KSEI's record of each of `code`'s filed rows it agrees with and the row's
+// reported brokers, by its report key, and the KSEI moves no filing accounts
+// for:
 // matched over the whole stock, so a page never lists a move that a filing
 // on another accounts for.
 export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
   code: StockCode
 ) {
   const moves = yield* kseiMovesOf(code)
-  const records = new Map<string, KseiRecord>()
-  const brokers = new Map<
+  const filed = new Map<
     string,
-    Effect.Success<ReturnType<typeof reportedByDay>>
+    { readonly ksei: KseiRecord; readonly reported: ReportedOfRow }
   >()
   let unfiled: ReadonlyArray<UnfiledMove> = []
   if (moves.length > 0) {
@@ -337,20 +347,25 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
     ])
     const accounted = yield* accountedMoves(moves, reports)
     for (const [report, accounting] of accounted) {
-      records.set(report.row, yield* recordOf(accounting.moves))
-      brokers.set(report.row, yield* reportedByDay(accounting))
+      const ksei = yield* recordOf(accounting.moves)
+      filed.set(report.row, {
+        ksei,
+        reported: { all: ksei.brokers, ...(yield* reportedByDay(accounting)) },
+      })
     }
-    unfiled = (yield* unfiledMoves(
-      moves,
-      [...accounted.values()].map((accounting) => accounting.moves),
-      unreadThrough
-    )).map((move) => ({ ...move, role: roles.get(move.holderKey) }))
+    unfiled = yield* Effect.forEach(
+      yield* unfiledMoves(
+        moves,
+        [...accounted.values()].map((accounting) => accounting.moves),
+        unreadThrough
+      ),
+      (move) =>
+        Effect.map(recordOf([move]), (ksei) => ({
+          ...move,
+          role: roles.get(move.holderKey),
+          ksei,
+        }))
+    )
   }
-  return {
-    recordOf: (disclosure: DisclosureKey, number: number) =>
-      Effect.map(reportKey(disclosure, number), (row) => records.get(row)),
-    brokersOf: (disclosure: DisclosureKey, number: number) =>
-      Effect.map(reportKey(disclosure, number), (row) => brokers.get(row)),
-    unfiled,
-  }
+  return { filed, unfiled }
 })

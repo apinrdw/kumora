@@ -3,7 +3,8 @@
 // times the moves of the stock with the most (BSML's 205 in seven months),
 // nearly all of them moves nobody filed (apinrdw/kumora#1173), whose
 // holders' reports pass FILED_ROWS and fill insider net buying's own budget,
-// read beside them.
+// read beside them. The broker filter's read of the whole stock's inferred
+// brokers is held to the same, with the filter off and on.
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
@@ -37,14 +38,14 @@ describe("the Insider tab of the most rows read", () => {
       "many reports",
       1,
       1,
-      undefined,
+      {},
       "50 of 50 filed, 0 KSEI, 50 transactions, 0 inferred",
     ],
     [
       "many reports, KSEI's rows",
       1,
       1,
-      "ksei",
+      { source: "ksei" },
       "0 of 0 filed, 50 KSEI, 0 transactions, 0 inferred",
     ],
     // One report over FILED_ROWS is the newest: none is matched, and only the
@@ -53,14 +54,14 @@ describe("the Insider tab of the most rows read", () => {
       "one report past the budget",
       FILED_ROWS,
       1,
-      undefined,
+      {},
       `0 of 1 filed, 49 KSEI, ${FILED_ROWS} transactions, ${FILED_ROWS} inferred`,
     ],
     [
       "a page of long reports",
       LONG,
       1,
-      undefined,
+      {},
       `${Math.floor(FILED_ROWS / (1 + LONG))} of ${PAGE} filed, 0 KSEI, ${PAGE * LONG} transactions, ${LONG * (PAGE - Math.floor(FILED_ROWS / (1 + LONG)))} inferred`,
     ],
     // Every transaction on a day of its own, so each has a stored match.
@@ -68,12 +69,29 @@ describe("the Insider tab of the most rows read", () => {
       "a page of long reports, a trade day each transaction",
       LONG,
       LONG,
-      undefined,
+      {},
+      `0 of ${PAGE} filed, 0 KSEI, ${PAGE * LONG} transactions, ${PAGE * LONG} inferred`,
+    ],
+    // The named matches of every change are read, in batches, for each page.
+    // KSEI's brokers stand over the inferred one on the newest changes, so
+    // the filter keeps older ones.
+    [
+      "many reports, by an inferred broker",
+      1,
+      1,
+      { broker: "YP" },
+      "0 of 50 filed, 0 KSEI, 50 transactions, 50 inferred",
+    ],
+    [
+      "a page of long reports, a trade day each transaction, by a broker inferred on them all",
+      LONG,
+      LONG,
+      { broker: "YP" },
       `0 of ${PAGE} filed, 0 KSEI, ${PAGE * LONG} transactions, ${PAGE * LONG} inferred`,
     ],
   ] as const)(
     `fits ${HEAP_MIB} MiB: %s`,
-    ([, transactions, tradeDays, source, rows]) =>
+    ([, transactions, tradeDays, filter, rows]) =>
       Effect.gen(function* () {
         const worker = yield* bundled(
           new URL("./insider-tab-worker.ts", import.meta.url)
@@ -95,7 +113,8 @@ describe("the Insider tab of the most rows read", () => {
               changes,
               transactions,
               tradeDays,
-              source,
+              source: "source" in filter ? filter.source : undefined,
+              broker: "broker" in filter ? filter.broker : undefined,
               purpose: "Investasi ".repeat(PURPOSE_LENGTH / 10),
             } satisfies InsiderTabSeed,
             HEAP_MIB
