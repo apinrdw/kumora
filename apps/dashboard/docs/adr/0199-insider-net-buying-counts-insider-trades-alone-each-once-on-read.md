@@ -5,6 +5,7 @@ Ownership changes file repo, share lending, restructurings within a group, pay i
 - **What counts** is told by keywords over the purpose as filed, in one tested file. A purpose that matches none is a trade, so a missed keyword counts too much rather than hiding a trade.
 - **A replaced report** is matched within one stock and holder key, on figures as filed, before any period is applied. A correction replaces the earlier report it shares most transactions with, or with none shared the latest with its shares before or after; a report not marked as a correction replaces one with all its transactions, unless it carries on from the holding an earlier one ends at. So the read takes every report the stock has, not the last year's alone: a correction of a report from before the year, matched without it, would replace another. It reads the newest changes that fit a row budget (ADR 0133), and counts one of the last year past it as not read yet.
 - **A report whose shares don't add up** is out, and still replaces. One marked only for a date counts, by its published day.
+- **A trade's value** is its shares at the price filed, never at a close standing in. The price is checked against the close of the built day nearest the trade's own, within 30 days and on its side of any split: within 10 times either way it is a price a share; else, when price ÷ shares is, it is the trade's total; else, or with no close, the trade has no value and its lots still count. The figure says how many have none.
 - **One answer** gives the table's figures and, for each report, what was left out and why, so the table and the list can't disagree.
 
 Rejected:
@@ -22,4 +23,4 @@ Sites:
 - `apps/dashboard/src/domain/replaced-reports.ts`
 - `apps/dashboard/src/server/ownership-changes/net-buying.ts`
 
-Source: apinrdw/kumora#1165, apinrdw/kumora#1167
+Source: apinrdw/kumora#1165, apinrdw/kumora#1167, apinrdw/kumora#1168

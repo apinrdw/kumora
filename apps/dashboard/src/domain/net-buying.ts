@@ -9,7 +9,7 @@
 import { SHARES_PER_LOT, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import { rangeStart } from "../lib/broker-inventory.ts"
+import { rangeStart, shiftDay } from "../lib/broker-inventory.ts"
 import { insiderIsPerson } from "./insider-person.ts"
 import { purposeGroup } from "./insider-purpose.ts"
 import { misfitOf } from "./not-adding-up.ts"
@@ -36,6 +36,13 @@ const Figures = Schema.Struct({
   sold: Schema.Number,
   // Bought less sold.
   net: Schema.Number,
+  // `net` as a % of the stock's listed shares; null when none are stored.
+  percent: Schema.NullOr(Schema.Number),
+  // The rupiah bought less those sold, of the trades that have a value; null
+  // when there are trades and none has one.
+  value: Schema.NullOr(Schema.Number),
+  // The trades that have none, whose lots count all the same.
+  unvalued: Schema.Number,
   // The holders who bought, and who sold.
   buyers: Schema.Number,
   sellers: Schema.Number,
@@ -75,6 +82,7 @@ export interface InsiderReport extends FiledReport {
   readonly transactions: ReadonlyArray<{
     readonly kind: "buy" | "sell" | "other"
     readonly shares: number | null
+    readonly price: number | null
     readonly date: string | null
     readonly purpose: string | null
   }>
@@ -85,6 +93,24 @@ export interface InsiderReport extends FiledReport {
 export interface Split {
   readonly exDate: WibDate
   readonly factor: number
+}
+
+// What the stock's trades are measured against, each on the basis of its own
+// day.
+export interface Market {
+  // A price a share for each trade day, read by its price window
+  // (`priceWindows`); no entry where there is none.
+  readonly prices: ReadonlyMap<WibDate, number>
+  // The newest monthly listed shares, and the date they are of.
+  readonly listed: { readonly shares: number; readonly on: WibDate } | undefined
+}
+
+// The days a trade day's market price may come from: `since` up to the day
+// before `until`.
+export interface PriceWindow {
+  readonly day: WibDate
+  readonly since: WibDate
+  readonly until: WibDate
 }
 
 // What was counted of a report: `reasons` each once, none when all of it
@@ -101,6 +127,8 @@ interface Trade {
   readonly kind: "buy" | "sell"
   readonly day: WibDate
   readonly lots: number
+  // In rupiah, which no split changes; undefined when its price can't tell.
+  readonly value: number | undefined
 }
 
 // A report's insider trades, and the days it has something left out on, by
@@ -144,17 +172,43 @@ const lotsOn = (shares: number, day: WibDate, splits: ReadonlyArray<Split>) =>
     )
   )
 
+// The most a price a share is over or under the market's.
+const PRICE_RANGE = 10
+
+// The rupiah value of a trade of `shares` at `price` as filed, `market` being
+// the stock's price a share then. A price out of the market's range is the
+// trade's total when a share of it is in range. A close never stands in for
+// the price filed.
+const valueOf = (
+  shares: number,
+  price: number | null,
+  market: number | undefined
+) =>
+  Effect.sync(() => {
+    if (price === null || market === undefined) return undefined
+    const inRange = (each: number) =>
+      each > 0 && each * PRICE_RANGE >= market && each <= market * PRICE_RANGE
+    if (inRange(price)) return shares * price
+    return inRange(price / shares) ? price : undefined
+  })
+
 // The insider trade a transaction of `day` is, or why it is none.
 const tradeOf = Effect.fnUntraced(function* (
-  { kind, shares, purpose }: InsiderReport["transactions"][number],
+  { kind, shares, price, purpose }: InsiderReport["transactions"][number],
   day: WibDate,
-  splits: ReadonlyArray<Split>
+  splits: ReadonlyArray<Split>,
+  prices: Market["prices"]
 ): Effect.fn.Return<Trade | LeftOutReason> {
   if (kind === "other") return "other-transaction"
   const group = yield* purposeGroup(purpose)
   if (group !== undefined) return group
   if (shares === null || shares <= 0) return "unstated"
-  return { kind, day, lots: yield* lotsOn(shares, day, splits) }
+  return {
+    kind,
+    day,
+    lots: yield* lotsOn(shares, day, splits),
+    value: yield* valueOf(shares, price, prices.get(day)),
+  }
 })
 
 const groupOf = Effect.fnUntraced(function* (report: InsiderReport) {
@@ -166,7 +220,8 @@ const groupOf = Effect.fnUntraced(function* (report: InsiderReport) {
 const judge = Effect.fnUntraced(function* (
   report: InsiderReport,
   replaced: boolean,
-  splits: ReadonlyArray<Split>
+  splits: ReadonlyArray<Split>,
+  prices: Market["prices"]
 ): Effect.fn.Return<Judged> {
   const group = yield* groupOf(report)
   const whole = yield* wholeReason(report, replaced)
@@ -185,7 +240,7 @@ const judge = Effect.fnUntraced(function* (
   const leftOut = new Map<LeftOutReason, Array<WibDate>>()
   for (const [index, transaction] of report.transactions.entries()) {
     const day = days[index] ?? report.day
-    const judged = yield* tradeOf(transaction, day, splits)
+    const judged = yield* tradeOf(transaction, day, splits, prices)
     if (typeof judged !== "string") trades.push(judged)
     else if (leftOut.get(judged)?.push(day) === undefined)
       leftOut.set(judged, [day])
@@ -197,23 +252,41 @@ const judge = Effect.fnUntraced(function* (
 const rounded = (lots: number) =>
   Effect.succeed(Math.round(lots * SHARES_PER_LOT) / SHARES_PER_LOT)
 
-// The trades of `reports` on or after `from`.
+// The net value of `trades` in whole rupiah, and how many have none.
+const valueOfAll = (trades: ReadonlyArray<Trade>) =>
+  Effect.sync(() => {
+    let value = 0
+    let unvalued = 0
+    for (const trade of trades)
+      if (trade.value === undefined) unvalued += 1
+      else value += trade.kind === "buy" ? trade.value : -trade.value
+    const none = trades.length > 0 && unvalued === trades.length
+    return { value: none ? null : Math.round(value), unvalued }
+  })
+
+// The trades of `reports` on or after `from`, over `listed` lots.
 const figuresOf = Effect.fnUntraced(function* (
   reports: ReadonlyArray<Judged>,
-  from: WibDate
+  from: WibDate,
+  listed: number
 ): Effect.fn.Return<Figures> {
   const lots = { buy: 0, sell: 0 }
+  const counted: Array<Trade> = []
   const holders = { buy: new Set<string>(), sell: new Set<string>() }
   for (const { report, trades } of reports)
     for (const trade of trades)
       if (trade.day >= from) {
+        counted.push(trade)
         lots[trade.kind] += trade.lots
         holders[trade.kind].add(report.holderKey)
       }
+  const net = yield* rounded(lots.buy - lots.sell)
   return {
     bought: yield* rounded(lots.buy),
     sold: yield* rounded(lots.sell),
-    net: yield* rounded(lots.buy - lots.sell),
+    net,
+    percent: listed > 0 ? (net * 100) / listed : null,
+    ...(yield* valueOfAll(counted)),
     buyers: holders.buy.size,
     sellers: holders.sell.size,
   }
@@ -222,28 +295,67 @@ const figuresOf = Effect.fnUntraced(function* (
 // The first day of the last year ending on `today`, the longer period.
 export const yearStart = (today: WibDate) => rangeStart("1Y", today)
 
+// The days either side of a trade's own a market price may come from.
+const PRICE_DAYS = 30
+
+// PRICE_DAYS either side of `day`, cut at the splits around it: a price
+// across one is on another basis.
+const windowOf = Effect.fnUntraced(function* (
+  day: WibDate,
+  splits: ReadonlyArray<Split>
+) {
+  let since = yield* shiftDay(day, { days: -PRICE_DAYS })
+  let until = yield* shiftDay(day, { days: PRICE_DAYS + 1 })
+  for (const { exDate } of splits)
+    if (exDate <= day) since = exDate > since ? exDate : since
+    else until = exDate < until ? exDate : until
+  return { day, since, until } satisfies PriceWindow
+})
+
+// The price window of each day in the last year that has a trade with a price
+// to check.
+export const priceWindows = Effect.fnUntraced(function* (
+  reports: ReadonlyArray<Pick<InsiderReport, "day" | "transactions">>,
+  splits: ReadonlyArray<Split>,
+  today: WibDate
+) {
+  const year = yield* yearStart(today)
+  const days = new Set<WibDate>()
+  for (const report of reports)
+    for (const transaction of report.transactions) {
+      const day = yield* dayOf(transaction.date, report.day)
+      if (day < year || days.has(day) || (transaction.price ?? 0) <= 0) continue
+      const trade = yield* tradeOf(transaction, day, splits, new Map())
+      if (typeof trade !== "string") days.add(day)
+    }
+  return yield* Effect.forEach(days, (day) => windowOf(day, splits))
+})
+
 // The net buying of `reports`, all of one stock published up to `today`, and
 // what was left out of each. Reports from before the last year are matched
 // and judged with the rest, and are in no figure.
 export const countNetBuying = Effect.fnUntraced(function* (
   reports: ReadonlyArray<InsiderReport>,
   splits: ReadonlyArray<Split>,
+  { prices, listed }: Market,
   today: WibDate
 ) {
   const replacedBy = yield* replacements(reports)
   const judged = yield* Effect.forEach(reports, (report) =>
-    judge(report, replacedBy.has(report), splits)
+    judge(report, replacedBy.has(report), splits, prices)
   )
   const year = yield* yearStart(today)
   const threeMonths = yield* rangeStart("3M", today)
+  const listedLots =
+    listed === undefined ? 0 : yield* lotsOn(listed.shares, listed.on, splits)
   const rows = yield* Effect.forEach(
     ["directors", "others"] as const,
     Effect.fnUntraced(function* (group) {
       const own = judged.filter((each) => each.group === group)
       return {
         group,
-        threeMonths: yield* figuresOf(own, threeMonths),
-        year: yield* figuresOf(own, year),
+        threeMonths: yield* figuresOf(own, threeMonths, listedLots),
+        year: yield* figuresOf(own, year, listedLots),
       } satisfies NetBuyingRow
     })
   )

@@ -6,11 +6,13 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "../support/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
+import { seedCloses, tradingDaysBeforeToday } from "../support/broker-totals"
 import { marketNow, wibDate } from "../support/clock"
 import { seedListedDisclosures } from "../support/disclosures"
 import {
   type SeededInsiderChange,
   type SeededInsiderTransaction,
+  seedListedShares,
   seedOwnershipChanges,
 } from "../support/holdings"
 
@@ -100,18 +102,51 @@ const netBuying = (page: Page) =>
 const open = (page: Page, stock: string) =>
   page.goto(`${DASHBOARD}/stocks/${stock}?tab=ownership-changes`)
 
+// E2NB's one close, near enough its newer trades and not its oldest, and its
+// listed shares. The stocks spec replaces both tables once, at any moment:
+// seed again until the page reads them.
+const openPriced = async (page: Page) => {
+  const [day] = tradingDaysBeforeToday(10) as [string]
+  await expect(async () => {
+    seedCloses(day, { E2NB: 105 }, { keepBuilt: true })
+    seedListedShares("E2NB", dayAgo(30), 100_000_000)
+    await open(page, "E2NB")
+    await expect(netBuying(page)).toContainText("+0.10% of listed · +Rp10 M", {
+      timeout: 2000,
+    })
+  }).toPass()
+}
+
+interface Cells {
+  readonly directors: ReadonlyArray<RegExp>
+  readonly others: ReadonlyArray<RegExp>
+}
+
 const DIRECTORS = [
-  /^\+1,000 lots1,000 bought · 0 sold1 buyer$/,
-  /^\+800 lots1,000 bought · 200 sold1 buyer · 1 seller$/,
+  /^\+1,000 lots\+0\.10% of listed · \+Rp10 M1,000 bought · 0 sold1 buyer$/,
+  // No close is within 30 days of the sale's.
+  /^\+800 lots\+0\.08% of listed · \+Rp10 M1 trade has no value1,000 bought · 200 sold1 buyer · 1 seller$/,
 ]
 const OTHERS = [
-  /^[-−]3,000 lots0 bought · 3,000 sold1 seller$/,
-  /^[-−]3,000 lots0 bought · 3,000 sold1 seller$/,
+  /^−3,000 lots−0\.30% of listed · −Rp30 M0 bought · 3,000 sold1 seller$/,
+  /^−3,000 lots−0\.30% of listed · −Rp30 M0 bought · 3,000 sold1 seller$/,
 ]
+const PRICED: Cells = { directors: DIRECTORS, others: OTHERS }
+// The same cells whether their % and value are still seeded or not.
+const LOTS: Cells = {
+  directors: [
+    /^\+1,000 lots.*1,000 bought · 0 sold1 buyer$/,
+    /^\+800 lots.*1,000 bought · 200 sold1 buyer · 1 seller$/,
+  ],
+  others: [
+    /^−3,000 lots.*0 bought · 3,000 sold1 seller$/,
+    /^−3,000 lots.*0 bought · 3,000 sold1 seller$/,
+  ],
+}
 const LEFT_OUT =
   "Not counted in the last year: 1 report not adding up, 1 replaced by a later report, 1 with a repo."
 
-const expectTable = async (page: Page) => {
+const expectTable = async (page: Page, { directors, others }: Cells) => {
   const table = netBuying(page).getByRole("table", { name: "Net buying" })
   await expect(table.getByRole("columnheader")).toHaveText([
     "Holders",
@@ -120,11 +155,11 @@ const expectTable = async (page: Page) => {
   ])
   await expect(table.getByRole("row").nth(1).getByRole("cell")).toHaveText([
     "Directors and commissioners",
-    ...DIRECTORS,
+    ...directors,
   ])
   await expect(table.getByRole("row").nth(2).getByRole("cell")).toHaveText([
     "Other holders",
-    ...OTHERS,
+    ...others,
   ])
 }
 
@@ -142,12 +177,12 @@ test.describe("the Insider tab's Net buying table", () => {
     [1280, 800],
     [5120, 1440],
   ] as const)
-    test(`shows each group's net lots over 3 months and a year, and what is left out, at ${width} px`, async ({
+    test(`shows each group's net lots, their % of listed shares and value over 3 months and a year, and what is left out, at ${width} px`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height })
-      await open(page, "E2NB")
-      await expectTable(page)
+      await openPriced(page)
+      await expectTable(page, PRICED)
       await expect(netBuying(page)).toContainText(LEFT_OUT)
       expect(await fitsAcross(page)).toBe(true)
     })
@@ -156,7 +191,7 @@ test.describe("the Insider tab's Net buying table", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, "E2NB")
+    await openPriced(page)
     const groups = netBuying(page).getByRole("list", { name: "Net buying" })
     await expect(groups.getByRole("heading")).toHaveText([
       "Directors and commissioners",
@@ -176,7 +211,7 @@ test.describe("the Insider tab's Net buying table", () => {
     page,
   }) => {
     await open(page, "E2NB")
-    await expectTable(page)
+    await expectTable(page, LOTS)
     const filters = page.getByRole("group", {
       name: "Filter ownership changes",
     })
@@ -188,7 +223,7 @@ test.describe("the Insider tab's Net buying table", () => {
         await filters.getByRole("button", { name }).click()
         await expect(page).toHaveURL(url, { timeout: 1000 })
       }).toPass()
-      await expectTable(page)
+      await expectTable(page, LOTS)
     }
     await open(page, "E2NB")
     const pages = page.getByRole("navigation", {
@@ -200,7 +235,7 @@ test.describe("the Insider tab's Net buying table", () => {
         timeout: 1000,
       })
     }).toPass()
-    await expectTable(page)
+    await expectTable(page, LOTS)
     await expect(netBuying(page)).toContainText(LEFT_OUT)
   })
 
