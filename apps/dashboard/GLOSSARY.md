@@ -855,8 +855,6 @@ _Avoid_: Confirmed broker, account broker
 The one broker code the running trades point to for a holder's buys, or its sells, of one stock on one transaction day, where there is no reported broker: it alone traded at least the filed lots at every filed price, or its whole day equals them in lots and value. When no broker fits the filed day, only the second counts two trading days earlier, as some ownership changes state the settlement day. It can be wrong, so the Insider tab marks it with a `~`. Where several brokers fit, or none, none is named.
 _Avoid_: Matched broker, likely broker, insider's broker
 
-||||||| 0ba057ef44
-
 **KSEI move**:
 A Daily holder move of an above-5% holder, Up, Down, New or Off list, as the Insider tab lists it. It is called KSEI's because the above-5% report IDX publishes is KSEI's record of securities accounts, where an ownership change is what the holder reported. It names the brokers the holder moved through, and states no price, purpose or role. A Transfer is none, nor is a change of shares that leaves the holder's percentage as it was, which is a stock split or the like. An ownership change accounts for a KSEI move when the stock, the holder key and the shares agree, on a trading day from its transaction day to three trading days later; that move has no row of its own. A New or Off list one shows the side KSEI doesn't list as below 5%, and no net change.
 _Avoid_: KSEI report (a monthly file of the KSEI archive), KSEI filing, transaction (a move may be a gift, a repo or a transfer)
