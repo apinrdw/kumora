@@ -1,10 +1,11 @@
-// A Node worker thread that seeds memory HoldingsDb and ArchiveDb with one
-// stock's `changes`, each with one holder's report of `transactions`
-// buys over the days of the last year, and memory BrokerTotalsDb with its
-// close on each of them, and reads its insider net buying (net-buying-heap.test.ts). It posts
-// how many changes it left unread, or the failure's message. Vite bundles it
-// (`bundled` in ../holdings/bounded-heap.ts), so it is handed the
-// migrations.
+// A Node worker thread that seeds memory HoldingsDb and ArchiveDb with
+// `changes` ownership changes of one stock, each published in December 2026
+// with one holder's report of `transactions` buys of the 330 days up to 1
+// December 2026, and memory BrokerTotalsDb with the stock's close on each day,
+// and reads its insider net buying (net-buying-heap.test.ts). It posts how many
+// changes it left unread, how many trades have no value and how many reports
+// are replaced, or the failure's message. Vite bundles it (`bundled` in
+// ../holdings/bounded-heap.ts), so it is handed the migrations.
 import { parentPort, workerData } from "node:worker_threads"
 
 import { StockCode, WibDate } from "@workspace/relay"
@@ -24,7 +25,9 @@ export interface NetBuyingSeed {
   readonly totals: Record<string, string>
   readonly changes: number
   readonly transactions: number
-  // Every report a correction, with these transactions the same in each.
+  // Every change a correction whose report has the same transactions on the
+  // same days, so each replaces the one before it; else the days differ from
+  // one change to the next.
   readonly corrections: boolean
   readonly purpose: string
 }
@@ -37,7 +40,7 @@ const totals = memoryD1(seed.totals)
 
 const NUMBERS =
   "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < :n)"
-// The change `i`, a minute after the one before it, on 1 to 25 Dec 2026.
+// The change `i`, a minute after the one before it, from 1 Dec 2026 on.
 const KEY = "strftime('%Y%m%d%H%M%S', '2026-12-01', i || ' minutes') || '-K'"
 const DAY = "date('2026-12-01', i || ' minutes')"
 
@@ -51,9 +54,13 @@ holdings.database.exec(
 )
 holdings.database
   .prepare(
-    `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key, 1, i, 'buy', 'direct', i, 100, date('2026-12-01', -((i + substr(disclosure_key, 9, 4)) % 330) || ' days'), :purpose || i FROM ownership_change, n`
+    `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key, 1, i, 'buy', 'direct', i, 100, date('2026-12-01', -((i + iif(:corrections, 0, substr(disclosure_key, 9, 4))) % 330) || ' days'), :purpose || i FROM ownership_change, n`
   )
-  .run({ n: seed.transactions, purpose: seed.purpose })
+  .run({
+    n: seed.transactions,
+    corrections: Number(seed.corrections),
+    purpose: seed.purpose,
+  })
 holdings.database
   .prepare(
     "INSERT INTO ownership_change_read (disclosure_key, day, stock_code, outcome, parser_version, cost_ticks, read_at) SELECT disclosure_key, day, stock_code, 'parsed', ?, 0, 'x' FROM ownership_change"
