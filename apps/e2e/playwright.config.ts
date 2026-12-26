@@ -13,6 +13,7 @@ import {
   PROJECTS_SWITCH,
 } from "./support/projects"
 import {
+  BROKER_INVENTORY,
   COLD_DAY_SPEC,
   INVESTOR_HARBOR_SPEC,
   INVESTOR_TIDES_SPEC,
@@ -20,6 +21,7 @@ import {
   RELAY_LOAD_SPEC,
   REPAINT_BENCH_SPEC,
   recording,
+  STOCKS_SPEC,
   SWITCH,
   TRADING_DAY_SPECS,
   video,
@@ -41,8 +43,11 @@ const recorded = recording(process.env[SWITCH], testFiles)
 // The projects the chromium specs run in, for one that waits on them all.
 const afterChromium = [
   "chromium",
+  "broker-inventory",
   ...(recorded.chromium.length > 0 ? ["chromium-video"] : []),
 ]
+
+const brokerInventory = new RegExp(BROKER_INVENTORY)
 
 const projects = [
   // Signs up and verifies the shared accounts through the UI and saves
@@ -51,6 +56,7 @@ const projects = [
   {
     name: "chromium",
     dependencies: ["setup"],
+    grepInvert: brokerInventory,
     testIgnore: [
       TRADING_DAY_SPECS,
       COLD_DAY_SPEC,
@@ -69,11 +75,26 @@ const projects = [
         {
           name: "chromium-video",
           dependencies: ["setup"],
+          grepInvert: brokerInventory,
           testMatch: recorded.chromium,
           use: { video },
         },
       ]
     : []),
+  // The stocks spec's Broker inventory tests, in order: the last build days the
+  // charts before them must not show. A project of its own, not a serial
+  // describe, because --shard never splits one, and as one it took 8 minutes
+  // (apinrdw/kumora#1185).
+  // Decision: tests, not files, run in parallel; a sequence is one group or has one worker
+  // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
+  {
+    name: "broker-inventory",
+    dependencies: ["setup"],
+    testMatch: STOCKS_SPEC,
+    grep: brokerInventory,
+    workers: 1,
+    ...(recorded.brokerInventory ? { use: { video } } : {}),
+  },
   // Decision: specs that send trades share today's trading day, so run serially
   // (apps/e2e/docs/adr/0001-trading-day-specs-run-one-at-a-time.md)
   {
@@ -117,6 +138,11 @@ const projects = [
     name: "investor-harbor",
     dependencies: ["setup", ...afterChromium, "holdings-setup"],
     testMatch: INVESTOR_HARBOR_SPEC,
+    // In order, for its last test's closes, but split by --shard as
+    // broker-inventory is.
+    // Decision: tests, not files, run in parallel; a sequence is one group or has one worker
+    // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
+    workers: 1,
     ...(recorded.investorHarbor ? { use: { video } } : {}),
   },
 ]
@@ -146,7 +172,7 @@ function selected<P extends { readonly name: string }>(all: ReadonlyArray<P>) {
 
 const config = defineConfig({
   testDir: "tests",
-  // Decision: tests, not files, run in parallel; a sequence uses a serial describe
+  // Decision: tests, not files, run in parallel; a sequence is one group or has one worker
   // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
   fullyParallel: true,
   // No retries, so a flake the parallelism brings shows up and gets

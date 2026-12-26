@@ -15,12 +15,9 @@ interface Suite {
   readonly workflow: string
   // The job that carries the suite's result on a commit.
   readonly job: string
-  // Names the step of `job` that runs the suite, when a PR can turn `job` green
-  // without it. A step with no name of its own goes by its command.
-  readonly step?: RegExp
-  // Names the jobs that run the suite, with their project and shard count,
-  // when a PR can turn `job` green without them.
-  readonly shards?: RegExp
+  // Names the jobs that run the suite, since a PR can turn `job` green without
+  // them. Its groups are what a job is a shard of, then that one's shard count.
+  readonly shards: RegExp
   // The files that can change the suite's result. Without it, any file can.
   readonly sees?: ReadonlyArray<RegExp>
 }
@@ -32,7 +29,8 @@ export const appCode = /^(apps\/(web|dashboard|extension|e2e)|packages)\//
 export const unitTests: Suite = {
   workflow: "ci.yml",
   job: "unit-tests",
-  step: /^Run vp run check:test\b/,
+  // ci.yml's tests job. GitHub shows a skipped one's name unevaluated.
+  shards: /^(unit-tests) \(\d+\/(\d+)\)$/,
 }
 
 export const e2e: Suite = {
@@ -108,20 +106,9 @@ const brokenShard = Effect.fnUntraced(function* (run: Run, shards: RegExp) {
   return broken && `not every shard passed beside ${broken.name}`
 })
 
-// Why the green `job` of a PR's run doesn't prove that the suite passed on the
+// Why the green job of a PR's run doesn't prove that the suite passed on the
 // files of the PR's head, or undefined when it does.
-const unproven = Effect.fnUntraced(function* (
-  { step, shards }: Suite,
-  run: Run,
-  job: Job
-) {
-  if (
-    step &&
-    !job.steps.some(
-      ({ name, conclusion }) => step.test(name) && conclusion === "success"
-    )
-  )
-    return "the suite never ran"
+const unproven = Effect.fnUntraced(function* ({ shards }: Suite, run: Run) {
   if (
     !run.some(({ steps }) =>
       steps.some(
@@ -131,7 +118,7 @@ const unproven = Effect.fnUntraced(function* (
     )
   )
     return "no step records that it tested the head's own files, so its base may have added other files"
-  return shards && (yield* brokenShard(run, shards))
+  return yield* brokenShard(run, shards)
 })
 
 // Goes by the newest of `runs` that isn't a draft's, whose jobs all skip.
@@ -140,7 +127,7 @@ const judgeRuns = Effect.fnUntraced(function* (
   result: string,
   runs: ReadonlyArray<Run>,
   on: string,
-  doubt: (run: Run, job: Job) => Effect.Effect<string | undefined>
+  doubt: (run: Run) => Effect.Effect<string | undefined>
 ) {
   const run =
     runs.find((jobs) =>
@@ -157,7 +144,7 @@ const judgeRuns = Effect.fnUntraced(function* (
       false,
       `${result} on ${on} ${job.conclusion === null ? "hasn't ended" : `ended ${job.conclusion}`}: ${job.html_url}`
     )
-  const broken = yield* doubt(run, job)
+  const broken = yield* doubt(run)
   return broken === undefined
     ? yield* verdict(true, `the ${result} pass of ${on}: ${job.html_url}`)
     : yield* verdict(
@@ -199,7 +186,7 @@ export const judgeReuse = Effect.fn("judgeReuse")(function* <E, R>(
           suite.job,
           yield* runsOn(head, "pull_request"),
           `the PR's head ${head}`,
-          (run, job) => unproven(suite, run, job)
+          (run) => unproven(suite, run)
         )
   if (ofHead.reuse)
     return yield* verdict(

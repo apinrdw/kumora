@@ -12,14 +12,12 @@ import {
   unitTests,
 } from "./suite-reuse.mts"
 
-// `tests` is how the step that runs the unit tests ended, as GitHub names it,
-// and `recorded` how the record of the tested files did, in the jobs that keep
+// `recorded` is how the record of the tested files ended, in the jobs that keep
 // one.
 const job = (
   name: string,
   conclusion: string | null,
   run = "1",
-  tests = conclusion,
   recorded = "success"
 ) => ({
   name,
@@ -27,14 +25,6 @@ const job = (
   html_url: `https://example.com/runs/${run}/${name}`,
   steps: [
     { name: "Set up job", conclusion: "success" },
-    ...(name === "unit-tests"
-      ? [
-          {
-            name: "Run vp run check:test --concurrency=1",
-            conclusion: tests,
-          },
-        ]
-      : []),
     ...(name === "unit-tests" || name === "changes"
       ? [{ name: testedHead, conclusion: recorded }]
       : []),
@@ -42,6 +32,20 @@ const job = (
 })
 
 type Job = ReturnType<typeof job>
+
+// ci.yml's jobs on a run of two shards.
+const ciRun = (
+  over: Readonly<Record<string, string | null>> = {},
+  run = "1",
+  recorded = "success"
+) =>
+  Object.entries({
+    static: "success",
+    "unit-tests (1/2)": "success",
+    "unit-tests (2/2)": "success",
+    "unit-tests": "success",
+    ...over,
+  }).map(([name, conclusion]) => job(name, conclusion, run, recorded))
 
 // The verdict on a merge of `c0ffee`, whose CI runs hold `runs`, newest first.
 const judged = (
@@ -57,9 +61,7 @@ const judged = (
 describe("judgeReuse", () => {
   it.effect("reuses the pass of a PR head with the merge's files", () =>
     Effect.gen(function* () {
-      const { reuse, why } = yield* judged([
-        [job("static", "failure"), job("unit-tests", "success")],
-      ])
+      const { reuse, why } = yield* judged([ciRun({ static: "failure" })])
       assert.isTrue(reuse)
       assert.include(why, "https://example.com/runs/1/unit-tests")
     })
@@ -70,7 +72,7 @@ describe("judgeReuse", () => {
     (conclusion) =>
       Effect.gen(function* () {
         const { reuse, why } = yield* judged([
-          [job("static", "success"), job("unit-tests", conclusion)],
+          ciRun({ "unit-tests": conclusion }),
         ])
         assert.isFalse(reuse)
         assert.include(why, `ended ${conclusion}`)
@@ -81,10 +83,27 @@ describe("judgeReuse", () => {
   it.effect("runs the tests when the PR's green check skipped them", () =>
     Effect.gen(function* () {
       const { reuse, why } = yield* judged([
-        [job("unit-tests", "success", "1", "skipped")],
+        [
+          job("reuse", "success"),
+          job(
+            "unit-tests (${{ matrix.index }}/${{ matrix.total }})",
+            "skipped"
+          ),
+          job("unit-tests", "success"),
+        ],
       ])
       assert.isFalse(reuse)
       assert.include(why, "the suite never ran")
+    })
+  )
+
+  it.effect("runs the tests when a shard of the PR's is missing", () =>
+    Effect.gen(function* () {
+      const { reuse, why } = yield* judged([
+        ciRun().filter(({ name }) => name !== "unit-tests (1/2)"),
+      ])
+      assert.isFalse(reuse)
+      assert.include(why, "unit-tests (2/2)")
     })
   )
 
@@ -92,9 +111,7 @@ describe("judgeReuse", () => {
   // a change reverted since, or been another branch.
   it.effect("runs the tests when the PR's ran on other files", () =>
     Effect.gen(function* () {
-      const { reuse, why } = yield* judged([
-        [job("unit-tests", "success", "1", "success", "skipped")],
-      ])
+      const { reuse, why } = yield* judged([ciRun({}, "1", "skipped")])
       assert.isFalse(reuse)
       assert.include(why, "other files")
     })
@@ -102,14 +119,11 @@ describe("judgeReuse", () => {
 
   it.effect("runs the tests when the PR's run records no files", () =>
     Effect.gen(function* () {
-      const unrecorded = job("unit-tests", "success")
       const { reuse } = yield* judged([
-        [
-          {
-            ...unrecorded,
-            steps: unrecorded.steps.filter(({ name }) => name !== testedHead),
-          },
-        ],
+        ciRun().map((unrecorded) => ({
+          ...unrecorded,
+          steps: unrecorded.steps.filter(({ name }) => name !== testedHead),
+        })),
       ])
       assert.isFalse(reuse)
     })
@@ -117,7 +131,7 @@ describe("judgeReuse", () => {
 
   it.effect("runs the tests when the PR's haven't ended", () =>
     Effect.gen(function* () {
-      const { reuse, why } = yield* judged([[job("unit-tests", null)]])
+      const { reuse, why } = yield* judged([ciRun({ "unit-tests": null })])
       assert.isFalse(reuse)
       assert.include(why, "hasn't ended")
     })
@@ -150,7 +164,7 @@ describe("judgeReuse", () => {
     Effect.gen(function* () {
       const { reuse, why } = yield* judged([
         [job("unit-tests (draft)", "skipped", "2")],
-        [job("unit-tests", "success", "1")],
+        ciRun(),
       ])
       assert.isTrue(reuse)
       assert.include(why, "/runs/1/")
@@ -160,8 +174,8 @@ describe("judgeReuse", () => {
   it.effect("goes by the newest run with the job", () =>
     Effect.gen(function* () {
       const { reuse } = yield* judged([
-        [job("unit-tests", "failure", "2")],
-        [job("unit-tests", "success", "1")],
+        ciRun({ "unit-tests": "failure" }, "2"),
+        ciRun(),
       ])
       assert.isFalse(reuse)
     })
@@ -223,7 +237,7 @@ const noAppCode = [
 // the next: its own green e2e.
 const greenPush = [
   job("reuse", "success"),
-  job("changes", "success", "1", "success", "skipped"),
+  job("changes", "success", "1", "skipped"),
   ...noAppCode.filter(({ name }) => name !== "changes"),
 ]
 
@@ -298,7 +312,7 @@ describe("judgeReuse of e2e from the PR's head", () => {
       const { reuse, why } = yield* e2eJudged({
         pr: [
           [
-            job("changes", "success", "1", "success", "skipped"),
+            job("changes", "success", "1", "skipped"),
             ...e2eRun().filter(({ name }) => name !== "changes"),
           ],
         ],
@@ -435,7 +449,7 @@ describe.each([
           Effect.succeed(
             event in given
               ? // Neither run holds the suite: each took an earlier pass.
-                [[job(suite.job, given[event] ?? null, event, "skipped")]]
+                [[job(suite.job, given[event] ?? null, event)]]
               : []
           )
       )
@@ -469,7 +483,7 @@ describe.each([
 
     it.effect("reuses the PR's where the suite ran there", () =>
       Effect.gen(function* () {
-        const ran = suite === e2e ? e2eRun() : [job("unit-tests", "success")]
+        const ran = suite === e2e ? e2eRun() : ciRun()
         const { reuse, why } = yield* judgeReuse(
           suite,
           { head: "c0ffee", unlikeHead: [], before: "ba5e", unlikeBefore: [] },
@@ -508,7 +522,7 @@ const verdictOn = Effect.fnUntraced(function* (
       stdout: JSON.stringify({ jobs: [job("unit-tests (draft)", "skipped")] }),
     },
     "actions/runs/1/jobs": {
-      stdout: JSON.stringify({ jobs: [job("unit-tests", "success")] }),
+      stdout: JSON.stringify({ jobs: ciRun() }),
     },
   }
   const asked = new Map<string, number>()

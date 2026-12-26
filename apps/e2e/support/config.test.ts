@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { isSetup, PROJECTS_SWITCH } from "./projects"
-import { SWITCH } from "./video"
+import { BROKER_INVENTORY, SWITCH } from "./video"
 
 const projectsUnder = async (switches: Record<string, string>) => {
   vi.resetModules()
@@ -56,6 +56,35 @@ describe("the Playwright config", () => {
       expect.arrayContaining([...own, "json"])
     )
   })
+
+  // A test in both would run twice, and in neither never.
+  it("splits the stocks spec's tests between two projects by one tag, an evidence run's too", async () => {
+    const named = (projects: typeof FULL, wanted: string) =>
+      projects.find(({ name }) => name === wanted)
+    const video = await projectsUnder({ [SWITCH]: "stocks.spec.ts" })
+    expect(video.map(({ name }) => name)).toEqual([
+      "setup",
+      "chromium-video",
+      "broker-inventory",
+    ])
+    for (const [rest, tagged] of [
+      [named(FULL, "chromium"), named(FULL, "broker-inventory")],
+      [named(video, "chromium-video"), named(video, "broker-inventory")],
+    ]) {
+      expect(tagged?.grep).toEqual(new RegExp(BROKER_INVENTORY))
+      expect(rest?.grepInvert).toEqual(tagged?.grep)
+    }
+    expect(named(video, "broker-inventory")?.use?.video).toBeDefined()
+  })
+
+  // Each splits over CI's shards but shares a store, so on one machine its
+  // tests must not run beside each other.
+  it.each(["broker-inventory", "trading-day", "investor-harbor"])(
+    "runs %s one test at a time",
+    (name) => {
+      expect(FULL.find((project) => project.name === name)?.workers).toBe(1)
+    }
+  )
 
   it("seeds nothing for an evidence run of a timed spec", async () => {
     expect(await namesUnder({ [SWITCH]: "relay-load.spec.ts" })).toEqual([

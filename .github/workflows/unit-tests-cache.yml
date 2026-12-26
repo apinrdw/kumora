@@ -52,4 +52,8 @@ jobs:
       - if: steps.reuse.outputs.reused == 'true'
         uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e
       - if: steps.reuse.outputs.reused == 'true'
-        run: vp run check:test --concurrency=1
+        # The parts ci.yml's tests job runs, since each is an entry of its own.
+        run: |
+          for index in 1 2 3 4; do
+            TEST_SHARD="$index/4" vp run check:test --concurrency=1
+          done

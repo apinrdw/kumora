@@ -155,24 +155,33 @@ jobs:
       # another waits on, so --shard alone would run the whole suite on every
       # job. A project in a job of its own starts from empty stores but for
       # what its setup seeds, which is what waiting on chromium bought on one
-      # machine. chromium and
-      # trading-day split further by --shard: trading-day's workers: 1 keeps
-      # its specs off one shared trading day at once, and each shard has a
-      # trading day of its own. The counts, and Playwright's default workers
-      # (half the cores), are a first guess until CI's timings set them.
+      # machine. chromium, broker-inventory, trading-day and investor-harbor
+      # split further by --shard. The last three run one test at a time
+      # (workers: 1), since their tests share a store, and each shard has a store
+      # of its own. relay-load times the CPU, so it runs after cold-day, never
+      # beside it.
+      # A shard gets a share of the tests, not of their time, so the counts come
+      # from CI's timings. A full run of this and ci.yml starts 22
+      # jobs, 20 after its first minute, so two fill the account's 40: a shard
+      # more here makes the second wait (apinrdw/kumora#1185).
       matrix:
         include:
-          - { projects: chromium, index: 1, total: 4 }
-          - { projects: chromium, index: 2, total: 4 }
-          - { projects: chromium, index: 3, total: 4 }
-          - { projects: chromium, index: 4, total: 4 }
-          - { projects: trading-day, index: 1, total: 3 }
-          - { projects: trading-day, index: 2, total: 3 }
-          - { projects: trading-day, index: 3, total: 3 }
-          - { projects: cold-day, index: 1, total: 1 }
+          - { projects: chromium, index: 1, total: 3 }
+          - { projects: chromium, index: 2, total: 3 }
+          - { projects: chromium, index: 3, total: 3 }
+          - { projects: broker-inventory, index: 1, total: 2 }
+          - { projects: broker-inventory, index: 2, total: 2 }
+          - { projects: trading-day, index: 1, total: 7 }
+          - { projects: trading-day, index: 2, total: 7 }
+          - { projects: trading-day, index: 3, total: 7 }
+          - { projects: trading-day, index: 4, total: 7 }
+          - { projects: trading-day, index: 5, total: 7 }
+          - { projects: trading-day, index: 6, total: 7 }
+          - { projects: trading-day, index: 7, total: 7 }
           - { projects: investor-tides, index: 1, total: 1 }
-          - { projects: investor-harbor, index: 1, total: 1 }
-          - { projects: relay-load, index: 1, total: 1 }
+          - { projects: investor-harbor, index: 1, total: 2 }
+          - { projects: investor-harbor, index: 2, total: 2 }
+          - { projects: "cold-day,relay-load", index: 1, total: 1 }
           # No repaint-bench: its 16 ms bar at 4× CPU slowdown is set
           # against the dev machine's CPU, and the free runner read 18.2 ms
           # where the dev machine reads 10-15 ms (PR #768). It stays a

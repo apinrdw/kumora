@@ -27,7 +27,7 @@ import { seedRunRow } from "../support/runs"
 
 // In order, on one worker: the status is of the whole archive, which the other
 // tests seed days and runs into. Not serial, so a failure skips nothing.
-// Decision: tests, not files, run in parallel; a sequence uses a serial describe
+// Decision: tests, not files, run in parallel; a sequence is one group or has one worker
 // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
 test.describe.configure({ mode: "default" })
 

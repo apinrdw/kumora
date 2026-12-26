@@ -71,14 +71,21 @@ const importedModules = Effect.fnUntraced(function* (
 
 // The repo files each tool reads without a test naming them.
 const toolReads = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* repoRoot
-  const manifests = (yield* projectDirs).map((dir) =>
+  const dirs = yield* projectDirs
+  const manifests = dirs.map((dir) =>
     path.relative(root, path.join(dir, "package.json"))
+  )
+  // A package's own turbo config, which few have.
+  const turboConfigs = yield* Effect.filter(
+    dirs.map((dir) => path.relative(root, path.join(dir, "turbo.json"))),
+    (file) => fs.exists(path.join(root, file))
   )
   const workspace = ["pnpm-workspace.yaml", ...manifests]
   const reads: Record<string, ReadonlyArray<string>> = {
-    turbo: ["turbo.json", "pnpm-lock.yaml", ...workspace],
+    turbo: ["turbo.json", ...turboConfigs, "pnpm-lock.yaml", ...workspace],
     pnpm: workspace,
     vp: workspace,
   }

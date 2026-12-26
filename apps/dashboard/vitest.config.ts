@@ -17,8 +17,9 @@ export default defineConfig({
   // out of tests.
   assetsInclude: ["**/*.pdf", "**/*.xlsx", "**/*.zip"],
   test: {
-    // Two workers, isolation kept on. Vitest's default on CI's
-    // 2 vCPU is one worker, which ran the files one at a time. Turning
+    // Two workers, isolation kept on, set when CI's runner had 2 cores. It has
+    // 4 now, and CI splits the suite over runners instead (TEST_SHARD,
+    // .github/workflows/ci.yml): four workers are unmeasured (#1185). Turning
     // isolation off saves 18 s but leaks happy-dom documents between files
     // (#171).
     maxWorkers: 2,

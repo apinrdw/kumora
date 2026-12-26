@@ -19,7 +19,12 @@ import { collect } from "./lib/command.mts"
 import { expand } from "./lib/testing.mts"
 import { longestWait } from "./lib/staging-run.mts"
 import { releaseVersionFiles } from "./release-tag.mts"
-import { appCode, testedHead, unitTests } from "./suite-reuse.mts"
+import {
+  appCode,
+  e2e as e2eSuite,
+  testedHead,
+  unitTests,
+} from "./suite-reuse.mts"
 
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })
@@ -55,7 +60,15 @@ const Job = Schema.Struct({
     Schema.Struct({
       matrix: Schema.Struct({
         include: Schema.optional(
-          Schema.Array(Schema.Struct({ projects: Schema.String }))
+          Schema.Array(
+            Schema.Struct({
+              // e2e.yml's, then ci.yml's.
+              projects: Schema.optional(Schema.String),
+              packages: Schema.optional(Schema.String),
+              index: Schema.Number,
+              total: Schema.Number,
+            })
+          )
         ),
       }),
     })
@@ -147,6 +160,45 @@ const minutes = (
   timed: { readonly "timeout-minutes"?: number | string } | undefined,
   github: unknown
 ) => Number(expand(String(timed?.["timeout-minutes"]), { github }))
+
+// The rows of a matrix whose projects lack a shard, or hold one twice.
+const missingShards = (
+  matrix: ReadonlyArray<{
+    readonly projects?: string | undefined
+    readonly index: number
+    readonly total: number
+  }>
+) =>
+  matrix.filter(({ projects, total }) => {
+    const indexes = matrix
+      .filter((row) => row.projects === projects)
+      .map(({ index }) => index)
+      .sort((a, b) => a - b)
+    return (
+      indexes.length !== total || indexes.some((index, at) => index !== at + 1)
+    )
+  })
+
+// How ci.yml's jobs before unit-tests ended.
+const ciEnded = (result: string, reused: string | undefined) => ({
+  reuse: { result, outputs: { reused } },
+})
+
+// How a summary job's one shell step ends, by its `needs`.
+const summary = (step: Step | undefined, needs: unknown) =>
+  Effect.map(
+    collect(
+      ChildProcess.make("bash", ["-c", step?.run ?? ""], {
+        env: Object.fromEntries(
+          Object.entries(step?.env ?? {}).map(([name, value]) => [
+            name,
+            expand(value, { needs }),
+          ])
+        ),
+      })
+    ),
+    ({ exitCode }) => (exitCode === 0 ? "pass" : "fail")
+  )
 
 // How e2e.yml's jobs before the summary ended.
 const ended = (
@@ -262,40 +314,126 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
   // Decision: a staging commit or a Release bump reuses an earlier pass
   // (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
   it.effect(
-    "only a staging push or a Release bump asks to reuse the unit tests' pass, and a broken answer runs them",
+    "only a staging push or a Release bump asks to reuse the unit tests' pass",
     () =>
       Effect.gen(function* () {
         const { jobs } = yield* ciWorkflow
         const asking = Object.keys(jobs).filter((job) =>
           jobs[job]?.steps?.some((step) => runs(step, /judge-suite-reuse/))
         )
-        assert.deepStrictEqual(asking, ["unit-tests"])
-        const job = jobs["unit-tests"]
-        const steps = job?.steps ?? []
-        const judge = steps.findIndex((step) => runs(step, /judge-suite-reuse/))
+        assert.deepStrictEqual(asking, ["reuse"])
+        const { reuse } = jobs
         for (const event of askers)
-          assert.strictEqual(asks(steps[judge]?.if, event), "true")
-        for (const event of others)
-          assert.strictEqual(asks(steps[judge]?.if, event), "false")
-        assert.isTrue(steps[judge]?.["continue-on-error"])
-        assert.strictEqual(steps[judge]?.run, judgeCall("unit-tests"))
-        // Only the tests are skipped, and only by the answer.
+          assert.strictEqual(asks(reuse?.if, event), "true")
+        for (const event of [...others, pullRequest(7, true, "staging", 3, 3)])
+          assert.strictEqual(asks(reuse?.if, event), "false")
+        const steps = reuse?.steps ?? []
+        // No step turns the job red, so a break runs the tests.
+        for (const step of steps) assert.isTrue(step["continue-on-error"])
+        const judge = steps.find((step) => runs(step, /judge-suite-reuse/))
+        assert.strictEqual(judge?.run, judgeCall("unit-tests"))
+        assert.deepStrictEqual(reuse?.outputs, {
+          reused: `\${{ steps.${judge?.id}.outputs.reused }}`,
+        })
+      })
+  )
+
+  it.effect("the unit tests run unless a reuse was judged", () =>
+    Effect.gen(function* () {
+      const { tests } = (yield* ciWorkflow).jobs
+      assert.deepStrictEqual(tests?.needs, ["reuse"])
+      // Without a status function a skipped or failed reuse job would skip them.
+      const condition = tests?.if ?? ""
+      assert.match(condition, /^!cancelled\(\) && /)
+      const cases = [
+        [pullRequest(7), ciEnded("skipped", undefined), "true"],
+        [pullRequest(7, true), ciEnded("skipped", undefined), "false"],
+        [pushTo("main"), ciEnded("skipped", undefined), "true"],
+        [pushTo("staging"), ciEnded("success", "true"), "false"],
+        [pushTo("staging"), ciEnded("success", undefined), "true"],
+        [pushTo("staging"), ciEnded("failure", "true"), "true"],
+        [bump, ciEnded("cancelled", undefined), "true"],
+      ] as const
+      assert.deepStrictEqual(
+        cases.map(([github, needs]) =>
+          expand(`\${{ ${condition.replace("!cancelled()", "true")} }}`, {
+            github,
+            needs,
+          })
+        ),
+        cases.map(([, , expected]) => expected)
+      )
+    })
+  )
+
+  it.effect(
+    "the required unit-tests job always runs, and passes only on passing tests or a judged reuse",
+    () =>
+      Effect.gen(function* () {
+        const { "unit-tests": required } = (yield* ciWorkflow).jobs
+        assert.match(required?.if ?? "", /^always\(\) && /)
+        assert.deepStrictEqual(required?.needs, ["reuse", "tests"])
+        const [step] = required?.steps ?? []
+        const cases = [
+          [ciEnded("skipped", undefined), "success", "pass"],
+          [ciEnded("skipped", undefined), "failure", "fail"],
+          [ciEnded("skipped", undefined), "cancelled", "fail"],
+          [ciEnded("skipped", undefined), "skipped", "fail"],
+          [ciEnded("success", "true"), "skipped", "pass"],
+          [ciEnded("success", "true"), "failure", "fail"],
+          [ciEnded("success", undefined), "success", "pass"],
+          [ciEnded("success", undefined), "skipped", "fail"],
+          [ciEnded("failure", undefined), "success", "pass"],
+          [ciEnded("failure", "true"), "skipped", "fail"],
+          [ciEnded("cancelled", "true"), "skipped", "fail"],
+        ] as const
         assert.deepStrictEqual(
-          steps.flatMap((step, index) =>
-            step.if === undefined ||
-            index === judge ||
-            step.id === "tested" ||
-            step.name === testedHead
-              ? []
-              : [[step.run, step.if, index > judge]]
+          yield* Effect.forEach(cases, ([needs, tests]) =>
+            summary(step, { ...needs, tests: { result: tests } })
           ),
-          [
-            [
-              "vp run check:test --concurrency=1",
-              `steps.${steps[judge]?.id}.outputs.reused != 'true'`,
-              true,
-            ],
-          ]
+          cases.map(([, , expected]) => expected)
+        )
+      })
+  )
+
+  // A part left out would pass unseen, and a staging merge that reused its pass
+  // fills turbo's cache with the parts a PR then replays.
+  it.effect(
+    "the unit tests' jobs run every part of the dashboard suite, and one every other package",
+    () =>
+      Effect.gen(function* () {
+        const { tests } = (yield* ciWorkflow).jobs
+        const matrix = tests?.strategy?.matrix.include ?? []
+        assert.isAbove(matrix.length, 0, "found the matrix")
+        assert.deepStrictEqual(missingShards(matrix), [])
+        assert.deepStrictEqual(
+          matrix.flatMap(({ packages }) =>
+            packages === "dashboard" ? [] : [packages]
+          ),
+          ["*"]
+        )
+        const step = tests?.steps?.find((one) => runs(one, /check:test/))
+        assert.strictEqual(
+          step?.run,
+          'vp run check:test --concurrency=1 --filter="$PACKAGES"'
+        )
+        assert.deepStrictEqual(step?.env, {
+          PACKAGES: "${{ matrix.packages }}",
+          TEST_SHARD: "${{ matrix.index }}/${{ matrix.total }}",
+        })
+
+        const { fill } = (yield* Effect.flatMap(workflowsDir, (dir) =>
+          readWorkflow(`${dir}/unit-tests-cache.yml`)
+        )).jobs
+        const run =
+          fill?.steps?.find((one) => runs(one, /check:test/))?.run ?? ""
+        const [, indexes, total] =
+          /for index in ([\d ]+); do\s+TEST_SHARD="\$index\/(\d+)" vp run check:test --concurrency=1\s/.exec(
+            run
+          ) ?? []
+        assert.deepStrictEqual(
+          indexes?.split(" ").map((index) => `${index}/${total}`),
+          matrix.map((row) => `${row.index}/${row.total}`)
         )
       })
   )
@@ -364,19 +502,24 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
       })
   )
 
-  // GitHub names an unnamed step by its command, and the jobs API says by that
-  // name whether a PR's tests ran.
-  it.effect("the unit tests' step is known by the name the reuse reads", () =>
+  // The jobs API names each job of a matrix, and says by those names whether a
+  // PR's tests ran.
+  it.effect("the suites' jobs go by the names the reuse reads", () =>
     Effect.gen(function* () {
-      const steps = (yield* ciWorkflow).jobs["unit-tests"]?.steps ?? []
-      const named = steps.filter(
-        ({ name, run }) =>
-          run !== undefined && unitTests.step?.test(name ?? `Run ${run}`)
-      )
-      assert.deepStrictEqual(
-        named.map(({ run }) => run),
-        ["vp run check:test --concurrency=1"]
-      )
+      for (const [{ shards }, job] of [
+        [unitTests, (yield* ciWorkflow).jobs["tests"]],
+        [e2eSuite, (yield* e2eWorkflow).jobs["suite"]],
+      ] as const) {
+        const matrix = job?.strategy?.matrix.include ?? []
+        assert.isAbove(matrix.length, 0, "found the matrix")
+        for (const row of matrix)
+          assert.strictEqual(
+            shards.exec(expand(job?.name ?? "", { matrix: row }))?.[2],
+            String(row.total)
+          )
+        // A skipped one's name, which GitHub shows unevaluated.
+        assert.notMatch(job?.name ?? "", shards)
+      }
     })
   )
 
@@ -402,32 +545,19 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
       })
   )
 
-  it.effect(
-    "a Release bump's checks outlast waiting for its base and then running in full",
-    () =>
-      Effect.gen(function* () {
-        const wait = Duration.toMinutes(longestWait)
-        const tests = (yield* ciWorkflow).jobs["unit-tests"]
-        const judge = tests?.steps?.find((step) =>
+  it.effect("a Release bump's checks outlast waiting for its base", () =>
+    Effect.gen(function* () {
+      const wait = Duration.toMinutes(longestWait)
+      // The suites are jobs of their own, with limits of their own.
+      for (const { jobs } of [yield* ciWorkflow, yield* e2eWorkflow]) {
+        const asked = jobs["reuse"]?.steps?.find((step) =>
           runs(step, /judge-suite-reuse/)
         )
-        const full = minutes(tests, pullRequest(7))
         // 5 minutes for the polls' own time and a call's retries.
-        assert.isAtLeast(minutes(judge, bump), wait + 5)
-        assert.isAtLeast(minutes(tests, bump), minutes(judge, bump) + full)
-        // Every other event keeps the limit a full run needs.
-        for (const event of [pushTo("staging"), ...others])
-          assert.strictEqual(minutes(tests, event), 15)
-        assert.strictEqual(minutes(judge, pushTo("staging")), 2)
-
-        // e2e's suite is a job of its own, with a limit of its own.
-        const { reuse } = (yield* e2eWorkflow).jobs
-        const asked = reuse?.steps?.find((step) =>
-          runs(step, /judge-suite-reuse/)
-        )
         assert.isAtLeast(minutes(asked, bump), wait + 5)
         assert.strictEqual(minutes(asked, pushTo("staging")), 2)
-      })
+      }
+    })
   )
 
   // A PR's changes job, the e2e-evidence gate and a staging push's reuse each
@@ -447,9 +577,9 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
     })
   )
 
-  it.effect("the unit-tests job can read what the reuse is judged by", () =>
+  it.effect("ci.yml's reuse job can read what it judges by", () =>
     Effect.gen(function* () {
-      const job = (yield* ciWorkflow).jobs["unit-tests"]
+      const job = (yield* ciWorkflow).jobs["reuse"]
       assert.deepStrictEqual(job?.permissions, {
         actions: "read",
         contents: "read",
@@ -463,7 +593,7 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
   )
 
   it.effect(
-    "a Release tag's wait outlasts a full e2e run, and its job outlasts the wait",
+    "a Release tag's wait outlasts a full run of CI and of e2e, and its job outlasts the wait",
     () =>
       Effect.gen(function* () {
         // The tagged commit's push, which waits for no other run.
@@ -478,9 +608,10 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
           wait,
           before + limit(jobs["suite"]) + limit(jobs["e2e"]) + 5
         )
+        const ci = (yield* ciWorkflow).jobs
         assert.isAtLeast(
           wait,
-          limit((yield* ciWorkflow).jobs["unit-tests"]) + 5
+          limit(ci["reuse"]) + limit(ci["tests"]) + limit(ci["unit-tests"]) + 5
         )
         // And 5 for the setup before the wait and the retries during it.
         assert.isAtLeast(
@@ -581,22 +712,32 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         assert.isAbove(projects.length, 0, "found the config's projects")
         const matrix = (yield* e2eWorkflow).jobs.suite?.strategy?.matrix.include
         assert.deepStrictEqual(
-          [...new Set(matrix?.map((job) => job.projects))].sort(),
+          [
+            ...new Set(
+              matrix?.flatMap((row) => row.projects?.split(",") ?? [])
+            ),
+          ].sort(),
           projects.sort()
         )
+        assert.deepStrictEqual(missingShards(matrix ?? []), [])
       })
   )
 
-  it.effect("a draft's skipped CI job never carries the job's own name", () =>
-    Effect.gen(function* () {
-      const { jobs } = yield* ciWorkflow
-      const names = Object.keys(jobs)
-      assert.isAbove(names.length, 0, "found ci.yml's jobs")
-      assert.deepStrictEqual(
-        names.map((job) => jobs[job]?.name),
-        names.map(nameOffDrafts)
-      )
-    })
+  it.effect(
+    "a draft's skipped CI job never carries a required check's name",
+    () =>
+      Effect.gen(function* () {
+        const { jobs } = yield* ciWorkflow
+        // Every job but those that feed the required unit-tests.
+        const names = Object.keys(jobs).filter(
+          (job) => !jobs["unit-tests"]?.needs?.includes(job)
+        )
+        assert.deepStrictEqual(names, ["static", "unit-tests", "fallow"])
+        assert.deepStrictEqual(
+          names.map((job) => jobs[job]?.name),
+          names.map(nameOffDrafts)
+        )
+      })
   )
 
   it.effect("a Sync PR's head gets e2e from main's push", () =>
@@ -669,9 +810,12 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
 
   // A job stopped at its own limit is cancelled whatever its steps carry, and
   // turns the run red. A step stopped at its limit is one that broke.
-  it.effect("e2e.yml's reuse job ends before its own limit", () =>
+  it.effect.each([
+    ["ci.yml", ciWorkflow],
+    ["e2e.yml", e2eWorkflow],
+  ] as const)("%s's reuse job ends before its own limit", ([, workflow]) =>
     Effect.gen(function* () {
-      const { reuse } = (yield* e2eWorkflow).jobs
+      const { reuse } = (yield* workflow).jobs
       for (const event of askers) {
         // An action's cleanup after the job has its step's limit again.
         const steps = (reuse?.steps ?? []).map(
@@ -743,22 +887,8 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
     () =>
       Effect.gen(function* () {
         const [step] = (yield* e2eWorkflow).jobs.e2e?.steps ?? []
-        const verdict = (needs: ReturnType<typeof ended>, suite: string) => {
-          const env = Object.fromEntries(
-            Object.entries(step?.env ?? {}).map(([name, value]) => [
-              name,
-              expand(value, {
-                needs: { ...needs, suite: { result: suite, outputs: {} } },
-              }),
-            ])
-          )
-          return Effect.map(
-            collect(
-              ChildProcess.make("bash", ["-c", step?.run ?? ""], { env })
-            ),
-            ({ exitCode }) => (exitCode === 0 ? "pass" : "fail")
-          )
-        }
+        const verdict = (needs: ReturnType<typeof ended>, suite: string) =>
+          summary(step, { ...needs, suite: { result: suite, outputs: {} } })
         const app = ended("success", "true", "skipped", undefined)
         const reused = ended("success", "true", "success", "true")
         const refused = ended("success", "true", "success", undefined)
