@@ -856,7 +856,7 @@ The stock page's tab that lists the stock's parsed ownership changes and the KSE
 _Avoid_: Ownership changes tab; insider meaning only a director or commissioner; Daily holders (IDX's own daily above-5% list)
 
 **Reported broker**:
-The broker code, or the custodian without one, that the daily above-5% report shows a holder's shares moved through. The Insider tab shows it plain, and it stands wherever an inferred broker would say otherwise.
+The broker code, or the custodian without one, that the daily above-5% report shows a holder's shares moved through. The Insider tab shows it plain, and it stands wherever an inferred broker would say otherwise. A day's buys and sells have the broker of the KSEI move that is that trade's own, or of all the moves the whole ownership change's shares agree with, never one of a move that another ownership change's trade has. Where those are several brokers and the record doesn't tell which one a trade went through, as for a day with both buys and sells, whose one move is the net, the row alone lists them, and the day counts as having one.
 _Avoid_: Confirmed broker, account broker
 
 **Inferred broker**:

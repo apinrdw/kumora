@@ -162,6 +162,8 @@ const statedOf = <R extends FiledTrades>(
 // an Off list move an earlier trade made.
 interface TradeMove<M> {
   readonly net: number
+  // The day has only buys or only sells.
+  readonly isOneSided: boolean
   readonly own: M | undefined
 }
 
@@ -219,15 +221,21 @@ type Claims<M extends KseiLine> = Effect.Success<
 // A report's trades whose shares are known, but a day that bought as much as
 // it sold: it has no move to find.
 const tradesOf = <M extends KseiLine>(
-  { report: { holderKey }, nets }: Stated<FiledTrades>,
+  { report: { holderKey, transactions }, nets }: Stated<FiledTrades>,
   showing: Showing<M>
 ) =>
-  Effect.sync(() =>
-    [...nets]
+  Effect.sync(() => {
+    const daysOf = (side: "buy" | "sell") =>
+      new Set(
+        transactions.flatMap(({ kind, date }) => (kind === side ? date : []))
+      )
+    const [bought, sold] = [daysOf("buy"), daysOf("sell")]
+    return [...nets]
       .filter(([, net]) => !Number.isNaN(net) && net !== 0)
       .map(([day, net]) => ({
         day,
         net,
+        isOneSided: !(bought.has(day) && sold.has(day)),
         claim: `trade ${day} ${net} ${holderKey}`,
         showing: () => showing(holderKey, day),
         agreeing: () =>
@@ -235,7 +243,7 @@ const tradesOf = <M extends KseiLine>(
             ({ byChange }) => byChange.get(net) ?? []
           ),
       }))
-  )
+  })
 
 // A report's holdings: the New move with the one it ends at and the Off list
 // move with the one it starts from. KSEI doesn't list the other side, so such
@@ -443,6 +451,7 @@ const accountTogether = Effect.fnUntraced(function* <
       !(holding?.after === true && claimed.move === holding.move)
     byDay.set(trade.day, {
       net: trade.net,
+      isOneSided: trade.isOneSided,
       own: isItsOwn ? claimed.move : undefined,
     })
     if (!isItsOwn) unmatched.add(stated)
@@ -469,7 +478,12 @@ const accountTogether = Effect.fnUntraced(function* <
 const ownWithin = <M>(
   { byDay }: Matched<M>,
   moves: ReadonlySet<M>,
-  trades: ReadonlyArray<{ day: WibDate; net: number; move: M | undefined }>
+  trades: ReadonlyArray<
+    Pick<TradeMove<M>, "net" | "isOneSided"> & {
+      readonly day: WibDate
+      readonly move: M | undefined
+    }
+  >
 ) =>
   Effect.sync(() => {
     const both = new Map(
@@ -481,11 +495,14 @@ const ownWithin = <M>(
     const others = new Set([...byDay.values()].map(({ own }) => own))
     for (const own of both.values()) others.delete(own)
     return new Map(
-      trades.map(({ day, net, move }) => {
+      trades.map(({ day, net, isOneSided, move }) => {
         const found = others.has(move) ? move : undefined
         const own = both.has(day) ? both.get(day) : found
         const isItsOwn = own !== undefined && moves.has(own)
-        return [day, { net, own: isItsOwn ? own : undefined }] as const
+        return [
+          day,
+          { net, isOneSided, own: isItsOwn ? own : undefined },
+        ] as const
       })
     )
   })

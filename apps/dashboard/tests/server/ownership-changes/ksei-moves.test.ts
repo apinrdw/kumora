@@ -785,6 +785,23 @@ describe("a trade day's reported broker, where the filing has other moves", () =
   )
 
   it.effect(
+    "is none of a sum with a move whose account KSEI's record leaves out",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [BOUGHT],
+            [
+              { day: "2026-11-09", change: 700 },
+              { day: "2026-11-10", change: 300, through: [] },
+            ]
+          ),
+          ["CC 1/1: —"]
+        )
+      })
+  )
+
+  it.effect(
     "is none for a sale after the one that took the holding off the list",
     () =>
       Effect.gen(function* () {

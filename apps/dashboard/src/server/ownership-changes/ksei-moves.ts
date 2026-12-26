@@ -313,6 +313,8 @@ const reportsOf = Effect.fnUntraced(function* (
 // buy or sell, that one first.
 interface Part {
   readonly day: WibDate
+  // Each of its moves names one: the report can leave the account out.
+  readonly isWhole: boolean
   readonly through: ReadonlyArray<
     readonly [broker: KseiRecord["brokers"][number], size: number]
   >
@@ -321,6 +323,7 @@ interface Part {
 const partOfMove = ({ day, change, custodians }: StockMove) =>
   Effect.map(throughOf(custodians), (brokers): Part => ({
     day,
+    isWhole: brokers.length > 0,
     through: brokers.map((broker) => [broker, Math.abs(change)]),
   }))
 
@@ -335,26 +338,43 @@ const merged = (parts: ReadonlyArray<Part>) =>
       .flatMap((part) => part.through)
       .sort(([, a], [, b]) => b - a))
       if (!through.has(broker)) through.set(broker, size)
-    return { day: newest, through: [...through] }
+    return {
+      day: newest,
+      isWhole: parts.every(({ isWhole }) => isWhole),
+      through: [...through],
+    }
   })
 
 // The reported brokers of each transaction day of a report that has them: its
-// trade's own move's, or with none the one broker of every move its trades sum
-// to. Several of a sum name none, and the day is `undivided`: which of them the
-// day's trades went through isn't told. A move another filing has names none,
-// alone or in a sum.
+// trade's own move's, or with no such move those of every move its trades sum
+// to. One broker of them all is each buy's and sell's. Of several the record
+// doesn't tell which the day's trades went through, and the day is `undivided`,
+// unless its own move is that trade and no more: not the net of buys and sells,
+// nor a New or Off list move's whole holding. A move another filing has names
+// none, alone or in a sum.
 const reportedByDay = Effect.fnUntraced(function* (
   { byDay, isSumItsOwn }: Accounted<StockMove>,
-  summed: ReportedBrokers
+  summed: Part | undefined
 ) {
   const reported = new Map<string, ReportedBrokers>()
   const undivided = new Set<string>()
-  const ofSum = isSumItsOwn ? summed : []
-  for (const [day, { own }] of byDay) {
-    const through = own && (yield* throughOf(own.custodians))
-    if (through !== undefined && through.length > 0) reported.set(day, through)
-    else if (ofSum.length === 1) reported.set(day, ofSum)
-    else if (ofSum.length > 1) undivided.add(day)
+  const ofSum = {
+    brokers: isSumItsOwn
+      ? (summed?.through.map(([broker]) => broker) ?? [])
+      : [],
+    isTold: summed?.through.length === 1 && summed.isWhole,
+  }
+  for (const [day, { net, isOneSided, own }] of byDay) {
+    const { brokers, isTold } =
+      own === undefined
+        ? ofSum
+        : yield* Effect.map(throughOf(own.custodians), (through) => ({
+            brokers: through,
+            isTold: through.length === 1 || (isOneSided && own.change === net),
+          }))
+    if (brokers.length === 0) continue
+    if (isTold) reported.set(day, brokers)
+    else undivided.add(day)
   }
   return { byDay: reported, undivided }
 })
@@ -383,10 +403,7 @@ const makeRecordOf = Effect.sync(() => {
     ])
     if (all === undefined) return undefined
     const brokers = all.through.map(([broker]) => broker)
-    const reported = yield* reportedByDay(
-      accounted,
-      summed?.through.map(([broker]) => broker) ?? []
-    )
+    const reported = yield* reportedByDay(accounted, summed)
     return {
       ksei: { day: all.day, brokers } satisfies KseiRecord,
       reported: { all: brokers, ...reported } satisfies ReportedOfRow,
