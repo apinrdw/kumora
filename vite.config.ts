@@ -167,6 +167,12 @@ export default defineConfig({
       "react/syntax": "warn",
       "react/unsupported-syntax": "warn",
       "react/todo": "warn",
+      // A focusable separator is ARIA's window splitter, a widget the keyboard
+      // resizes, which the rule takes for static. "tabpanel" is its default.
+      "jsx-a11y/no-noninteractive-tabindex": [
+        "error",
+        { roles: ["tabpanel", "separator"] },
+      ],
       "jsx-a11y/prefer-tag-over-role": "off",
       "vitest/no-focused-tests": "error",
       "vitest/no-disabled-tests": "warn",
