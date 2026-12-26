@@ -699,6 +699,195 @@ describe("a transaction's reported broker", () => {
   )
 })
 
+// Each filed row of `reports`, newest first: its brokers, its days with one of
+// all it has, then the brokers reported for each transaction, `—` for none.
+const brokersOf = (
+  reports: ReadonlyArray<Report>,
+  moves: ReadonlyArray<Move>,
+  filter: InsiderFilter = {}
+) =>
+  stockOwnershipChanges(BSML, undefined, filter).pipe(
+    Effect.provide(world(reports, moves)),
+    Effect.map(({ rows }) =>
+      rows
+        .flatMap((row) => (row.kind === "filed" ? [row] : []))
+        .map(({ brokers, transactions }) =>
+          [
+            brokers.brokers.map(({ broker }) => broker).join(" ") || "—",
+            `${brokers.named}/${brokers.days}:`,
+            transactions
+              .map(({ broker }) =>
+                broker?._tag === "Reported" ? broker.brokers.join(" ") : "—"
+              )
+              .join(", "),
+          ].join(" ")
+        )
+    )
+  )
+
+describe("a trade day's reported broker, where the filing has other moves", () => {
+  it.effect(
+    "is none where another filing's trade has the only move of its size, though the row lists that move's",
+    () =>
+      Effect.gen(function* () {
+        const reports: ReadonlyArray<Report> = [
+          { day: "2026-11-13", transactions: [["buy", 1_000, "2026-11-06"]] },
+          BOUGHT,
+        ]
+        const moves = [{ day: "2026-11-09", change: 1_000 }]
+        const both = ["CC 0/1: —", "CC 1/1: CC"]
+        assert.deepStrictEqual(yield* brokersOf(reports, moves), both)
+        // The filter keeps what the cell lists.
+        assert.deepStrictEqual(
+          yield* brokersOf(reports, moves, { broker: BrokerCode.make("CC") }),
+          both
+        )
+      })
+  )
+
+  it.effect(
+    "is a sum's one broker where the sum's other moves are no trade's, and none where one is another filing's",
+    () =>
+      Effect.gen(function* () {
+        const moves = [
+          { day: "2026-11-09", change: 1_000 },
+          { day: "2026-11-10", change: 1_300 },
+          { day: "2026-11-10", change: 700, identity: 2 },
+        ]
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                transactions: [
+                  ["buy", 1_000, "2026-11-05"],
+                  ["buy", 2_000, "2026-11-06"],
+                ],
+              },
+            ],
+            moves
+          ),
+          ["CC 2/2: CC, CC"]
+        )
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                day: "2026-11-13",
+                transactions: [["buy", 3_000, "2026-11-06"]],
+              },
+              BOUGHT,
+            ],
+            moves
+          ),
+          ["CC 0/1: —", "CC 1/1: CC"]
+        )
+      })
+  )
+
+  it.effect(
+    "is none for a sale after the one that took the holding off the list",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                before: 6_000,
+                after: 4_500,
+                transactions: [
+                  ["sell", 500, "2026-11-05"],
+                  ["sell", 1_000, "2026-11-06"],
+                ],
+              },
+            ],
+            [{ day: "2026-11-09", move: "off list", change: -6_000 }]
+          ),
+          ["CC 1/2: CC, —"]
+        )
+      })
+  )
+
+  it.effect(
+    "is none for a day that bought as much as it sold, though the filing's sum has one broker",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                transactions: [
+                  ["buy", 1_000, "2026-11-05"],
+                  ["buy", 600, "2026-11-06"],
+                  ["sell", 600, "2026-11-06"],
+                ],
+              },
+            ],
+            [
+              { day: "2026-11-09", change: 300 },
+              { day: "2026-11-10", change: 700 },
+            ]
+          ),
+          ["CC 1/3: CC, —, —"]
+        )
+      })
+  )
+
+  it.effect(
+    "is on a replaced report what it is on the one that stands for it, where its own figures agree",
+    () =>
+      Effect.gen(function* () {
+        const FIRST: Report = {
+          before: 4_000,
+          after: 5_000,
+          transactions: [["buy", 1_000, "2026-11-05"]],
+        }
+        const SECOND: Report = { ...FIRST, day: "2026-11-13", correction: true }
+        const listed: Move = { day: "2026-11-09", move: "new", change: 5_000 }
+        assert.deepStrictEqual(yield* brokersOf([SECOND, FIRST], [listed]), [
+          "CC 1/1: CC",
+          "CC 1/1: CC",
+        ])
+        // It ends at another holding, so the New move is none of its.
+        assert.deepStrictEqual(
+          yield* brokersOf([SECOND, { ...FIRST, after: 5_100 }], [listed]),
+          ["CC 1/1: CC", "— 0/1: —"]
+        )
+        // The correction moves its day, and the trade is one still.
+        const up: Move = { day: "2026-11-09", change: 1_000 }
+        const LATER: Report = {
+          ...FIRST,
+          transactions: [["buy", 1_000, "2026-11-06"]],
+        }
+        assert.deepStrictEqual(yield* brokersOf([SECOND, LATER], [up]), [
+          "CC 1/1: CC",
+          "CC 1/1: CC",
+        ])
+      })
+  )
+
+  it.effect(
+    "is none on a replaced report either, where the one that stands for it only shares another filing's move",
+    () =>
+      Effect.gen(function* () {
+        const SHARES: Report = {
+          day: "2026-11-13",
+          transactions: [["buy", 1_000, "2026-11-06"]],
+        }
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              { ...SHARES, day: "2026-11-16", correction: true },
+              SHARES,
+              BOUGHT,
+            ],
+            [{ day: "2026-11-09", change: 1_000 }]
+          ),
+          ["CC 0/1: —", "CC 0/1: —", "CC 1/1: CC"]
+        )
+      })
+  )
+})
+
 // `row` as its day, its source and its holder.
 const named = ({ day, kind, holder }: InsiderRow) => `${day} ${kind} ${holder}`
 
