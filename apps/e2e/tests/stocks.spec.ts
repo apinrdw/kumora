@@ -2186,6 +2186,104 @@ const linkedDay = (side: Locator) =>
     .getAttribute("href")
     .then((href) => href?.replace(/.*day=/, ""))
 
+// Wide enough for the Insider tab's table: the default 1280 px shows cards.
+const INSIDER_TABLE_VIEWPORT = { width: 1440, height: 900 }
+
+// E2IB's one ownership change, a holder for each way its brokers can show. Its
+// days are ones no other test builds in the broker totals.
+const BROKER_BUY = {
+  kind: "buy",
+  ownership: "direct",
+  shares: 1_000_000,
+  price: 500,
+  purpose: "Investasi",
+} as const
+const brokerHolder = (
+  name: string,
+  trades: ReadonlyArray<readonly [day: string, shares?: number]>
+): SeededInsiderChange["holders"][number] => ({
+  holder: name,
+  holderKey: name.toUpperCase(),
+  director: 0,
+  sharesBefore: 60_000_000,
+  sharesAfter: 65_000_000,
+  percentBefore: 6,
+  percentAfter: 6.5,
+  addsUp: true,
+  transactions: trades.map(([date, shares = BROKER_BUY.shares]) => ({
+    ...BROKER_BUY,
+    date,
+    shares,
+  })),
+})
+const BROKER_CHANGE: SeededInsiderChange = {
+  key: "20260612090000-00001/E2E/BROKERS",
+  stock: "E2IB",
+  publishedAt: "2026-06-12T02:00:00.000Z",
+  path: "/StaticData/E2IB/1.pdf",
+  holders: [
+    brokerHolder("Budi Santoso", [
+      ["2026-06-02"],
+      ["2026-06-03", 3_000_000],
+      ["2026-06-04"],
+      ["2026-06-05"],
+      ["2026-05-04"],
+    ]),
+    brokerHolder("Sari Wijaya", [["2026-06-02"]]),
+    brokerHolder("Agus Halim", [["2026-06-02"]]),
+    brokerHolder("Rina Kusuma", [["2026-05-04"]]),
+    brokerHolder("Joko Susilo", [["2026-06-05"]]),
+    brokerHolder("Maya Putri", [["2026-06-02"], ["2026-05-04"]]),
+    brokerHolder("Dana Lestari", [
+      ["2026-06-02", 1_500_000],
+      ["2026-06-03"],
+      ["2026-06-05"],
+    ]),
+    brokerHolder("Eko Prasetyo", [["2026-06-02"], ["2026-06-03", 2_000_000]]),
+  ],
+}
+// As many trades as the largest match measured had (ADR 0200).
+const MANY_TRADES = 510
+const BROKER_MATCHES: ReadonlyArray<SeededBrokerMatch> = [
+  {
+    holder: 1,
+    side: "buy",
+    day: "2026-06-02",
+    outcome: "named",
+    broker: "YP",
+    fit: "price",
+    lots: MANY_TRADES * 25,
+    trades: Array.from({ length: MANY_TRADES }, (_, index) => [
+      Date.parse("2026-06-02T02:00:00.000Z") + index * 20_000,
+      500,
+      25,
+    ]),
+  },
+  {
+    holder: 1,
+    side: "buy",
+    day: "2026-06-03",
+    outcome: "named",
+    broker: "PD",
+    matchedDay: "2026-05-29",
+    lots: 30_000,
+    // Without the 500 lots of trades its day's tape lost.
+    trades: [
+      [Date.parse("2026-05-29T02:00:07.000Z"), 498, 12_000],
+      [null, 500, 2_500],
+      [Date.parse("2026-05-29T03:15:00.000Z"), 502, 15_000],
+    ],
+  },
+  { holder: 1, side: "buy", day: "2026-06-04", outcome: "several" },
+  { holder: 2, side: "buy", day: "2026-06-02", outcome: "several" },
+  { holder: 3, side: "buy", day: "2026-06-02", outcome: "none" },
+  { holder: 6, side: "buy", day: "2026-06-02", outcome: "none" },
+  // Overridden by KSEI's record.
+  { holder: 7, side: "buy", day: "2026-06-02", outcome: "named", broker: "YP" },
+  { holder: 7, side: "buy", day: "2026-06-03", outcome: "named", broker: "AK" },
+  { holder: 8, side: "buy", day: "2026-06-02", outcome: "none" },
+]
+
 test.describe.serial("the Broker inventory tab", () => {
   test.beforeAll(() => {
     seedBrokerTotals({
@@ -4006,6 +4104,410 @@ test.describe.serial("the Broker inventory tab", () => {
     await expect(page).toHaveURL(`${DASHBOARD}/stocks/BBCA?range=2W`)
     await expect(statusLine(page)).toContainText(/Range.+\d+ days/)
   })
+
+  // Here, last, because a built day is one for every stock: these cases' days
+  // would start the charts above months before their own.
+  test.describe("the Insider tab's inferred brokers", () => {
+    test.use({
+      storageState: MEMBER.storageState,
+      viewport: INSIDER_TABLE_VIEWPORT,
+    })
+
+    const FAST = { timeout: 2000 }
+    // For a control disabled until the page hydrates, which a browser's first
+    // stock page can take over 5 s to do.
+    const HYDRATED = { timeout: 20_000 }
+    const seed = () => {
+      seedBuiltDays([
+        // A month and more either side, so no broker's link is cut.
+        "2026-04-28",
+        "2026-05-29",
+        "2026-06-02",
+        "2026-06-03",
+        "2026-06-04",
+        "2026-06-05",
+        "2026-07-06",
+      ])
+      seedKseiLines([
+        {
+          day: "2026-06-04",
+          stock: "E2IB",
+          name: "DANA LESTARI",
+          holderKey: "DANA LESTARI",
+          move: "up",
+          change: 1_500_000,
+          stake: [600, 650],
+          custodians: ["MANDIRI SEKURITAS", "PT BANK CONTOH"],
+        },
+        // Both days together through two brokers, neither day alone.
+        ...(
+          [
+            ["2026-06-04", 1_400_000, "MANDIRI SEKURITAS"],
+            ["2026-06-05", 1_600_000, "BCA SEKURITAS"],
+          ] as const
+        ).map(([day, change, custodian]) => ({
+          day,
+          stock: "E2IB",
+          name: "EKO PRASETYO",
+          holderKey: "EKO PRASETYO",
+          move: "up" as const,
+          change,
+          stake: [600, 650] as const,
+          custodians: [custodian],
+        })),
+      ])
+    }
+
+    // Seeded and opened until the matches show: the spec's other tests replace
+    // every built day, and the above-5% parse runs KSEI's lines.
+    const open = (page: Page) =>
+      expect(async () => {
+        seed()
+        await page.goto(`${DASHBOARD}/stocks/E2IB?tab=ownership-changes`)
+        const brokers = (name: string) =>
+          insiderRow(page, name).getByRole("cell").nth(5)
+        for (const [name, text] of [
+          ["Budi Santoso", "~PD~YP2 of 5 days"],
+          ["Dana Lestari", "CCCustodian~AK2 of 3 days"],
+          ["Eko Prasetyo", "SQCC"],
+          ["Sari Wijaya", "Several possible"],
+          ["Agus Halim", "No match"],
+          ["Rina Kusuma", "No broker data"],
+          ["Joko Susilo", "Not matched yet"],
+          ["Maya Putri", "None named"],
+        ] as const)
+          await expect(brokers(name)).toHaveText(text, { timeout: 2000 })
+      }).toPass()
+
+    test.beforeAll(() => {
+      seedOwnershipChanges([BROKER_CHANGE])
+      seedInferredBrokers(BROKER_CHANGE, BROKER_MATCHES)
+    })
+
+    test("a row names its inferred brokers with a ~ and its reported ones plain, or says why it names none, each with a tooltip by hover and by keyboard", async ({
+      page,
+    }) => {
+      await open(page)
+      const row = insiderRow(page, "Budi Santoso")
+      const tooltip = (text: string) =>
+        page.getByRole("tooltip").filter({ hasText: text })
+      const toggle = row.getByRole("button", { name: /^5 transactions/ })
+      await expect(toggle).toBeEnabled(HYDRATED)
+      await row.getByRole("link", { name: "~PD" }).hover()
+      await expect(tooltip("Matched from running trades")).toContainText(
+        "It can be wrong."
+      )
+      await expect(tooltip("Matched from running trades")).toContainText(
+        "Filed for 3 Jun 2026, matched on 29 May 2026"
+      )
+      await toggle.click()
+      const list = insiderTable(page).getByRole("group", {
+        name: "Transactions of Budi Santoso, 12 Jun 2026",
+      })
+      const each = list.getByRole("row").filter({ has: page.locator("td") })
+      for (const [index, text] of [
+        "~YP",
+        "~PD",
+        "Several possible",
+        "Not matched yet",
+        "No broker data",
+      ].entries())
+        await expect(each.nth(index).getByRole("cell").nth(4)).toHaveText(text)
+      // By the Tab key alone, from the lots before it.
+      await each.nth(2).getByRole("button", { name: "10,000" }).focus()
+      await page.keyboard.press("Tab")
+      await expect(
+        each.nth(2).getByRole("button", { name: "Several possible" })
+      ).toBeFocused()
+      await expect(tooltip("don't point to one broker alone")).toBeVisible()
+    })
+
+    test("a broker code opens Broker inventory with it plotted, a month either side of the day it was matched on, from a row by keyboard and from a transaction, a custodian nothing", async ({
+      page,
+    }) => {
+      const opened = async (broker: string, from: string, to: string) => {
+        await expect(page).toHaveURL(
+          `${DASHBOARD}/stocks/E2IB?from=${from}&to=${to}&brokers=${broker}`
+        )
+        await expect(
+          page.getByRole("tab", { name: "Broker inventory" })
+        ).toHaveAttribute("aria-selected", "true")
+        await expect(
+          page
+            .getByRole("list", { name: "Plotted brokers" })
+            .getByRole("button", { name: /^Remove/ })
+        ).toHaveAccessibleName(`Remove ${broker}`)
+        await expect(page.getByLabel("From", { exact: true })).toHaveValue(from)
+        await expect(page.getByLabel("To", { exact: true })).toHaveValue(to)
+      }
+      await open(page)
+      const budi = insiderRow(page, "Budi Santoso")
+      const toggle = budi.getByRole("button", { name: /^5 transactions/ })
+      await expect(toggle).toBeEnabled(HYDRATED)
+      // Filed for 3 June and matched on 29 May.
+      await toggle.focus()
+      await page.keyboard.press("Tab")
+      await expect(
+        budi.getByRole("link", {
+          name: "~PD in Broker inventory, 29 Apr 2026 to 29 Jun 2026",
+        })
+      ).toBeFocused()
+      await page.keyboard.press("Enter")
+      await opened("PD", "2026-04-29", "2026-06-29")
+
+      await open(page)
+      const dana = insiderRow(page, "Dana Lestari")
+      await expect(dana.getByRole("cell").nth(5).getByRole("link")).toHaveText([
+        "CC",
+        "~AK",
+      ])
+      const list = dana.getByRole("button", { name: /^3 transactions/ })
+      await expect(list).toBeEnabled(HYDRATED)
+      await list.click()
+      await insiderTable(page)
+        .getByRole("group", {
+          name: "Transactions of Dana Lestari, 12 Jun 2026",
+        })
+        .getByRole("link", { name: "CC in Broker inventory" })
+        .click()
+      await opened("CC", "2026-05-02", "2026-07-02")
+    })
+
+    test("an inferred broker on a transaction opens its trades by keyboard, read only then, and a load that failed is tried again", async ({
+      page,
+    }) => {
+      await open(page)
+      let reads = 0
+      let fail = true
+      const isRead = (url: URL) =>
+        Buffer.from(url.pathname.replace("/_serverFn/", ""), "base64url")
+          .toString()
+          .includes("brokerTradesFn")
+      await page.route(isRead, async (route) => {
+        reads++
+        await (fail ? route.abort() : route.continue())
+      })
+      const toggle = insiderRow(page, "Budi Santoso").getByRole("button", {
+        name: /^5 transactions/,
+      })
+      await expect(toggle).toBeEnabled(HYDRATED)
+      await toggle.click()
+      const table = insiderTable(page)
+      // None beside a reason, and one for each inferred broker.
+      await expect(
+        table.getByRole("button", { name: /^Trades behind/ })
+      ).toHaveCount(2)
+      // The next stop after the code.
+      await table
+        .getByRole("group", { name: /^Transactions of Budi Santoso/ })
+        .getByRole("link", { name: "~YP in Broker inventory" })
+        .focus()
+      await page.keyboard.press("Tab")
+      const opener = table.getByRole("button", {
+        name: "Trades behind ~YP, buys of 2 Jun 2026",
+      })
+      await expect(opener).toBeFocused()
+      expect(reads).toBe(0)
+      await page.keyboard.press("Enter")
+      const dialog = page.getByRole("dialog", { name: "Trades behind ~YP" })
+      await expect(dialog.getByRole("alert")).toContainText(
+        "The trades didn't load."
+      )
+      fail = false
+      await dialog.getByRole("button", { name: "Try again" }).press("Enter")
+      await expect(dialog).toContainText(
+        "The ownership change covers 10,000 of the 12,750 lots YP bought at the filed prices."
+      )
+      await expect(dialog).toContainText("may be for YP's other clients")
+      const lines = dialog.locator("tbody tr")
+      await expect(lines).toHaveCount(MANY_TRADES)
+      await expect(lines.first()).toHaveText("09:00:0050025")
+      await expect(lines.last()).toHaveText("11:49:4050025")
+      await page.keyboard.press("Escape")
+      await expect(dialog).toBeHidden()
+      await expect(opener).toBeFocused()
+      // An exact fit on another day, with lots whose trades weren't kept.
+      await table
+        .getByRole("button", { name: "Trades behind ~PD, buys of 3 Jun 2026" })
+        .click()
+      const other = page.getByRole("dialog", { name: "Trades behind ~PD" })
+      await expect(other).toContainText(
+        "Buys of 29 May 2026, two trading days before the 3 Jun 2026 filed"
+      )
+      await expect(other).toContainText(
+        "The ownership change covers all 30,000 lots PD bought that day."
+      )
+      await expect(other).toContainText("500 of those lots are not listed")
+      await expect(other.locator("tbody tr")).toHaveText([
+        "09:00:0749812,000",
+        "—5002,500",
+        "10:15:0050215,000",
+      ])
+      await other.getByRole("button", { name: "Close" }).click()
+      // A reported broker opens none: the first day's are KSEI's.
+      await insiderRow(page, "Dana Lestari")
+        .getByRole("button", { name: /^3 transactions/ })
+        .click()
+      const reported = table
+        .getByRole("group", { name: /^Transactions of Dana Lestari/ })
+        .getByRole("row")
+        .filter({ hasText: "Custodian" })
+      await expect(reported).toHaveCount(1)
+      await expect(
+        reported.getByRole("button", { name: /^Trades behind/ })
+      ).toHaveCount(0)
+    })
+
+    for (const width of [390, 1280, 1366, 5120])
+      test(`the trades fit a ${width} px screen`, async ({ page }) => {
+        await open(page)
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+        await page
+          .getByRole("button", { name: /^5 transactions of Budi Santoso/ })
+          .click()
+        await page.getByRole("button", { name: /^Trades behind ~YP/ }).click()
+        const dialog = page.getByRole("dialog", { name: "Trades behind ~YP" })
+        await expect(dialog.locator("tbody tr")).toHaveCount(MANY_TRADES)
+        const fits = () =>
+          dialog.evaluate((each) => {
+            const { left, right, top, bottom } = each.getBoundingClientRect()
+            return {
+              inside:
+                left >= 0 &&
+                right <= window.innerWidth &&
+                top >= 0 &&
+                bottom <= window.innerHeight,
+              sideways: each.scrollWidth > each.clientWidth,
+              page:
+                document.documentElement.scrollWidth >
+                document.documentElement.clientWidth,
+            }
+          })
+        expect(await fits()).toEqual({
+          inside: true,
+          sideways: false,
+          page: false,
+        })
+        // Its close button stays while it scrolls.
+        await dialog.locator("tbody tr").last().scrollIntoViewIfNeeded()
+        await dialog.getByRole("button", { name: "Close" }).click()
+        await expect(dialog).toBeHidden()
+        await page.getByRole("button", { name: /^Trades behind ~PD/ }).click()
+        const other = page.getByRole("dialog", { name: "Trades behind ~PD" })
+        await expect(other.locator("tbody tr")).toHaveCount(3)
+      })
+
+    test("filters to a broker found for the stock, reported or inferred, in the URL and kept on reload, shown as a chip that clears it", async ({
+      page,
+    }) => {
+      const rows = insiderTable(page).getByRole("row")
+      const select = page.getByRole("combobox", { name: "Broker" })
+      const options = page.getByRole("option")
+      const clear = page.getByRole("button", { name: "Clear broker filter" })
+      const chosen = async (code: string) => {
+        await expect(page).toHaveURL(
+          new RegExp(`\\?tab=ownership-changes&broker=${code}$`),
+          FAST
+        )
+        await expect(page.getByText(`Broker: ${code}`)).toBeVisible(FAST)
+      }
+      const pick = async (name: string) => {
+        await select.click(FAST)
+        await options.filter({ hasText: name }).click(FAST)
+      }
+      // Each pick reads the tab again, so it is seeded again, but the page isn't
+      // loaded again: it hydrates once, however long that takes. A try starts
+      // from no broker, so its picks read what it seeded.
+      await open(page)
+      await expect(select).toBeEnabled(HYDRATED)
+      await expect(async () => {
+        seed()
+        await select.click(FAST)
+        await expect(options).toHaveText(
+          ["All brokers", "AK", "CC", "PD", "SQ", "YP"],
+          FAST
+        )
+        await options.filter({ hasText: "All brokers" }).click(FAST)
+        await pick("YP")
+        await chosen("YP")
+        // KSEI's record overrides Dana Lestari's YP.
+        await expect(rows).toHaveCount(2, FAST)
+        await expect(rows.nth(1)).toContainText("Budi Santoso", FAST)
+        await expect(rows.nth(1)).toContainText("~PD~YP2 of 5 days", FAST)
+        await pick("CC")
+        await chosen("CC")
+        await expect(rows).toHaveCount(3, FAST)
+        await expect(rows.nth(1)).toContainText(
+          "CCCustodian~AK2 of 3 days",
+          FAST
+        )
+        await expect(rows.nth(2)).toContainText("Eko Prasetyo", FAST)
+      }).toPass()
+
+      await expect(async () => {
+        seed()
+        await page.reload()
+        await expect(rows).toHaveCount(3, FAST)
+      }).toPass()
+      await chosen("CC")
+      await expect(clear).toBeEnabled(HYDRATED)
+      await expect(async () => {
+        seed()
+        if (await clear.isVisible()) await clear.click(FAST)
+        else {
+          await pick("YP")
+          await clear.click(FAST)
+        }
+        await expect(page).toHaveURL(
+          /\/stocks\/E2IB\?tab=ownership-changes$/,
+          FAST
+        )
+        await expect(rows).toHaveCount(9, FAST)
+        await expect(page.getByText("Broker: ")).toHaveCount(0, FAST)
+      }).toPass()
+
+      await page.goto(
+        `${DASHBOARD}/stocks/E2IB?tab=ownership-changes&source=ksei&broker=PD`
+      )
+      await expect(
+        page.getByText("No KSEI move matches these filters")
+      ).toBeVisible()
+      for (const width of [390, 1280, 1366, 5120]) {
+        await page.setViewportSize({ width, height: 900 })
+        await expect(clear).toBeInViewport()
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth
+          )
+        ).toBe(true)
+      }
+      await page.getByRole("button", { name: "Clear filters" }).click()
+      await expect(page).toHaveURL(/\/stocks\/E2IB\?tab=ownership-changes$/)
+      await expect(rows).toHaveCount(9)
+    })
+
+    test("a phone's card shows the same", async ({ page }) => {
+      await open(page)
+      await page.setViewportSize({ width: 390, height: 844 })
+      const card = (name: string) =>
+        page
+          .getByRole("list", { name: "Ownership changes" })
+          .getByRole("listitem")
+          .filter({ hasText: name })
+      await expect(card("Budi Santoso")).toContainText(
+        "Brokers~PD~YP2 of 5 days"
+      )
+      await expect(card("Dana Lestari")).toContainText(
+        "BrokersCCCustodian~AK2 of 3 days"
+      )
+      await expect(card("Agus Halim")).toContainText("BrokersNo match")
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true)
+    })
+  })
 })
 
 // E2IN's two ownership changes: a director's trades through two parties,
@@ -4120,9 +4622,6 @@ const PAGED_CHANGES: ReadonlyArray<SeededInsiderChange> = Array.from(
     }
   }
 )
-
-// Wide enough for the Insider tab's table: the default 1280 px shows cards.
-const INSIDER_TABLE_VIEWPORT = { width: 1440, height: 900 }
 
 // The Brokers cell of trades no run matched, by whether another test has built
 // their days in the broker totals.
@@ -4867,496 +5366,6 @@ test.describe("the Insider tab's transactions", () => {
   })
 })
 
-// E2IB's one ownership change, a holder for each way its brokers can show. Its
-// days are ones no other test builds in the broker totals.
-const BROKER_BUY = {
-  kind: "buy",
-  ownership: "direct",
-  shares: 1_000_000,
-  price: 500,
-  purpose: "Investasi",
-} as const
-const brokerHolder = (
-  name: string,
-  trades: ReadonlyArray<readonly [day: string, shares?: number]>
-): SeededInsiderChange["holders"][number] => ({
-  holder: name,
-  holderKey: name.toUpperCase(),
-  director: 0,
-  sharesBefore: 60_000_000,
-  sharesAfter: 65_000_000,
-  percentBefore: 6,
-  percentAfter: 6.5,
-  addsUp: true,
-  transactions: trades.map(([date, shares = BROKER_BUY.shares]) => ({
-    ...BROKER_BUY,
-    date,
-    shares,
-  })),
-})
-const BROKER_CHANGE: SeededInsiderChange = {
-  key: "20260612090000-00001/E2E/BROKERS",
-  stock: "E2IB",
-  publishedAt: "2026-06-12T02:00:00.000Z",
-  path: "/StaticData/E2IB/1.pdf",
-  holders: [
-    brokerHolder("Budi Santoso", [
-      ["2026-06-02"],
-      ["2026-06-03", 3_000_000],
-      ["2026-06-04"],
-      ["2026-06-05"],
-      ["2026-05-04"],
-    ]),
-    brokerHolder("Sari Wijaya", [["2026-06-02"]]),
-    brokerHolder("Agus Halim", [["2026-06-02"]]),
-    brokerHolder("Rina Kusuma", [["2026-05-04"]]),
-    brokerHolder("Joko Susilo", [["2026-06-05"]]),
-    brokerHolder("Maya Putri", [["2026-06-02"], ["2026-05-04"]]),
-    brokerHolder("Dana Lestari", [
-      ["2026-06-02", 1_500_000],
-      ["2026-06-03"],
-      ["2026-06-05"],
-    ]),
-    brokerHolder("Eko Prasetyo", [["2026-06-02"], ["2026-06-03", 2_000_000]]),
-  ],
-}
-// As many trades as the largest match measured had (ADR 0200).
-const MANY_TRADES = 510
-const BROKER_MATCHES: ReadonlyArray<SeededBrokerMatch> = [
-  {
-    holder: 1,
-    side: "buy",
-    day: "2026-06-02",
-    outcome: "named",
-    broker: "YP",
-    fit: "price",
-    lots: MANY_TRADES * 25,
-    trades: Array.from({ length: MANY_TRADES }, (_, index) => [
-      Date.parse("2026-06-02T02:00:00.000Z") + index * 20_000,
-      500,
-      25,
-    ]),
-  },
-  {
-    holder: 1,
-    side: "buy",
-    day: "2026-06-03",
-    outcome: "named",
-    broker: "PD",
-    matchedDay: "2026-05-29",
-    lots: 30_000,
-    // Without the 500 lots of trades its day's tape lost.
-    trades: [
-      [Date.parse("2026-05-29T02:00:07.000Z"), 498, 12_000],
-      [null, 500, 2_500],
-      [Date.parse("2026-05-29T03:15:00.000Z"), 502, 15_000],
-    ],
-  },
-  { holder: 1, side: "buy", day: "2026-06-04", outcome: "several" },
-  { holder: 2, side: "buy", day: "2026-06-02", outcome: "several" },
-  { holder: 3, side: "buy", day: "2026-06-02", outcome: "none" },
-  { holder: 6, side: "buy", day: "2026-06-02", outcome: "none" },
-  // Overridden by KSEI's record.
-  { holder: 7, side: "buy", day: "2026-06-02", outcome: "named", broker: "YP" },
-  { holder: 7, side: "buy", day: "2026-06-03", outcome: "named", broker: "AK" },
-  { holder: 8, side: "buy", day: "2026-06-02", outcome: "none" },
-]
-
-test.describe("the Insider tab's inferred brokers", () => {
-  test.use({
-    storageState: MEMBER.storageState,
-    viewport: INSIDER_TABLE_VIEWPORT,
-  })
-
-  const FAST = { timeout: 2000 }
-  // For a control disabled until the page hydrates, which a browser's first
-  // stock page can take over 5 s to do.
-  const HYDRATED = { timeout: 20_000 }
-  const seed = () => {
-    seedBuiltDays([
-      // A month and more either side, so no broker's link is cut.
-      "2026-04-28",
-      "2026-05-29",
-      "2026-06-02",
-      "2026-06-03",
-      "2026-06-04",
-      "2026-06-05",
-      "2026-07-06",
-    ])
-    seedKseiLines([
-      {
-        day: "2026-06-04",
-        stock: "E2IB",
-        name: "DANA LESTARI",
-        holderKey: "DANA LESTARI",
-        move: "up",
-        change: 1_500_000,
-        stake: [600, 650],
-        custodians: ["MANDIRI SEKURITAS", "PT BANK CONTOH"],
-      },
-      // Both days together through two brokers, neither day alone.
-      ...(
-        [
-          ["2026-06-04", 1_400_000, "MANDIRI SEKURITAS"],
-          ["2026-06-05", 1_600_000, "BCA SEKURITAS"],
-        ] as const
-      ).map(([day, change, custodian]) => ({
-        day,
-        stock: "E2IB",
-        name: "EKO PRASETYO",
-        holderKey: "EKO PRASETYO",
-        move: "up" as const,
-        change,
-        stake: [600, 650] as const,
-        custodians: [custodian],
-      })),
-    ])
-  }
-
-  // Seeded and opened until the matches show: the spec's other tests replace
-  // every built day, and the above-5% parse runs KSEI's lines.
-  const open = (page: Page) =>
-    expect(async () => {
-      seed()
-      await page.goto(`${DASHBOARD}/stocks/E2IB?tab=ownership-changes`)
-      const brokers = (name: string) =>
-        insiderRow(page, name).getByRole("cell").nth(5)
-      for (const [name, text] of [
-        ["Budi Santoso", "~PD~YP2 of 5 days"],
-        ["Dana Lestari", "CCCustodian~AK2 of 3 days"],
-        ["Eko Prasetyo", "SQCC"],
-        ["Sari Wijaya", "Several possible"],
-        ["Agus Halim", "No match"],
-        ["Rina Kusuma", "No broker data"],
-        ["Joko Susilo", "Not matched yet"],
-        ["Maya Putri", "None named"],
-      ] as const)
-        await expect(brokers(name)).toHaveText(text, { timeout: 2000 })
-    }).toPass()
-
-  test.beforeAll(() => {
-    seedOwnershipChanges([BROKER_CHANGE])
-    seedInferredBrokers(BROKER_CHANGE, BROKER_MATCHES)
-  })
-
-  test("a row names its inferred brokers with a ~ and its reported ones plain, or says why it names none, each with a tooltip by hover and by keyboard", async ({
-    page,
-  }) => {
-    await open(page)
-    const row = insiderRow(page, "Budi Santoso")
-    const tooltip = (text: string) =>
-      page.getByRole("tooltip").filter({ hasText: text })
-    const toggle = row.getByRole("button", { name: /^5 transactions/ })
-    await expect(toggle).toBeEnabled(HYDRATED)
-    await row.getByRole("link", { name: "~PD" }).hover()
-    await expect(tooltip("Matched from running trades")).toContainText(
-      "It can be wrong."
-    )
-    await expect(tooltip("Matched from running trades")).toContainText(
-      "Filed for 3 Jun 2026, matched on 29 May 2026"
-    )
-    await toggle.click()
-    const list = insiderTable(page).getByRole("group", {
-      name: "Transactions of Budi Santoso, 12 Jun 2026",
-    })
-    const each = list.getByRole("row").filter({ has: page.locator("td") })
-    for (const [index, text] of [
-      "~YP",
-      "~PD",
-      "Several possible",
-      "Not matched yet",
-      "No broker data",
-    ].entries())
-      await expect(each.nth(index).getByRole("cell").nth(4)).toHaveText(text)
-    // By the Tab key alone, from the lots before it.
-    await each.nth(2).getByRole("button", { name: "10,000" }).focus()
-    await page.keyboard.press("Tab")
-    await expect(
-      each.nth(2).getByRole("button", { name: "Several possible" })
-    ).toBeFocused()
-    await expect(tooltip("don't point to one broker alone")).toBeVisible()
-  })
-
-  test("a broker code opens Broker inventory with it plotted, a month either side of the day it was matched on, from a row by keyboard and from a transaction, a custodian nothing", async ({
-    page,
-  }) => {
-    const opened = async (broker: string, from: string, to: string) => {
-      await expect(page).toHaveURL(
-        `${DASHBOARD}/stocks/E2IB?from=${from}&to=${to}&brokers=${broker}`
-      )
-      await expect(
-        page.getByRole("tab", { name: "Broker inventory" })
-      ).toHaveAttribute("aria-selected", "true")
-      await expect(
-        page
-          .getByRole("list", { name: "Plotted brokers" })
-          .getByRole("button", { name: /^Remove/ })
-      ).toHaveAccessibleName(`Remove ${broker}`)
-      await expect(page.getByLabel("From", { exact: true })).toHaveValue(from)
-      await expect(page.getByLabel("To", { exact: true })).toHaveValue(to)
-    }
-    await open(page)
-    const budi = insiderRow(page, "Budi Santoso")
-    const toggle = budi.getByRole("button", { name: /^5 transactions/ })
-    await expect(toggle).toBeEnabled(HYDRATED)
-    // Filed for 3 June and matched on 29 May.
-    await toggle.focus()
-    await page.keyboard.press("Tab")
-    await expect(
-      budi.getByRole("link", {
-        name: "~PD in Broker inventory, 29 Apr 2026 to 29 Jun 2026",
-      })
-    ).toBeFocused()
-    await page.keyboard.press("Enter")
-    await opened("PD", "2026-04-29", "2026-06-29")
-
-    await open(page)
-    const dana = insiderRow(page, "Dana Lestari")
-    await expect(dana.getByRole("cell").nth(5).getByRole("link")).toHaveText([
-      "CC",
-      "~AK",
-    ])
-    const list = dana.getByRole("button", { name: /^3 transactions/ })
-    await expect(list).toBeEnabled(HYDRATED)
-    await list.click()
-    await insiderTable(page)
-      .getByRole("group", { name: "Transactions of Dana Lestari, 12 Jun 2026" })
-      .getByRole("link", { name: "CC in Broker inventory" })
-      .click()
-    await opened("CC", "2026-05-02", "2026-07-02")
-  })
-
-  test("an inferred broker on a transaction opens its trades by keyboard, read only then, and a load that failed is tried again", async ({
-    page,
-  }) => {
-    await open(page)
-    let reads = 0
-    let fail = true
-    const isRead = (url: URL) =>
-      Buffer.from(url.pathname.replace("/_serverFn/", ""), "base64url")
-        .toString()
-        .includes("brokerTradesFn")
-    await page.route(isRead, async (route) => {
-      reads++
-      await (fail ? route.abort() : route.continue())
-    })
-    const toggle = insiderRow(page, "Budi Santoso").getByRole("button", {
-      name: /^5 transactions/,
-    })
-    await expect(toggle).toBeEnabled(HYDRATED)
-    await toggle.click()
-    const table = insiderTable(page)
-    // None beside a reason, and one for each inferred broker.
-    await expect(
-      table.getByRole("button", { name: /^Trades behind/ })
-    ).toHaveCount(2)
-    // The next stop after the code.
-    await table
-      .getByRole("group", { name: /^Transactions of Budi Santoso/ })
-      .getByRole("link", { name: "~YP in Broker inventory" })
-      .focus()
-    await page.keyboard.press("Tab")
-    const opener = table.getByRole("button", {
-      name: "Trades behind ~YP, buys of 2 Jun 2026",
-    })
-    await expect(opener).toBeFocused()
-    expect(reads).toBe(0)
-    await page.keyboard.press("Enter")
-    const dialog = page.getByRole("dialog", { name: "Trades behind ~YP" })
-    await expect(dialog.getByRole("alert")).toContainText(
-      "The trades didn't load."
-    )
-    fail = false
-    await dialog.getByRole("button", { name: "Try again" }).press("Enter")
-    await expect(dialog).toContainText(
-      "The ownership change covers 10,000 of the 12,750 lots YP bought at the filed prices."
-    )
-    await expect(dialog).toContainText("may be for YP's other clients")
-    const lines = dialog.locator("tbody tr")
-    await expect(lines).toHaveCount(MANY_TRADES)
-    await expect(lines.first()).toHaveText("09:00:0050025")
-    await expect(lines.last()).toHaveText("11:49:4050025")
-    await page.keyboard.press("Escape")
-    await expect(dialog).toBeHidden()
-    await expect(opener).toBeFocused()
-    // An exact fit on another day, with lots whose trades weren't kept.
-    await table
-      .getByRole("button", { name: "Trades behind ~PD, buys of 3 Jun 2026" })
-      .click()
-    const other = page.getByRole("dialog", { name: "Trades behind ~PD" })
-    await expect(other).toContainText(
-      "Buys of 29 May 2026, two trading days before the 3 Jun 2026 filed"
-    )
-    await expect(other).toContainText(
-      "The ownership change covers all 30,000 lots PD bought that day."
-    )
-    await expect(other).toContainText("500 of those lots are not listed")
-    await expect(other.locator("tbody tr")).toHaveText([
-      "09:00:0749812,000",
-      "—5002,500",
-      "10:15:0050215,000",
-    ])
-    await other.getByRole("button", { name: "Close" }).click()
-    // A reported broker opens none: the first day's are KSEI's.
-    await insiderRow(page, "Dana Lestari")
-      .getByRole("button", { name: /^3 transactions/ })
-      .click()
-    const reported = table
-      .getByRole("group", { name: /^Transactions of Dana Lestari/ })
-      .getByRole("row")
-      .filter({ hasText: "Custodian" })
-    await expect(reported).toHaveCount(1)
-    await expect(
-      reported.getByRole("button", { name: /^Trades behind/ })
-    ).toHaveCount(0)
-  })
-
-  for (const width of [390, 1280, 1366, 5120])
-    test(`the trades fit a ${width} px screen`, async ({ page }) => {
-      await open(page)
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
-      await page
-        .getByRole("button", { name: /^5 transactions of Budi Santoso/ })
-        .click()
-      await page.getByRole("button", { name: /^Trades behind ~YP/ }).click()
-      const dialog = page.getByRole("dialog", { name: "Trades behind ~YP" })
-      await expect(dialog.locator("tbody tr")).toHaveCount(MANY_TRADES)
-      const fits = () =>
-        dialog.evaluate((each) => {
-          const { left, right, top, bottom } = each.getBoundingClientRect()
-          return {
-            inside:
-              left >= 0 &&
-              right <= window.innerWidth &&
-              top >= 0 &&
-              bottom <= window.innerHeight,
-            sideways: each.scrollWidth > each.clientWidth,
-            page:
-              document.documentElement.scrollWidth >
-              document.documentElement.clientWidth,
-          }
-        })
-      expect(await fits()).toEqual({
-        inside: true,
-        sideways: false,
-        page: false,
-      })
-      // Its close button stays while it scrolls.
-      await dialog.locator("tbody tr").last().scrollIntoViewIfNeeded()
-      await dialog.getByRole("button", { name: "Close" }).click()
-      await expect(dialog).toBeHidden()
-      await page.getByRole("button", { name: /^Trades behind ~PD/ }).click()
-      const other = page.getByRole("dialog", { name: "Trades behind ~PD" })
-      await expect(other.locator("tbody tr")).toHaveCount(3)
-    })
-
-  test("filters to a broker found for the stock, reported or inferred, in the URL and kept on reload, shown as a chip that clears it", async ({
-    page,
-  }) => {
-    const rows = insiderTable(page).getByRole("row")
-    const select = page.getByRole("combobox", { name: "Broker" })
-    const options = page.getByRole("option")
-    const clear = page.getByRole("button", { name: "Clear broker filter" })
-    const chosen = async (code: string) => {
-      await expect(page).toHaveURL(
-        new RegExp(`\\?tab=ownership-changes&broker=${code}$`),
-        FAST
-      )
-      await expect(page.getByText(`Broker: ${code}`)).toBeVisible(FAST)
-    }
-    const pick = async (name: string) => {
-      await select.click(FAST)
-      await options.filter({ hasText: name }).click(FAST)
-    }
-    // Each pick reads the tab again, so it is seeded again, but the page isn't
-    // loaded again: it hydrates once, however long that takes. A try starts
-    // from no broker, so its picks read what it seeded.
-    await open(page)
-    await expect(select).toBeEnabled(HYDRATED)
-    await expect(async () => {
-      seed()
-      await select.click(FAST)
-      await expect(options).toHaveText(
-        ["All brokers", "AK", "CC", "PD", "SQ", "YP"],
-        FAST
-      )
-      await options.filter({ hasText: "All brokers" }).click(FAST)
-      await pick("YP")
-      await chosen("YP")
-      // KSEI's record overrides Dana Lestari's YP.
-      await expect(rows).toHaveCount(2, FAST)
-      await expect(rows.nth(1)).toContainText("Budi Santoso", FAST)
-      await expect(rows.nth(1)).toContainText("~PD~YP2 of 5 days", FAST)
-      await pick("CC")
-      await chosen("CC")
-      await expect(rows).toHaveCount(3, FAST)
-      await expect(rows.nth(1)).toContainText("CCCustodian~AK2 of 3 days", FAST)
-      await expect(rows.nth(2)).toContainText("Eko Prasetyo", FAST)
-    }).toPass()
-
-    await expect(async () => {
-      seed()
-      await page.reload()
-      await expect(rows).toHaveCount(3, FAST)
-    }).toPass()
-    await chosen("CC")
-    await expect(clear).toBeEnabled(HYDRATED)
-    await expect(async () => {
-      seed()
-      if (await clear.isVisible()) await clear.click(FAST)
-      else {
-        await pick("YP")
-        await clear.click(FAST)
-      }
-      await expect(page).toHaveURL(
-        /\/stocks\/E2IB\?tab=ownership-changes$/,
-        FAST
-      )
-      await expect(rows).toHaveCount(9, FAST)
-      await expect(page.getByText("Broker: ")).toHaveCount(0, FAST)
-    }).toPass()
-
-    await page.goto(
-      `${DASHBOARD}/stocks/E2IB?tab=ownership-changes&source=ksei&broker=PD`
-    )
-    await expect(
-      page.getByText("No KSEI move matches these filters")
-    ).toBeVisible()
-    for (const width of [390, 1280, 1366, 5120]) {
-      await page.setViewportSize({ width, height: 900 })
-      await expect(clear).toBeInViewport()
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= window.innerWidth
-        )
-      ).toBe(true)
-    }
-    await page.getByRole("button", { name: "Clear filters" }).click()
-    await expect(page).toHaveURL(/\/stocks\/E2IB\?tab=ownership-changes$/)
-    await expect(rows).toHaveCount(9)
-  })
-
-  test("a phone's card shows the same", async ({ page }) => {
-    await open(page)
-    await page.setViewportSize({ width: 390, height: 844 })
-    const card = (name: string) =>
-      page
-        .getByRole("list", { name: "Ownership changes" })
-        .getByRole("listitem")
-        .filter({ hasText: name })
-    await expect(card("Budi Santoso")).toContainText("Brokers~PD~YP2 of 5 days")
-    await expect(card("Dana Lestari")).toContainText(
-      "BrokersCCCustodian~AK2 of 3 days"
-    )
-    await expect(card("Agus Halim")).toContainText("BrokersNo match")
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth
-      )
-    ).toBe(true)
-  })
-})
-
 // E2KM's KSEI moves nobody filed, on days no above-5% day is parsed for, and
 // its one ownership change, published on a day with two of them.
 const UNFILED_LINES: ReadonlyArray<SeededKseiLine> = (
@@ -5537,7 +5546,10 @@ test.describe("the Insider tab's KSEI moves", () => {
       .getByRole("tooltip")
       .filter({ hasText: "61,000,000 → 61,001,054 shares in KSEI's record" })
     const lots = budi.getByRole("button", { name: /610,010.54 lots/ })
-    await expect(lots).toHaveAttribute("data-slot", "tooltip-trigger")
+    // Hydrated, as above: a browser's first stock page can take over 5 s to.
+    await expect(lots).toHaveAttribute("data-slot", "tooltip-trigger", {
+      timeout: 20_000,
+    })
     await lots.hover()
     await expect(shares).toContainText("Net change ▲ 1,054 shares")
     await page.mouse.move(0, 0)
@@ -5650,7 +5662,10 @@ test.describe("the Insider tab's KSEI moves", () => {
       "SARI WIJAYAUpDirector/commissioner"
     )
     const tag = sari.getByRole("button", { name: "Director/commissioner" })
-    await expect(tag).toHaveAttribute("data-slot", "tooltip-trigger")
+    // Hydrated, as above: a browser's first stock page can take over 5 s to.
+    await expect(tag).toHaveAttribute("data-slot", "tooltip-trigger", {
+      timeout: 20_000,
+    })
     await tag.hover()
     await expect(source).toHaveText(said)
     await page.mouse.move(0, 0)
