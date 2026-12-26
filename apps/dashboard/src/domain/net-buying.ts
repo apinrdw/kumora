@@ -50,7 +50,8 @@ const Figures = Schema.Struct({
 export type Figures = typeof Figures.Type
 
 const Row = Schema.Struct({
-  group: Schema.Literals(["directors", "others"]),
+  // "holder" for the one holder the tab is filtered to, in place of both.
+  group: Schema.Literals(["directors", "others", "holder"]),
   threeMonths: Figures,
   year: Figures,
 })
@@ -135,7 +136,7 @@ interface Trade {
 // reason.
 interface Judged {
   readonly report: InsiderReport
-  readonly group: NetBuyingRow["group"]
+  readonly group: Exclude<NetBuyingRow["group"], "holder">
   readonly trades: ReadonlyArray<Trade>
   readonly leftOut: ReadonlyMap<LeftOutReason, ReadonlyArray<WibDate>>
 }
@@ -333,25 +334,36 @@ export const priceWindows = Effect.fnUntraced(function* (
 
 // The net buying of `reports`, all of one stock published up to `today`, and
 // what was left out of each. Reports from before the last year are matched
-// and judged with the rest, and are in no figure.
+// and judged with the rest, and are in no figure. With `holder`, a holder key,
+// the figures and what was left out are that holder's alone, in one row.
 export const countNetBuying = Effect.fnUntraced(function* (
   reports: ReadonlyArray<InsiderReport>,
   splits: ReadonlyArray<Split>,
   { prices, listed }: Market,
-  today: WibDate
+  today: WibDate,
+  holder?: string
 ) {
   const replacedBy = yield* replacements(reports)
   const judged = yield* Effect.forEach(reports, (report) =>
     judge(report, replacedBy.has(report), splits, prices)
   )
+  const shown =
+    holder === undefined
+      ? judged
+      : judged.filter(({ report }) => report.holderKey === holder)
   const year = yield* yearStart(today)
   const threeMonths = yield* rangeStart("3M", today)
   const listedLots =
     listed === undefined ? 0 : yield* lotsOn(listed.shares, listed.on, splits)
   const rows = yield* Effect.forEach(
-    ["directors", "others"] as const,
+    holder === undefined
+      ? (["directors", "others"] as const)
+      : (["holder"] as const),
     Effect.fnUntraced(function* (group) {
-      const own = judged.filter((each) => each.group === group)
+      const own =
+        group === "holder"
+          ? shown
+          : shown.filter((each) => each.group === group)
       return {
         group,
         threeMonths: yield* figuresOf(own, threeMonths, listedLots),
@@ -360,7 +372,7 @@ export const countNetBuying = Effect.fnUntraced(function* (
     })
   )
   const leftOut = LeftOutReason.literals.flatMap((reason) => {
-    const left = judged.filter((each) =>
+    const left = shown.filter((each) =>
       each.leftOut.get(reason)?.some((day) => day >= year)
     )
     return left.length === 0 ? [] : [{ reason, reports: left.length }]

@@ -14,6 +14,7 @@
 import { type StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import type { HolderKey } from "@/domain/holdings"
 import {
   countNetBuying,
   type InsiderReport,
@@ -267,11 +268,13 @@ const pricesOf = Effect.fnUntraced(function* (
   )
 })
 
-// `code`'s insider net buying as of `today`; undefined while no report of
-// it is read, which the tab's list says.
+// `code`'s insider net buying as of `today`, or `holder`'s alone, its unread
+// count the stock's: whose reports those hold isn't known. Undefined while no
+// report of the stock is read, which the tab's list says.
 export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
   code: StockCode,
-  today: WibDate
+  today: WibDate,
+  holder?: HolderKey
 ) {
   const [stored, listed, splits, listedShares] = yield* Effect.all(
     [
@@ -300,7 +303,8 @@ export const stockNetBuying = Effect.fn("stockNetBuying")(function* (
     })),
     splits,
     { prices, listed: listedShares },
-    today
+    today,
+    holder
   )
   const read = new Set(stored.map(({ disclosure }) => disclosure))
   return {

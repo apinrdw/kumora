@@ -92,6 +92,30 @@ const CHANGES: ReadonlyArray<SeededInsiderChange> = [
   ...Array.from({ length: 50 }, (_, index) =>
     change("E2NB", 210, { holder: `Holder ${index + 1}`, director: 0 })
   ),
+  // One holder spelled two ways, a director in one report alone, its older
+  // report on the list's second page.
+  change("E2NH", 10, {
+    transactions: [
+      trade("buy", 100_000, 12),
+      trade("buy", 500_000, 12, "Penempatan Repo"),
+    ],
+  }),
+  ...Array.from({ length: 50 }, (_, index) =>
+    change("E2NH", 50, {
+      holder: `Holder ${index + 1}`,
+      director: 0,
+      transactions: [trade("sell", 1_000, 50)],
+    })
+  ),
+  change("E2NH", 200, {
+    holder: "BUDI SANTOSO",
+    director: 0,
+    transactions: [trade("sell", 20_000, 201)],
+  }),
+  change("E2NH", 200, {
+    holder: "Rini Repo",
+    transactions: [trade("sell", 100, 201, "Repo")],
+  }),
   change("E2NC", 10, { transactions: [trade("buy", 100, 12)] }),
   change("E2ND", 10, { transactions: [trade("sell", 100, 12, "Repo")] }),
 ]
@@ -237,6 +261,96 @@ test.describe("the Insider tab's Net buying table", () => {
     }).toPass()
     await expectTable(page, LOTS)
     await expect(netBuying(page)).toContainText(LEFT_OUT)
+  })
+
+  test("shows a filtered holder's own figures in one row under its chip's name, and both groups again once cleared", async ({
+    page,
+  }) => {
+    const chip = (name: string) =>
+      page.getByText(`Holder: ${name}`, { exact: true })
+    const cells = (row: number) =>
+      netBuying(page)
+        .getByRole("table", { name: "Net buying" })
+        .getByRole("row")
+        .nth(row)
+        .getByRole("cell")
+    const groups = async () => {
+      await expect(cells(1)).toHaveText([
+        "Directors and commissioners",
+        /1 buyer$/,
+        /1 buyer$/,
+      ])
+      await expect(cells(2)).toHaveText([
+        "Other holders",
+        /50 sellers$/,
+        /51 sellers$/,
+      ])
+      await expect(netBuying(page)).toContainText("2 reports with a repo.")
+    }
+    const one = async () => {
+      await expect(cells(1)).toHaveText([
+        "Budi Santoso",
+        /^\+1,000 lots1,000 bought · 0 sold$/,
+        /^\+800 lots1,000 bought · 200 sold$/,
+      ])
+      await expect(cells(2)).toHaveCount(0)
+      await expect(netBuying(page)).toContainText(
+        "Not counted in the last year: 1 report with a repo."
+      )
+      await expect(chip("Budi Santoso")).toBeVisible()
+    }
+    await open(page, "E2NH")
+    await groups()
+    // From the older page, whose row spells the name another way.
+    await page.getByRole("link", { name: "Older", exact: true }).click()
+    await page
+      .getByRole("table", { name: "Ownership changes" })
+      .getByRole("link", { name: "BUDI SANTOSO", exact: true })
+      .click()
+    await expect(page).toHaveURL(/[?&]holder=/)
+    await one()
+    // Filters that keep none of its rows leave it.
+    const filters = page.getByRole("group", {
+      name: "Filter ownership changes",
+    })
+    await filters.getByRole("button", { name: "Has sell" }).click()
+    await filters
+      .getByRole("button", { name: "Directors and commissioners" })
+      .click()
+    await expect(
+      page.getByText("No ownership change matches these filters")
+    ).toBeVisible()
+    await one()
+    for (const name of ["Has sell", "Directors and commissioners"])
+      await filters.getByRole("button", { name }).click()
+    await expect(page).not.toHaveURL(/hasSell|role=/)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(
+      netBuying(page).getByRole("list", { name: "Net buying" })
+    ).toHaveText(/^Budi SantosoLast 3 months\+1,000 lots/)
+    expect(await fitsAcross(page)).toBe(true)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.getByRole("button", { name: "Clear holder filter" }).click()
+    await expect(page).not.toHaveURL(/holder=/)
+    await groups()
+
+    // A holder with nothing counted, and one the stock has no report of.
+    for (const [param, name, leftOut] of [
+      ["rini+repo", "Rini Repo", 1],
+      ["entah+siapa", "entah siapa", 0],
+    ] as const) {
+      await page.goto(
+        `${DASHBOARD}/stocks/E2NH?tab=ownership-changes&holder=${param}`
+      )
+      await expect(chip(name)).toBeVisible()
+      await expect(netBuying(page)).toContainText(
+        "No insider trades in the last year"
+      )
+      await expect(netBuying(page).getByRole("table")).toHaveCount(0)
+      await expect(netBuying(page).getByText("Not counted")).toHaveCount(
+        leftOut
+      )
+    }
   })
 
   test("counts the ownership changes not read yet, and says nothing when nothing is left out", async ({

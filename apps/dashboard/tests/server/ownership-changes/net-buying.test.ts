@@ -6,6 +6,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
+import { HolderKey } from "@/domain/holdings"
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
@@ -824,6 +825,145 @@ describe("lots across a corporate action", () => {
   )
 })
 
+describe("one holder's insider net buying", () => {
+  const BUDI = HolderKey.make("BUDI SANTOSO")
+  // Budi spelled two ways, a director in one report alone, and Dewi.
+  const CHANGES = [
+    change("2026-06-02", {
+      holder: "BUDI SANTOSO",
+      director: 0,
+      transactions: [["sell", 20_000, "2026-06-01"]],
+    }),
+    change("2026-12-02", {
+      transactions: [
+        ["buy", 100_000, "2026-12-01"],
+        ["buy", 500_000, "2026-12-01", "Repo"],
+      ],
+    }),
+    change("2026-12-03", {
+      holder: "Dewi Lestiani",
+      transactions: [
+        ["buy", 300_000, "2026-12-01"],
+        ["sell", 100, "2026-12-01", "Repo"],
+        ["other", 100, "2026-12-01"],
+      ],
+    }),
+    { day: "2026-12-11", read: "waiting" },
+  ] as const
+  const tab = (
+    changes: ReadonlyArray<Change>,
+    filter: InsiderFilter,
+    page?: PageKey
+  ) =>
+    insiderTab(CYBR, page, filter, TODAY).pipe(Effect.provide(world(changes)))
+
+  it.effect(
+    "is one row of its own trades and left-out reports, however spelled or marked, and the stock's unread count",
+    () =>
+      Effect.gen(function* () {
+        const { netBuying: net } = yield* tab(CHANGES, { holder: BUDI })
+        assert.deepStrictEqual(net, {
+          rows: [
+            {
+              group: "holder",
+              threeMonths: {
+                bought: 1000,
+                sold: 0,
+                net: 1000,
+                percent: null,
+                value: null,
+                unvalued: 1,
+                buyers: 1,
+                sellers: 0,
+              },
+              year: {
+                bought: 1000,
+                sold: 200,
+                net: 800,
+                percent: null,
+                value: null,
+                unvalued: 2,
+                buyers: 1,
+                sellers: 1,
+              },
+            },
+          ],
+          leftOut: [{ reason: "repo", reports: 1 }],
+          unread: 1,
+        })
+      })
+  )
+
+  it.effect("counts a report the holder refiled once", () =>
+    Effect.gen(function* () {
+      const refiled = {
+        before: 0,
+        after: 100,
+        transactions: [["buy", 100, "2026-12-01"]],
+      } as const
+      const { netBuying: net } = yield* tab(
+        [
+          change("2026-12-02", refiled),
+          change("2026-12-03", { ...refiled, holder: "BUDI SANTOSO" }),
+        ],
+        { holder: BUDI }
+      )
+      assert.strictEqual(net?.rows[0]?.year.bought, 1)
+      assert.deepStrictEqual(net?.leftOut, [{ reason: "replaced", reports: 1 }])
+    })
+  )
+
+  it.effect(
+    "names the holder as its newest report does, on every page and whatever the other filters keep",
+    () =>
+      Effect.gen(function* () {
+        const older = { older: DisclosureKey.make("20261202120000-00001") }
+        for (const [filter, page, listed] of [
+          [{}, undefined, ["Budi Santoso", "BUDI SANTOSO"]],
+          [{}, older, ["BUDI SANTOSO"]],
+          [{ role: "director-or-commissioner", hasSell: true }, undefined, []],
+        ] as ReadonlyArray<
+          [InsiderFilter, PageKey | undefined, ReadonlyArray<string>]
+        >) {
+          const read = yield* tab(CHANGES, { ...filter, holder: BUDI }, page)
+          assert.deepStrictEqual(
+            read.changes.rows.map(({ holder }) => holder),
+            listed
+          )
+          assert.strictEqual(read.holder, "Budi Santoso")
+          assert.strictEqual(read.netBuying?.rows[0]?.year.net, 800)
+        }
+        assert.isUndefined((yield* tab(CHANGES, {})).holder)
+      })
+  )
+
+  it.effect(
+    "names by its key, with nothing counted, a holder with reports of another stock alone",
+    () =>
+      Effect.gen(function* () {
+        const { holder, netBuying: net } = yield* tab(
+          [
+            ...CHANGES,
+            change(
+              "2026-12-03",
+              {
+                holder: "Agus",
+                transactions: [["buy", 100, "2026-12-01"]],
+              },
+              { stock: "BBCA" }
+            ),
+          ],
+          { holder: HolderKey.make("AGUS") }
+        )
+        assert.strictEqual(holder, "AGUS")
+        assert.strictEqual(net?.rows.length, 1)
+        assert.strictEqual(net?.rows[0]?.year.bought, 0)
+        assert.deepStrictEqual(net?.leftOut, [])
+        assert.strictEqual(net?.unread, 1)
+      })
+  )
+})
+
 describe("what net buying's read covers", () => {
   const READ = change("2026-12-10", {
     transactions: [["buy", 100, "2026-12-01"]],
@@ -883,9 +1023,12 @@ describe("what net buying's read covers", () => {
     () =>
       Effect.gen(function* () {
         const layer = world([READ])
-        yield* insiderTab(CYBR, undefined, {}, TODAY).pipe(
-          Effect.provide(layer)
-        )
+        yield* insiderTab(
+          CYBR,
+          undefined,
+          { holder: HolderKey.make("BUDI SANTOSO") },
+          TODAY
+        ).pipe(Effect.provide(layer))
         for (const { database, statements } of [
           layer.holdings,
           layer.archive,
