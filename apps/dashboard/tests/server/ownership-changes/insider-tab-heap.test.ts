@@ -9,6 +9,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
+import { EXCHANGE_MEMBERS } from "@/lib/exchange-members"
 import { FILED_ROWS, KSEI_LINES } from "@/server/ownership-changes/ksei-moves"
 import {
   NET_BUYING_ROWS,
@@ -41,6 +42,10 @@ const custodians = (count: number) =>
     { length: count },
     (_, index) => `PT BANK KUSTODIAN CONTOH ${index}`
   )
+
+// Ten with a broker code, whose names in every line fit the read's text.
+const MEMBERS = EXCHANGE_MEMBERS.slice(0, 10).map(([, name]) => name)
+const MEMBER = EXCHANGE_MEMBERS[0]?.[0]
 
 describe("the Insider tab of the most rows read", () => {
   it.live.each([
@@ -98,6 +103,24 @@ describe("the Insider tab of the most rows read", () => {
       "every line in the sum of every report",
       { ...ONE_DAY, bought: 100 * KSEI_LINES },
       "50 of 50 filed, 0 KSEI, 50 transactions, 0 inferred",
+    ],
+    // Reported brokers in place of inferred ones: each day's by a move of its
+    // own, on the days whose lines are all read, then every report's by one
+    // sum they share, with the filter on.
+    [
+      "a page of long reports, a KSEI move through ten brokers each trade day",
+      { transactions: LONG, tradeDays: LONG, custodians: MEMBERS },
+      `${MATCHED} of ${PAGE} filed, 0 KSEI, ${PAGE * LONG} transactions, ${LONG * PAGE - MATCHED * (KSEI_LINES / HOLDERS - 1)} inferred`,
+    ],
+    [
+      "every line in the sum of every report, by one of its ten brokers",
+      {
+        ...ONE_DAY,
+        bought: 100 * KSEI_LINES,
+        custodians: MEMBERS,
+        broker: MEMBER,
+      },
+      "50 of 50 filed, 0 KSEI, 50 transactions, 50 inferred",
     ],
     // Text no parse bounds. A line named at most 8 custodians, and a stock's
     // lines held at most 9,676 characters of them, by 26 Dec 2026.
