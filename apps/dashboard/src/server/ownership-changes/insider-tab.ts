@@ -49,7 +49,7 @@ const holderName = Effect.fnUntraced(function* (
 })
 
 // A row of the list, with what net buying counted of it: none for a report
-// past the read's row budget, which nothing judged.
+// that read leaves out (net-buying.ts), which nothing judged.
 export interface InsiderTabRow extends InsiderRow {
   readonly counting: Counting | undefined
 }

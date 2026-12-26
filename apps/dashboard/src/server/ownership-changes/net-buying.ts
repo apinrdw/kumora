@@ -45,13 +45,10 @@ import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 export const NET_BUYING_ROWS = 20_000
 
-// The characters read of a purpose, whose length no parse bounds. The
-// longest filed by 26 Dec 2026 had under 800.
-export const PURPOSE_READ = 1_000
-
-// The characters read of a transaction's date: one more than a date has, so
-// that a longer text still isn't one.
-const DATE_READ = 11
+// The most characters of a purpose and of a transaction's date, whose length
+// no parse bounds. The longest purpose filed by 26 Dec 2026 had under 800.
+export const PURPOSE_LENGTH = 1_000
+const DATE_LENGTH = 32
 
 const Report = Schema.Struct({
   disclosure: DisclosureKey,
@@ -78,8 +75,9 @@ const Transaction = Schema.Struct({
 
 const Keyed = Schema.Struct({ disclosure: DisclosureKey })
 
-// The stock's newest changes whose rows fit the budget. One with a holder
-// whose key isn't a HolderKey, which no parse checks, counts as not read yet.
+// The stock's newest changes whose rows fit the budget. One with a text too
+// long to read, or a holder of a blank key, counts as not read yet. No text is
+// cut: the words that keep a trade out can come last.
 const KEPT = `WITH sized AS (
     SELECT disclosure_key, day, published_at, 1 + (
       SELECT COUNT(*) FROM ownership_change_holder h
@@ -91,7 +89,13 @@ const KEPT = `WITH sized AS (
     FROM ownership_change c WHERE stock_code = ? AND NOT EXISTS (
       SELECT 1 FROM ownership_change_holder h
       WHERE h.disclosure_key = c.disclosure_key
-      AND length(h.holder_key) NOT BETWEEN 1 AND ${NAME_LENGTH}
+      AND (length(h.holder_key) NOT BETWEEN 1 AND ${NAME_LENGTH}
+        OR length(h.holder) > ${NAME_LENGTH})
+    ) AND NOT EXISTS (
+      SELECT 1 FROM ownership_change_transaction t
+      WHERE t.disclosure_key = c.disclosure_key
+      AND (length(t.purpose) > ${PURPOSE_LENGTH}
+        OR length(t.date) > ${DATE_LENGTH})
     )
   ), kept AS (
     SELECT disclosure_key, day, published_at FROM (
@@ -105,8 +109,7 @@ const readReports = Effect.fnUntraced(function* (code: StockCode) {
   const [reports = [], transactions = []] = yield* (yield* HoldingsDb).batch([
     {
       sql: `${KEPT} SELECT h.disclosure_key AS disclosure, h.number,
-        k.published_at AS publishedAt, k.day,
-        substr(h.holder, 1, ${NAME_LENGTH}) AS holder,
+        k.published_at AS publishedAt, k.day, h.holder,
         h.holder_key AS holderKey, h.director_or_commissioner AS director,
         h.shares_before AS sharesBefore, h.shares_after AS sharesAfter,
         h.adds_up AS addsUp
@@ -115,9 +118,8 @@ const readReports = Effect.fnUntraced(function* (code: StockCode) {
     },
     {
       sql: `${KEPT} SELECT t.disclosure_key AS disclosure,
-        t.holder_number AS holderNumber, t.kind, t.shares, t.price,
-        substr(t.date, 1, ${DATE_READ}) AS date,
-        substr(t.purpose, 1, ${PURPOSE_READ}) AS purpose
+        t.holder_number AS holderNumber, t.kind, t.shares, t.price, t.date,
+        t.purpose
         FROM kept k
         CROSS JOIN ownership_change_transaction t USING (disclosure_key)`,
       params: [code],

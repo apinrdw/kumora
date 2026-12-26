@@ -3,7 +3,8 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
-import { PURPOSE_READ } from "@/server/ownership-changes/net-buying"
+import { NAME_LENGTH } from "@/domain/holdings"
+import { PURPOSE_LENGTH } from "@/server/ownership-changes/net-buying"
 
 import { MIGRATIONS as ARCHIVE } from "../archive/memory-archive-db.ts"
 import { MIGRATIONS as TOTALS } from "../broker-totals/memory-broker-totals-db.ts"
@@ -30,14 +31,12 @@ describe("insider net buying of the most rows read", () => {
       corrections: true,
       expected: "1 unread, 0 with no value, 6665 replaced",
     },
-    // Its key drops every SE, so the name can be longer. Its one buy states
-    // again that of the change 330 before it.
+    // Its one buy states again that of the change 330 before it.
     {
-      of: "the most changes, of a misread holder's name",
+      of: "the most changes, of the longest name",
       changes: 6_667,
       transactions: 1,
-      holder: `${"Budi ".repeat(51)}${"SE ".repeat(8_000)}`,
-      holderKey: "BUDI ".repeat(51).trim(),
+      holder: "B".repeat(NAME_LENGTH),
       expected: "1 unread, 0 with no value, 6336 replaced",
     },
   ])(
@@ -47,7 +46,6 @@ describe("insider net buying of the most rows read", () => {
       transactions,
       corrections = false,
       holder = "Budi Santoso",
-      holderKey = "BUDI SANTOSO",
       expected,
     }) =>
       Effect.gen(function* () {
@@ -65,8 +63,7 @@ describe("insider net buying of the most rows read", () => {
               transactions,
               corrections,
               holder,
-              holderKey,
-              purpose: "Investasi ".repeat(PURPOSE_READ / 10),
+              purposeLength: PURPOSE_LENGTH,
             } satisfies NetBuyingSeed,
             HEAP_MIB
           ),
