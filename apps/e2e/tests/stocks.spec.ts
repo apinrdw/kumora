@@ -28,6 +28,7 @@ import {
   type SeededInsiderChange,
   type SeededKseiLine,
 } from "../support/holdings"
+import { expectTooltipReady } from "../support/tooltip"
 
 const BBCA = "BANK CENTRAL ASIA Tbk"
 const WBSA = "BSA LOGISTICS INDONESIA Tbk"
@@ -1649,9 +1650,11 @@ test.describe.serial("the stock page", () => {
     }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings`)
       const rows = holderRows(page)
-      // Jul has BBRI only, so its column is all dots.
+      // Jul has BBRI only, so its column is all dots. The shareholding admin
+      // spec's Parse now adds Feb and Apr when it lands after this block's
+      // seed, so the columns here are the last three, not all.
       await expect(rows.first()).toContainText(
-        /Holder.*In scrip\s*Jul 26\s*Aug 26\s*Sep 26$/
+        /Holder.*In scrip.*Jul 26\s*Aug 26\s*Sep 26$/
       )
       const outlined = rows.first().locator('th[aria-current="true"]')
       await expect(outlined).toHaveText("Sep 26")
@@ -1672,7 +1675,7 @@ test.describe.serial("the stock page", () => {
       // Salim joined in Sep, so in Aug it is listed only later, greyed last.
       // Its Sep is a first listing, which no mark flags.
       await expect(rows.last()).toContainText(
-        /PT\. SALIM GROUP\s*First listed Sep 2026\s*··1\.50$/
+        /PT\. SALIM GROUP\s*First listed Sep 2026\s*·*··1\.50$/
       )
       await expect(rows.last()).toHaveAttribute("data-later", "true")
       await expect(
@@ -4741,11 +4744,7 @@ test.describe("the Insider tab", () => {
     await page.goto(`${DASHBOARD}/stocks/E2IN?tab=ownership-changes`)
     const budi = insiderRow(page, "Budi Santoso")
     const purpose = budi.getByRole("button", { name: /^Investasi/ })
-    // ui-sdk marks its triggers once hydrated, which a browser's first stock
-    // page can take over 5 s to do. A hover before that opens nothing.
-    await expect(purpose).toHaveAttribute("data-slot", "tooltip-trigger", {
-      timeout: 20_000,
-    })
+    await expectTooltipReady(purpose)
     await purpose.hover()
     await expect(page.getByRole("tooltip")).toHaveText(
       "Investasi\nRepo dengan PT Sekuritas Contoh untuk kebutuhan pendanaan\nHibah"
@@ -4782,10 +4781,7 @@ test.describe("the Insider tab", () => {
         hasText: "5,000,000 → 4,000,000 shares as filed",
       })
       for (const trigger of [purpose, lots, badge]) {
-        // ui-sdk marks its triggers once hydrated, and draws them as buttons.
-        await expect(trigger).toHaveAttribute("data-slot", "tooltip-trigger", {
-          timeout: 20_000,
-        })
+        await expectTooltipReady(trigger)
         await expect(trigger).toHaveCSS("border-top-width", "0px")
         await expect(trigger).toHaveCSS("padding-left", "0px")
         await expect(trigger).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
@@ -5552,10 +5548,7 @@ test.describe("the Insider tab's KSEI moves", () => {
       .getByRole("tooltip")
       .filter({ hasText: "61,000,000 → 61,001,054 shares in KSEI's record" })
     const lots = budi.getByRole("button", { name: /610,010.54 lots/ })
-    // Hydrated, as above: a browser's first stock page can take over 5 s to.
-    await expect(lots).toHaveAttribute("data-slot", "tooltip-trigger", {
-      timeout: 20_000,
-    })
+    await expectTooltipReady(lots)
     await lots.hover()
     await expect(shares).toContainText("Net change ▲ 1,054 shares")
     await page.mouse.move(0, 0)
@@ -5668,10 +5661,7 @@ test.describe("the Insider tab's KSEI moves", () => {
       "SARI WIJAYAUpDirector/commissioner"
     )
     const tag = sari.getByRole("button", { name: "Director/commissioner" })
-    // Hydrated, as above: a browser's first stock page can take over 5 s to.
-    await expect(tag).toHaveAttribute("data-slot", "tooltip-trigger", {
-      timeout: 20_000,
-    })
+    await expectTooltipReady(tag)
     await tag.hover()
     await expect(source).toHaveText(said)
     await page.mouse.move(0, 0)

@@ -57,7 +57,7 @@ A decision that clears the bar is an ADR, and each line that enacts it carries a
 
 - **Writing.** Write the ADR and its pointers in the same commit as the code, without asking first, and list the ADR under the PR body's `Decisions` heading.
 - **Changing.** A refinement, or a new site, edits the ADR in place. A reversal writes a new ADR, sets the old one's `Status` to `superseded by ADR-NNNN`, and moves every pointer to the new one; the checker fails a pointer left behind. When a change makes a why-comment false, update or delete it in the same commit.
-- **Number clash.** When another branch lands the same number in the directory first, the checker fails yours on `staging`. Renumber your ADR and update its pointers.
+- **Number clash.** When another branch lands the same number in the directory first, the checker fails yours on `staging`. Renumber your ADR and update its pointers, unless a pushed migration names yours: that file can't be edited, so the other ADR moves.
 - **Pruning.** `/no-comments` and `/deslop` keep a `Decision:` pointer while its ADR holds. A plain why-comment is pruned on its merits, like any comment.
 
 `/domain-modeling` writes ADRs as its format describes, against this bar. Where it says to offer an ADR, write it instead.
@@ -67,6 +67,8 @@ A decision that clears the bar is an ADR, and each line that enacts it carries a
 When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in the relevant `GLOSSARY.md`. Don't drift to synonyms the glossary explicitly avoids.
 
 If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
+
+When you write an entry, say what the term is and name the file that decides it. Leave out how: an entry that restates a rule's cases goes false with the code's next fix, as **KSEI move** did in eight of spec #1171's review rounds.
 
 ## Flag decision conflicts
 

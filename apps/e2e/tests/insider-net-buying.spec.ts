@@ -15,6 +15,7 @@ import {
   seedListedShares,
   seedOwnershipChanges,
 } from "../support/holdings"
+import { expectTooltipReady } from "../support/tooltip"
 
 const dayAgo = (days: number) => wibDate(marketNow() - days * 86_400_000)
 
@@ -395,13 +396,7 @@ test.describe("the Insider tab's Net buying table", () => {
         })
       ).toBeVisible()
 
-      // ui-sdk marks its triggers once hydrated, which a browser's first
-      // stock page took over 5 s to do: it loads 520 modules in dev.
-      await expect(tags.last()).toHaveAttribute(
-        "data-slot",
-        "tooltip-trigger",
-        { timeout: 20_000 }
-      )
+      await expectTooltipReady(tags.last())
       await tags.last().hover()
       const replaced = page.getByRole("tooltip").filter({
         hasText: `Net buying doesn't count this report: replaced by the report of ${dayName(15)}.`,

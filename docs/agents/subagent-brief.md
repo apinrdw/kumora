@@ -28,6 +28,7 @@ Before the swap, list what the old code does that the ticket doesn't mention (it
 
 - The working directory persists between Bash calls: run from the worktree root with paths from there, or use absolute ones. A `cd apps/<app>` repeated in a later call fails.
 - The fallow hook refuses the whole command, so an edit goes in a call before its `git commit`, not in a chain with it. `vp exec fallow audit --quiet` before the first commit finds the complexity it would block on.
+- A result over 30 KB comes back as a 2 KB preview, so read the docs a brief names one per call, and a longer one (`apps/dashboard/GLOSSARY.md`) in parts, never cut to a line width.
 
 ## Worktree guard
 
@@ -38,6 +39,16 @@ For a native `Agent` with worktree isolation only, whose shell refuses any comma
 - The command itself is plain too: no `$(...)`, shell variables, `timeout`, or `VAR=` prefix.
 - A check you ask for prints its answer: `git rev-list --count`, not `git merge-base --is-ancestor`, which answers only in its exit code.
 
+## A standards review
+
+A review run in **Finishing a spec** (`AGENTS.md`). Its brief carries:
+
+- Read-only: no edits, suites, builds or subagents. Read `AGENTS.md`, `CODING_STANDARDS.md`, the touched workspaces' `GLOSSARY.md`, then the whole diff with its tests and comments, and follow each `Decision:` pointer in the touched files to its ADR.
+- The concerns earlier rounds rejected, with their measured reasons, by the path of the notes that hold them.
+- "Report every breach you find in one go, however small, with no word limit. Give each its file:line, the rule and where it is written, and an example of what goes wrong. Label **wording** a finding that asks only for a change to a comment, a glossary entry, an ADR's text or a pointer, and **code** every other one, false text a member sees included. A false sentence is a breach; one that is merely not exhaustive isn't. Leave out style preferences and what lint enforces. "No findings" is a fine answer."
+
+Specs #1165 and #1171 capped the report's length, and their wording findings came out a few per round; in each, the first round to ask for all of them got five.
+
 ## Secrets
 
 Never print a secret value; hash prefixes only. Never run `alchemy deploy` or `alchemy destroy` on a cloud stage, push a branch, or change a Cloudflare setting unless the brief says so.
@@ -45,10 +56,10 @@ Never print a secret value; hash prefixes only. Never run `alchemy deploy` or `a
 ## Done means
 
 - The verify command or test the spec names passes, with the exact command and output in the report.
-- From the repo root: `vp run check`, which is what CI runs, and the lint and format commands in `AGENTS.md` exit 0.
+- From the repo root: `vp run check`, which is what CI runs (a review round's fixer runs only the tests of what it changed), and the lint and format commands in `AGENTS.md` exit 0.
 - A reader of outside documents (a PDF form, a spreadsheet) keeps to **Readers of outside documents** in `CODING_STANDARDS.md`, and has run over at least 50 stored Production files of each layout it reads, or all of them when there are fewer, fetched as `docs/agents/production-reads.md` says. The report gives, per layout, how many it read, refused, and got wrong against a second way of reading them. Spec #1099's reader matched its few fixtures and was wrong on 14 of the first 62 real forms.
-- A Vitest test that is slow on purpose sets its own `timeout`. The local default is 2.5 s, half CI's (`vitest.timeout.mts`), so a test that would time out on CI's 2 cores times out here first.
-- An e2e change passes the project it touches locally: `E2E_PROJECTS=<project> vp run test:e2e`, by the names in `apps/e2e/playwright.config.ts`. Naming a spec file works only for a project that waits on `setup` alone; the config refuses the others. CI's `e2e` check runs the whole suite, or takes a Release bump's from its base. A per-ticket implementer inside an implement-spec run posts no evidence; the session that owns the integration PR runs `vp run e2e:evidence` on it.
+- A Vitest test that is slow on purpose sets its own `timeout`. Run each new or changed test file directly (`vp exec vitest run <file>` in its workspace) once: that allows 2.5 s, half what CI and `vp run check` do (`vitest.timeout.mts`), so a test that would time out on CI's 2 cores times out here first.
+- An e2e change passes the project it touches locally: `E2E_PROJECTS=<project> vp run test:e2e`, by the names in `apps/e2e/playwright.config.ts`. A `-g` run doesn't count, and the report gives the project's test count: spec #1177's new tests seeded days that broke another tab's test, unseen in seven sessions of `-g` runs. Naming a spec file works only for a project that waits on `setup` alone; the config refuses the others. CI's `e2e` check runs the whole suite, or takes a Release bump's from its base. A per-ticket implementer inside an implement-spec run posts no evidence; the session that owns the integration PR runs `vp run e2e:evidence` on it.
 - A new entry file, such as a `scripts/*.mts` that a command runs, lands in the same commit as the `package.json` script that runs it. Until then fallow's commit gate blocks it as an unused file.
 - A name is exported only when another file imports it in the same commit.
 - Each commit message ends with the attribution line the harness requires. Servers stopped, worktree clean.

@@ -36,10 +36,11 @@
         "KUMORA_DASHBOARD_PORT"
       ]
     },
-    // vitest.timeout.mts reads CI to give tests CI's timeout there.
+    // Decision: the dev machine's test timeout is half of CI's 5 s, outside full runs
+    // (docs/adr/0019-the-dev-machine-s-test-timeout-is-half-of-ci-s.md)
     "test": {
       "dependsOn": ["transit"],
-      "passThroughEnv": ["CI"],
+      "passThroughEnv": ["CI", "FULL_RUN"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/vitest.timeout.mts",

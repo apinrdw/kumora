@@ -53,13 +53,16 @@ Before writing an `Agent` prompt for an implementer or reviewer, read `docs/agen
 
 When `/mattpocock-skills:implement-spec` completes, review its integration branch in rounds until one is clean, before marking its PR ready. `origin/staging` below is the PR's base; a Hotfix uses `origin/main`.
 
-- **Clean** is all of these on the current `HEAD`: a Codex review (the Codex plugin's `codex-companion.mjs review --wait --base origin/staging`) has no findings; `vp exec fallow audit --base origin/staging` exits 0; a fresh subagent finds nothing in the diff that breaks `CODING_STANDARDS.md`, the touched workspaces' `GLOSSARY.md` or an ADR; and `vp run check` exits 0.
+- **Clean** is all of these on the current `HEAD`: a Codex review (the Codex plugin's `codex-companion.mjs review --wait --base origin/staging`) and a standards review (a fresh subagent, briefed by **A standards review** in `docs/agents/subagent-brief.md`) have no finding that opens a round; `vp exec fallow audit --base origin/staging` exits 0; and `vp run check` exits 0.
+- **Order:** both reviews run first. Fallow, `vp run check` and the evidence wait for a commit both reviews passed, since any fix makes their result stale. A code fix they force opens a round.
+- **A wording finding opens no round.** It asks only for a change to a comment, a glossary entry, an ADR's text or a pointer. Fix a round's wording findings in one batch and check that diff by reading it; the round's reviews then stand for the new commit. Every other finding opens a round: a wrong result, a broken rule about code, or false text a member sees.
 - **Workers Builds:** both `Workers Builds: …` rows of `gh pr checks <n>` pass on the pushed `HEAD` before the PR is marked ready. They build drafts too, and no ruleset requires them, so a red one blocks no merge.
 - **Fallow:** fix the findings the PR introduced and report the inherited ones.
 - **Triage:** a finding that turns on a product or security trade-off is the owner's call, so ask. Fix everything else.
-- **Fix:** one fresh subagent per round. Each finding gets a check that goes red on it, committed and pushed before the commit that turns it green.
+- **Fix:** one fresh subagent per round, which runs the tests of what it changed and leaves the full check to **Order**. Each finding that opens a round gets a check that goes red on it, committed and pushed before the commit that turns it green.
 - **A fixer's open concern:** each "not covered" or "not changed" in its report is a finding of that round. Fix it, or reject it with a measured reason in the spec's shared notes.
-- **Second finding on the same path:** restructure that path so the whole class is gone, not the reported case alone.
+- **Second finding on the same path:** restructure that path so the whole class is gone, not the reported case alone. For a matching or allocation rule, first write a seeded test that generates whole histories and holds them to a plain statement of the rule: spec #1171's took five rounds of single cases before one did.
+- **Stacked on another spec's branch:** merge it once to unblock tickets, then again only when its own review is clean.
 
 ### Workspace setup notes
 
@@ -77,7 +80,7 @@ List each ADR the PR adds, edits or supersedes, by title and path, under a `Deci
 
 Outside a spec run, a change to `.github/`, `.githooks/`, `.claude/hooks/` or `scripts/` gets one `/mattpocock-skills:code-review` pass before handback.
 
-A PR that touches `apps/{web,dashboard,extension,e2e}` or `packages/` needs two checks beside `ci.yml`'s jobs: `e2e`, which runs the whole Playwright suite (a Release bump may take its base's result), and its `e2e-evidence` status. After opening one, run `vp run e2e:evidence <spec...>` naming the specs that show the change, which records and posts their video. Run it again after every later push to the PR. When nothing visible changed, open the PR as a draft instead, add the `no-e2e-evidence` label, then mark it ready: a ready PR without the label goes red at once. Rules: `docs/agents/workspaces/e2e.md`.
+A PR that touches `apps/{web,dashboard,extension,e2e}` or `packages/` needs two checks beside `ci.yml`'s jobs: `e2e`, which runs the whole Playwright suite (a Release bump may take its base's result), and its `e2e-evidence` status. After opening one, run `vp run e2e:evidence <spec...>` naming the specs that show the change, which records and posts their video. Run it again after every later push to the PR; in a spec run, only when **Order** says. When nothing visible changed, open the PR as a draft instead, add the `no-e2e-evidence` label, then mark it ready: a ready PR without the label goes red at once. Rules: `docs/agents/workspaces/e2e.md`.
 
 ### Merging a PR
 
