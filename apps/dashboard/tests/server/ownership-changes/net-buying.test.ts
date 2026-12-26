@@ -342,6 +342,7 @@ describe("insider net buying", () => {
               ["buy", null, "2026-12-02"],
             ],
           }),
+          change("2026-12-12", { transactions: [["buy", 0, "2026-12-03"]] }),
           // Out of the year: not said either.
           change("2025-12-10", {
             transactions: [["sell", 100, "2025-12-02", "Repo"]],
@@ -358,7 +359,7 @@ describe("insider net buying", () => {
           "pay-in-shares": 1,
           "corporate-action": 1,
           "other-transaction": 1,
-          unstated: 1,
+          unstated: 2,
         })
       })
   )
@@ -583,6 +584,19 @@ describe("a replaced report", () => {
           [11, 0]
         )
       })
+  )
+
+  it.effect("is none for reports that state no transaction", () =>
+    Effect.gen(function* () {
+      const bare = { before: 1_000, after: 1_000, transactions: [] }
+      assert.deepStrictEqual(
+        yield* counted([
+          change("2026-12-10", bare),
+          change("2026-12-11", bare),
+        ]),
+        [0, 0]
+      )
+    })
   )
 
   it.effect(
