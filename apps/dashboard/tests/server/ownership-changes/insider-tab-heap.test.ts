@@ -58,8 +58,9 @@ describe("the Insider tab of the most rows read", () => {
       { ...ONE_DAY, bought: 100 * KSEI_LINES },
       "50 of 50 filed, 0 KSEI",
     ],
-    // Text no parse bounds to what one read can hold. A line named at most 8 custodians, and a stock's
-    // lines held at most 9,676 characters of them, by 26 Dec 2026.
+    // Text no parse bounds to what one read can hold. A line named at most 8
+    // custodians, and a stock's lines held at most 9,676 characters of them,
+    // by 26 Dec 2026.
     [
       "every line through 400 custodians",
       { custodians: custodians(400), source: "ksei" },

@@ -677,7 +677,8 @@ export interface SeededInsiderChange {
   readonly path: string
   readonly holders: ReadonlyArray<{
     readonly holder: string
-    /** Its holder key as parsed, where a test matches it; else its name's. */
+    /** Its holder key as parsed, where a test matches it; else its name in
+     * lower case, which no KSEI line's key is. */
     readonly holderKey?: string
     readonly director: 0 | 1 | null
     readonly sharesBefore: number | null

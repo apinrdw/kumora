@@ -1336,7 +1336,11 @@ describe("a filed trade and the moves of its size", () => {
               { day: "2026-11-09", change: 1_000 },
             ]
           ),
-          { filed: ["2026-11-09", "2026-11-09"], unfiled: [] }
+          {
+            // The older's holding is the New move's, and the trade in it.
+            filed: ["2026-11-06", "2026-11-06"],
+            unfiled: [key("2026-11-09")],
+          }
         )
       })
   )

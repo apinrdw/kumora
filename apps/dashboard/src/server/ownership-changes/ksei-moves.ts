@@ -29,6 +29,7 @@ import { HoldingsDb } from "../holdings/db.ts"
 import { holderKey } from "../holdings/holder-key.ts"
 import { correctionsOf } from "./corrections.ts"
 import { roleOf, StatedRole } from "./insider-role.ts"
+import { DATE_LENGTH } from "./net-buying.ts"
 
 // The most lines read of a stock's KSEI record, Transfers left out, and the
 // most rows of its holders' reports, a report's own and its transactions', the
@@ -47,8 +48,6 @@ export const FILED_ROWS = 10_000
 // that fit. No stock's held over 9,676 by
 // 26 Dec 2026 (ENRG).
 const CUSTODIAN_TEXT = 2_000_000
-// Those read of a transaction's date, no real day being longer than 10.
-const DATE_TEXT = 11
 
 const Line = Schema.Struct({
   day: WibDate,
@@ -249,7 +248,7 @@ const reportsOf = Effect.fnUntraced(function* (
       {
         sql: `${REPORTED} SELECT t.disclosure_key AS disclosure,
         t.holder_number AS holderNumber, t.kind, t.shares,
-        substr(t.date, 1, ${DATE_TEXT}) AS date
+        substr(t.date, 1, ${DATE_LENGTH + 1}) AS date
         FROM reported r CROSS JOIN ownership_change_transaction t
         ON t.disclosure_key = r.disclosure_key AND t.holder_number = r.number`,
         params,
