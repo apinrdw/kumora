@@ -150,7 +150,7 @@ PRs land on `staging`, and `main` moves only by a published Release or a Hotfix 
 
 The `staging` merge of a Release version bump is up for release once its CI and e2e pass; there is no Candidate tag any more. To release:
 
-1. Bump the Release version: set the same `version` in the root, `apps/dashboard` and `apps/web` `package.json`, above Production's last, in a PR into `staging`. `scripts/check-release-version.mts` fails a PR whose three differ.
+1. Bump the Release version: set the same `version` in the root, `apps/dashboard` and `apps/web` `package.json`, above Production's last, in a PR into `staging`. `scripts/check-release-version.mts` fails a PR whose three differ. Change nothing else, so that the PR is a Release bump (`packages/deploy/GLOSSARY.md`): its `unit-tests` and `e2e` then take the results of the `staging` commit it sits on, waiting for them if they are still running, instead of running the suites. If that commit failed one, the bump runs that suite in full.
 2. Once Staging has run the commit you want to ship, push a Release tag on it. Tag the bump PR's merge. If another PR merged while the bump was open, bump again: a merge whose files differ from its PR's head is refused. Its version is that commit's Release version and its date is today in WIB.
 3. Wait for that tag's `release.yml` run to pass (it waits for the commit's CI and e2e on `staging`), then publish a GitHub Release on the existing tag.
 

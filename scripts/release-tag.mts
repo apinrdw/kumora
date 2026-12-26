@@ -142,7 +142,7 @@ export const onlyBumped = Effect.fn("onlyBumped")(function* (
   )
 })
 
-// The checks on the PR that names the version then ran on the files it ships.
+// The checks on the PR that names the version then cover the files it ships.
 // The commit's own CI and e2e are release-ci.mts's to judge.
 // Decision: a Release tag's commit merges its bump, with the bump head's files
 // (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
