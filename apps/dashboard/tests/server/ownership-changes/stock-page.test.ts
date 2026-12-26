@@ -18,6 +18,7 @@ import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import { OWNERSHIP_PARSER_VERSION } from "@/server/ownership-changes/version"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
 interface SeededTransaction {
@@ -151,9 +152,10 @@ const world = (
       )
     })
   }
-  return Object.assign(Layer.merge(holdings.layer, archive.layer), {
-    archive,
-  })
+  return Object.assign(
+    Layer.mergeAll(holdings.layer, archive.layer, memoryBrokerTotalsDb().layer),
+    { archive }
+  )
 }
 
 const read = (
@@ -288,6 +290,50 @@ describe("the Insider tab's read", () => {
               },
             ],
             ksei: undefined,
+            brokers: { brokers: [], days: 4, named: 0, reasons: ["no-data"] },
+            // In the order filed.
+            transactions: [
+              {
+                kind: "buy",
+                shares: 1000,
+                price: 9000,
+                day: "2026-11-05",
+                purpose: 0,
+                broker: { _tag: "Unnamed", reason: "no-data" },
+              },
+              {
+                kind: "buy",
+                shares: 3000,
+                price: 9400,
+                day: "2026-11-03",
+                purpose: 0,
+                broker: { _tag: "Unnamed", reason: "no-data" },
+              },
+              {
+                kind: "buy",
+                shares: 500,
+                price: undefined,
+                day: "2026-11-06",
+                purpose: undefined,
+                broker: { _tag: "Unnamed", reason: "no-data" },
+              },
+              {
+                kind: "sell",
+                shares: 2000,
+                price: 9600,
+                day: "2026-11-04",
+                purpose: 1,
+                broker: { _tag: "Unnamed", reason: "no-data" },
+              },
+              {
+                kind: "other",
+                shares: 1000,
+                price: undefined,
+                day: undefined,
+                purpose: 2,
+                broker: undefined,
+              },
+            ],
           },
         ])
       })
@@ -479,6 +525,7 @@ describe("the Insider tab's read", () => {
         older: undefined,
         newer: undefined,
         catchUp: { caughtUp: true },
+        brokers: [],
       })
     })
   )
@@ -547,6 +594,7 @@ describe("the Insider tab's read", () => {
             older: undefined,
             newer: {},
             catchUp: { caughtUp: true },
+            brokers: [],
           })
       })
   )

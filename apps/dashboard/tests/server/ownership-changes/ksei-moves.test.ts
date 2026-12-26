@@ -4,7 +4,7 @@
 // and every other move as a row of its own, in one list (ticket #1173), with
 // the role its holder's newest report states (ticket #1174).
 import { assert, describe, it } from "@effect/vitest"
-import { StockCode, WibDate } from "@workspace/relay"
+import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
 import { HolderKey } from "@/domain/holdings"
@@ -15,6 +15,7 @@ import {
 } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { holderKey } from "@/server/holdings/holder-key"
+import { INFERRED_BROKER_VERSION } from "@/server/inferred-brokers/version"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
 import { FILED_ROWS, KSEI_LINES } from "@/server/ownership-changes/ksei-moves"
 import {
@@ -46,6 +47,9 @@ interface Report {
   readonly correction?: boolean
   readonly director?: boolean | null
   readonly transactions: ReadonlyArray<Transaction>
+  // The broker inferred for each of them; matched against an older build of
+  // its day where `stale`.
+  readonly inferred?: { readonly broker: string; readonly stale?: boolean }
 }
 
 // A day's line of a holder in KSEI's record, as the above-5% parse run
@@ -73,6 +77,7 @@ interface Move {
 const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
   const holdings = memoryHoldingsDb()
   const archive = memoryArchiveDb()
+  const totals = memoryBrokerTotalsDb()
   const run = (sql: string, ...params: ReadonlyArray<string | number | null>) =>
     holdings.database.prepare(sql).run(...params)
   const keyOf = (name: string) => Effect.runSync(holderKey(name))
@@ -106,7 +111,7 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
       report.before ?? null,
       report.after ?? null
     )
-    report.transactions.forEach(([kind, shares, date], number) =>
+    report.transactions.forEach(([kind, shares, date], number) => {
       run(
         "INSERT INTO ownership_change_transaction VALUES (?, 1, ?, ?, 'direct', ?, 100, ?, NULL)",
         key,
@@ -115,7 +120,24 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
         shares,
         date
       )
-    )
+      if (report.inferred === undefined) return
+      totals.database
+        .prepare("INSERT OR IGNORE INTO built_days VALUES (?, 1, 'built', 0)")
+        .run(date)
+      run(
+        "INSERT INTO inferred_broker_match (disclosure_key, holder_number, " +
+          "kind, day, outcome, broker, fit, matched_day, broker_lots, " +
+          "parsed_at, built_at, rule_version) " +
+          "VALUES (?, 1, ?, ?, 'named', ?, 'exact', ?, 1, 'x', ?, ?)",
+        key,
+        kind,
+        date,
+        report.inferred.broker,
+        date,
+        report.inferred.stale === true ? "before" : "built",
+        INFERRED_BROKER_VERSION
+      )
+    })
   })
   moves.forEach((move, index) => {
     const holder = move.holder ?? "BUDI SANTOSO"
@@ -167,7 +189,7 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
       )
     }
   })
-  return Layer.merge(holdings.layer, archive.layer)
+  return Layer.mergeAll(holdings.layer, archive.layer, totals.layer)
 }
 
 // Each row's KSEI day and brokers, newest published first; undefined where
@@ -502,6 +524,713 @@ describe("a filed row KSEI's record agrees with", () => {
             ]
           ),
           [undefined]
+        )
+      })
+  )
+})
+
+// Each transaction of `report` with the brokers reported for it, `—` for none.
+// A move it doesn't account for is a row without any.
+const reported = (report: Report, moves: ReadonlyArray<Move>) =>
+  stockOwnershipChanges(BSML, undefined, {}).pipe(
+    Effect.provide(world([report], moves)),
+    Effect.map(({ rows }) =>
+      rows
+        .flatMap((row) => (row.kind === "filed" ? row.transactions : []))
+        .map(
+          ({ kind, day, broker }) =>
+            `${kind} ${day ?? "—"} ${broker?._tag === "Reported" ? broker.brokers.join(" ") : "—"}`
+        )
+    )
+  )
+
+describe("a transaction's reported broker", () => {
+  it.effect(
+    "is the brokers of the move its day agrees with, none on an other transaction or another day",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* reported(
+            {
+              transactions: [
+                ["buy", 400, "2026-11-05"],
+                ["buy", 600, "2026-11-05"],
+                ["other", 700, "2026-11-05"],
+                ["buy", 400, "2026-11-04"],
+              ],
+            },
+            [
+              {
+                day: "2026-11-09",
+                change: 1_000,
+                through: ["MANDIRI SEKURITAS", "PT BANK CONTOH"],
+              },
+            ]
+          ),
+          [
+            "buy 2026-11-05 CC custodian",
+            "buy 2026-11-05 CC custodian",
+            "other 2026-11-05 —",
+            "buy 2026-11-04 —",
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "is each day's own where days agree with moves through different brokers",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* reported(
+            {
+              transactions: [
+                ["buy", 1_000, "2026-11-05"],
+                ["buy", 2_000, "2026-11-06"],
+              ],
+            },
+            [
+              { day: "2026-11-09", change: 1_000 },
+              {
+                day: "2026-11-10",
+                change: 2_000,
+                through: ["BCA SEKURITAS"],
+              },
+            ]
+          ),
+          ["buy 2026-11-05 CC", "buy 2026-11-06 SQ"]
+        )
+      })
+  )
+
+  it.effect(
+    "is the earliest move's where a day agrees with two, the other one a row of its own",
+    () =>
+      Effect.gen(function* () {
+        const moves: ReadonlyArray<Move> = [
+          { day: "2026-11-09", change: 1_000, through: ["BCA SEKURITAS"] },
+          { day: "2026-11-06", change: 1_000 },
+        ]
+        assert.deepStrictEqual(yield* reported(BOUGHT, moves), [
+          "buy 2026-11-05 CC",
+        ])
+        const { rows } = yield* stockOwnershipChanges(BSML, undefined, {
+          source: "ksei",
+        }).pipe(Effect.provide(world([BOUGHT], moves)))
+        assert.deepStrictEqual(
+          rows.map(({ ksei }) => ksei),
+          [
+            {
+              day: WibDate.make("2026-11-09"),
+              brokers: [BrokerCode.make("SQ")],
+            },
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "is the one broker of all the moves a whole total agrees with, on every buy and sell; none where they went through several",
+    () =>
+      Effect.gen(function* () {
+        const report: Report = {
+          transactions: [
+            ["buy", 1_000, "2026-11-05"],
+            ["sell", 200, "2026-11-06"],
+            ["other", 50, "2026-11-06"],
+            ["buy", 3_000, "2026-11-06"],
+          ],
+        }
+        const split = (through: string) =>
+          reported(report, [
+            { day: "2026-11-09", change: 1_900 },
+            { day: "2026-11-10", change: 1_900, through: [through] },
+          ])
+        assert.deepStrictEqual(yield* split("MANDIRI SEKURITAS"), [
+          "buy 2026-11-05 CC",
+          "sell 2026-11-06 CC",
+          "other 2026-11-06 —",
+          "buy 2026-11-06 CC",
+        ])
+        assert.deepStrictEqual(yield* split("BCA SEKURITAS"), [
+          "buy 2026-11-05 —",
+          "sell 2026-11-06 —",
+          "other 2026-11-06 —",
+          "buy 2026-11-06 —",
+        ])
+      })
+  )
+
+  it.effect(
+    "is no day's where the report has a buy without one, which can be any day's",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* reported(
+            { transactions: [...BOUGHT.transactions, ["buy", 300, null]] },
+            [{ day: "2026-11-09", change: 1_000 }]
+          ),
+          ["buy 2026-11-05 —", "buy — —"]
+        )
+      })
+  )
+
+  it.effect(
+    "stays with the day that agrees where the whole total doesn't",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* reported(
+            {
+              transactions: [
+                ["buy", 1_000, "2026-11-05"],
+                ["buy", 600, "2026-11-06"],
+                ["sell", 600, "2026-11-06"],
+              ],
+            },
+            [
+              { day: "2026-11-09", change: 1_000 },
+              { day: "2026-11-10", change: 50 },
+            ]
+          ),
+          ["buy 2026-11-05 CC", "buy 2026-11-06 —", "sell 2026-11-06 —"]
+        )
+      })
+  )
+})
+
+// Each filed row of `reports`, newest first: its brokers, its days with one of
+// all it has, then the brokers reported for each transaction, `—` for none.
+const brokersOf = (
+  reports: ReadonlyArray<Report>,
+  moves: ReadonlyArray<Move>,
+  filter: InsiderFilter = {}
+) =>
+  stockOwnershipChanges(BSML, undefined, filter).pipe(
+    Effect.provide(world(reports, moves)),
+    Effect.map(({ rows }) =>
+      rows
+        .flatMap((row) => (row.kind === "filed" ? [row] : []))
+        .map(({ brokers, transactions }) =>
+          [
+            brokers.brokers.map(({ broker }) => broker).join(" ") || "—",
+            `${brokers.named}/${brokers.days}:`,
+            transactions
+              .map(({ broker }) =>
+                broker?._tag === "Reported" ? broker.brokers.join(" ") : "—"
+              )
+              .join(", "),
+          ].join(" ")
+        )
+    )
+  )
+
+// Each filed row's brokers, with the first and last day a code's link opens
+// around.
+const linkDaysOf = (
+  reports: ReadonlyArray<Report>,
+  moves: ReadonlyArray<Move>
+) =>
+  stockOwnershipChanges(BSML, undefined, {}).pipe(
+    Effect.provide(world(reports, moves)),
+    Effect.map(({ rows }) =>
+      rows.flatMap((row) =>
+        row.kind === "filed"
+          ? [
+              row.brokers.brokers.map(
+                ({ broker, first, last }) => `${broker} ${first} ${last}`
+              ),
+            ]
+          : []
+      )
+    )
+  )
+
+describe("a trade day's reported broker, where the ownership change has other moves", () => {
+  it.effect(
+    "links around its trades' filed days, and around KSEI's where the row has no trade of its own through it",
+    () =>
+      Effect.gen(function* () {
+        // The newer ownership change's trade shares the older one's move.
+        assert.deepStrictEqual(
+          yield* linkDaysOf(
+            [
+              {
+                day: "2026-11-13",
+                transactions: [["buy", 1_000, "2026-11-06"]],
+              },
+              BOUGHT,
+            ],
+            [{ day: "2026-11-09", change: 1_000 }]
+          ),
+          [["CC 2026-11-09 2026-11-09"], ["CC 2026-11-05 2026-11-05"]]
+        )
+        // A day of several brokers, which KSEI's record can't tell apart.
+        assert.deepStrictEqual(
+          yield* linkDaysOf(
+            [
+              {
+                transactions: [
+                  ["sell", 500, "2026-11-05"],
+                  ["buy", 1_500, "2026-11-05"],
+                ],
+              },
+            ],
+            [
+              {
+                day: "2026-11-09",
+                change: 1_000,
+                through: ["MANDIRI SEKURITAS", "BCA SEKURITAS"],
+              },
+            ]
+          ),
+          [["CC 2026-11-05 2026-11-05", "SQ 2026-11-05 2026-11-05"]]
+        )
+        // Such a day counts for its own brokers alone: a broker of another day
+        // has neither its shares, which would list it first, nor its day.
+        assert.deepStrictEqual(
+          yield* linkDaysOf(
+            [
+              {
+                transactions: [
+                  ["sell", 500, "2026-11-05"],
+                  ["buy", 1_500, "2026-11-05"],
+                  ["buy", 100, "2026-11-20"],
+                ],
+              },
+            ],
+            [
+              {
+                day: "2026-11-09",
+                change: 1_000,
+                through: ["MANDIRI SEKURITAS", "BCA SEKURITAS"],
+              },
+              {
+                day: "2026-11-24",
+                change: 100,
+                through: ["AJAIB SEKURITAS ASIA"],
+              },
+            ]
+          ),
+          [
+            [
+              "CC 2026-11-05 2026-11-05",
+              "SQ 2026-11-05 2026-11-05",
+              "XC 2026-11-20 2026-11-20",
+            ],
+          ]
+        )
+        // A corrected report, with its own trade's day.
+        const corrected = {
+          before: 4_000,
+          after: 5_000,
+        }
+        assert.deepStrictEqual(
+          yield* linkDaysOf(
+            [
+              {
+                ...corrected,
+                day: "2026-11-13",
+                correction: true,
+                transactions: [["buy", 1_000, "2026-11-05"]],
+              },
+              {
+                ...corrected,
+                transactions: [["buy", 1_000, "2026-11-06"]],
+              },
+            ],
+            [{ day: "2026-11-09", change: 1_000 }]
+          ),
+          [["CC 2026-11-05 2026-11-05"], ["CC 2026-11-06 2026-11-06"]]
+        )
+      })
+  )
+
+  it.effect(
+    "is none where another ownership change's trade has the only move of its size, though the row lists that move's",
+    () =>
+      Effect.gen(function* () {
+        const reports: ReadonlyArray<Report> = [
+          { day: "2026-11-13", transactions: [["buy", 1_000, "2026-11-06"]] },
+          BOUGHT,
+        ]
+        const moves = [{ day: "2026-11-09", change: 1_000 }]
+        const both = ["CC 0/1: —", "CC 1/1: CC"]
+        assert.deepStrictEqual(yield* brokersOf(reports, moves), both)
+        // The filter keeps what the cell lists.
+        assert.deepStrictEqual(
+          yield* brokersOf(reports, moves, { broker: BrokerCode.make("CC") }),
+          both
+        )
+      })
+  )
+
+  it.effect(
+    "is a sum's one broker where the sum's other moves are no trade's, and none where one is another ownership change's",
+    () =>
+      Effect.gen(function* () {
+        const moves = [
+          { day: "2026-11-09", change: 1_000 },
+          { day: "2026-11-10", change: 1_300 },
+          { day: "2026-11-10", change: 700, identity: 2 },
+        ]
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                transactions: [
+                  ["buy", 1_000, "2026-11-05"],
+                  ["buy", 2_000, "2026-11-06"],
+                ],
+              },
+            ],
+            moves
+          ),
+          ["CC 2/2: CC, CC"]
+        )
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                day: "2026-11-13",
+                transactions: [["buy", 3_000, "2026-11-06"]],
+              },
+              BOUGHT,
+            ],
+            moves
+          ),
+          ["CC 0/1: —", "CC 1/1: CC"]
+        )
+      })
+  )
+
+  it.effect(
+    "is no sum's whose moves another ownership change's sum has too, unless one corrects the other",
+    () =>
+      Effect.gen(function* () {
+        const summing = (first: number, more?: Partial<Report>): Report => ({
+          before: 5_000,
+          after: 8_000,
+          transactions: [
+            ["buy", first, "2026-11-05"],
+            ["buy", 3_000 - first, "2026-11-06"],
+          ],
+          ...more,
+        })
+        const moves = [{ day: "2026-11-09", change: 3_000 }]
+        const later = { day: "2026-11-13" }
+        assert.deepStrictEqual(
+          yield* brokersOf([summing(1_200, later), summing(1_000)], moves),
+          ["CC 0/2: —, —", "CC 0/2: —, —"]
+        )
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [summing(1_000, { ...later, correction: true }), summing(1_000)],
+            moves
+          ),
+          ["CC 2/2: CC, CC", "CC 2/2: CC, CC"]
+        )
+      })
+  )
+
+  it.effect(
+    "is none of a sum with a move whose account KSEI's record leaves out",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [BOUGHT],
+            [
+              { day: "2026-11-09", change: 700 },
+              { day: "2026-11-10", change: 300, through: [] },
+            ]
+          ),
+          ["CC 1/1: —"]
+        )
+      })
+  )
+
+  it.effect(
+    "is none for a sale after the one that took the holding off the list",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                before: 6_000,
+                after: 4_500,
+                transactions: [
+                  ["sell", 500, "2026-11-05"],
+                  ["sell", 1_000, "2026-11-06"],
+                ],
+              },
+            ],
+            [{ day: "2026-11-09", move: "off list", change: -6_000 }]
+          ),
+          ["CC 1/2: CC, —"]
+        )
+      })
+  )
+
+  it.effect(
+    "is none for a day that bought as much as it sold, though the ownership change's sum has one broker",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                transactions: [
+                  ["buy", 1_000, "2026-11-05"],
+                  ["buy", 600, "2026-11-06"],
+                  ["sell", 600, "2026-11-06"],
+                ],
+              },
+            ],
+            [
+              { day: "2026-11-09", change: 300 },
+              { day: "2026-11-10", change: 700 },
+            ]
+          ),
+          ["CC 1/3: CC, —, —"]
+        )
+      })
+  )
+
+  it.effect(
+    "is on a replaced report what it is on the one that stands for it, where its own figures agree",
+    () =>
+      Effect.gen(function* () {
+        const FIRST: Report = {
+          before: 4_000,
+          after: 5_000,
+          transactions: [["buy", 1_000, "2026-11-05"]],
+        }
+        const SECOND: Report = { ...FIRST, day: "2026-11-13", correction: true }
+        const listed: Move = { day: "2026-11-09", move: "new", change: 5_000 }
+        assert.deepStrictEqual(yield* brokersOf([SECOND, FIRST], [listed]), [
+          "CC 1/1: CC",
+          "CC 1/1: CC",
+        ])
+        // It ends at another holding, so the New move is none of its.
+        assert.deepStrictEqual(
+          yield* brokersOf([SECOND, { ...FIRST, after: 5_100 }], [listed]),
+          ["CC 1/1: CC", "— 0/1: —"]
+        )
+        // The correction moves its day, and the trade is one still.
+        const up: Move = { day: "2026-11-09", change: 1_000 }
+        const LATER: Report = {
+          ...FIRST,
+          transactions: [["buy", 1_000, "2026-11-06"]],
+        }
+        assert.deepStrictEqual(yield* brokersOf([SECOND, LATER], [up]), [
+          "CC 1/1: CC",
+          "CC 1/1: CC",
+        ])
+      })
+  )
+
+  it.effect(
+    "is one broker's on both sides of a day whose net has one, and with several none, though the row lists them and counts both",
+    () =>
+      Effect.gen(function* () {
+        const through = (...brokers: ReadonlyArray<string>) =>
+          brokersOf(
+            [
+              {
+                transactions: [
+                  ["sell", 500, "2026-11-05"],
+                  ["buy", 1_500, "2026-11-05"],
+                ],
+              },
+            ],
+            [{ day: "2026-11-09", change: 1_000, through: brokers }]
+          )
+        assert.deepStrictEqual(yield* through("MANDIRI SEKURITAS"), [
+          "CC 2/2: CC, CC",
+        ])
+        assert.deepStrictEqual(
+          yield* through("MANDIRI SEKURITAS", "BCA SEKURITAS"),
+          ["CC SQ 2/2: —, —"]
+        )
+      })
+  )
+
+  it.effect(
+    "is a New or Off list move's where that has one broker, and with several only where the trade is the whole holding",
+    () =>
+      Effect.gen(function* () {
+        const listing = (before: number, ...through: ReadonlyArray<string>) =>
+          brokersOf(
+            [
+              {
+                before,
+                after: 5_000,
+                transactions: [["buy", 5_000 - before, "2026-11-05"]],
+              },
+            ],
+            [{ day: "2026-11-09", move: "new", change: 5_000, through }]
+          )
+        const CC = "MANDIRI SEKURITAS"
+        const SQ = "BCA SEKURITAS"
+        assert.deepStrictEqual(yield* listing(4_000, CC), ["CC 1/1: CC"])
+        // SQ can have held the rest since before.
+        assert.deepStrictEqual(yield* listing(4_000, CC, SQ), ["CC SQ 1/1: —"])
+        assert.deepStrictEqual(yield* listing(0, CC, SQ), ["CC SQ 1/1: CC SQ"])
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                before: 5_000,
+                after: 4_000,
+                transactions: [["sell", 1_000, "2026-11-05"]],
+              },
+            ],
+            [
+              {
+                day: "2026-11-09",
+                move: "off list",
+                change: -5_000,
+                through: [CC, SQ],
+              },
+            ]
+          ),
+          ["CC SQ 1/1: —"]
+        )
+      })
+  )
+
+  it.effect(
+    "is none on a replaced report for a trade that found the move of one both state, or whose own is by a holding it doesn't state",
+    () =>
+      Effect.gen(function* () {
+        // Two trades of one size against the correction's one.
+        const TWO: Report = {
+          transactions: [
+            ["buy", 1_000, "2026-11-05"],
+            ["buy", 1_000, "2026-11-06"],
+          ],
+        }
+        const ONE: Report = {
+          day: "2026-11-13",
+          correction: true,
+          transactions: [["buy", 1_000, "2026-11-06"]],
+        }
+        assert.deepStrictEqual(
+          yield* brokersOf([ONE, TWO], [{ day: "2026-11-09", change: 1_000 }]),
+          ["CC 1/1: CC", "CC 1/2: —, CC"]
+        )
+        const FIRST: Report = {
+          before: 3_800,
+          after: 5_100,
+          transactions: [
+            ["buy", 200, "2026-11-03"],
+            ["buy", 1_000, "2026-11-05"],
+          ],
+        }
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              { ...FIRST, day: "2026-11-13", after: 5_000, correction: true },
+              FIRST,
+            ],
+            [
+              { day: "2026-11-04", change: 200, through: ["BCA SEKURITAS"] },
+              { day: "2026-11-09", move: "new", change: 5_000 },
+            ]
+          ),
+          ["CC SQ 2/2: SQ, CC", "SQ 1/2: SQ, —"]
+        )
+      })
+  )
+
+  it.effect(
+    "is on every report before the last of a chain of corrections that KSEI's record agrees with, by a trade or their sum",
+    () =>
+      Effect.gen(function* () {
+        const states = (
+          day: string,
+          ...transactions: ReadonlyArray<Transaction>
+        ): Report => ({
+          day,
+          before: 4_000,
+          after: 7_000,
+          correction: day !== "2026-11-12",
+          transactions,
+        })
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              states("2026-11-17", ["buy", 8_000, "2026-11-05"]),
+              states(
+                "2026-11-16",
+                ["buy", 1_000, "2026-11-05"],
+                ["buy", 2_000, "2026-11-06"]
+              ),
+              states("2026-11-13", ["buy", 1_000, "2026-11-05"]),
+              // In the sum of the two moves the correction's trades have.
+              states("2026-11-12", ["buy", 3_000, "2026-11-05"]),
+            ],
+            [
+              { day: "2026-11-09", change: 1_000 },
+              { day: "2026-11-10", change: 2_000 },
+            ]
+          ),
+          ["— 0/1: —", "CC 2/2: CC, CC", "CC 1/1: CC", "CC 1/1: CC"]
+        )
+      })
+  )
+
+  it.effect(
+    "is none on a replaced report either, where the one that stands for it only shares another ownership change's move",
+    () =>
+      Effect.gen(function* () {
+        const SHARES: Report = {
+          day: "2026-11-13",
+          transactions: [["buy", 1_000, "2026-11-06"]],
+        }
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              { ...SHARES, day: "2026-11-16", correction: true },
+              SHARES,
+              BOUGHT,
+            ],
+            [{ day: "2026-11-09", change: 1_000 }]
+          ),
+          ["CC 0/1: —", "CC 0/1: —", "CC 1/1: CC"]
+        )
+        // Of a sum with that move, the one that stands for it having a move of
+        // its own on another day.
+        const FIRST: Report = {
+          day: "2026-11-23",
+          before: 5_000,
+          after: 7_200,
+          transactions: [["buy", 1_500, "2026-11-05"]],
+        }
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                ...FIRST,
+                day: "2026-11-24",
+                correction: true,
+                transactions: [
+                  ["buy", 1_500, "2026-11-05"],
+                  ["buy", 700, "2026-11-12"],
+                ],
+              },
+              FIRST,
+              BOUGHT,
+            ],
+            [
+              { day: "2026-11-09", change: 1_000 },
+              { day: "2026-11-09", change: 500, identity: 2 },
+              { day: "2026-11-16", change: 700 },
+            ]
+          ),
+          ["CC 1/2: —, CC", "CC 0/1: —", "CC 1/1: CC"]
         )
       })
   )
@@ -1744,6 +2473,8 @@ describe("one list of both sources", () => {
 })
 
 describe("the pages of both sources", () => {
+  const CC = BrokerCode.make("CC")
+  const CC_NAME = "MANDIRI SEKURITAS"
   const HOLDERS = ["ANI", "BUDI", "CITRA", "DEWI", "EKO", "FAJAR", "GITA"]
   // Six days of 30 reports, all published at one instant of the day, and six
   // of 28 KSEI moves, overlapping by three: nearly every page boundary falls
@@ -1767,6 +2498,8 @@ describe("the pages of both sources", () => {
         transactions: [
           [index % 2 === 0 ? "buy" : "sell", 1 + index, "2026-10-01"],
         ] as const,
+        // One in three matched against an older build of the day, so not current.
+        inferred: { broker: "CC", stale: index % 3 === 2 },
       }))
     ),
   ]
@@ -1777,6 +2510,7 @@ describe("the pages of both sources", () => {
       // Two holders of one key on a day are two identities.
       ...(index >= 14 && { identity: 2 }),
       change: 1_000_000 + index,
+      through: ["PT BANK CONTOH", ...(index % 2 === 0 ? [CC_NAME] : [])],
     }))
   )
   const rowId = (row: InsiderRow) =>
@@ -1822,6 +2556,21 @@ describe("the pages of both sources", () => {
       { role: "director-or-commissioner", source: "ksei" },
       84,
     ],
+    ["a broker", { broker: CC }, 120 + 84],
+    ["a broker and Filed", { broker: CC, source: "filed" }, 120],
+    ["a broker and KSEI", { broker: CC, source: "ksei" }, 84],
+    ["a broker and Has buy", { broker: CC, hasBuy: true }, 60],
+    ["a broker and Has sell", { broker: CC, hasSell: true }, 60],
+    [
+      "a broker and a holder",
+      { broker: CC, holder: HolderKey.make("ANI K0") },
+      12,
+    ],
+    [
+      "a broker and Directors and commissioners",
+      { broker: CC, role: "director-or-commissioner" },
+      60 + 84,
+    ],
   ]
   it.effect.each(FILTERS)(
     "hold every row once and in order, Older and Newer alike: %s",
@@ -1838,6 +2587,7 @@ describe("the pages of both sources", () => {
           holder: report.holder ?? "",
           director: report.director === true,
           buy: report.transactions[0] && report.transactions[0][0] === "buy",
+          throughCC: report.inferred !== undefined && !report.inferred.stale,
         }))
         const ksei = MOVES.map((move) => ({
           day: move.day,
@@ -1846,14 +2596,16 @@ describe("the pages of both sources", () => {
           holder: move.holder ?? "",
           director: /K\d*[02468]$/.test(move.holder ?? ""),
           buy: undefined,
+          throughCC: move.through?.includes(CC_NAME) === true,
         }))
         const expected = [...filed, ...ksei]
           .filter(
-            ({ source, holder, director, buy }) =>
+            ({ source, holder, director, buy, throughCC }) =>
               (filter.source === undefined ||
                 source === (filter.source === "ksei" ? 1 : 0)) &&
               (filter.holder === undefined || holder === filter.holder) &&
               (filter.role === undefined || director) &&
+              (filter.broker === undefined || throughCC) &&
               (filter.hasBuy === undefined || buy === true) &&
               (filter.hasSell === undefined || buy === false)
           )
@@ -1962,9 +2714,7 @@ describe("the whole tab with KSEI moves", () => {
     filter: InsiderFilter = {}
   ) =>
     insiderTab(BSML, undefined, filter, WibDate.make("2026-12-01")).pipe(
-      Effect.provide(
-        Layer.merge(world(reports, moves), memoryBrokerTotalsDb().layer)
-      )
+      Effect.provide(world(reports, moves))
     )
   const UNFILED: ReadonlyArray<Move> = [
     { day: "2026-11-09", change: 5_000 },

@@ -1,10 +1,13 @@
 // Who may open a stock page: every signed-in account.
 import { assert, describe, it } from "@effect/vitest"
+import { WibDate } from "@workspace/relay"
 import { Unauthorized, WorkerEnv } from "@workspace/server"
 import { Effect, Layer } from "effect"
 
+import { DisclosureKey } from "@/server/disclosures/key"
 import {
   brokerInventoryView,
+  brokerTradesView,
   ownershipChangesView,
   stockListView,
   stockPageView,
@@ -24,6 +27,13 @@ import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
 const headers = (cookie?: string) =>
   new Headers(cookie === undefined ? {} : { cookie })
+
+const FILED = {
+  disclosure: DisclosureKey.make("20261219100000-A"),
+  number: 1,
+  side: "buy",
+  day: WibDate.make("2026-12-15"),
+} as const
 
 const stocks = () => {
   const auth = seam()
@@ -74,6 +84,13 @@ describe("the stock page", () => {
           redirectTo: "/sign-in?redirect=%2Fstocks%2FBBCA",
         })
       )
+      assert.deepStrictEqual(
+        yield* Effect.flip(brokerTradesView(headers(), "BBCA", FILED)),
+        new Unauthorized({
+          redirectTo:
+            "/sign-in?redirect=%2Fstocks%2FBBCA%3Ftab%3Downership-changes",
+        })
+      )
       const list = yield* Effect.flip(stockListView(headers(), "/stocks/BBCA"))
       assert.strictEqual(list._tag, "Unauthorized")
     }).pipe(Effect.provide(layer))
@@ -99,6 +116,10 @@ describe("the stock page", () => {
       assert.deepStrictEqual(read.days, [])
       // Named by the stock list's source, which has no BBCA here.
       assert.isUndefined(issuerName)
+      // Nothing is filed here.
+      assert.isUndefined(
+        yield* brokerTradesView(headers(cookie), "BBCA", FILED)
+      )
     }).pipe(Effect.provide(layer))
   })
 
@@ -135,6 +156,10 @@ describe("the stock page", () => {
         brokerInventoryView(headers(cookie), "bbca", { range: "3M" })
       )
       assert.strictEqual(inventory._tag, "NotFound")
+      const trades = yield* Effect.flip(
+        brokerTradesView(headers(cookie), "bbca", FILED)
+      )
+      assert.strictEqual(trades._tag, "NotFound")
     }).pipe(Effect.provide(layer))
   })
 })

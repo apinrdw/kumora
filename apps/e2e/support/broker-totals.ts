@@ -130,6 +130,19 @@ export function seedCloses(
   })
 }
 
+/** When every day of seedBuiltDays was built, which its matches name. */
+export const BUILT_AT = "2026-11-20T10:00:00.000Z"
+
+/** Makes each of `days` a built day of no totals, beside the days there. */
+export function seedBuiltDays(days: ReadonlyArray<string>) {
+  writeTo("BrokerTotalsDb", (db) => {
+    const built = db.prepare(
+      "INSERT OR REPLACE INTO built_days VALUES (?, ?, ?, 0)"
+    )
+    for (const day of days) built.run(day, BROKER_TOTALS_VERSION, BUILT_AT)
+  })
+}
+
 /** One broker's day in one stock code by one investor type, in rupiah. */
 export interface SeededTotal {
   readonly code: string

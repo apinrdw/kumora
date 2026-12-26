@@ -16,6 +16,8 @@ export const TIME_SKEW_MS = 1_000
 // A held trade's fields the broker codes store reads (broker-codes.ts).
 export interface TapeFields {
   readonly number: number
+  // Epoch ms; none for a walk row, which keeps no time.
+  readonly time: number | undefined
   readonly code: StockCode
   readonly price: number
   readonly lots: number

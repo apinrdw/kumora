@@ -9,20 +9,14 @@
 import { parentPort, workerData } from "node:worker_threads"
 
 import { StockCode, WibDate } from "@workspace/relay"
-import { Effect, Layer } from "effect"
+import { Effect } from "effect"
 
-import { ArchiveDb } from "@/server/archive/archive-db"
-import { BrokerTotalsDb } from "@/server/broker-totals/db"
-import { HoldingsDb } from "@/server/holdings/db"
 import { stockNetBuying } from "@/server/ownership-changes/net-buying"
 import { OWNERSHIP_PARSER_VERSION } from "@/server/ownership-changes/version"
 
-import { memoryD1, type MemoryD1 } from "../memory-d1.ts"
+import { NUMBERS, workerDbs, type WorkerMigrations } from "./worker-dbs.ts"
 
-export interface NetBuyingSeed {
-  readonly holdings: Record<string, string>
-  readonly archive: Record<string, string>
-  readonly totals: Record<string, string>
+export interface NetBuyingSeed extends WorkerMigrations {
   readonly changes: number
   readonly transactions: number
   // Every change a correction whose report has the same transactions on the
@@ -36,12 +30,8 @@ export interface NetBuyingSeed {
 
 const seed = workerData as NetBuyingSeed
 
-const holdings = memoryD1(seed.holdings)
-const archive = memoryD1(seed.archive)
-const totals = memoryD1(seed.totals)
+const { holdings, archive, layer } = workerDbs(seed)
 
-const NUMBERS =
-  "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < :n)"
 // The change `i`, a minute after the one before it, from 1 Dec 2026 on.
 const KEY = "strftime('%Y%m%d%H%M%S', '2026-12-01', i || ' minutes') || '-K'"
 const DAY = "date('2026-12-01', i || ' minutes')"
@@ -79,21 +69,6 @@ archive.database
     title: `Laporan Kepemilikan Saham${seed.corrections ? " (KOREKSI)" : ""}`,
   })
 
-totals.database
-  .prepare(
-    `${NUMBERS} INSERT INTO candles SELECT 'CAPS', date('2026-12-26', -i || ' days'), 1, 1, 1, 100, 1, 1, 1 FROM n`
-  )
-  .run({ n: 400 })
-totals.database.exec(
-  "INSERT INTO built_days SELECT day, 1, 'x', 0 FROM candles"
-)
-
-const rowsOf = (db: MemoryD1) => (batch: Parameters<MemoryD1["batch"]>[0]) =>
-  db.batch(batch).pipe(
-    Effect.map(({ rows }) => rows),
-    Effect.orDie
-  )
-
 parentPort?.postMessage(
   await Effect.runPromise(
     stockNetBuying(StockCode.make("CAPS"), WibDate.make("2026-12-26")).pipe(
@@ -101,19 +76,7 @@ parentPort?.postMessage(
         (net) =>
           `${net?.figures.unread} unread, ${net?.figures.rows[0]?.year.unvalued} with no value, ${net?.figures.leftOut.find(({ reason }) => reason === "replaced")?.reports ?? 0} replaced`
       ),
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.succeed(HoldingsDb, HoldingsDb.of({ batch: rowsOf(holdings) })),
-          Layer.succeed(ArchiveDb, ArchiveDb.of({ batch: rowsOf(archive) })),
-          Layer.succeed(
-            BrokerTotalsDb,
-            BrokerTotalsDb.of({
-              batch: (statements) =>
-                totals.batch(statements).pipe(Effect.orDie),
-            })
-          )
-        )
-      )
+      Effect.provide(layer)
     )
   )
 )

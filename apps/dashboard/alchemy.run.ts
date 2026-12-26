@@ -341,6 +341,13 @@ export const Website = Cloudflare.Website.Vite(
           "OwnershipChangeParse",
           { className: "OwnershipChangeParse" }
         ),
+        // The inferred broker run, which matches ownership changes against
+        // the recorded days' running trades into HoldingsDb, on every stage:
+        // it reads only the stage's own stores.
+        INFERRED_BROKER_MATCH: Cloudflare.Workflow<RunParams>(
+          "InferredBrokerMatch",
+          { className: "InferredBrokerMatch" }
+        ),
         // The attachment migration run, which moves the disclosure archive's
         // attachments stored before pointers onto their blobs. Only an admin
         // starts one, on every stage.

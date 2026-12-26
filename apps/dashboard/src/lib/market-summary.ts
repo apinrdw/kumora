@@ -6,16 +6,16 @@ import {
   SectorName,
   StockCode,
   UNCLASSIFIED,
-  WibDate,
-  isTradingDay,
   type Candle,
   type InvestorType,
   type Sector,
+  WibDate,
 } from "@workspace/relay"
-import { DateTime, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 import { changePercent, count, listed, price, rupiahShort } from "@/lib/format"
 import { BreadthGroup, breadthGroupOf } from "@/lib/market-strip"
+import { tradingDayBefore } from "@/lib/trading-days"
 
 /**
  * One traded stock code's Day close. Value is in rupiah and volume in lots,
@@ -246,23 +246,6 @@ const IhsgClose = Schema.Struct({
   changePercent: Schema.optionalKey(Schema.Number),
 })
 export type IhsgClose = typeof IhsgClose.Type
-
-// The trading day before `day`, none when the schedule doesn't bake its
-// year.
-const tradingDayBefore = Effect.fnUntraced(function* (day: WibDate) {
-  for (let days = 1; ; days++) {
-    const earlier = WibDate.make(
-      DateTime.formatIsoDate(
-        DateTime.add(DateTime.makeUnsafe(day), { days: -days })
-      )
-    )
-    const trading = yield* isTradingDay(earlier).pipe(
-      Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(undefined))
-    )
-    if (trading === undefined) return undefined
-    if (trading) return earlier
-  }
-})
 
 /** The IHSG close a day's Day close kept, none when the day had no IHSG frame. */
 export interface KeptIhsgClose {

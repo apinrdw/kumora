@@ -81,6 +81,7 @@ type MoveRole = typeof MoveRole.Type
 // the stock states: undefined with no report, or where that one states none.
 export interface UnfiledMove extends StockMove {
   readonly role: MoveRole
+  readonly ksei: KseiRecord
 }
 
 const Report = Schema.Struct({
@@ -100,17 +101,42 @@ const Transaction = Schema.Struct({
   date: Schema.NullOr(Schema.String),
 })
 
+// The brokers shares moved through in KSEI's record, "custodian" for those
+// with no code.
+export const ReportedBrokers = Schema.Array(
+  Schema.Union([BrokerCode, Schema.Literal("custodian")])
+)
+export type ReportedBrokers = typeof ReportedBrokers.Type
+
 // What KSEI's record says of a filed row it agrees with: the newest day of
 // the moves the row accounts for, and the brokers of them all, the largest
-// move's first and each move's in its own order, "custodian" for those with no
-// code.
+// move's first and each move's in its own order.
 export const KseiRecord = Schema.Struct({
   day: WibDate,
-  brokers: Schema.Array(
-    Schema.Union([BrokerCode, Schema.Literal("custodian")])
-  ),
+  brokers: ReportedBrokers,
 })
 type KseiRecord = typeof KseiRecord.Type
+
+// The brokers a transaction day's trades went through some of, and whether
+// that leaves it `isOpen` that they went through another: a custodian without a
+// code trades through any broker, and an account the record doesn't name can be
+// anyone's.
+interface UndividedDay {
+  readonly brokers: ReportedBrokers
+  readonly isOpen: boolean
+}
+
+// The brokers KSEI's record names for a filed row it agrees with: all of
+// them, and those of each transaction day it tells apart. An `undivided` day
+// is one the record agrees with too, through several brokers it can't be told
+// among.
+export interface ReportedOfRow {
+  // The newest day of the record's moves.
+  readonly day: WibDate
+  readonly all: ReportedBrokers
+  readonly byDay: ReadonlyMap<string, ReportedBrokers>
+  readonly undivided: ReadonlyMap<string, UndividedDay>
+}
 
 const Stated = Schema.UndefinedOr(Schema.Number)
 
@@ -299,6 +325,8 @@ const reportsOf = Effect.fnUntraced(function* (
 // move went through which.
 interface Part {
   readonly day: WibDate
+  // Each of its moves names one: the report can leave the account out.
+  readonly isWhole: boolean
   readonly through: ReadonlyArray<
     readonly [broker: KseiRecord["brokers"][number], size: number]
   >
@@ -307,6 +335,7 @@ interface Part {
 const partOfMove = ({ day, change, custodians }: StockMove) =>
   Effect.map(throughOf(custodians), (brokers): Part => ({
     day,
+    isWhole: brokers.length > 0,
     through: brokers.map((broker) => [broker, Math.abs(change)]),
   }))
 
@@ -321,11 +350,55 @@ const merged = (parts: ReadonlyArray<Part>) =>
       .flatMap((part) => part.through)
       .sort(([, a], [, b]) => b - a))
       if (!through.has(broker)) through.set(broker, size)
-    return { day: newest, through: [...through] }
+    return {
+      day: newest,
+      isWhole: parts.every(({ isWhole }) => isWhole),
+      through: [...through],
+    }
   })
 
-// The record of what a report accounts for. One day's moves can be in the sum
-// of every report, so they are merged once.
+// The reported brokers of each transaction day of a report that has them: its
+// trade's own move's, or with no such move those of every move its trades sum
+// to. One broker of them all is each buy's and sell's. Of several the record
+// doesn't tell which the day's trades went through, and the day is `undivided`,
+// unless its own move is that trade and no more: not the net of buys and sells,
+// nor a New or Off list move's whole holding. A move another ownership change
+// has names none, alone or in a sum.
+const reportedByDay = Effect.fnUntraced(function* (
+  { byDay, isSumItsOwn }: Accounted<StockMove>,
+  summed: Part | undefined
+) {
+  const reported = new Map<string, ReportedBrokers>()
+  const undivided = new Map<string, UndividedDay>()
+  const ofSum = {
+    brokers: isSumItsOwn
+      ? (summed?.through.map(([broker]) => broker) ?? [])
+      : [],
+    isTold: summed?.through.length === 1 && summed.isWhole,
+    isWhole: summed?.isWhole ?? false,
+  }
+  for (const [day, { net, isOneSided, own }] of byDay) {
+    const { brokers, isTold, isWhole } =
+      own === undefined
+        ? ofSum
+        : yield* Effect.map(throughOf(own.custodians), (through) => ({
+            brokers: through,
+            isTold: through.length === 1 || (isOneSided && own.change === net),
+            isWhole: true,
+          }))
+    if (brokers.length === 0) continue
+    if (isTold) reported.set(day, brokers)
+    else
+      undivided.set(day, {
+        brokers,
+        isOpen: !isWhole || brokers.includes("custodian"),
+      })
+  }
+  return { byDay: reported, undivided }
+})
+
+// The record of what a report accounts for, and its reported brokers. One day's
+// moves can be in the sum of every report, so they are merged once.
 const makeRecordOf = Effect.sync(() => {
   const ofDay = new Map<KseiDay<StockMove>, Part | undefined>()
   const partOfDay = Effect.fnUntraced(function* (day: KseiDay<StockMove>) {
@@ -335,19 +408,28 @@ const makeRecordOf = Effect.sync(() => {
     ofDay.set(day, part)
     return part
   })
-  return Effect.fnUntraced(function* ({ moves, days }: Accounted<StockMove>) {
+  return Effect.fnUntraced(function* (accounted: Accounted<StockMove>) {
+    const { moves, days } = accounted
+    const summed = yield* merged(
+      (yield* Effect.forEach([...days], partOfDay)).flatMap(
+        (part) => part ?? []
+      )
+    )
     const all = yield* merged([
       ...(yield* Effect.forEach([...moves], partOfMove)),
-      ...(yield* Effect.forEach([...days], partOfDay)).flatMap(
-        (part) => part ?? []
-      ),
+      ...(summed === undefined ? [] : [summed]),
     ])
-    return (
-      all && {
+    if (all === undefined) return undefined
+    const brokers = all.through.map(([broker]) => broker)
+    const reported = yield* reportedByDay(accounted, summed)
+    return {
+      ksei: { day: all.day, brokers } satisfies KseiRecord,
+      reported: {
         day: all.day,
-        brokers: all.through.map(([broker]) => broker),
-      }
-    )
+        all: brokers,
+        ...reported,
+      } satisfies ReportedOfRow,
+    }
   })
 })
 
@@ -367,7 +449,7 @@ export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
     move,
     percentBefore: yield* percentOf(unfiled.stakeBefore),
     percentAfter: yield* percentOf(unfiled.stakeNow),
-    ksei: { day, brokers: yield* throughOf(unfiled.custodians) },
+    ksei: unfiled.ksei,
   }
   if (move === "new" || move === "off list")
     return KseiMoveRow.make({
@@ -385,10 +467,10 @@ export const kseiMoveRow = Effect.fnUntraced(function* (unfiled: UnfiledMove) {
   })
 })
 
-// KSEI's record of each of `code`'s filed rows it agrees with, by the row's
-// disclosure and holder number, and the KSEI moves no report accounts for:
-// matched over the whole stock, so a page never lists a move that a report
-// on another accounts for.
+// The report keys of `code`'s filed rows KSEI's record agrees with; `recordOf`,
+// what it says of one, and its reported brokers; and the KSEI moves no report
+// accounts for: matched over the whole stock, so a page never lists a move that
+// a report on another accounts for.
 export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
   code: StockCode
 ) {
@@ -408,23 +490,21 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
       cutThrough
     )
     for (const [{ row }, own] of byReport) accountedBy.set(row, own)
-    unfiled = (yield* unfiledMoves(
-      moves,
-      filed,
-      unreadThrough,
-      cutThrough
-    )).map((move) => ({
-      ...move,
-      role: move.holderKey && roles.get(move.holderKey),
-    }))
+    unfiled = yield* Effect.forEach(
+      yield* unfiledMoves(moves, filed, unreadThrough, cutThrough),
+      (move) =>
+        Effect.map(throughOf(move.custodians), (brokers) => ({
+          ...move,
+          role: move.holderKey && roles.get(move.holderKey),
+          ksei: { day: move.day, brokers },
+        }))
+    )
   }
   const recordOf = yield* makeRecordOf
   return {
-    recordOf: Effect.fnUntraced(function* (
-      disclosure: DisclosureKey,
-      number: number
-    ) {
-      const own = accountedBy.get(yield* reportKey(disclosure, number))
+    filed: [...accountedBy.keys()],
+    recordOf: Effect.fnUntraced(function* (report: string) {
+      const own = accountedBy.get(report)
       return own && (yield* recordOf(own))
     }),
     unfiled,
