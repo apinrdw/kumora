@@ -302,7 +302,7 @@ describe("an Insider tab row's brokers", () => {
   )
 
   it.effect(
-    "keep KSEI's where it can't tell them apart by day, whose days count, with an inferred one it doesn't name",
+    "keep KSEI's where it can't tell them apart by day, whose days count, and no inferred one it doesn't name",
     () =>
       Effect.gen(function* () {
         // The whole total agrees with two moves through two brokers.
@@ -320,13 +320,12 @@ describe("an Insider tab row's brokers", () => {
         ksei(whole, THU, 1_700, SQ)
         ksei(whole, FRI, 1_800, CC)
         assert.deepStrictEqual(yield* shown(whole), [
-          { row: "CC SQ ~YP 3/3", each: ["~YP", "~CC", "no-data"] },
+          { row: "CC SQ 3/3", each: ["several", "~CC", "no-data"] },
         ])
         // KSEI's went through some of the row's days, not told which.
         assert.deepStrictEqual(yield* spans(whole), [
           `CC ${TUE} ${THU}`,
           `SQ ${TUE} ${THU}`,
-          `YP ${TUE} ${TUE}`,
         ])
         // One day agrees with both, and has the earlier; the other with none.
         const day = world()
@@ -340,6 +339,40 @@ describe("an Insider tab row's brokers", () => {
         ksei(day, THU, 1_000, CC)
         assert.deepStrictEqual(yield* shown(day), [
           { row: "SQ 1/2 no-data", each: ["SQ", "no-data"] },
+        ])
+      })
+  )
+
+  it.effect(
+    "keep an inferred one where KSEI's record leaves a broker it can't tell by day open",
+    () =>
+      Effect.gen(function* () {
+        const throughOn = Effect.fnUntraced(function* (
+          ...first: ReadonlyArray<string>
+        ) {
+          const stage = world()
+          yield* stage.build(TUE, [bought("YP")])
+          yield* stage.file("A", "CUAN", [
+            [
+              ["buy", 1_000, 500, TUE],
+              ["buy", 2_000, 500, WED],
+            ],
+          ])
+          yield* stage.run
+          ksei(stage, THU, 1_700, ...first)
+          ksei(stage, FRI, 1_300, CC)
+          return yield* shown(stage)
+        })
+        // A bank's client trades through any broker.
+        assert.deepStrictEqual(yield* throughOn("PT BANK CONTOH"), [
+          { row: "custodian CC ~YP 2/2", each: ["~YP", "no-data"] },
+        ])
+        // A move whose accounts aren't known.
+        assert.deepStrictEqual(yield* throughOn(), [
+          { row: "CC ~YP 2/2", each: ["~YP", "no-data"] },
+        ])
+        assert.deepStrictEqual(yield* throughOn(SQ), [
+          { row: "SQ CC 2/2", each: ["several", "no-data"] },
         ])
       })
   )
@@ -462,16 +495,18 @@ describe("the broker filter", () => {
   )
 
   it.effect(
-    "keeps a row by each broker KSEI's record can't tell apart by day, which none of its transactions names",
+    "keeps a row by each broker KSEI's record can't tell apart by day, and by no inferred one it doesn't name",
     () =>
       Effect.gen(function* () {
         const stage = world()
+        yield* stage.build(TUE, [bought("YP")])
         yield* stage.file("A", "CUAN", [
           [
             ["buy", 1_000, 500, TUE],
             ["buy", 2_000, 500, WED],
           ],
         ])
+        yield* stage.run
         ksei(stage, THU, 1_700, SQ)
         ksei(stage, FRI, 1_300, CC)
         assert.deepStrictEqual(yield* kept(stage, "CC", "SQ", "YP"), {
