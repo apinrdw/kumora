@@ -82,7 +82,7 @@ const said = Effect.fnUntraced(function* (
     totals: totalsOf(tradesOf(whole)),
   })
   return match.outcome === "named"
-    ? `${match.broker} ${match.fit} ${match.lots}: ${match.trades.map(({ lots, price }) => `${lots}@${price}`).join(" ")}`
+    ? `${match.broker} ${match.fit} ${match.lots}: ${match.trades.listed.map(({ lots, price }) => `${lots}@${price}`).join(" ")}`
     : match.outcome
 })
 

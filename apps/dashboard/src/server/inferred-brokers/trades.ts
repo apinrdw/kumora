@@ -12,6 +12,7 @@ import {
 } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import { TRADES_LISTED } from "@/domain/inferred-broker"
 import { reportKey } from "@/domain/ownership-changes"
 
 import { readBuiltDays } from "../broker-totals/db.ts"
@@ -31,10 +32,6 @@ export const FiledSideKey = Schema.Struct({
   day: WibDate,
 })
 export type FiledSideKey = typeof FiledSideKey.Type
-
-// The most trades listed. A match had 3 to 510 when measured (ADR 0200), but
-// nothing stops a broker trading thousands of times at a filed price.
-export const TRADES_LISTED = 2_000
 
 const Trade = Schema.Struct({
   // Epoch ms; null for a trade a broker codes walk filled in.
@@ -88,6 +85,9 @@ export const brokerTrades = Effect.fnUntraced(function* (
 ) {
   const { disclosure, number, side, day } = filed
   const key = [disclosure, number, side, day]
+  // The trades past TRADES_LISTED are one row, numbered as the last of them and
+  // with all their lots (store.ts), so the highest number counts them all.
+  //
   // One batch, so the trades are of the answer they are read with.
   const [[matches = [], figures = [], trades = []], built] = yield* Effect.all(
     [
@@ -105,7 +105,7 @@ export const brokerTrades = Effect.fnUntraced(function* (
               WHERE (disclosure_key, holder_number, kind, date) =
                 (m.disclosure_key, m.holder_number, m.kind, m.day)
             ) AS filedShares,
-            count(t.number) AS count, coalesce(sum(t.lots), 0) AS keptLots
+            coalesce(max(t.number), 0) AS count, coalesce(sum(t.lots), 0) AS keptLots
             FROM (SELECT * FROM inferred_broker_match
               WHERE ${KEY} AND outcome = 'named') m
             LEFT JOIN inferred_broker_trade t
@@ -115,7 +115,7 @@ export const brokerTrades = Effect.fnUntraced(function* (
         },
         {
           sql: `SELECT time, price, lots FROM inferred_broker_trade
-            WHERE ${KEY} ORDER BY number LIMIT ${TRADES_LISTED}`,
+            WHERE ${KEY} AND number <= ${TRADES_LISTED} ORDER BY number`,
           params: key,
         },
       ]),

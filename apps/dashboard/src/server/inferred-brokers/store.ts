@@ -68,17 +68,18 @@ const DUE = `
       )
     )`
 
-const dueParams = (days: ReadonlyArray<FiledDay>) => [
-  JSON.stringify(
-    days.map(({ day, builtAt, earlierDay, earlierBuiltAt }) => [
-      day,
-      builtAt,
-      earlierDay,
-      earlierBuiltAt,
-    ])
-  ),
-  INFERRED_BROKER_VERSION,
-]
+const dueParams = (days: ReadonlyArray<FiledDay>) =>
+  Effect.succeed([
+    JSON.stringify(
+      days.map(({ day, builtAt, earlierDay, earlierBuiltAt }) => [
+        day,
+        builtAt,
+        earlierDay,
+        earlierBuiltAt,
+      ])
+    ),
+    INFERRED_BROKER_VERSION,
+  ])
 
 // The newest `limit` of `days` with a filing to match.
 export const dueDays = Effect.fnUntraced(function* (
@@ -92,7 +93,7 @@ export const dueDays = Effect.fnUntraced(function* (
         "b.earlier_day AS earlierDay, b.earlier_built_at AS earlierBuiltAt " +
         `${DUE} ` +
         "ORDER BY b.day DESC LIMIT ?3",
-      params: [...dueParams(days), limit],
+      params: [...(yield* dueParams(days)), limit],
     },
   ])
   return yield* decodeRows(FiledDay)(rows)
@@ -118,7 +119,7 @@ export const dueUnits = Effect.fnUntraced(function* (filed: FiledDay) {
         "c.stock_code AS code, c.parsed_at AS parsedAt, t.shares, t.price " +
         `${DUE} ORDER BY c.stock_code, t.disclosure_key, t.holder_number, ` +
         "t.kind, t.number",
-      params: dueParams([filed]),
+      params: yield* dueParams([filed]),
     },
   ])
   const units = new Map<
@@ -144,18 +145,31 @@ const TRADE_COLUMNS =
   "disclosure_key, holder_number, kind, number, time, price, lots"
 
 const valuesOf = (columns: string) =>
-  columns
-    .split(", ")
-    .map((_, index) => `value->>${index}`)
-    .join(", ")
+  Effect.succeed(
+    columns
+      .split(", ")
+      .map((_, index) => `value->>${index}`)
+      .join(", ")
+  )
 
-// Gathers a day's matches as JSON text, their trades too, so a day holds no
-// match's trades as objects once its stock is done; `store` then writes them,
-// matched against `day` as built at `builtAt`, or, given `earlier`, against
-// that day and its build once no broker fit `day`.
+// The rows gathered before they are written: a few matches of the most trades,
+// under 2 MiB of text.
+const ROWS_HELD = 10_000
+
+// Gathers a day's matches as JSON text, their trades too, and writes them
+// each ROWS_HELD rows, the rest at `store`: a day's matches have no bound but
+// its holders. They are matched against `day` as built at `builtAt`, or, given
+// `earlier`, against that day and its build once no broker fit `day`.
 //
 // Each unit's old match goes first and its new one last, so a write that
-// stops halfway leaves it unmatched, for the next run.
+// stops halfway leaves it unmatched, for a retry or the next run.
+//
+// A match's trades past its listed ones are one row: the last one's number, so
+// the highest number is how many it had, their lots, and a price of 0, as they
+// can differ in it.
+// Decision: a broker is inferred only when one alone fits the filing
+// (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
+//
 // Decision: D1 inserts go in json_each chunks under D1's statement limits
 // (apps/dashboard/docs/adr/0018-d1-inserts-go-in-json-each-chunks-under-statement-limits.md)
 export const matchesOf = Effect.fnUntraced(function* (
@@ -163,32 +177,11 @@ export const matchesOf = Effect.fnUntraced(function* (
   builtAt: string,
   earlier?: Pick<FiledDay, "earlierDay" | "earlierBuiltAt">
 ) {
-  const matches = yield* jsonChunker()
-  const trades = yield* jsonChunker()
-  const add = Effect.fnUntraced(function* (
-    unit: FiledUnit,
-    match: BrokerMatch
-  ) {
-    const key = [unit.disclosure, unit.holderNumber, unit.side]
-    yield* matches.add([
-      ...key,
-      match.outcome,
-      ...(match.outcome === "named"
-        ? [match.broker, match.fit, match.lots]
-        : [null, null, null]),
-      unit.parsedAt,
-    ])
-    if (match.outcome !== "named") return
-    for (const [index, trade] of match.trades.entries())
-      yield* trades.add([
-        ...key,
-        index + 1,
-        trade.time ?? null,
-        trade.price,
-        trade.lots,
-      ])
-  })
+  let matches = yield* jsonChunker()
+  let trades = yield* jsonChunker()
+  let rows = 0
   const store = Effect.gen(function* () {
+    if (rows === 0) return
     const units = yield* matches.chunks
     const each = (
       chunks: ReadonlyArray<string>,
@@ -208,14 +201,14 @@ export const matchesOf = Effect.fnUntraced(function* (
       ...each(
         yield* trades.chunks,
         `INSERT INTO inferred_broker_trade (day, ${TRADE_COLUMNS}) ` +
-          `SELECT ?, ${valuesOf(TRADE_COLUMNS)} FROM json_each(?)`,
+          `SELECT ?, ${yield* valuesOf(TRADE_COLUMNS)} FROM json_each(?)`,
         [day]
       ),
       ...each(
         units,
         "INSERT INTO inferred_broker_match (day, built_at, rule_version, " +
           `earlier_day, earlier_built_at, ${MATCH_COLUMNS}, matched_day) ` +
-          `SELECT ?1, ?2, ?3, ?4, ?5, ${valuesOf(MATCH_COLUMNS)}, ` +
+          `SELECT ?1, ?2, ?3, ?4, ?5, ${yield* valuesOf(MATCH_COLUMNS)}, ` +
           "CASE value->>3 WHEN 'named' THEN coalesce(?4, ?1) END " +
           "FROM json_each(?6)",
         [
@@ -230,6 +223,33 @@ export const matchesOf = Effect.fnUntraced(function* (
     const db = yield* HoldingsDb
     for (let at = 0; at < statements.length; at += STATEMENTS_PER_BATCH)
       yield* db.batch(statements.slice(at, at + STATEMENTS_PER_BATCH))
+    matches = yield* jsonChunker()
+    trades = yield* jsonChunker()
+    rows = 0
+  })
+  const add = Effect.fnUntraced(function* (
+    unit: FiledUnit,
+    match: BrokerMatch
+  ) {
+    const key = [unit.disclosure, unit.holderNumber, unit.side]
+    yield* matches.add([
+      ...key,
+      match.outcome,
+      ...(match.outcome === "named"
+        ? [match.broker, match.fit, match.lots]
+        : [null, null, null]),
+      unit.parsedAt,
+    ])
+    rows++
+    if (match.outcome === "named") {
+      const { listed, count, restLots } = match.trades
+      for (const [index, { time, price, lots }] of listed.entries())
+        yield* trades.add([...key, index + 1, time ?? null, price, lots])
+      if (count > listed.length)
+        yield* trades.add([...key, count, null, 0, restLots])
+      rows += listed.length + 1
+    }
+    if (rows >= ROWS_HELD) yield* store
   })
   return { add, store }
 })

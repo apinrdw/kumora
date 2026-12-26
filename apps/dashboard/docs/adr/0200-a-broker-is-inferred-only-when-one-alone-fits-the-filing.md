@@ -10,7 +10,7 @@ An ownership change says what a holder bought or sold, on which day and at what 
 
 The run stores each answer in HoldingsDb with what it was matched against: the read of the ownership change (`parsed_at`), the build of the day (`built_at`) and the version of the rule (`INFERRED_BROKER_VERSION`). One that no broker fit on the filed day also has the earlier day (`earlier_day`) and its build (`earlier_built_at`, NULL while it isn't built), so that day's first build and each later one match the filing again. An answer stands only while all of these are current. The run matches any other again, newest days first, and every reader compares them itself, as nothing deletes an answer when a day is rebuilt or the rule changes. A parse run that replaces a disclosure's rows removes its answers with them.
 
-The trades behind a named broker are stored too, so a page lists them without reading the day's tape: a day holds up to 1.2 million trades, and a match had 3 to 510. An exact fit needs only the broker totals, so the earlier day's tape is read just for the stocks it names a broker in, once a filed day at most.
+The trades behind a named broker are stored too, so a page lists them without reading the day's tape: a day holds up to 1.2 million trades, and a match had 3 to 510. The first 2,000 of a match are stored (`TRADES_LISTED`), as many as a page lists: nothing stops one broker making most of a day's trades, for each holder of the day, which no Worker could hold. The rest are one more row, whose number is the last of them and whose lots are all theirs, so the page still counts them all; its price is 0. An exact fit needs only the broker totals, so the earlier day's tape is read just for the stocks it names a broker in, once a filed day at most.
 
 Rejected:
 

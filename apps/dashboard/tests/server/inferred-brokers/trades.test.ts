@@ -6,8 +6,9 @@ import { assert, describe, it } from "@effect/vitest"
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
+import { TRADES_LISTED } from "@/domain/inferred-broker"
 import { DisclosureKey } from "@/server/disclosures/key"
-import { brokerTrades, TRADES_LISTED } from "@/server/inferred-brokers/trades"
+import { brokerTrades } from "@/server/inferred-brokers/trades"
 
 import { type Trade, world } from "./world.ts"
 

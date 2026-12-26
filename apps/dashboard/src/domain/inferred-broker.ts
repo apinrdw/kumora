@@ -52,6 +52,20 @@ export interface StockDay {
   readonly totals: ReadonlyArray<BrokerDay>
 }
 
+// The most trades behind a match that are stored, and a page lists. A match had
+// 3 to 510 when measured (ADR 0200), but nothing stops one broker making most
+// of a day's 1.5 million, for each of the day's holders.
+export const TRADES_LISTED = 2_000
+
+// The trades behind a match.
+export interface BehindMatch {
+  // In order, the first TRADES_LISTED.
+  readonly listed: ReadonlyArray<CodedTrade>
+  // All of them, and the lots of those past the listed.
+  readonly count: number
+  readonly restLots: number
+}
+
 export type BrokerMatch =
   | {
       readonly outcome: "named"
@@ -61,10 +75,10 @@ export type BrokerMatch =
       // The broker's lots that side: its whole day's for an exact fit, those
       // of `trades` for a fit by price.
       readonly lots: number
-      // The trades behind it, in order: all it made that side for an exact
-      // fit, whose filed price may be an average; those at the filed prices
-      // for a fit by price.
-      readonly trades: ReadonlyArray<CodedTrade>
+      // The trades behind it: all it made that side for an exact fit, whose
+      // filed price may be an average; those at the filed prices for a fit by
+      // price.
+      readonly trades: BehindMatch
     }
   // Several brokers fit, or one or more could with the trades missing.
   | { readonly outcome: "several" }
@@ -224,17 +238,23 @@ const tradesOf = (
   broker: BrokerCode,
   at?: FiledAt
 ) =>
-  Effect.sync(() => {
+  Effect.sync((): BehindMatch => {
     const { trader } = SIDES[side]
-    const own: Array<CodedTrade> = []
-    for (const trade of trades)
+    const listed: Array<CodedTrade> = []
+    let count = 0
+    let restShares = 0
+    for (const trade of trades) {
       if (
-        trade.board === MATCHED_BOARD &&
-        trade[trader] === broker &&
-        (at === undefined || at.has(trade.price))
+        trade.board !== MATCHED_BOARD ||
+        trade[trader] !== broker ||
+        (at !== undefined && !at.has(trade.price))
       )
-        own.push(trade)
-    return own
+        continue
+      count++
+      if (listed.length < TRADES_LISTED) listed.push(trade)
+      else restShares += Math.round(trade.lots * SHARES_PER_LOT)
+    }
+    return { listed, count, restLots: restShares / SHARES_PER_LOT }
   })
 
 // `filed` named by `fit`, with all its broker traded that side in `trades`,

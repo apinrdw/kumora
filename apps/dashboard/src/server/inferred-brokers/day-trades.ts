@@ -28,17 +28,25 @@ class DayTradesUnread extends Schema.TaggedError<DayTradesUnread>()(
 const FIGURES = 3
 // Its names' indexes in `names`: board, buyer and seller.
 const NAMES = 3
+// The trades a stock's first block holds, and the most any does.
 const FIRST_ROOM = 256
+const MOST_ROOM = 65_536
+
+// Some of a stock's trades, `figures` and `names` its columns.
+interface Block {
+  count: number
+  readonly figures: Float64Array
+  readonly names: Uint16Array
+}
 
 // Holds the trades of a day's filed stocks as columns of numbers, 30 bytes a
 // trade, and hands each back whole as it is read. As an object a trade takes
 // over 100 bytes, past the Worker's memory on a busy day when every stock is
-// filed.
+// filed. A stock's columns are blocks, each half the size of all before it
+// up to MOST_ROOM, so none is copied to grow, which would hold a busy
+// stock's day twice.
 export const makeDayTrades = Effect.sync(() => {
-  const stocks = new Map<
-    StockCode,
-    { count: number; figures: Float64Array; names: Uint16Array }
-  >()
+  const stocks = new Map<StockCode, Array<Block>>()
   const names: Array<string> = []
   const indexes = new Map<string, number>()
   const indexOf = (name: string) => {
@@ -47,45 +55,44 @@ export const makeDayTrades = Effect.sync(() => {
     indexes.set(name, names.length)
     return names.push(name) - 1
   }
+  const blockOf = (code: StockCode) => {
+    const blocks = stocks.get(code) ?? []
+    if (blocks.length === 0) stocks.set(code, blocks)
+    const last = blocks.at(-1)
+    if (last !== undefined && last.count * NAMES < last.names.length)
+      return last
+    const held = blocks.reduce((sum, { count }) => sum + count, 0)
+    const room = Math.min(MOST_ROOM, Math.max(FIRST_ROOM, held >> 1))
+    const block = {
+      count: 0,
+      figures: new Float64Array(room * FIGURES),
+      names: new Uint16Array(room * NAMES),
+    }
+    blocks.push(block)
+    return block
+  }
   const add = ([time, code, price, lots, ...named]: CodedTradeRow) => {
-    let stock = stocks.get(code)
-    if (stock === undefined) {
-      stock = {
-        count: 0,
-        figures: new Float64Array(FIRST_ROOM * FIGURES),
-        names: new Uint16Array(FIRST_ROOM * NAMES),
-      }
-      stocks.set(code, stock)
-    }
-    if (stock.count * FIGURES === stock.figures.length) {
-      const room = Math.ceil(stock.count * 1.5)
-      const figures = new Float64Array(room * FIGURES)
-      figures.set(stock.figures)
-      stock.figures = figures
-      const held = new Uint16Array(room * NAMES)
-      held.set(stock.names)
-      stock.names = held
-    }
-    stock.figures.set([time ?? -1, price, lots], stock.count * FIGURES)
-    stock.names.set(named.map(indexOf), stock.count * NAMES)
-    stock.count++
+    const block = blockOf(code)
+    block.figures.set([time ?? -1, price, lots], block.count * FIGURES)
+    block.names.set(named.map(indexOf), block.count * NAMES)
+    block.count++
   }
   const of = (code: StockCode): Iterable<CodedTrade> => ({
     *[Symbol.iterator]() {
-      const stock = stocks.get(code)
-      for (let index = 0; index < (stock?.count ?? 0); index++) {
-        const figure = (at: number) => stock!.figures[index * FIGURES + at]!
-        const name = (at: number) => names[stock!.names[index * NAMES + at]!]!
-        const time = figure(0)
-        yield {
-          time: time < 0 ? undefined : time,
-          price: figure(1),
-          lots: figure(2),
-          board: name(0) as CodedTrade["board"],
-          buyer: name(1) as BrokerCode,
-          seller: name(2) as BrokerCode,
+      for (const block of stocks.get(code) ?? [])
+        for (let index = 0; index < block.count; index++) {
+          const figure = (at: number) => block.figures[index * FIGURES + at]!
+          const name = (at: number) => names[block.names[index * NAMES + at]!]!
+          const time = figure(0)
+          yield {
+            time: time < 0 ? undefined : time,
+            price: figure(1),
+            lots: figure(2),
+            board: name(0) as CodedTrade["board"],
+            buyer: name(1) as BrokerCode,
+            seller: name(2) as BrokerCode,
+          }
         }
-      }
     },
   })
   return { add, of }
