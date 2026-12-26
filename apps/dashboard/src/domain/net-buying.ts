@@ -67,7 +67,7 @@ const NetBuying = Schema.Struct({
     Schema.Struct({ reason: LeftOutReason, reports: Schema.Number })
   ),
   // The stock's ownership changes published in the last year that the current
-  // parser version hasn't parsed, or that are past the rows read. One an older
+  // parser version hasn't parsed, or that the read leaves out. One an older
   // version parsed is in the figures as that version read it.
   unread: Schema.Number,
 })

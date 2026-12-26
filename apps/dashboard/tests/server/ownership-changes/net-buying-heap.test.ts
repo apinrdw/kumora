@@ -30,14 +30,15 @@ describe("insider net buying of the most rows read", () => {
       corrections: true,
       expected: "1 unread, 0 with no value, 6665 replaced",
     },
-    // Its key drops every SE, so the name can be longer.
+    // Its key drops every SE, so the name can be longer. Its one buy states
+    // again that of the change 330 before it.
     {
       of: "the most changes, of a misread holder's name",
       changes: 6_667,
       transactions: 1,
       holder: `${"Budi ".repeat(51)}${"SE ".repeat(8_000)}`,
       holderKey: "BUDI ".repeat(51).trim(),
-      expected: "1 unread, 0 with no value, 0 replaced",
+      expected: "1 unread, 0 with no value, 6336 replaced",
     },
   ])(
     `fits ${HEAP_MIB} MiB and leaves the oldest change past them unread: $of`,
