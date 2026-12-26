@@ -61,6 +61,7 @@ const rowOf = (
   correction: false,
   sources: [],
   ksei: undefined,
+  brokers: { brokers: [], days: 0, named: 0, reasons: [] },
   counting: undefined,
   transactions,
 })

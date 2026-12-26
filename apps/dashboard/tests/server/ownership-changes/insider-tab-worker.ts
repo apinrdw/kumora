@@ -3,27 +3,23 @@
 // holders and its close on each day of the last year, and reads its
 // Insider tab whole and writes the answer out, as the page is sent it
 // (insider-tab-heap.test.ts). It posts how many of the page's filed rows
-// KSEI's record agrees with, how many KSEI moves it lists and how many
-// transactions, every one a buy, the answer holds, or the failure's message.
+// KSEI's record agrees with, how many KSEI moves it lists, how many
+// transactions, every one a buy, the answer holds and how many of them name an
+// inferred broker, or the failure's message.
 // Vite
 // bundles it (`bundled` in ../holdings/bounded-heap.ts), so it is handed the
 // migrations.
 import { parentPort, workerData } from "node:worker_threads"
 
 import { StockCode, WibDate } from "@workspace/relay"
-import { Effect, Layer } from "effect"
+import { Effect } from "effect"
 
-import { ArchiveDb } from "@/server/archive/archive-db"
-import { BrokerTotalsDb } from "@/server/broker-totals/db"
-import { HoldingsDb } from "@/server/holdings/db"
+import { INFERRED_BROKER_VERSION } from "@/server/inferred-brokers/version"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
 
-import { memoryD1, type MemoryD1 } from "../memory-d1.ts"
+import { NUMBERS, workerDbs, type WorkerMigrations } from "./worker-dbs.ts"
 
-export interface InsiderTabSeed {
-  readonly holdings: Record<string, string>
-  readonly archive: Record<string, string>
-  readonly totals: Record<string, string>
+export interface InsiderTabSeed extends WorkerMigrations {
   // Holders with a line on each of `days` days, HOLDER1 and on.
   readonly holders: number
   readonly days: number
@@ -31,18 +27,17 @@ export interface InsiderTabSeed {
   // Ownership changes on those days, a minute apart, newest last.
   readonly changes: number
   readonly transactions: number
+  // The days a change's transactions fall on in turn, each with a stored
+  // inferred broker that was matched on an earlier day.
+  readonly tradeDays: number
   readonly purpose: string
   readonly source: "ksei" | undefined
 }
 
 const seed = workerData as InsiderTabSeed
 
-const holdings = memoryD1(seed.holdings)
-const archive = memoryD1(seed.archive)
-const totals = memoryD1(seed.totals)
+const { holdings, layer } = workerDbs(seed)
 
-const NUMBERS =
-  "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < :n)"
 const run = (sql: string, params: Record<string, string | number>) =>
   holdings.database.prepare(sql).run(params)
 
@@ -76,26 +71,24 @@ run(
 )
 run(
   `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key,
-    1, i, 'buy', 'direct', 100, 100, '2026-12-22', :purpose || i
+    1, i, 'buy', 'direct', 100, 100,
+    date('2026-12-22', -((i - 1) % :tradeDays) || ' days'), :purpose || i
     FROM ownership_change, n`,
-  { n: seed.transactions, purpose: seed.purpose }
+  {
+    n: seed.transactions,
+    purpose: seed.purpose,
+    tradeDays: seed.tradeDays,
+  }
 )
-
-totals.database
-  .prepare(
-    `${NUMBERS} INSERT INTO candles SELECT 'CAPS',
-      date('2026-12-26', -i || ' days'), 1, 1, 1, 100, 1, 1, 1 FROM n`
-  )
-  .run({ n: 400 })
-totals.database.exec(
-  "INSERT INTO built_days SELECT day, 1, 'x', 0 FROM candles"
+run(
+  `INSERT INTO inferred_broker_match (disclosure_key, holder_number, kind, day,
+    outcome, broker, fit, matched_day, broker_lots, parsed_at, built_at,
+    rule_version, earlier_day, earlier_built_at)
+  SELECT DISTINCT disclosure_key, 1, 'buy', date, 'named', 'YP', 'exact',
+    date(date, '-2 days'), 1, 'x', 'x', :version, date(date, '-2 days'), 'x'
+  FROM ownership_change_transaction`,
+  { version: INFERRED_BROKER_VERSION }
 )
-
-const rowsOf = (db: MemoryD1) => (batch: Parameters<MemoryD1["batch"]>[0]) =>
-  db.batch(batch).pipe(
-    Effect.map(({ rows }) => rows),
-    Effect.orDie
-  )
 
 parentPort?.postMessage(
   await Effect.runPromise(
@@ -112,22 +105,11 @@ parentPort?.postMessage(
         return (
           `${filed.filter(({ ksei }) => ksei !== undefined).length} of ` +
           `${filed.length} filed, ${rows.length - filed.length} KSEI, ` +
-          `${sent.split('"kind":"buy"').length - 1} transactions`
+          `${sent.split('"kind":"buy"').length - 1} transactions, ` +
+          `${sent.split('"_tag":"Inferred"').length - 1} inferred`
         )
       }),
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.succeed(HoldingsDb, HoldingsDb.of({ batch: rowsOf(holdings) })),
-          Layer.succeed(ArchiveDb, ArchiveDb.of({ batch: rowsOf(archive) })),
-          Layer.succeed(
-            BrokerTotalsDb,
-            BrokerTotalsDb.of({
-              batch: (statements) =>
-                totals.batch(statements).pipe(Effect.orDie),
-            })
-          )
-        )
-      )
+      Effect.provide(layer)
     )
   )
 )

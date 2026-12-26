@@ -16,9 +16,11 @@ import {
 import { groupBy } from "@/lib/group-by"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
+import { readBuiltDays } from "../broker-totals/db.ts"
 import { decodeRows } from "../d1.ts"
 import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
+import { inferredBrokers, matchesIn } from "../inferred-brokers/read.ts"
 import { correctionsIn, titlesOf } from "./corrections.ts"
 import { type Entry, listPage, placeOf } from "./insider-list.ts"
 import {
@@ -28,7 +30,11 @@ import {
   type StockMove,
   stockKseiRecords,
 } from "./ksei-moves.ts"
-import { InsiderTransaction, insiderTransactions } from "./transactions.ts"
+import {
+  InsiderTransaction,
+  insiderTransactions,
+  RowBrokers,
+} from "./transactions.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The most changes and KSEI moves a page holds. A change reports one holder or
@@ -92,6 +98,8 @@ const FiledRow = Schema.Struct({
   sources: Schema.Array(InsiderSource),
   // Undefined where KSEI's record has no move the report accounts for.
   ksei: Schema.UndefinedOr(KseiRecord),
+  // Those its trades went through, reported and inferred.
+  brokers: RowBrokers,
   // Every one, sent with the page rather than read as a row opens. The page
   // reads them all for the sums above; their brokers need the stock's whole
   // KSEI record, which each opening would read again; and one is a few short
@@ -319,7 +327,7 @@ const rowOf = Effect.fnUntraced(function* (
   sources: ReadonlyArray<typeof InsiderSource.Type>,
   correction: boolean,
   ksei: FiledRow["ksei"],
-  brokers: Parameters<typeof insiderTransactions>[2]
+  evidence: Parameters<typeof insiderTransactions>[2]
 ) {
   const before = holder.sharesBefore ?? undefined
   const after = holder.sharesAfter ?? undefined
@@ -344,11 +352,7 @@ const rowOf = Effect.fnUntraced(function* (
     correction,
     sources,
     ksei,
-    transactions: yield* insiderTransactions(
-      transactions,
-      summed.purposes,
-      brokers
-    ),
+    ...(yield* insiderTransactions(transactions, summed.purposes, evidence)),
   }
 })
 
@@ -387,6 +391,7 @@ const readPage = Effect.fnUntraced(function* (
     transactions = [],
     oldest = [],
     keyed = [],
+    matches = [],
   ] = yield* (yield* HoldingsDb).batch([
     {
       sql: `${withPage} SELECT disclosure_key AS disclosure, day,
@@ -423,6 +428,7 @@ const readPage = Effect.fnUntraced(function* (
       sql: "SELECT day FROM ownership_change WHERE disclosure_key = ?",
       params: [page?.older ?? page?.newer ?? ""],
     },
+    { sql: `${withPage} ${yield* matchesIn("page")}`, params },
   ])
   const [read] = yield* decodeRows(Oldest)(oldest)
   const [change] = yield* decodeRows(Oldest)(keyed)
@@ -440,6 +446,7 @@ const readPage = Effect.fnUntraced(function* (
       ({ disclosure, holderNumber }) =>
         Effect.runSync(reportKey(disclosure, holderNumber))
     ),
+    matches,
   }
 })
 
@@ -467,16 +474,18 @@ const indexedOf = Effect.fnUntraced(function* (
 // One page of `code`'s ownership changes and KSEI moves, `page` the newest when
 // undefined, the rows `filter` keeps. One HoldingsDb batch, so a change a
 // parse run replaces meanwhile reads whole, then one of ArchiveDb. KSEI's
-// record is read beside them, over the whole stock.
+// record is read beside them, over the whole stock, and the built days, which
+// say which inferred brokers are current.
 export const stockOwnershipChanges = Effect.fnUntraced(function* (
   code: StockCode,
   page: PageKey | undefined,
   filter: InsiderFilter
 ) {
-  const [read, records] = yield* Effect.all(
-    [readPage(code, page, filter), stockKseiRecords(code)],
+  const [read, records, built] = yield* Effect.all(
+    [readPage(code, page, filter), stockKseiRecords(code), readBuiltDays],
     { concurrency: "unbounded" }
   )
+  const inferredOf = yield* inferredBrokers(read.matches, built)
   const { toward, entries, more } = yield* listPage(
     page,
     read.keyedDay,
@@ -494,20 +503,28 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
       continue
     }
     const sources = [{ label: "IDX", url: yield* attachmentUrl(change.path) }]
-    for (const holder of read.holders.get(change.disclosure) ?? [])
+    for (const holder of read.holders.get(change.disclosure) ?? []) {
+      const report = yield* reportKey(change.disclosure, holder.number)
+      const ksei = yield* records.recordOf(change.disclosure, holder.number)
+      const reported = yield* records.brokersOf(
+        change.disclosure,
+        holder.number
+      )
       rows.push(
         yield* rowOf(
           change,
           holder,
-          read.transactions.get(
-            yield* reportKey(change.disclosure, holder.number)
-          ) ?? [],
+          read.transactions.get(report) ?? [],
           sources,
           corrections.has(change.disclosure),
-          yield* records.recordOf(change.disclosure, holder.number),
-          yield* records.brokersOf(change.disclosure, holder.number)
+          ksei,
+          {
+            reported: ksei && reported && { all: ksei.brokers, ...reported },
+            inferred: (side, day) => inferredOf(report, side, day),
+          }
         )
       )
+    }
   }
   return OwnershipChangesPage.make({
     rows,

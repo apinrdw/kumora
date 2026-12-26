@@ -225,7 +225,8 @@ const recordOf = Effect.fnUntraced(function* (moves: ReadonlyArray<StockMove>) {
 // brokers of the one move the day agrees with, or the one broker of the
 // several it does; else the one broker of every move, where the report's
 // whole total agrees with them. Several brokers of several moves name none:
-// which of them the day's trades went through isn't told.
+// which of them the day's trades went through isn't told, and the day is
+// `undivided`.
 const reportedByDay = Effect.fnUntraced(function* ({
   moves,
   byDay,
@@ -235,13 +236,15 @@ const reportedByDay = Effect.fnUntraced(function* ({
     throughOf(each.flatMap(({ custodians }) => custodians))
   const all = whole ? yield* through(moves) : []
   const reported = new Map<string, ReportedBrokers>()
+  const undivided = new Set<string>()
   for (const [day, agreeing] of byDay) {
     const own = yield* through(agreeing)
     if (own.length === 1 || (own.length > 1 && agreeing.length === 1))
       reported.set(day, own)
     else if (all.length === 1) reported.set(day, all)
+    else if (whole || own.length > 0) undivided.add(day)
   }
-  return reported
+  return { byDay: reported, undivided }
 })
 
 const percentOf = (hundredths: number | null) =>
@@ -289,7 +292,10 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
 ) {
   const moves = yield* kseiMovesOf(code)
   const records = new Map<string, KseiRecord>()
-  const brokers = new Map<string, ReadonlyMap<string, ReportedBrokers>>()
+  const brokers = new Map<
+    string,
+    Effect.Success<ReturnType<typeof reportedByDay>>
+  >()
   let unfiled: ReadonlyArray<StockMove> = []
   if (moves.length > 0) {
     const { reports, unreadThrough } = yield* reportsOf(code, [

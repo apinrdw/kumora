@@ -53,6 +53,7 @@ const ROW: FiledTabRow = {
   correction: false,
   sources: [{ label: "IDX", url: "https://www.idx.id/a.pdf" }],
   ksei: undefined,
+  brokers: { brokers: [], days: 0, named: 0, reasons: [] },
   transactions: [],
   counting: { reasons: [], counted: 1, replacedOn: undefined },
 }

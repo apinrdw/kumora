@@ -4,7 +4,8 @@
 // newest first, in pages with Older and Newer, filtered by source, role, a buy,
 // a sell or a holder, with how far back the changes are read so far. A row
 // KSEI's record agrees with links to it and names its brokers
-// (apinrdw/kumora#1172). A wide table where the tab is 63rem wide, as on a
+// (apinrdw/kumora#1172); its other brokers are inferred from running trades
+// (apinrdw/kumora#1179). A wide table where the tab is 63rem wide, as on a
 // 1366 px screen, below it a card for each row, in one or two columns.
 import { IconX } from "@tabler/icons-react"
 import { Link, useHydrated } from "@tanstack/react-router"
@@ -34,6 +35,7 @@ import {
   ThroughChips,
   THRESHOLDS,
 } from "@/components/stocks/holder-cells"
+import { FiledRowBrokers } from "@/components/stocks/insider-brokers"
 import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
 import {
   CardTransactions,
@@ -108,9 +110,7 @@ const NOTES = (
       change read so far accounts for is a row of its own, a KSEI move, tagged
       Up, Down, New or Off list. KSEI states no price, purpose or transactions,
       and doesn&apos;t list a holder {BELOW}: New and Off list have no net
-      change. Transfers and stock splits are left out. Brokers are those the
-      shares moved through in that record, largest change first; Custodian is a
-      bank or other custodian that isn&apos;t an exchange member.
+      change. Transfers and stock splits are left out.
     </p>
     <p className="m-0">
       A row net buying left something out of says so, with the reason, whatever
@@ -118,9 +118,24 @@ const NOTES = (
     </p>
     <p className="m-0">
       A reported row opens to its transactions, each as filed, in the
-      filing&apos;s order. A buy or sell names the broker its shares moved
-      through in KSEI&apos;s record where that record agrees with its day, or
-      with the whole row through one broker.
+      filing&apos;s order, with the broker of each buy and sell.
+    </p>
+    <p className="m-0">
+      Brokers lists a row&apos;s brokers, most lots first. A plain one is where
+      KSEI&apos;s record shows the shares moved; Custodian is a bank or other
+      custodian that isn&apos;t an exchange member. One with a ~ is matched from
+      running trades and can be wrong: it alone traded what was filed that day,
+      or two trading days earlier where that fits exactly, as some filings state
+      the settlement day. &quot;3 of 5 days&quot; says how many of the
+      row&apos;s days have a broker, a day with both buys and sells counting as
+      two. Where KSEI&apos;s record names several brokers for a row but not each
+      day&apos;s, only the row lists them, and those days count.
+    </p>
+    <p className="m-0">
+      Where no broker is named: Several possible, more than one fits; No match,
+      none fits; No broker data, the day&apos;s broker codes aren&apos;t held;
+      Not matched yet, a run each evening still has to reach it. None named: the
+      row&apos;s days differ in why.
     </p>
   </>
 )
@@ -620,10 +635,10 @@ function Purposes({
   )
 }
 
-// The brokers KSEI's record names, largest change first.
-function Brokers({ row }: { row: InsiderTabRow }) {
-  if (row.ksei === undefined)
-    return <span className="text-muted-foreground">{NONE}</span>
+// A KSEI move's brokers, largest change first, or a filed row's.
+function Brokers({ row, tip }: { row: ListRow; tip: Tip }) {
+  if (row.kind === "filed")
+    return <FiledRowBrokers brokers={row.brokers} tip={tip} />
   return <ThroughChips through={row.ksei.brokers} transfer={undefined} />
 }
 
@@ -765,7 +780,7 @@ const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
       key: "ksei",
       label: "Brokers",
       className: cn(CELL, "min-w-[6rem] @min-[100rem]:min-w-[12rem]"),
-      cell: (row) => <Brokers row={row} />,
+      cell: (row) => <Brokers row={row} tip={tip} />,
     },
     {
       key: "purposes",
@@ -865,7 +880,7 @@ function InsiderCard({
           <TransactionDays row={row} />
         </Field>
         <Field label="Brokers">
-          <Brokers row={row} />
+          <Brokers row={row} tip={tip} />
         </Field>
         <Field label="Source">
           <Sources row={row} adminStock={adminStock} />

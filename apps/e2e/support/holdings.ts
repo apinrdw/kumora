@@ -2,7 +2,9 @@
 // few classification and KSEI months, as the parse runs would leave
 // them.
 // The stock page only reads these rows.
+import { INFERRED_BROKER_VERSION } from "../../dashboard/src/server/inferred-brokers/version.ts"
 import { OWNERSHIP_PARSER_VERSION } from "../../dashboard/src/server/ownership-changes/version.ts"
+import { BUILT_AT } from "./broker-totals"
 import {
   replaceTables as replaceDbTables,
   type SeedStatement,
@@ -807,6 +809,55 @@ export function seedOwnershipChanges(
           )
         )
       })
+    }
+  })
+}
+
+/** What an inferred broker run stored of a filed side: its broker, or none. */
+export interface SeededBrokerMatch {
+  /** The holder's place in the change, from 1. */
+  readonly holder: number
+  readonly side: "buy" | "sell"
+  readonly day: string
+  readonly outcome: "named" | "several" | "none"
+  readonly broker?: string
+  /** The day it fits, when not `day`. */
+  readonly matchedDay?: string
+}
+
+/**
+ * The inferred brokers of `change`, each replaced whole, matched against the
+ * change as seeded and days as seedBuiltDays builds them.
+ */
+export function seedInferredBrokers(
+  change: SeededInsiderChange,
+  matches: ReadonlyArray<SeededBrokerMatch>
+) {
+  writeTo("HoldingsDb", (db) => {
+    const match = db.prepare(
+      "INSERT OR REPLACE INTO inferred_broker_match (disclosure_key, " +
+        "holder_number, kind, day, outcome, broker, fit, matched_day, " +
+        "broker_lots, parsed_at, built_at, rule_version, earlier_day, " +
+        "earlier_built_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    for (const each of matches) {
+      const named = each.broker !== undefined
+      match.run(
+        change.key,
+        each.holder,
+        each.side,
+        each.day,
+        each.outcome,
+        each.broker ?? null,
+        named ? "exact" : null,
+        named ? (each.matchedDay ?? each.day) : null,
+        named ? 1 : null,
+        change.publishedAt,
+        BUILT_AT,
+        INFERRED_BROKER_VERSION,
+        each.matchedDay ?? null,
+        each.matchedDay === undefined ? null : BUILT_AT
+      )
     }
   })
 }

@@ -1120,7 +1120,8 @@ describe("what net buying's read covers", () => {
               assert.notMatch(
                 String(detail),
                 // Not the subqueries', nor every stock's reads of a version.
-                /^SCAN (?!json_each|page|CONSTANT ROW|\()|by_version \(parser_version=\? AND/
+                // The built days are read whole, a row a day.
+                /^SCAN (?!json_each|page|built_days|CONSTANT ROW|\()|by_version \(parser_version=\? AND/
               )
       })
   )
@@ -1319,7 +1320,9 @@ describe("the net value", () => {
         { closes }
       )
       yield* insiderTab(CYBR, undefined, {}, TODAY).pipe(Effect.provide(layer))
-      const { statements } = layer.totals
+      const statements = layer.totals.statements.filter(({ sql }) =>
+        sql.includes("candles")
+      )
       assert.lengthOf(statements, 1)
       assert.deepStrictEqual(
         (

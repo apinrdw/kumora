@@ -15,15 +15,12 @@ import {
 } from "react"
 
 import { kFocus } from "@/components/k/styles"
-import { ThroughChips } from "@/components/stocks/holder-cells"
+import { TransactionBrokers } from "@/components/stocks/insider-brokers"
 import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
 import { reportKey } from "@/domain/ownership-changes"
 import { lotsOfShares, NONE, plain, price, SIGN_INK } from "@/lib/format"
 import type { FiledTabRow } from "@/server/ownership-changes/insider-tab"
-import type {
-  InsiderTransaction,
-  TransactionBroker,
-} from "@/server/ownership-changes/transactions"
+import type { InsiderTransaction } from "@/server/ownership-changes/transactions"
 
 type OpenRow = Pick<
   FiledTabRow,
@@ -250,7 +247,13 @@ function TransactionLine({
       transaction.price === undefined
         ? NONE
         : Effect.runSync(price(transaction.price)),
-    Broker: <Broker broker={transaction.broker} />,
+    Broker: (
+      <TransactionBrokers
+        filedDay={transaction.day}
+        broker={transaction.broker}
+        tip={tip}
+      />
+    ),
     Purpose: purpose ?? NONE,
   }
   return (
@@ -276,9 +279,4 @@ function Lots({ shares, tip }: { shares: number | undefined; tip: Tip }) {
       {Effect.runSync(lotsOfShares(shares))}
     </TooltipTrigger>
   )
-}
-
-function Broker({ broker }: { broker: TransactionBroker | undefined }) {
-  if (broker === undefined) return NONE
-  return <ThroughChips through={broker.brokers} transfer={undefined} />
 }
