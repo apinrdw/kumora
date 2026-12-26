@@ -2,8 +2,8 @@
 // again: a staging commit its PR head's or the previous staging commit's, and a
 // Release bump PR that of the staging commit it sits on. Anything unknown runs
 // it.
-// Decision: a staging commit reuses a pass on the same files
-// (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+// Decision: a staging commit or a Release bump reuses an earlier pass
+// (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
 import { Console, Effect, Schedule, Schema } from "effect"
 
 import { stdoutOf } from "./lib/command.mts"
@@ -276,7 +276,8 @@ const mergeAt = Effect.fn("mergeAt")(function* (root: string, sha: string) {
 })
 
 // A PR reuses only as a Release bump, and only the result of the staging commit
-// it sits on, which it waits for. `sha` is GitHub's test merge of the PR, whose
+// it sits on, which it waits for. Its merge then waits for nothing, since these
+// checks are required before it. `sha` is GitHub's test merge of the PR, whose
 // first parent is that commit.
 const bumpReuse = Effect.fn("bumpReuse")(function* (
   root: string,

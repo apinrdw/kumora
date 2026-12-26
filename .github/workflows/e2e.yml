@@ -65,8 +65,8 @@ jobs:
             )
       # Whether the suite tests the PR head's own files, for a later merge to
       # reuse. ci.yml's unit-tests job holds the same two steps and says why.
-      # Decision: a staging commit reuses a pass on the same files
-      # (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+      # Decision: a staging commit or a Release bump reuses an earlier pass
+      # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
       - id: tested
         if: github.event_name == 'pull_request'
         continue-on-error: true
@@ -92,8 +92,8 @@ jobs:
   # The suite waits for this job, so the event's own counts keep every other PR
   # out of it: a Release bump changes one line in each of three files, and the
   # script then judges by those lines.
-  # Decision: a staging commit reuses a pass on the same files
-  # (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+  # Decision: a staging commit or a Release bump reuses an earlier pass
+  # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
   reuse:
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/staging') ||

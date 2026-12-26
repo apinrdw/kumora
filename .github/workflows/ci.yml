@@ -15,7 +15,7 @@ concurrency:
   # A push gets a group of its own, since release.yml reads the run of the
   # staging push it releases: with the ref alone, the next
   # push cancels it.
-  # Decision: a Release tag's commit passed CI on staging
+  # Decision: a Release tag's commit passed CI and e2e on staging
   # (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
   group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
   cancel-in-progress: true
@@ -92,8 +92,8 @@ jobs:
       # The event's own counts keep every other PR from asking: a Release bump
       # changes one line in each of three files, and the script then judges by
       # those lines.
-      # Decision: a staging commit reuses a pass on the same files
-      # (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+      # Decision: a staging commit or a Release bump reuses an earlier pass
+      # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
       - id: reuse
         if: >-
           (github.event_name == 'push' && github.ref == 'refs/heads/staging') ||
@@ -112,8 +112,8 @@ jobs:
       # record is a step that runs only then (testedHead in
       # scripts/suite-reuse.mts). The comparison may break: the tests still run,
       # and nothing reuses them. e2e.yml's changes job holds the same two steps.
-      # Decision: a staging commit reuses a pass on the same files
-      # (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+      # Decision: a staging commit or a Release bump reuses an earlier pass
+      # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
       - id: tested
         if: github.event_name == 'pull_request'
         continue-on-error: true

@@ -259,8 +259,8 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
     })
   )
 
-  // Decision: a staging commit reuses a pass on the same files
-  // (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+  // Decision: a staging commit or a Release bump reuses an earlier pass
+  // (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
   it.effect(
     "only a staging push or a Release bump asks to reuse the unit tests' pass, and a broken answer runs them",
     () =>
@@ -626,8 +626,8 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
       })
   )
 
-  // Decision: a staging commit reuses a pass on the same files
-  // (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+  // Decision: a staging commit or a Release bump reuses an earlier pass
+  // (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
   it.effect("only a staging push or a Release bump asks for an e2e pass", () =>
     Effect.gen(function* () {
       const { reuse } = (yield* e2eWorkflow).jobs

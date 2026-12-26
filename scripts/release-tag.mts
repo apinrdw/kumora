@@ -74,7 +74,7 @@ export const judgeTag = Effect.fn("judgeTag")(function* (
   )
   if (mismatched.length > 0)
     return yield* new CheckFailed({
-      summary: `Refusing ${tag.name}: its commit's Release version is not ${show(release.version)}. Bump "version" in every file below on staging, then tag the bump's merge:`,
+      summary: `Refusing ${tag.name}: its commit's Release version is not ${show(release.version)}. Bump "version" in every file below on staging, then tag that PR's merge:`,
       findings: mismatched.map(([file, version]) => `${file}: ${version}`),
     })
   const production = released
@@ -122,7 +122,9 @@ const versionsAt = Effect.fn("versionsAt")(function* (
 const versionLine = /^ {2}"version": "[^"]*"/m
 
 // The Release version files among `changed` that differ between two commits in
-// their top-level `version` alone.
+// their top-level `version` alone, which no suite reads.
+// Decision: a staging commit or a Release bump reuses an earlier pass
+// (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
 export const onlyBumped = Effect.fn("onlyBumped")(function* (
   root: string,
   from: string,
@@ -144,7 +146,7 @@ export const onlyBumped = Effect.fn("onlyBumped")(function* (
 
 // The checks on the PR that names the version then cover the files it ships.
 // The commit's own CI and e2e are release-ci.mts's to judge.
-// Decision: a Release tag's commit merges its bump, with the bump head's files
+// Decision: a Release tag's commit merges the PR that raised its version, unchanged
 // (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
 export const judgeBumpMerge = Effect.fn("judgeBumpMerge")(function* (
   root: string,

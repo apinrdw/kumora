@@ -1,6 +1,6 @@
 # Release tags (scripts/release-tag.mts). The owner pushes a Release tag,
 # v<version>-<YYYYMMDD>, on a staging commit whose Release version it names and
-# which passed CI and e2e and merges that version's bump; this run waits for
+# which passed CI and e2e and merges the PR that raised it; this run waits for
 # both and deletes a tag it refuses.
 # Publishing a GitHub Release on that tag fast-forwards main to its commit, and
 # Workers Builds deploys main to Production.

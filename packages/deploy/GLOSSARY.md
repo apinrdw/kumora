@@ -46,7 +46,7 @@ A PR into `staging` that changes only the Release version, in its three files. A
 _Avoid_: Version bump (the relay extension's version is bumped separately)
 
 **Release tag**:
-A tag `v<version>-<YYYYMMDD>` pushed on a `staging` commit, waiting for its Release. Its version equals the Release version at that commit and is above Production's, and that commit passed CI and e2e on `staging` and is the merge of that version's bump, with the bump head's files; its date is the day it is pushed in WIB. One never released stays and deploys nothing.
+A tag `v<version>-<YYYYMMDD>` pushed on a `staging` commit, waiting for its Release. Its version equals the Release version at that commit and is above Production's, and that commit passed CI and e2e on `staging` and is the merge of the PR that raised the Release version to it, with that PR head's files; its date is the day it is pushed in WIB. One never released stays and deploys nothing.
 _Avoid_: Candidate, RC, Production tag
 
 **Release**:
