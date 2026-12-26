@@ -148,4 +148,95 @@ layer(NodeServices.layer)("checkAppliedMigrations", (it) => {
         yield* checkAppliedMigrations(root, "base")
       }).pipe(Effect.scoped)
   )
+
+  it.effect("fails an edit only on disk, and one only in HEAD", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* repoWith(() => Effect.void)
+      yield* fs.writeFileString(
+        path.join(root, applied),
+        "-- edited\nCREATE TABLE a (x);\n"
+      )
+      const onDisk = yield* Effect.flip(checkAppliedMigrations(root, "base"))
+      assert.instanceOf(onDisk, CheckFailed)
+      assert.deepStrictEqual(onDisk.findings, [applied])
+
+      const git = (...args: ReadonlyArray<string>) =>
+        stdoutOf("git", args, { cwd: root })
+      yield* git("commit", "-q", "-am", "edit")
+      yield* git("restore", "--source=base", applied)
+      const inHead = yield* Effect.flip(checkAppliedMigrations(root, "base"))
+      assert.instanceOf(inHead, CheckFailed)
+      assert.deepStrictEqual(inHead.findings, [applied])
+    }).pipe(Effect.scoped)
+  )
+
+  it.effect(
+    "fails a child branch's edit to a migration its parent pushed, as spec #1045 did",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const added = "apps/dashboard/holdings-migrations/0002_b.sql"
+        const root = yield* repoWith((dir) =>
+          fs.writeFileString(path.join(dir, added), "CREATE TABLE b (x);\n")
+        )
+        const git = (...args: ReadonlyArray<string>) =>
+          stdoutOf("git", args, { cwd: root })
+        yield* git("update-ref", "refs/remotes/origin/branch", "HEAD")
+        yield* git("checkout", "-q", "-b", "child")
+        yield* checkAppliedMigrations(root, "base")
+
+        yield* fs.writeFileString(
+          path.join(root, added),
+          "CREATE TABLE c (x);\n"
+        )
+        const uncommitted = yield* Effect.flip(
+          checkAppliedMigrations(root, "base")
+        )
+        assert.instanceOf(uncommitted, CheckFailed)
+        assert.deepStrictEqual(uncommitted.findings, [added])
+
+        yield* git("commit", "-q", "-am", "edit on the child")
+        const onChild = yield* Effect.flip(checkAppliedMigrations(root, "base"))
+        assert.instanceOf(onChild, CheckFailed)
+        assert.deepStrictEqual(onChild.findings, [added])
+
+        // Pushed as the child, the edit still breaks the parent's Preview, and
+        // the parent's restore passes: its own Preview never applied the edit.
+        yield* git("update-ref", "refs/remotes/origin/child", "HEAD")
+        yield* git("checkout", "-q", "branch")
+        yield* git("merge", "-q", "--ff-only", "child")
+        const merged = yield* Effect.flip(checkAppliedMigrations(root, "base"))
+        assert.instanceOf(merged, CheckFailed)
+        assert.deepStrictEqual(merged.findings, [added])
+        yield* git("checkout", "-q", "origin/branch", "--", added)
+        yield* git("commit", "-q", "-m", "restore")
+        yield* checkAppliedMigrations(root, "base")
+      }).pipe(Effect.scoped)
+  )
+
+  it.effect("passes a child that merged its parent's pushed restore", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const added = "apps/dashboard/holdings-migrations/0002_b.sql"
+      const root = yield* repoWith((dir) =>
+        fs.writeFileString(path.join(dir, added), "CREATE TABLE c (x);\n")
+      )
+      const git = (...args: ReadonlyArray<string>) =>
+        stdoutOf("git", args, { cwd: root })
+      // The child forks at the pushed edit and commits before the restore.
+      yield* git("checkout", "-q", "-b", "child")
+      yield* git("commit", "-q", "--allow-empty", "-m", "on the child")
+      yield* git("checkout", "-q", "branch")
+      yield* fs.writeFileString(path.join(root, added), "CREATE TABLE b (x);\n")
+      yield* git("commit", "-q", "-am", "restore")
+      yield* git("update-ref", "refs/remotes/origin/branch", "HEAD")
+      yield* git("checkout", "-q", "child")
+      yield* git("merge", "-q", "--no-edit", "branch")
+      yield* checkAppliedMigrations(root, "base")
+    }).pipe(Effect.scoped)
+  )
 })
