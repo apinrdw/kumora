@@ -1081,7 +1081,7 @@ describe("a filed trade and the moves of its size", () => {
       { filed: ["2026-11-10"], unfiled: [] },
     ],
     [
-      // The New one is no trade's size nor the holding it ends at.
+      // The New one is no trade's size nor the holding it ends at: the sum's.
       "off the list by the first, and up with the last",
       {
         before: 5_200,
@@ -1097,7 +1097,7 @@ describe("a filed trade and the moves of its size", () => {
         { day: "2026-11-06", move: "new", change: 5_700 },
         { day: "2026-11-09", change: 500 },
       ],
-      { filed: ["2026-11-09"], unfiled: [key("2026-11-06")] },
+      { filed: ["2026-11-09"], unfiled: [] },
     ],
     [
       "new with the first, at the holding the last comes back to",

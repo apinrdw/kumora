@@ -112,3 +112,110 @@ describe("trades of the same sizes on days near one another", () => {
     { timeout: 20_000 }
   )
 })
+
+// A holder's trades around 5% (1,000 shares here), all filed as they were, and
+// KSEI's moves of the holdings two trading days after each.
+const history = (seed: number) => {
+  const draw = random(seed)
+  const line = 1_000
+  const start = 700 + (draw(1)[0]?.size ?? 1) * 200 + (seed % 97)
+  let held = start
+  let listed = start
+  const reports = []
+  const moves = []
+  for (const [at, day] of DAYS.slice(0, -2).entries()) {
+    const settled = DAYS[at + 2]
+    const [{ at: odd, size } = { at: 0, size: 1 }] = draw(1)
+    if (odd > 5 || settled === undefined) continue
+    // Sizes no two trades share, so each move is told by its own.
+    const net = (odd % 2 === 0 ? 1 : -1) * (size * 100 + at * 11 + odd)
+    const before = held
+    held += net
+    reports.push({
+      holderKey: HOLDER,
+      sharesBefore: before,
+      sharesAfter: held,
+      transactions: [
+        {
+          kind: net > 0 ? ("buy" as const) : ("sell" as const),
+          shares: Math.abs(net),
+          date: day,
+        },
+      ],
+    })
+    const was = listed >= line
+    const is = held >= line
+    if (was || is)
+      moves.push({
+        day: settled,
+        holderKey: HOLDER,
+        move: was
+          ? is
+            ? net > 0
+              ? ("up" as const)
+              : ("down" as const)
+            : ("off list" as const)
+          : ("new" as const),
+        change: was ? (is ? net : -listed) : held,
+        stakeBefore: was ? 500 : null,
+        stakeNow: is ? 501 : null,
+        heldAbout: is ? held : null,
+      })
+    listed = held
+  }
+  return { reports, moves }
+}
+
+type Reports = ReturnType<typeof history>["reports"]
+
+// `reports` three to one, each from the shares its first starts from to those
+// its last ends at.
+const inThrees = (reports: Reports): Reports => {
+  const joined: Reports = []
+  for (let at = 0; at < reports.length; at += 3) {
+    const three = reports.slice(at, at + 3)
+    joined.push({
+      holderKey: HOLDER,
+      sharesBefore: three[0]?.sharesBefore ?? 0,
+      sharesAfter: three.at(-1)?.sharesAfter ?? 0,
+      transactions: three.flatMap(({ transactions }) => transactions),
+    })
+  }
+  return joined
+}
+
+describe("a holder that files every trade", () => {
+  it.effect(
+    "has every Up and Down accounted for, and with one trade a report every New and Off list too",
+    () =>
+      Effect.gen(function* () {
+        const seen = new Set<string>()
+        for (let seed = 1; seed <= 2_000; seed += 1) {
+          const { reports, moves } = history(seed)
+          const { filed } = yield* accountedMoves(
+            moves,
+            // Three trades to a report, as one filing can hold.
+            seed % 2 === 0 ? reports : inThrees(reports),
+            new Map()
+          )
+          for (const move of moves) seen.add(move.move)
+          assert.deepStrictEqual(
+            moves.filter(
+              (move) =>
+                (move.move === "up" || move.move === "down") && !filed.has(move)
+            ),
+            [],
+            `seed ${seed}`
+          )
+          if (seed % 2 === 0)
+            assert.deepStrictEqual(
+              moves.filter((move) => !filed.has(move)),
+              [],
+              `seed ${seed}`
+            )
+        }
+        assert.strictEqual(seen.size, 4)
+      }),
+    { timeout: 20_000 }
+  )
+})

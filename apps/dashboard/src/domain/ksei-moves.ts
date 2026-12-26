@@ -264,51 +264,73 @@ const summedDays = <M>(
     return bought !== 0 && moved === bought ? days : new Set()
   })
 
-// A report being matched: the moves it has so far, and its trades.
+// A report being matched: the moves it has so far, those of its holdings that
+// another report has, and its trades.
 interface Matching<M extends KseiLine, R extends FiledTrades> {
   readonly stated: Stated<R>
   readonly moves: Set<M>
+  readonly shared: Set<M>
   readonly trades: Effect.Success<ReturnType<typeof tradesOf<M>>>
 }
 
 // What a holding's move says of a trade that can be in it: it is the trade's
-// too unless the trade has one of its own size on a day `ownOn` allows.
+// too unless the trade has one of its own size on a day `ownOn` allows. An
+// Off list move's is `after` the trade it turns on where it is a later one's,
+// which can have settled with it: only its report's sum can tell.
 interface InHolding<M> {
   readonly move: M
+  readonly after: boolean
   readonly ownOn: (day: WibDate) => boolean
 }
 
 // The day, among `shown`, of the trade a holding's move turns on, by the
 // shares held as `stated`'s trades add up: the New move's is the one that
-// reached the holding, and the Off list move's the first to leave it. Where
-// they don't add up to it, every trade shown is taken to have led to the New
-// move, and the first to have ended the Off list one.
+// reached the holding, by a buy up to it, and the Off list move's the one that
+// left it, by a sell from it. None where no such day is shown, or where the
+// report's trades also start from the New move's holding or end at the Off list
+// move's: another's trade made the move. Where they don't add up, every trade
+// shown is taken to have led to the New move, and the first to have ended the
+// Off list one.
 const turnOf = (
-  { report, nets }: Stated<FiledTrades>,
+  { report: { sharesBefore, sharesAfter }, nets }: Stated<FiledTrades>,
   kind: "new" | "off list",
   shown: ReadonlyArray<WibDate>
 ) =>
   Effect.sync(() => {
-    const holding = kind === "new" ? report.sharesAfter : report.sharesBefore
-    let held = report.sharesBefore ?? NaN
-    for (const day of [...nets.keys()].sort()) {
-      const before = held
+    const days = [...nets.keys()].sort()
+    const reached = new Map<WibDate, number>()
+    let held = sharesBefore ?? NaN
+    for (const day of days) {
       held += nets.get(day) ?? NaN
-      if ((kind === "new" ? held : before) === holding && shown.includes(day))
-        return day
+      reached.set(day, held)
     }
-    return kind === "new" ? shown.at(-1) : shown[0]
+    if (held !== sharesAfter) return kind === "new" ? shown.at(-1) : shown[0]
+    if (sharesBefore === sharesAfter) return undefined
+    const net = (day: WibDate) => nets.get(day) ?? 0
+    return kind === "new"
+      ? shown.find(
+          (day) =>
+            reached.get(day) === sharesAfter &&
+            shown.some((each) => each <= day && net(each) > 0)
+        )
+      : shown.find(
+          (day) =>
+            (reached.get(day) ?? NaN) - net(day) === sharesBefore &&
+            shown.some((each) => each >= day && net(each) < 0)
+        )
   })
 
 const inHolding = <M extends KseiLine>(move: M, day: WibDate, turn: WibDate) =>
   Effect.sync((): InHolding<M> | undefined => {
     // KSEI lists the holding after these trades: their own moves came before.
     if (move.move === "new")
-      return day <= turn ? { move, ownOn: (own) => own < move.day } : undefined
+      return day <= turn
+        ? { move, after: false, ownOn: (own) => own < move.day }
+        : undefined
     // The holding was unchanged until this trade took it off the list. A later
     // trade can have settled with it, or on its own.
     if (day < turn) return undefined
-    return { move, ownOn: () => day > turn }
+    return { move, after: day > turn, ownOn: () => day > turn }
   })
 
 // The trades of `matching` that can be in its holding's `move`, by claim.
@@ -347,8 +369,13 @@ const matchHoldings = Effect.fnUntraced(function* <
   const found: Array<{ claim: string; holding: InHolding<M> }> = []
   for (const matching of own)
     for (const each of yield* holdingsOf(matching.stated, showing)) {
-      const move = take(each.claim, each.agreeing)?.move
-      if (move === undefined) continue
+      const claimed = take(each.claim, each.agreeing)
+      if (claimed === undefined) continue
+      const { move, shared } = claimed
+      if (shared) {
+        matching.shared.add(move)
+        continue
+      }
       matching.moves.add(move)
       found.push(...(yield* tradesIn(matching, each.kind, move)))
     }
@@ -369,6 +396,7 @@ const accountTogether = Effect.fnUntraced(function* <
     Effect.map(tradesOf(stated, showing), (trades): Matching<M, R> => ({
       stated,
       moves: new Set(),
+      shared: new Set(),
       trades,
     }))
   )
@@ -391,8 +419,17 @@ const accountTogether = Effect.fnUntraced(function* <
       holding?.move
     )
     if (claimed !== undefined) moves.add(claimed.move)
-    if (claimed === undefined || claimed.shared) unmatched.add(stated)
+    if (
+      claimed === undefined ||
+      claimed.shared ||
+      (holding?.after === true && claimed.move === holding.move)
+    )
+      unmatched.add(stated)
   }
+  // A holding another report has is KSEI's record of this one only where its
+  // trades have none.
+  for (const { moves, shared } of own)
+    if (moves.size === 0) for (const move of shared) moves.add(move)
   const accounted = yield* Effect.forEach(own, ({ stated, moves }) =>
     Effect.map(
       unmatched.has(stated)
