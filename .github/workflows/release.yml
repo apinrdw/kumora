@@ -1,7 +1,7 @@
 # Release tags (scripts/release-tag.mts). The owner pushes a Release tag,
 # v<version>-<YYYYMMDD>, on a staging commit whose Release version it names and
-# which passed CI and merges that version's bump; this run waits for that CI
-# and deletes a tag it refuses.
+# which passed CI and e2e and merges that version's bump; this run waits for
+# both and deletes a tag it refuses.
 # Publishing a GitHub Release on that tag fast-forwards main to its commit, and
 # Workers Builds deploys main to Production.
 name: Release
@@ -14,15 +14,15 @@ on:
 
 # A tag's push and its Release run one after the other. Other tags have groups
 # of their own: GitHub keeps one run pending per group, so a tag pushed while
-# another waits for CI would cancel a queued Release. The judge fetches main
-# again after its wait, so it sees another tag's Release.
+# another waits for its checks would cancel a queued Release. The judge fetches
+# main again after its wait, so it sees another tag's Release.
 # Decision: each tag's Release runs have a concurrency group of their own
 # (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
 concurrency:
   group: release-${{ github.event.release.tag_name || github.ref_name }}
 
 permissions:
-  actions: read # the tagged commit's CI run
+  actions: read # the tagged commit's CI and e2e runs
   contents: write
   statuses: write
 
@@ -31,8 +31,9 @@ jobs:
     # A draft or a pre-release releases nothing.
     if: github.event_name == 'push' || !github.event.release.prerelease
     runs-on: ubuntu-latest
-    # Waits up to 25 minutes for the commit's CI (scripts/release-ci.mts).
-    timeout-minutes: 35
+    # Waits up to 30 minutes for the commit's CI and e2e, both at once
+    # (longestWait in scripts/release-ci.mts).
+    timeout-minutes: 40
     env:
       TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -69,10 +70,10 @@ jobs:
             echo REFUSED=true >> "$GITHUB_ENV"
             exit 1
           fi
-          # The release branches' ruleset requires five checks. CI's three ran on
-          # this commit, e2e on its PR head, whose files are the same
-          # (judgeBumpMerge), and e2e-evidence is a status no run sets here: every
-          # commit this moves passed it on its own PR.
+          # The release branches' ruleset requires five checks. CI's three and
+          # e2e reported on this commit as a push to staging, and e2e-evidence is
+          # a status no run sets here: every commit this moves passed it on its
+          # own PR.
           gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
             -f state=success -f context=e2e-evidence \
             -f description="released as $TAG; its PRs passed this gate"

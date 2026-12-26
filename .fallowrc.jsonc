@@ -13,8 +13,9 @@
   // (apps/dashboard/tests/server/market-live/workerd.ts), and the zip reader's
   // workerd test zip-worker.ts. Chrome loads the extension's entries from its
   // manifest (apps/extension/manifest.ts). .github/workflows/release.yml runs
-  // judge-release-tag.mts by path, and ci.yml judge-suite-reuse.mts. The Investor Harbor bench's index.html loads its
-  // page.
+  // judge-release-tag.mts by path, and ci.yml, e2e.yml and
+  // unit-tests-cache.yml judge-suite-reuse.mts. The Investor Harbor bench's
+  // index.html loads its page.
   "entry": [
     "packages/deploy/src/deploy.ts",
     "scripts/judge-release-tag.mts",

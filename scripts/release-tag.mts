@@ -108,8 +108,8 @@ const versionsAt = Effect.fn("versionsAt")(function* (
   )
 })
 
-// e2e passes without its suite when a PR touches no app code, and a bump always
-// does, so the tagged merge is the bump's own.
+// The checks on the PR that names the version then ran on the files it ships.
+// The commit's own CI and e2e are release-ci.mts's to judge.
 // Decision: a Release tag's commit merges its bump, with the bump head's files
 // (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
 export const judgeBumpMerge = Effect.fn("judgeBumpMerge")(function* (
@@ -119,7 +119,7 @@ export const judgeBumpMerge = Effect.fn("judgeBumpMerge")(function* (
   const parents = yield* mergeParents(root, sha)
   if (parents === undefined)
     return yield* refuse(
-      `${sha}: it is no merge of a PR, so no e2e result covers it. Tag the merge of the PR that bumps the Release version.`
+      `${sha}: it is no merge of a PR. Tag the merge of the PR that bumps the Release version.`
     )
   const { before, head } = parents
   const old = new Map(yield* versionsAt(root, before))
@@ -128,12 +128,12 @@ export const judgeBumpMerge = Effect.fn("judgeBumpMerge")(function* (
   )
   if (unchanged.length > 0)
     return yield* refuse(
-      `${sha}: it doesn't bump the Release version, so e2e may have skipped its suite. Tag the merge of the PR that does.`
+      `${sha}: it doesn't bump the Release version. Tag the merge of the PR that does.`
     )
   const moved = yield* changedFiles(root, head, sha)
   if (moved.length > 0)
     return yield* new CheckFailed({
-      summary: `Refusing ${sha}: staging moved while its PR was open, so e2e may never have run on these files together. Bump the Release version again, and merge that PR before staging moves:`,
+      summary: `Refusing ${sha}: staging moved while its PR was open, so that PR's checks ran on other files. Bump the Release version again, and merge that PR before staging moves:`,
       findings: moved,
     })
 })

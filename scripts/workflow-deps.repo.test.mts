@@ -2,18 +2,21 @@
 // dependencies, so it has to install them first on a clean runner. CI runs the
 // same checks as `vp run check`, one root `check:*` script per job. Only
 // e2e.yml's suite jobs run e2e, on the free runner, behind one required `e2e`
-// job, which a push to main also runs for a Sync PR's head.
+// job, which a push to main also runs for a Sync PR's head and a push to
+// staging for a Release tag's commit.
 // Workflows are read as YAML, so comments and layout never change a verdict.
 // Decision: e2e runs on GitHub's free runners; local evidence is video only
 // (docs/adr/0024-e2e-runs-on-github-s-free-runners-and-local-evidence-is-video-only.md)
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
-import { Effect, FileSystem, Path, Schema } from "effect"
+import { Duration, Effect, FileSystem, Path, Schema } from "effect"
 import { ChildProcess } from "effect/process"
 import { parse } from "yaml"
 
 import { isSetup } from "../apps/e2e/support/projects.ts"
 import { collect } from "./lib/command.mts"
+import { expand } from "./lib/testing.mts"
+import { longestWait } from "./release-ci.mts"
 import { appCode } from "./suite-reuse.mts"
 
 const Manifest = Schema.fromJsonString(
@@ -39,6 +42,8 @@ const Job = Schema.Struct({
   ),
   "runs-on": Schema.optional(Schema.String),
   permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  outputs: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  "timeout-minutes": Schema.optional(Schema.Number),
   strategy: Schema.optional(
     Schema.Struct({
       matrix: Schema.Struct({
@@ -87,6 +92,31 @@ const jobSteps = (workflow: typeof Workflow.Type) =>
   )
 
 const runs = (step: Step, pattern: RegExp) => pattern.test(step.run ?? "")
+
+// The `github` context of each event that starts e2e.yml.
+const pushTo = (branch: string, sha = "c0ffee") => ({
+  event_name: "push",
+  ref: `refs/heads/${branch}`,
+  sha,
+  event: {},
+})
+const pullRequest = (number: number, draft = false) => ({
+  event_name: "pull_request",
+  ref: `refs/pull/${number}/merge`,
+  sha: "c0ffee",
+  event: { pull_request: { number, draft } },
+})
+
+// How e2e.yml's jobs before the summary ended.
+const ended = (
+  changes: string,
+  app: string | undefined,
+  reuse: string,
+  reused: string | undefined
+) => ({
+  changes: { result: changes, outputs: { app } },
+  reuse: { result: reuse, outputs: { reused } },
+})
 
 // A job's name expression that keeps its own name off a draft's skipped run.
 const nameOffDrafts = (job: string) =>
@@ -255,7 +285,29 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
     })
   )
 
-  it.effect("a tag waiting for its CI cancels no other tag's Release", () =>
+  it.effect(
+    "a Release tag's wait outlasts a full e2e run, and its job outlasts the wait",
+    () =>
+      Effect.gen(function* () {
+        const { jobs } = yield* e2eWorkflow
+        const limit = (job: (typeof jobs)[string] | undefined) =>
+          job?.["timeout-minutes"] ?? Infinity
+        const wait = Duration.toMinutes(longestWait)
+        const before = Math.max(limit(jobs["changes"]), limit(jobs["reuse"]))
+        // 5 minutes for a runner to pick each job up.
+        assert.isAtLeast(
+          wait,
+          before + limit(jobs["suite"]) + limit(jobs["e2e"]) + 5
+        )
+        // And 5 for the setup before the wait and the retries during it.
+        assert.isAtLeast(
+          limit((yield* releaseWorkflow).jobs["release"]),
+          wait + 5
+        )
+      })
+  )
+
+  it.effect("a tag waiting for its checks cancels no other tag's Release", () =>
     Effect.gen(function* () {
       const { concurrency } = yield* releaseWorkflow
       assert.include(
@@ -366,11 +418,108 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
 
   it.effect("a Sync PR's head gets e2e from main's push", () =>
     Effect.gen(function* () {
-      const { on, concurrency } = yield* e2eWorkflow
-      assert.deepPropertyVal(on, "push", { branches: ["main"] })
-      // With no PR number, every push to main shares one group.
-      assert.include(concurrency?.group, "github.event.pull_request.number ||")
+      const { on } = yield* e2eWorkflow
+      assert.deepPropertyVal(on, "push", { branches: ["main", "staging"] })
     })
+  )
+
+  it.effect(
+    "no push to staging cancels another's e2e run, while main's and a PR's newest does",
+    () =>
+      Effect.gen(function* () {
+        const { concurrency } = yield* e2eWorkflow
+        const group = (github: unknown) =>
+          expand(concurrency?.group ?? "", { github })
+        assert.notStrictEqual(
+          group(pushTo("staging", "aaaa")),
+          group(pushTo("staging", "bbbb"))
+        )
+        assert.strictEqual(
+          group(pushTo("main", "aaaa")),
+          group(pushTo("main", "bbbb"))
+        )
+        assert.strictEqual(group(pullRequest(7)), "e2e-7")
+        assert.notStrictEqual(group(pullRequest(7)), group(pullRequest(8)))
+      })
+  )
+
+  // Decision: a staging commit reuses a pass on the same files
+  // (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+  it.effect("only a staging push asks to reuse an e2e pass", () =>
+    Effect.gen(function* () {
+      const { reuse } = (yield* e2eWorkflow).jobs
+      const asks = (github: unknown) =>
+        expand(`\${{ ${reuse?.if} }}`, { github })
+      assert.strictEqual(asks(pushTo("staging")), "true")
+      for (const event of [
+        pushTo("main"),
+        pullRequest(7),
+        pullRequest(7, true),
+      ])
+        assert.strictEqual(asks(event), "false")
+    })
+  )
+
+  it.effect("e2e.yml's reuse job can read what it judges by", () =>
+    Effect.gen(function* () {
+      const { reuse } = (yield* e2eWorkflow).jobs
+      assert.deepStrictEqual(reuse?.permissions, {
+        actions: "read",
+        contents: "read",
+      })
+      const steps = reuse?.steps ?? []
+      const checkout = steps.find((step) =>
+        step.uses?.startsWith("actions/checkout@")
+      )
+      // At the default depth of 1, git shows a merge no parents.
+      assert.strictEqual(checkout?.with?.["fetch-depth"], 2)
+      const judge = steps.find((step) => runs(step, /judge-suite-reuse/))
+      assert.include(
+        judge?.run,
+        'judge-suite-reuse.mts e2e "$GITHUB_SHA" "$GITHUB_OUTPUT"'
+      )
+      assert.deepStrictEqual(reuse?.outputs, {
+        reused: `\${{ steps.${judge?.id}.outputs.reused }}`,
+      })
+      // A Release tag waits for the whole run, so a step that breaks must not
+      // turn red a run whose suite passed.
+      for (const step of steps) assert.isTrue(step["continue-on-error"])
+    })
+  )
+
+  it.effect(
+    "the suite runs unless the PR has no app code or a reuse was judged",
+    () =>
+      Effect.gen(function* () {
+        const { suite } = (yield* e2eWorkflow).jobs
+        assert.deepStrictEqual(suite?.needs, ["changes", "reuse"])
+        // Without a status function a skipped or failed reuse job would skip
+        // the suite.
+        const condition = suite?.if ?? ""
+        assert.match(condition, /^!cancelled\(\) && /)
+        const cases = [
+          // A PR, or a push to main.
+          [ended("success", "true", "skipped", undefined), "true"],
+          [ended("success", "false", "skipped", undefined), "false"],
+          [ended("failure", undefined, "skipped", undefined), "false"],
+          // A draft.
+          [ended("skipped", undefined, "skipped", undefined), "false"],
+          // A push to staging.
+          [ended("success", "true", "success", "true"), "false"],
+          [ended("success", "true", "success", undefined), "true"],
+          [ended("success", "true", "failure", undefined), "true"],
+          [ended("success", "true", "failure", "true"), "true"],
+          [ended("success", "true", "cancelled", undefined), "true"],
+        ] as const
+        assert.deepStrictEqual(
+          cases.map(([needs]) =>
+            expand(`\${{ ${condition.replace("!cancelled()", "true")} }}`, {
+              needs,
+            })
+          ),
+          cases.map(([, expected]) => expected)
+        )
+      })
   )
 
   it.effect(
@@ -391,28 +540,64 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
   )
 
   it.effect(
-    "the e2e job passes with no app code or every suite job green, and fails otherwise",
+    "the e2e job passes with no app code, every suite job green or a judged reuse, and fails otherwise",
     () =>
       Effect.gen(function* () {
-        const script = (yield* e2eWorkflow).jobs.e2e?.steps?.[0]?.run ?? ""
-        const verdict = (env: Record<string, string>) =>
-          Effect.map(
-            collect(ChildProcess.make("bash", ["-c", script], { env })),
+        const [step] = (yield* e2eWorkflow).jobs.e2e?.steps ?? []
+        const verdict = (needs: ReturnType<typeof ended>, suite: string) => {
+          const env = Object.fromEntries(
+            Object.entries(step?.env ?? {}).map(([name, value]) => [
+              name,
+              expand(value, {
+                needs: { ...needs, suite: { result: suite, outputs: {} } },
+              }),
+            ])
+          )
+          return Effect.map(
+            collect(
+              ChildProcess.make("bash", ["-c", step?.run ?? ""], { env })
+            ),
             ({ exitCode }) => (exitCode === 0 ? "pass" : "fail")
           )
-        // When the changes job finds no app code, the suite jobs skip.
+        }
+        const app = ended("success", "true", "skipped", undefined)
+        const reused = ended("success", "true", "success", "true")
+        const refused = ended("success", "true", "success", undefined)
         const cases = [
-          [{ CHANGES: "success", APP: "false", SUITE: "skipped" }, "pass"],
-          [{ CHANGES: "success", APP: "true", SUITE: "success" }, "pass"],
-          [{ CHANGES: "success", APP: "true", SUITE: "failure" }, "fail"],
-          [{ CHANGES: "success", APP: "true", SUITE: "cancelled" }, "fail"],
-          [{ CHANGES: "success", APP: "true", SUITE: "skipped" }, "fail"],
-          [{ CHANGES: "failure", APP: "", SUITE: "skipped" }, "fail"],
-          [{ CHANGES: "cancelled", APP: "", SUITE: "skipped" }, "fail"],
+          // When the changes job finds no app code, the suite jobs skip.
+          [ended("success", "false", "skipped", undefined), "skipped", "pass"],
+          [app, "success", "pass"],
+          [app, "failure", "fail"],
+          [app, "cancelled", "fail"],
+          [app, "skipped", "fail"],
+          [
+            ended("failure", undefined, "skipped", undefined),
+            "skipped",
+            "fail",
+          ],
+          [
+            ended("cancelled", undefined, "skipped", undefined),
+            "skipped",
+            "fail",
+          ],
+          [reused, "skipped", "pass"],
+          [reused, "failure", "fail"],
+          [reused, "cancelled", "fail"],
+          [refused, "success", "pass"],
+          [refused, "failure", "fail"],
+          [refused, "skipped", "fail"],
+          // The reuse job broke, before or after its answer.
+          [ended("success", "true", "failure", undefined), "success", "pass"],
+          [ended("success", "true", "failure", undefined), "skipped", "fail"],
+          [ended("success", "true", "failure", "true"), "skipped", "fail"],
+          [ended("success", "true", "cancelled", "true"), "skipped", "fail"],
+          [ended("failure", undefined, "success", "true"), "skipped", "fail"],
         ] as const
         assert.deepStrictEqual(
-          yield* Effect.forEach(cases, ([env]) => verdict(env)),
-          cases.map(([, expected]) => expected)
+          yield* Effect.forEach(cases, ([needs, suite]) =>
+            verdict(needs, suite)
+          ),
+          cases.map(([, , expected]) => expected)
         )
       })
   )
