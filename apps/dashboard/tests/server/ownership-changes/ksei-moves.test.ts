@@ -1117,6 +1117,42 @@ describe("a filed trade and the moves of its size", () => {
       ],
       { filed: ["2026-11-09"], unfiled: [] },
     ],
+    [
+      "back at the holding an earlier filing's New one shows",
+      {
+        before: 5_200,
+        after: 5_200,
+        transactions: [
+          ["buy", 100, "2026-11-03"],
+          ["sell", 100, "2026-11-04"],
+        ],
+      },
+      [
+        { day: "2026-11-04", move: "new", change: 5_200 },
+        { day: "2026-11-05", change: 100 },
+        { day: "2026-11-06", change: -100 },
+      ],
+      { filed: ["2026-11-06"], unfiled: [] },
+    ],
+    [
+      // The buy of the 3rd made the New one, which the sum alone tells.
+      "with no move but the holding's for one after it",
+      {
+        before: 5_050,
+        after: 5_150,
+        transactions: [
+          ["sell", 100, "2026-11-02"],
+          ["buy", 300, "2026-11-03"],
+          ["sell", 100, "2026-11-09"],
+        ],
+      },
+      [
+        { day: "2026-11-04", move: "off list", change: -5_050 },
+        { day: "2026-11-05", move: "new", change: 5_250 },
+        { day: "2026-11-11", change: -100 },
+      ],
+      { filed: ["2026-11-11"], unfiled: [] },
+    ],
   ] satisfies ReadonlyArray<
     readonly [string, Report, ReadonlyArray<Move>, unknown]
   >)(
@@ -1129,6 +1165,35 @@ describe("a filed trade and the moves of its size", () => {
     ]) =>
       Effect.gen(function* () {
         assert.deepStrictEqual(yield* days([report], moves), found)
+      })
+  )
+
+  it.effect(
+    "gives a trade its own move where another filing's trade reached the holding both state",
+    () =>
+      Effect.gen(function* () {
+        const reached: Report = {
+          day: "2026-11-11",
+          before: 4_900,
+          after: 5_200,
+          transactions: [["buy", 300, "2026-11-02"]],
+        }
+        const came: Report = {
+          day: "2026-11-12",
+          before: 5_300,
+          after: 5_200,
+          transactions: [["sell", 100, "2026-11-04"]],
+        }
+        assert.deepStrictEqual(
+          (yield* days(
+            [came, reached],
+            [
+              { day: "2026-11-04", move: "new", change: 5_200 },
+              { day: "2026-11-06", change: -100 },
+            ]
+          )).unfiled,
+          []
+        )
       })
   )
 
