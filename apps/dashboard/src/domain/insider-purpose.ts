@@ -34,9 +34,10 @@ const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
   ],
   [
     "collateral",
-    // Shares pledged another way. A sale to repay a loan they secure is a
-    // trade.
-    /\bpenataan (kembali )?jaminan\b/,
+    // Shares pledged another way, or handed over under the pledge. A sale to
+    // repay a loan they secure is a trade, as is one that only mentions
+    // collateral.
+    /\bpenataan (kembali )?jaminan\b|\bcollateral agreement\b/,
   ],
   [
     "restructuring",
