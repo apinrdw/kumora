@@ -148,4 +148,54 @@ layer(NodeServices.layer)("checkAppliedMigrations", (it) => {
         yield* checkAppliedMigrations(root, "base")
       }).pipe(Effect.scoped)
   )
+
+  it.effect("fails an uncommitted edit to an applied migration", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* repoWith(() => Effect.void)
+      yield* fs.writeFileString(
+        path.join(root, applied),
+        "-- edited\nCREATE TABLE a (x);\n"
+      )
+      const error = yield* Effect.flip(checkAppliedMigrations(root, "base"))
+      assert.instanceOf(error, CheckFailed)
+      assert.deepStrictEqual(error.findings, [applied])
+    }).pipe(Effect.scoped)
+  )
+
+  it.effect(
+    "fails a child branch's edit to a migration its parent pushed, as spec #1045 did",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const added = "apps/dashboard/holdings-migrations/0002_b.sql"
+        const root = yield* repoWith((dir) =>
+          fs.writeFileString(path.join(dir, added), "CREATE TABLE b (x);\n")
+        )
+        const git = (...args: ReadonlyArray<string>) =>
+          stdoutOf("git", args, { cwd: root })
+        yield* git("update-ref", "refs/remotes/origin/branch", "HEAD")
+        yield* git("checkout", "-q", "-b", "child")
+        yield* checkAppliedMigrations(root, "base")
+
+        yield* fs.writeFileString(
+          path.join(root, added),
+          "CREATE TABLE c (x);\n"
+        )
+        yield* git("commit", "-q", "-am", "edit on the child")
+        const onChild = yield* Effect.flip(checkAppliedMigrations(root, "base"))
+        assert.instanceOf(onChild, CheckFailed)
+        assert.deepStrictEqual(onChild.findings, [added])
+
+        // Pushed as the child, the edit still breaks the parent's Preview.
+        yield* git("update-ref", "refs/remotes/origin/child", "HEAD")
+        yield* git("checkout", "-q", "branch")
+        yield* git("merge", "-q", "--ff-only", "child")
+        const merged = yield* Effect.flip(checkAppliedMigrations(root, "base"))
+        assert.instanceOf(merged, CheckFailed)
+        assert.deepStrictEqual(merged.findings, [added])
+      }).pipe(Effect.scoped)
+  )
 })
