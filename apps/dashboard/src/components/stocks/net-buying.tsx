@@ -15,7 +15,7 @@ import type {
   NetBuyingRow,
 } from "@/domain/net-buying"
 import { figure } from "@/lib/disclosure-run-text"
-import { directionTone, lots, sign } from "@/lib/format"
+import { compactIdr, directionTone, lots, pct, sign } from "@/lib/format"
 
 const NOTES = (
   <>
@@ -35,6 +35,13 @@ const NOTES = (
       A trade counts on its own day, or on its report's published day when it
       has no usable date. Lots from before a split are adjusted to today's,
       unlike the list's.
+    </p>
+    <p className="m-0">
+      The value is the lots at the price filed, never at a close. A price over
+      10 times the stock's close around that day, or under a tenth of it, is
+      read as the trade's total when that fits, and gives no value when it
+      doesn't or there is no close within 30 days. The % is of the newest
+      monthly listed shares.
     </p>
   </>
 )
@@ -92,10 +99,19 @@ const holdersText = Effect.fnUntraced(function* ({ buyers, sellers }: Figures) {
   ].join(" · ")
 })
 
+// "+0.20% of listed · +Rp10 M", without what the read has none of.
+const sizeText = Effect.fnUntraced(function* ({ percent, value }: Figures) {
+  return [
+    ...(percent === null ? [] : [`${yield* pct(percent)} of listed`]),
+    ...(value === null ? [] : [yield* compactIdr(value)]),
+  ].join(" · ")
+})
+
 // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
 // (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
 function Cell({ figures }: { figures: Figures }) {
-  const { net, bought, sold } = figures
+  const { net, bought, sold, unvalued } = figures
+  const size = Effect.runSync(sizeText(figures))
   const holders = Effect.runSync(holdersText(figures))
   return (
     <span className="flex flex-col text-[12px] leading-[18px] text-muted-foreground">
@@ -108,6 +124,14 @@ function Cell({ figures }: { figures: Figures }) {
         {Effect.runSync(sign(net))}
         {Effect.runSync(lots(Math.abs(net)))} lots
       </span>
+      {size !== "" && <span className="num">{size}</span>}
+      {unvalued > 0 && (
+        <span>
+          {Effect.runSync(
+            figure(unvalued, "trade has no value", "trades have no value")
+          )}
+        </span>
+      )}
       <span className="num">
         {Effect.runSync(lots(bought))} bought · {Effect.runSync(lots(sold))}{" "}
         sold

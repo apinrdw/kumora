@@ -185,6 +185,22 @@ export function seedInvestorTypeMonths(months: SeededInvestorTypeMonths) {
 }
 
 /**
+ * `stock`'s listed shares of a month end, beside the months there. No month
+ * is recorded as parsed, so the Holdings tab's panels don't show it.
+ */
+export function seedListedShares(
+  stock: string,
+  monthEnd: string,
+  shares: number
+) {
+  writeTo("HoldingsDb", (db) => {
+    db.prepare(
+      "INSERT OR REPLACE INTO investor_type_stock_month VALUES (?, ?, ?, 0)"
+    ).run(monthEnd, stock, shares)
+  })
+}
+
+/**
  * A row of an above-1% report as the parse stores it. `holderKey` is the
  * key src/server/holdings/above-1.ts builds from `investor`; `hundredths`
  * the published % × 100.

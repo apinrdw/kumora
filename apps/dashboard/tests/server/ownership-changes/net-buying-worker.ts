@@ -1,6 +1,7 @@
 // A Node worker thread that seeds memory HoldingsDb and ArchiveDb with one
 // stock's `changes`, each with one holder's report of `transactions`
-// buys, and reads its insider net buying (net-buying-heap.test.ts). It posts
+// buys over the days of the last year, and memory BrokerTotalsDb with its
+// close on each of them, and reads its insider net buying (net-buying-heap.test.ts). It posts
 // how many changes it left unread, or the failure's message. Vite bundles it
 // (`bundled` in ../holdings/bounded-heap.ts), so it is handed the
 // migrations.
@@ -10,6 +11,7 @@ import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
 import { ArchiveDb } from "@/server/archive/archive-db"
+import { BrokerTotalsDb } from "@/server/broker-totals/db"
 import { HoldingsDb } from "@/server/holdings/db"
 import { stockNetBuying } from "@/server/ownership-changes/net-buying"
 import { OWNERSHIP_PARSER_VERSION } from "@/server/ownership-changes/version"
@@ -19,6 +21,7 @@ import { memoryD1, type MemoryD1 } from "../memory-d1.ts"
 export interface NetBuyingSeed {
   readonly holdings: Record<string, string>
   readonly archive: Record<string, string>
+  readonly totals: Record<string, string>
   readonly changes: number
   readonly transactions: number
   // Every report a correction, with these transactions the same in each.
@@ -30,6 +33,7 @@ const seed = workerData as NetBuyingSeed
 
 const holdings = memoryD1(seed.holdings)
 const archive = memoryD1(seed.archive)
+const totals = memoryD1(seed.totals)
 
 const NUMBERS =
   "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < :n)"
@@ -47,7 +51,7 @@ holdings.database.exec(
 )
 holdings.database
   .prepare(
-    `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key, 1, i, 'buy', 'direct', i, 100, '2026-12-01', :purpose || i FROM ownership_change, n`
+    `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key, 1, i, 'buy', 'direct', i, 100, date('2026-12-01', -((i + substr(disclosure_key, 9, 4)) % 330) || ' days'), :purpose || i FROM ownership_change, n`
   )
   .run({ n: seed.transactions, purpose: seed.purpose })
 holdings.database
@@ -64,6 +68,15 @@ archive.database
     title: `Laporan Kepemilikan Saham${seed.corrections ? " (KOREKSI)" : ""}`,
   })
 
+totals.database
+  .prepare(
+    `${NUMBERS} INSERT INTO candles SELECT 'CAPS', date('2026-12-26', -i || ' days'), 1, 1, 1, 100, 1, 1, 1 FROM n`
+  )
+  .run({ n: 400 })
+totals.database.exec(
+  "INSERT INTO built_days SELECT day, 1, 'x', 0 FROM candles"
+)
+
 const rowsOf = (db: MemoryD1) => (batch: Parameters<MemoryD1["batch"]>[0]) =>
   db.batch(batch).pipe(
     Effect.map(({ rows }) => rows),
@@ -73,11 +86,21 @@ const rowsOf = (db: MemoryD1) => (batch: Parameters<MemoryD1["batch"]>[0]) =>
 parentPort?.postMessage(
   await Effect.runPromise(
     stockNetBuying(StockCode.make("CAPS"), WibDate.make("2026-12-26")).pipe(
-      Effect.map((net) => `${net?.unread} unread`),
+      Effect.map(
+        (net) =>
+          `${net?.unread} unread, ${net?.rows[0]?.year.unvalued} with no value`
+      ),
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           Layer.succeed(HoldingsDb, HoldingsDb.of({ batch: rowsOf(holdings) })),
-          Layer.succeed(ArchiveDb, ArchiveDb.of({ batch: rowsOf(archive) }))
+          Layer.succeed(ArchiveDb, ArchiveDb.of({ batch: rowsOf(archive) })),
+          Layer.succeed(
+            BrokerTotalsDb,
+            BrokerTotalsDb.of({
+              batch: (statements) =>
+                totals.batch(statements).pipe(Effect.orDie),
+            })
+          )
         )
       )
     )

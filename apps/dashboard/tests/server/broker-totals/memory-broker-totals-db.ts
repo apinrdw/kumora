@@ -7,7 +7,7 @@ import { BrokerTotalsDb, BrokerTotalsDbError } from "@/server/broker-totals/db"
 
 import { memoryD1, type MemoryD1 } from "../memory-d1.ts"
 
-const MIGRATIONS = import.meta.glob<string>(
+export const MIGRATIONS = import.meta.glob<string>(
   "../../../broker-totals-migrations/*.sql",
   { query: "?raw", import: "default", eager: true }
 )
