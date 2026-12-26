@@ -36,7 +36,7 @@ const REASONS = {
   },
   none: {
     label: "No match",
-    detail: "No broker's running trades fit the filing.",
+    detail: "No broker's running trades fit the ownership change.",
   },
   "no-data": {
     label: "No broker data",
@@ -45,7 +45,7 @@ const REASONS = {
   "not-matched": {
     label: "Not matched yet",
     detail:
-      "The filing hasn't been matched with the running trades yet. A run each evening matches more.",
+      "The ownership change hasn't been matched with the running trades yet. A run each evening matches more.",
   },
 } as const satisfies Record<UnnamedReason, { label: string; detail: string }>
 

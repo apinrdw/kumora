@@ -109,11 +109,11 @@ const NOTES = (
   <>
     <p className="m-0">
       Ownership changes the holder reported to IDX, read from each disclosure,
-      and KSEI moves, in one list, newest first: a reported row by the day it
-      was published, a row for each holder, and a KSEI move by its trading day.
-      Insider covers directors and commissioners, and holders above 5% who are
-      neither. One still waiting to be read, or whose figures couldn't be read,
-      isn't listed.
+      and KSEI moves, in one list, newest first: an ownership change by the day
+      it was published, a row for each holder, and a KSEI move by its trading
+      day. Insider covers directors and commissioners, and holders above 5% who
+      are neither. One still waiting to be read, or whose figures couldn't be
+      read, isn't listed.
     </p>
     <p className="m-0">
       {AS_FILED} A lot is {SHARES_PER_LOT} shares: hover over a row&apos;s lots,
@@ -138,8 +138,8 @@ const NOTES = (
       couldn&apos;t read says nothing.
     </p>
     <p className="m-0">
-      A reported row opens to its transactions, each as filed, in the
-      filing&apos;s order, with the broker of each buy and sell. The button
+      An ownership change&apos;s row opens to its transactions, each as filed
+      and in the order filed, with the broker of each buy and sell. The button
       beside a ~ broker lists the running trades behind it.
     </p>
     <p className="m-0">
@@ -147,13 +147,13 @@ const NOTES = (
       KSEI&apos;s record shows the shares moved; Custodian is a bank or other
       custodian that isn&apos;t an exchange member. One with a ~ is matched from
       running trades and can be wrong: it alone traded what was filed that day,
-      or two trading days earlier where that fits exactly, as some filings state
-      the settlement day. &quot;3 of 5 days&quot; says how many of the
-      row&apos;s days have a broker, a day with both buys and sells counting as
-      two. Where KSEI&apos;s record names several brokers for a row but not each
-      day&apos;s, only the row lists them, and those days count. A ~ broker that
-      isn&apos;t one of them is left out there, unless one is a Custodian or an
-      account isn&apos;t named, as those can trade through any broker.
+      or two trading days earlier where that fits exactly, as some ownership
+      changes state the settlement day. &quot;3 of 5 days&quot; says how many of
+      the row&apos;s days have a broker, a day with both buys and sells counting
+      as two. Where KSEI&apos;s record names several brokers for a row but not
+      each day&apos;s, only the row lists them, and those days count. A ~ broker
+      that isn&apos;t one of them is left out there, unless KSEI&apos;s record
+      leaves the broker open, as a Custodian does.
     </p>
     <p className="m-0">
       The broker filter offers every broker code found for the stock, and keeps

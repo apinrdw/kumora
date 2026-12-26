@@ -189,8 +189,8 @@ interface Matched<M> {
   readonly byDay: ReadonlyMap<WibDate, TradeMove<M>>
 }
 export interface Accounted<M> extends Matched<M> {
-  // Whether no other filing has a move of `days`: with one that does, the sum
-  // doesn't tell which moves this report's trades made.
+  // Whether no other ownership change has a move of `days`: with one that does,
+  // the sum doesn't tell which moves this report's trades made.
   readonly isSumItsOwn: boolean
 }
 
@@ -486,9 +486,9 @@ const accountTogether = Effect.fnUntraced(function* <
 })
 
 // The own move of each of a replaced report's `trades`, given `moves`, all it
-// accounts for. The two are one filing, so a trade both state has the move it
-// has in `standing`, and any other the one it was found, where that is the own
-// one there of a trade this report doesn't state.
+// accounts for. The two are one ownership change, so a trade both state has the
+// move it has in `standing`, and any other the one it was found, where that is
+// the own one there of a trade this report doesn't state.
 const ownWithin = <M>(
   { byDay }: Matched<M>,
   moves: ReadonlySet<M>,
@@ -558,8 +558,9 @@ const accountWithin = Effect.fnUntraced(function* <M extends KseiLine>(
 })
 
 // Accounted's `isSumItsOwn`, given the moves `taken` by a trade or a holding,
-// for a report's `days` and `byDay`, that of the one that stands for its filing.
-// A day can be in the sum of every report, so its taken moves are counted once.
+// for a report's `days` and `byDay`, that of the one that stands for its
+// ownership change. A day can be in the sum of every report, so its taken moves
+// are counted once.
 const makeIsSumItsOwn = <M extends KseiLine>(taken: ReadonlySet<M>) =>
   Effect.sync(() => {
     const takenOn = new Map<KseiDay<M>, number>()

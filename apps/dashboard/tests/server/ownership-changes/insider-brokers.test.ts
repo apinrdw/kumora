@@ -144,7 +144,7 @@ describe("an Insider tab row's brokers", () => {
   )
 
   it.effect(
-    "name the day matched where the filing states the settlement day",
+    "name the day matched where the ownership change states the settlement day",
     () =>
       Effect.gen(function* () {
         const stage = world()
@@ -198,7 +198,7 @@ describe("an Insider tab row's brokers", () => {
   )
 
   it.effect(
-    "leave out an answer from another read of the filing, build of the day or version of the rule, until matched again",
+    "leave out an answer from another read of the ownership change, build of the day or version of the rule, until matched again",
     () =>
       Effect.gen(function* () {
         const named = [{ row: "~YP 1/1", each: ["~YP"] }]
@@ -394,7 +394,7 @@ describe("an Insider tab row's brokers", () => {
     })
   )
 
-  it.effect("are each holder's own in a filing of two", () =>
+  it.effect("are each holder's own in an ownership change of two", () =>
     Effect.gen(function* () {
       const stage = world()
       yield* stage.build(TUE, [bought("YP"), bought("PD", 25)])

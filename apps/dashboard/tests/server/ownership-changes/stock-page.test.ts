@@ -291,7 +291,7 @@ describe("the Insider tab's read", () => {
             ],
             ksei: undefined,
             brokers: { brokers: [], days: 4, named: 0, reasons: ["no-data"] },
-            // In the filing's order.
+            // In the order filed.
             transactions: [
               {
                 kind: "buy",

@@ -1,8 +1,8 @@
-// A built day's trades of the stocks filed on it, each with its broker
-// codes, read once however many filings name the day: a page of chunks at a
-// time from the day's object while it is hot, a tape segment at a time from
-// R2 once it moved. A hot day's hold its walk-filled trades; a cold day's
-// lack those of a day the relay recorded, which the move leaves behind, and
+// A built day's trades of the stocks filed on it, each with its broker codes,
+// read once however many ownership changes name the day: a page of chunks at a
+// time from the day's object while it is hot, a tape segment at a time from R2
+// once it moved. A hot day's hold its walk-filled trades; a cold day's lack
+// those of a day the relay recorded, which the move leaves behind, and
 // domain/inferred-broker.ts allows for them by the day's broker totals.
 import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"

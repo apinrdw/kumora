@@ -1,5 +1,5 @@
 // Spec apinrdw/kumora#1177, "The rule": which broker a stock's day of trades
-// points to for a filing's buys or sells of the day, or why none.
+// points to for an ownership change's buys or sells of the day, or why none.
 import { assert, describe, it } from "@effect/vitest"
 import { BrokerCode, SHARES_PER_LOT } from "@workspace/relay"
 import { Effect } from "effect"
@@ -101,7 +101,7 @@ const says = (
 
 describe("an exact fit", () => {
   says(
-    "names the one broker whose whole day equals the filing, with all its trades that side",
+    "names the one broker whose whole day equals the ownership change, with all its trades that side",
     filed("buy", [100, 1_000]),
     [
       ["AA", "CC", 1_000, 60],
@@ -255,7 +255,7 @@ describe("the day two trading days earlier", () => {
       )
     )
   fitsEarlier(
-    "names the one broker whose whole day equals the filing",
+    "names the one broker whose whole day equals the ownership change",
     filed("sell", [100, 1_000]),
     [
       ["CC", "AA", 1_000, 100],
@@ -307,7 +307,7 @@ describe("the regular board", () => {
   )
 })
 
-describe("a filing that states part of its figures", () => {
+describe("an ownership change that states part of its figures", () => {
   const rows: ReadonlyArray<Row> = [["AA", "CC", 1_000, 100]]
   says(
     "names no one when a transaction has no price",

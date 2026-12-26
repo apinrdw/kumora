@@ -16,7 +16,7 @@ import { Effect } from "effect"
 export interface FiledSide {
   readonly side: "buy" | "sell"
   readonly transactions: ReadonlyArray<{
-    // Null when the filing doesn't state it.
+    // Null when the ownership change doesn't state it.
     readonly shares: number | null
     readonly price: number | null
   }>
@@ -120,8 +120,8 @@ const filedAt = ({ transactions }: FiledSide) =>
   })
 type FiledAt = ReadonlyMap<number, number>
 
-// A broker whose whole day on the filed side equals the filing, and its lots
-// that side.
+// A broker whose whole day on the filed side equals the ownership change, and
+// its lots that side.
 export interface ExactFit {
   readonly broker: BrokerCode
   readonly lots: number
@@ -273,10 +273,10 @@ export const exactMatch = Effect.fnUntraced(function* (
   }
 })
 
-// The one broker whose whole day, two trading days before the filed one,
-// equals the filing: some filings state the settlement day. Asked only when
-// `matchBroker` finds none on the filed day, and by the day's totals alone, as
-// nothing weaker names a broker there.
+// The one broker whose whole day, two trading days before the filed one, equals
+// the ownership change: some ownership changes state the settlement day. Asked
+// only when `matchBroker` finds none on the filed day, and by the day's totals
+// alone, as nothing weaker names a broker there.
 export const earlierDayFit = Effect.fnUntraced(function* (
   filed: FiledSide,
   totals: StockDay["totals"]

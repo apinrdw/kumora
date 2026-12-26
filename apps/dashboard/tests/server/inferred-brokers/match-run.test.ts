@@ -70,7 +70,7 @@ describe("an inferred broker run", () => {
   )
 
   it.effect(
-    "reads a day's trades once however many filings name it, and nothing the next time",
+    "reads a day's trades once however many ownership changes name it, and nothing the next time",
     () =>
       Effect.gen(function* () {
         const { asks, build, file, matches, run } = world()
@@ -294,7 +294,7 @@ const BUY = [[["buy", 10_000, 200, DAY]]] as const
 const onEarlier = `change-1 1 buy ${DAY} named AA exact ${EARLIER} 100`
 const noOne = `change-1 1 buy ${DAY} none`
 
-describe("a filing no broker fits on its day", () => {
+describe("an ownership change no broker fits on its day", () => {
   it.effect(
     "is matched two trading days earlier, whose trades are read only for its stock",
     () =>
@@ -428,7 +428,7 @@ describe("a filing no broker fits on its day", () => {
   )
 
   it.effect(
-    "waits when the earlier day can't be read, the day's other filings matched",
+    "waits when the earlier day can't be read, the day's other ownership changes matched",
     () =>
       Effect.gen(function* () {
         const { build, failing, file, matches, run } = world()
@@ -448,7 +448,7 @@ describe("a filing no broker fits on its day", () => {
   )
 })
 
-describe("a filing one broker or several fit on its day", () => {
+describe("an ownership change one broker or several fit on its day", () => {
   for (const [what, trades, answer] of [
     ["one", [["BUMI", "EE", "CC", 200, 150]], `named EE price ${DAY} 150`],
     [
@@ -509,7 +509,7 @@ describe("a day's step", () => {
   )
 })
 
-describe("a filing only a broker with missing trades could fit on its day", () => {
+describe("an ownership change only a broker with missing trades could fit on its day", () => {
   for (const [what, seen, missing] of [
     [
       "one",
@@ -638,8 +638,8 @@ describe("a day the relay recorded", () => {
           5
         )
         yield* day.alarm
-        const filing = [[["buy", 1_400, 23_000, RECORDED]]] as const
-        yield* seeded.file("change-1", "UNTR", filing)
+        const filed = [[["buy", 1_400, 23_000, RECORDED]]] as const
+        yield* seeded.file("change-1", "UNTR", filed)
         assert.strictEqual((yield* seeded.run).matched, 1)
         const matched = [
           `change-1 1 buy ${RECORDED} named AK exact ${RECORDED} 14`,
@@ -652,13 +652,14 @@ describe("a day the relay recorded", () => {
         ])
 
         assert.isTrue(yield* day.movedToR2)
-        yield* seeded.file("change-1", "UNTR", filing, REREAD)
+        yield* seeded.file("change-1", "UNTR", filed, REREAD)
         const again = yield* seeded.run
         assert.deepStrictEqual(again, { matched: 1, failed: 0, asked: [] })
         assert.deepStrictEqual(seeded.matches(), matched)
         assert.deepStrictEqual(seeded.trades("change-1"), [[first, 23_000, 10]])
 
-        // A filing that states the settlement day is matched to it there too.
+        // An ownership change that states the settlement day is matched to it
+        // there too.
         yield* seeded.build("2026-11-11", [])
         yield* seeded.file("change-2", "UNTR", [
           [["buy", 1_400, 23_000, "2026-11-11"]],

@@ -1,5 +1,5 @@
 // The transactions an Insider tab's row expands to (spec apinrdw/kumora#1177,
-// ticket #1178), as filed and in the filing's order, and the brokers they went
+// ticket #1178), as filed and in the order filed, and the brokers they went
 // through (ticket #1179): each transaction's, and the row's.
 import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
@@ -16,15 +16,15 @@ const TransactionBroker = Schema.Union([
 ])
 export type TransactionBroker = typeof TransactionBroker.Type
 
-// Undefined where the filing states none.
+// Undefined where the ownership change states none.
 export const InsiderTransaction = Schema.Struct({
   kind: Schema.Literals(["buy", "sell", "other"]),
   shares: Schema.UndefinedOr(Schema.Number),
   price: Schema.UndefinedOr(Schema.Number),
   // As filed, so it can be no real date.
   day: Schema.UndefinedOr(Schema.String),
-  // Its place in the row's `purposes`: a filing repeats one long purpose on
-  // hundreds of transactions.
+  // Its place in the row's `purposes`: an ownership change repeats one long
+  // purpose on hundreds of transactions.
   purpose: Schema.UndefinedOr(Schema.Number),
   // Undefined for an other transaction, which is no trade, and for one
   // without a day, which nothing can be matched to.

@@ -1,8 +1,9 @@
-// The inferred broker run (spec apinrdw/kumora#1177, tickets #1179 and
-// #1180): `plan`, which lists the built days with a filing to match, newest
-// first, then a `match:<day>` step a day, then `summary`. A day is one step, so its trades are
-// read once for all its filings and never sent between steps. So are those of
-// the day two trading days earlier, when a filing is matched there.
+// The inferred broker run (spec apinrdw/kumora#1177, tickets #1179 and #1180):
+// `plan`, which lists the built days with an ownership change to match, newest
+// first, then a `match:<day>` step a day, then `summary`. A day is one step, so
+// its trades are read once for all its ownership changes and never sent between
+// steps. So are those of the day two trading days earlier, when an ownership
+// change is matched there.
 //
 // A day whose step fails, its retries spent, is logged, and what it had not
 // stored is left unmatched: the next run lists it again. So is one the parse run or a rebuild changes
@@ -50,8 +51,8 @@ import {
 
 type StepServices = ArchiveDb | BrokerTotalsDb | HoldingsDb | DayTradesSource
 
-// Days one run matches. A usual day brings filings of a few; history's ~200
-// built days take about ten runs.
+// Days one run matches. A usual day brings ownership changes of a few;
+// history's ~200 built days take about ten runs.
 export const DAYS_PER_RUN = 20
 
 // Days one run tries: ten that keep failing don't hold off the older ones.

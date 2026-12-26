@@ -362,8 +362,8 @@ const merged = (parts: ReadonlyArray<Part>) =>
 // to. One broker of them all is each buy's and sell's. Of several the record
 // doesn't tell which the day's trades went through, and the day is `undivided`,
 // unless its own move is that trade and no more: not the net of buys and sells,
-// nor a New or Off list move's whole holding. A move another filing has names
-// none, alone or in a sum.
+// nor a New or Off list move's whole holding. A move another ownership change
+// has names none, alone or in a sum.
 const reportedByDay = Effect.fnUntraced(function* (
   { byDay, isSumItsOwn }: Accounted<StockMove>,
   summed: Part | undefined

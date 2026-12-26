@@ -746,12 +746,12 @@ const linkDaysOf = (
     )
   )
 
-describe("a trade day's reported broker, where the filing has other moves", () => {
+describe("a trade day's reported broker, where the ownership change has other moves", () => {
   it.effect(
     "links around its trades' filed days, and around KSEI's where the row has no trade of its own through it",
     () =>
       Effect.gen(function* () {
-        // The newer filing's trade shares the older one's move.
+        // The newer ownership change's trade shares the older one's move.
         assert.deepStrictEqual(
           yield* linkDaysOf(
             [
@@ -813,7 +813,7 @@ describe("a trade day's reported broker, where the filing has other moves", () =
   )
 
   it.effect(
-    "is none where another filing's trade has the only move of its size, though the row lists that move's",
+    "is none where another ownership change's trade has the only move of its size, though the row lists that move's",
     () =>
       Effect.gen(function* () {
         const reports: ReadonlyArray<Report> = [
@@ -832,7 +832,7 @@ describe("a trade day's reported broker, where the filing has other moves", () =
   )
 
   it.effect(
-    "is a sum's one broker where the sum's other moves are no trade's, and none where one is another filing's",
+    "is a sum's one broker where the sum's other moves are no trade's, and none where one is another ownership change's",
     () =>
       Effect.gen(function* () {
         const moves = [
@@ -911,7 +911,7 @@ describe("a trade day's reported broker, where the filing has other moves", () =
   )
 
   it.effect(
-    "is none for a day that bought as much as it sold, though the filing's sum has one broker",
+    "is none for a day that bought as much as it sold, though the ownership change's sum has one broker",
     () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(
@@ -1120,7 +1120,7 @@ describe("a trade day's reported broker, where the filing has other moves", () =
   )
 
   it.effect(
-    "is none on a replaced report either, where the one that stands for it only shares another filing's move",
+    "is none on a replaced report either, where the one that stands for it only shares another ownership change's move",
     () =>
       Effect.gen(function* () {
         const SHARES: Report = {

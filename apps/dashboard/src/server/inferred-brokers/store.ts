@@ -81,7 +81,7 @@ const dueParams = (days: ReadonlyArray<FiledDay>) =>
     INFERRED_BROKER_VERSION,
   ])
 
-// The newest `limit` of `days` with a filing to match.
+// The newest `limit` of `days` with an ownership change to match.
 export const dueDays = Effect.fnUntraced(function* (
   days: ReadonlyArray<FiledDay>,
   limit: number
