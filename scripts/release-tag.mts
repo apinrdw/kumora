@@ -6,6 +6,7 @@ import { Console, Effect, Schema } from "effect"
 
 import { CheckFailed } from "./lib/check.mts"
 import { gitLines, stdoutOf } from "./lib/command.mts"
+import { changedFiles, mergeParents } from "./lib/merge.mts"
 
 type Version = readonly [number, number, number]
 
@@ -115,18 +116,12 @@ export const judgeBumpMerge = Effect.fn("judgeBumpMerge")(function* (
   root: string,
   sha: string
 ) {
-  const [line = ""] = yield* gitLines(root, [
-    "rev-list",
-    "--parents",
-    "-n1",
-    sha,
-  ])
-  // The commit, staging before the merge, then the PR's head.
-  const [, before, head] = line.split(" ")
-  if (before === undefined || head === undefined)
+  const parents = yield* mergeParents(root, sha)
+  if (parents === undefined)
     return yield* refuse(
       `${sha}: it is no merge of a PR, so no e2e result covers it. Tag the merge of the PR that bumps the Release version.`
     )
+  const { before, head } = parents
   const old = new Map(yield* versionsAt(root, before))
   const unchanged = (yield* versionsAt(root, sha)).filter(
     ([file, version]) => old.get(file) === version
@@ -135,13 +130,7 @@ export const judgeBumpMerge = Effect.fn("judgeBumpMerge")(function* (
     return yield* refuse(
       `${sha}: it doesn't bump the Release version, so e2e may have skipped its suite. Tag the merge of the PR that does.`
     )
-  const moved = yield* gitLines(root, [
-    "diff",
-    "--no-renames",
-    "--name-only",
-    head,
-    sha,
-  ])
+  const moved = yield* changedFiles(root, head, sha)
   if (moved.length > 0)
     return yield* new CheckFailed({
       summary: `Refusing ${sha}: staging moved while its PR was open, so e2e may never have run on these files together. Bump the Release version again, and merge that PR before staging moves:`,
