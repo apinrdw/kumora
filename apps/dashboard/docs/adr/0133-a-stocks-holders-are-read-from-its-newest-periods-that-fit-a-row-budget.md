@@ -44,6 +44,8 @@ A period's lines and its panel then read the same periods, so a holder has one i
 
 Insider net buying (ADR 0199) reads a stock's ownership changes the same way: its newest whose rows, with their holders' and transactions', fit 20,000 (`NET_BUYING_ROWS` in `server/ownership-changes/net-buying.ts`), and 1,000 characters of each purpose. The busiest stock had about 3,500 rows in a year (CYBR, 26 Dec 2026). `tests/server/ownership-changes/net-buying-heap.test.ts` holds the read at that budget to a 96 MiB heap.
 
+The Insider tab's KSEI moves (apinrdw/kumora#1171) are read beside it: the stock's newest 5,000 lines of `above_5_move` (`KSEI_LINES` in `server/ownership-changes/ksei-moves.ts`), then the reports of those lines' holders alone, the newest whose rows, with their transactions', fit 10,000 (`FILED_ROWS`). In the seven months to 26 Dec 2026 one stock had at most 205 moves nobody filed (BSML), and at most 2,500 filed transactions (CYBR). `tests/server/ownership-changes/insider-tab-heap.test.ts` holds the tab's whole read, insider net buying's at its budget included, to a 96 MiB heap.
+
 What a panel's server render holds of its rows has one bound too. A list of stored rows is rendered through `BoundedRows` (`components/k/bounded-rows.tsx`): the server renders the list's first 200 rows, and the browser renders every row once the page hydrates. So the server render holds 200 rows of a list, whatever its length. Rendered whole, a day at the cap (8,000 holders of a securities account each) took more than a Worker's 128 MiB in React's server render alone (apinrdw/kumora#673's review). The browser has no such limit, and the owner chose on 2026-11-25 that it renders the rest with no button to click, so a real day isn't cut: Investor Tides has over 263 lines on every real day. Through it go:
 
 - Daily holders' table, as one list: each holder, a listed one's securities accounts under it, then the earlier holders under their heading;
@@ -105,7 +107,9 @@ Sites:
 - `apps/dashboard/src/server/holdings/investor-harbor-undrawn.ts`
 - `apps/dashboard/src/server/holdings/holders-window.ts`
 - `apps/dashboard/src/server/holdings/stock-page.ts`
+- `apps/dashboard/src/server/ownership-changes/ksei-moves.ts`
 - `apps/dashboard/src/server/ownership-changes/net-buying.ts`
+- `apps/dashboard/tests/server/ownership-changes/insider-tab-heap.test.ts`
 - `apps/dashboard/tests/server/ownership-changes/net-buying-heap.test.ts`
 - `apps/dashboard/tests/server/holdings/investor-harbor-heap.test.ts`
 - `apps/dashboard/tests/server/holdings/stock-page-heap.test.ts`

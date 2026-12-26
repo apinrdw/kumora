@@ -48,6 +48,7 @@ const ROW: InsiderRow = {
   addsUp: true,
   correction: false,
   sources: [{ label: "IDX", url: "https://www.idx.id/a.pdf" }],
+  ksei: undefined,
 }
 
 const CATCHING_UP: InsiderCatchUp = {
