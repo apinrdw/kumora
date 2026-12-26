@@ -47,6 +47,12 @@ export const e2e: Suite = {
   ],
 }
 
+// The step that a PR's run of either suite skips unless GitHub's test merge of
+// the PR, which the run tests, has the same tree as the PR's head. The base may
+// have held a change reverted since, or have been another branch.
+// workflow-deps.repo.test.mts holds ci.yml and e2e.yml to the name.
+export const testedHead = "The test merge holds the PR head's files"
+
 // Null until the job or step ends.
 const Conclusion = Schema.NullOr(Schema.String)
 const Job = Schema.Struct({
@@ -102,8 +108,8 @@ const brokenShard = Effect.fnUntraced(function* (run: Run, shards: RegExp) {
   return broken && `not every shard passed beside ${broken.name}`
 })
 
-// Why the green `job` of a run doesn't prove that the suite passed there, or
-// undefined when it does.
+// Why the green `job` of a PR's run doesn't prove that the suite passed on the
+// files of the PR's head, or undefined when it does.
 const unproven = Effect.fnUntraced(function* (
   { step, shards }: Suite,
   run: Run,
@@ -116,16 +122,26 @@ const unproven = Effect.fnUntraced(function* (
     )
   )
     return "the suite never ran"
+  if (
+    !run.some(({ steps }) =>
+      steps.some(
+        ({ name, conclusion }) =>
+          name === testedHead && conclusion === "success"
+      )
+    )
+  )
+    return "no step records that it tested the head's own files, so its base may have added other files"
   return shards && (yield* brokenShard(run, shards))
 })
 
 // Goes by the newest of `runs` that isn't a draft's, whose jobs all skip.
+// `doubt` says what its green job leaves open.
 const judgeRuns = Effect.fnUntraced(function* (
-  suite: Suite,
+  result: string,
   runs: ReadonlyArray<Run>,
-  on: string
+  on: string,
+  doubt: (run: Run, job: Job) => Effect.Effect<string | undefined>
 ) {
-  const { job: result } = suite
   const run =
     runs.find((jobs) =>
       jobs.some(({ conclusion }) => conclusion !== "skipped")
@@ -141,7 +157,7 @@ const judgeRuns = Effect.fnUntraced(function* (
       false,
       `${result} on ${on} ${job.conclusion === null ? "hasn't ended" : `ended ${job.conclusion}`}: ${job.html_url}`
     )
-  const broken = yield* unproven(suite, run, job)
+  const broken = yield* doubt(run, job)
   return broken === undefined
     ? yield* verdict(true, `the ${result} pass of ${on}: ${job.html_url}`)
     : yield* verdict(
@@ -153,11 +169,11 @@ const judgeRuns = Effect.fnUntraced(function* (
 // A staging push's own result stands for its suite however it came by it: a
 // reused one goes back to a run on files the suite can't tell from these.
 const judgePush = Effect.fnUntraced(function* (
-  { workflow, job }: Suite,
+  { job }: Suite,
   sha: string,
   runs: ReadonlyArray<Run>
 ) {
-  return yield* judgeRuns({ workflow, job }, runs, `staging's ${sha}`)
+  return yield* judgeRuns(job, runs, `staging's ${sha}`, () => Effect.undefined)
 })
 
 // `runsOn` reads the jobs of each of the suite's runs on a commit, newest run
@@ -180,9 +196,10 @@ export const judgeReuse = Effect.fn("judgeReuse")(function* <E, R>(
           `${changed.length} files differ from the PR's head ${head}, such as ${changed[0]}.`
         )
       : yield* judgeRuns(
-          suite,
+          suite.job,
           yield* runsOn(head, "pull_request"),
-          `the PR's head ${head}`
+          `the PR's head ${head}`,
+          (run, job) => unproven(suite, run, job)
         )
   if (ofHead.reuse)
     return yield* verdict(

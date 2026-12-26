@@ -106,6 +106,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/judge-suite-reuse.mts unit-tests "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"
+      # A PR's run tests GitHub's merge of the PR into its base, so its pass
+      # covers the head's own files only when the two trees are equal. The jobs
+      # API shows a later run how a step ended and none of its outputs, so the
+      # record is a step that runs only then (testedHead in
+      # scripts/suite-reuse.mts). The comparison may break: the tests still run,
+      # and nothing reuses them. e2e.yml's changes job holds the same two steps.
+      # Decision: a staging commit reuses a pass on the same files
+      # (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
+      - id: tested
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/github-script@v9
+        with:
+          result-encoding: string
+          script: |
+            const tree = async (commit_sha) =>
+              (await github.rest.git.getCommit({ ...context.repo, commit_sha }))
+                .data.tree.sha
+            const { head } = context.payload.pull_request
+            return String((await tree(context.sha)) === (await tree(head.sha)))
+      - name: The test merge holds the PR head's files
+        if: steps.tested.outputs.result == 'true'
+        run: echo "A later merge with the same files may reuse this run."
       # The same turbo cache as static's, pinned to the same commit.
       - uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e
       # One package's tests at a time on CI's 2 cores. A shared

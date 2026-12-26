@@ -18,7 +18,7 @@ import { isSetup } from "../apps/e2e/support/projects.ts"
 import { collect } from "./lib/command.mts"
 import { expand } from "./lib/testing.mts"
 import { longestWait } from "./lib/staging-run.mts"
-import { appCode, unitTests } from "./suite-reuse.mts"
+import { appCode, testedHead, unitTests } from "./suite-reuse.mts"
 
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })
@@ -279,7 +279,10 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         // Only the tests are skipped, and only by the answer.
         assert.deepStrictEqual(
           steps.flatMap((step, index) =>
-            step.if === undefined || index === judge
+            step.if === undefined ||
+            index === judge ||
+            step.id === "tested" ||
+            step.name === testedHead
               ? []
               : [[step.run, step.if, index > judge]]
           ),
@@ -306,9 +309,7 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         const job = (yield* workflow).jobs[name]
         assert.propertyVal(job?.permissions, "contents", "read")
         const steps = job?.steps ?? []
-        const record = steps.findIndex(
-          (step) => step.name === "The test merge holds the PR head's files"
-        )
+        const record = steps.findIndex((step) => step.name === testedHead)
         const compare = steps[record - 1]
         assert.isDefined(compare?.id)
         // It breaks or hangs without touching the PR's result.

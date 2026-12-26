@@ -4,9 +4,13 @@ import { TestClock } from "effect/testing"
 
 import { recordingSpawner, type FakeProcess } from "./lib/testing.mts"
 import { releaseVersionFiles } from "./release-tag.mts"
-import { e2e, judgeReuse, suiteReuse, unitTests } from "./suite-reuse.mts"
-
-const ofHeadFiles = "The test merge holds the PR head's files"
+import {
+  e2e,
+  judgeReuse,
+  suiteReuse,
+  testedHead,
+  unitTests,
+} from "./suite-reuse.mts"
 
 // `tests` is how the step that runs the unit tests ended, as GitHub names it,
 // and `recorded` how the record of the tested files did, in the jobs that keep
@@ -32,7 +36,7 @@ const job = (
         ]
       : []),
     ...(name === "unit-tests" || name === "changes"
-      ? [{ name: ofHeadFiles, conclusion: recorded }]
+      ? [{ name: testedHead, conclusion: recorded }]
       : []),
   ],
 })
@@ -103,7 +107,7 @@ describe("judgeReuse", () => {
         [
           {
             ...unrecorded,
-            steps: unrecorded.steps.filter(({ name }) => name !== ofHeadFiles),
+            steps: unrecorded.steps.filter(({ name }) => name !== testedHead),
           },
         ],
       ])
