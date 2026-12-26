@@ -7,5 +7,6 @@ Sites:
 - `apps/dashboard/src/server/broker-totals/inventory.ts`
 - `apps/dashboard/src/lib/broker-inventory.ts`
 - `apps/dashboard/src/domain/net-buying.ts`
+- `apps/dashboard/src/domain/trade-value.ts`
 
 Source: apinrdw/kumora#1113, apinrdw/kumora#1114, apinrdw/kumora#1167, apinrdw/kumora#1168
