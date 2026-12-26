@@ -24,6 +24,7 @@ const LeftOutReason = Schema.Literals([
   "replaced",
   "repo",
   "share-lending",
+  "collateral",
   "restructuring",
   "pay-in-shares",
   "share-offer",
