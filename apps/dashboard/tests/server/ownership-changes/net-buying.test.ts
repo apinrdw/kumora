@@ -408,7 +408,7 @@ describe("insider net buying", () => {
           "share-lending": 1,
           restructuring: 1,
           "pay-in-shares": 1,
-          "corporate-action": 1,
+          "share-offer": 1,
           "other-transaction": 1,
           unstated: 2,
         })
