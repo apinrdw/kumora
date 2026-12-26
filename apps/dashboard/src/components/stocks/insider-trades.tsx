@@ -17,10 +17,9 @@ import { clientRuntime } from "@workspace/client"
 import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import type { LoaderError } from "@workspace/server/loader"
 import { cn } from "@workspace/ui/lib/utils"
-import { Array as Arr, Effect, Exit, Fiber } from "effect"
+import { Effect, Exit, Fiber } from "effect"
 import {
   createContext,
-  type CSSProperties,
   type ReactNode,
   useContext,
   useEffect,
@@ -30,7 +29,12 @@ import {
 import { KButton, KIconButton } from "@/components/k/button"
 import { KSkeleton } from "@/components/k/skeleton"
 import { orSignInAgain } from "@/components/market-live/sign-in-again"
-import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
+import {
+  day,
+  PLAIN_TRIGGER,
+  SideBySideTables,
+  type Tip,
+} from "@/components/stocks/insider-cells"
 import { lots, NONE, plain, price, tapeTime } from "@/lib/format"
 import type {
   BrokerTrades,
@@ -198,8 +202,9 @@ function Opened({
   )
 }
 
-// How many of the broker's lots the filing covers. A match allows a filing a
-// lot over what the broker traded, which covers nothing more.
+// How many of the broker's lots the ownership change covers. A match allows an
+// ownership change a lot over what the broker traded, which covers nothing
+// more.
 const covers = Effect.fnUntraced(function* (
   { broker, fit, filedLots, brokerLots }: BrokerTrades,
   side: FiledSideKey["side"]
@@ -209,15 +214,11 @@ const covers = Effect.fnUntraced(function* (
   const { verb } = SIDE[side]
   const where = fit === "price" ? "at the filed prices" : "that day"
   if (filedLots > brokerLots)
-    return `The filing states ${filed} lots, and ${broker} ${verb} ${traded} ${where}.`
+    return `The ownership change states ${filed} lots, and ${broker} ${verb} ${traded} ${where}.`
   return filedLots === brokerLots
-    ? `The filing covers all ${filed} lots ${broker} ${verb} ${where}.`
-    : `The filing covers ${filed} of the ${traded} lots ${broker} ${verb} ${where}.`
+    ? `The ownership change covers all ${filed} lots ${broker} ${verb} ${where}.`
+    : `The ownership change covers ${filed} of the ${traded} lots ${broker} ${verb} ${where}.`
 })
-
-// The trades of one table. As a row's transactions, a long list takes as many
-// tables side by side as fit.
-const TABLE_ROWS = 20
 
 function Listed({
   read,
@@ -227,7 +228,6 @@ function Listed({
   side: FiledSideKey["side"]
 }) {
   const { broker, brokerLots, keptLots, count, trades } = read
-  const tables = Arr.chunksOf(trades, TABLE_ROWS)
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -253,16 +253,13 @@ function Listed({
           </p>
         )}
       </div>
-      <div
-        style={{ "--tables": tables.length } as CSSProperties}
-        className="grid w-[calc(var(--tables)*15rem)] max-w-full min-w-full grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] items-start gap-x-8 gap-y-3"
+      <SideBySideTables
+        rows={trades}
+        label="Trades"
+        className="w-[calc(var(--tables)*15rem)] max-w-full min-w-full grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]"
       >
-        {tables.map((each, index) => (
-          <table
-            key={index}
-            aria-label={`Trades ${index * TABLE_ROWS + 1} to ${index * TABLE_ROWS + each.length}`}
-            className="w-full"
-          >
+        {(each, name) => (
+          <table aria-label={name} className="w-full">
             <thead className="text-xs text-muted-foreground">
               <tr className="border-b border-border">
                 <th scope="col" className="py-1 text-left font-[450]">
@@ -294,8 +291,8 @@ function Listed({
               ))}
             </tbody>
           </table>
-        ))}
-      </div>
+        )}
+      </SideBySideTables>
     </>
   )
 }

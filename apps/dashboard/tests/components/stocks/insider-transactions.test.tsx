@@ -118,7 +118,7 @@ const press = (button: HTMLElement | undefined) =>
 
 const HEADER = "Day|Side|Lots|Price|Broker|Purpose"
 
-test("a row opens to its transactions in the filing's order, what it doesn't state a dash, and closes, in the table and on the card alike", async () => {
+test("a row opens to its transactions in the order filed, what it doesn't state a dash, and closes, in the table and on the card alike", async () => {
   const { buttons, lists } = await show([
     rowOf("Budi", [
       BUY,

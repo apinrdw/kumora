@@ -5,7 +5,7 @@
 // Decision: a broker is inferred only when one alone fits the filing
 // (apps/dashboard/docs/adr/0200-a-broker-is-inferred-only-when-one-alone-fits-the-filing.md)
 import {
-  type BrokerCode,
+  BrokerCode,
   SHARES_PER_LOT,
   type StockCode,
   WibDate,
@@ -48,32 +48,35 @@ const Figures = Schema.Struct({
   count: Schema.Number,
 })
 
-export interface BrokerTrades {
-  readonly broker: BrokerCode
-  readonly matchedDay: WibDate
+const BrokerTrades = Schema.Struct({
+  broker: BrokerCode,
+  matchedDay: WibDate,
   // `price`: the trades are the broker's at the filed prices. `exact`: all it
   // made that side.
-  readonly fit: "exact" | "price"
-  readonly filedLots: number
-  // The broker's lots the filing was matched against.
-  readonly brokerLots: number
+  fit: Figures.fields.fit,
+  filedLots: Schema.Number,
+  // The broker's lots the ownership change was matched against.
+  brokerLots: Schema.Number,
   // Those of the trades kept, `count` of them. Fewer than brokerLots only for
   // an exact fit on a day matched from R2, whose tape lacks the trades a
   // broker codes walk filled in.
-  readonly keptLots: number
-  readonly count: number
+  keptLots: Schema.Number,
+  count: Schema.Number,
   // In time order, the first TRADES_LISTED.
-  readonly trades: ReadonlyArray<{
-    // Undefined where it isn't kept.
-    readonly time: number | undefined
-    readonly price: number
-    readonly lots: number
-  }>
-}
+  trades: Schema.Array(
+    Schema.Struct({
+      // Undefined where it isn't kept.
+      time: Schema.UndefinedOr(Schema.Number),
+      price: Schema.Number,
+      lots: Schema.Number,
+    })
+  ),
+})
+export type BrokerTrades = typeof BrokerTrades.Type
 
 // Lots add up to whole shares, which a sum of fractions can miss by a hair.
 const wholeShares = (lots: number) =>
-  Math.round(lots * SHARES_PER_LOT) / SHARES_PER_LOT
+  Effect.succeed(Math.round(lots * SHARES_PER_LOT) / SHARES_PER_LOT)
 
 const KEY = "(disclosure_key, holder_number, kind, day) = (?, ?, ?, ?)"
 
@@ -135,8 +138,8 @@ export const brokerTrades = Effect.fnUntraced(function* (
     matchedDay: inferred.matchedDay,
     fit: found.fit,
     filedLots: found.filedShares / SHARES_PER_LOT,
-    brokerLots: wholeShares(found.brokerLots),
-    keptLots: wholeShares(found.keptLots),
+    brokerLots: yield* wholeShares(found.brokerLots),
+    keptLots: yield* wholeShares(found.keptLots),
     count: found.count,
     trades: (yield* decodeRows(Trade)(trades)).map(({ time, ...trade }) => ({
       ...trade,

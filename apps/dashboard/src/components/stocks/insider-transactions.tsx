@@ -5,7 +5,7 @@ import { IconChevronDown } from "@tabler/icons-react"
 import { useHydrated } from "@tanstack/react-router"
 import { TooltipTrigger } from "@ui-sdk/react/tooltip"
 import { cn } from "@workspace/ui/lib/utils"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import {
   createContext,
   type ReactNode,
@@ -16,7 +16,12 @@ import {
 
 import { kFocus } from "@/components/k/styles"
 import { TransactionBrokers } from "@/components/stocks/insider-brokers"
-import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
+import {
+  day,
+  PLAIN_TRIGGER,
+  SideBySideTables,
+  type Tip,
+} from "@/components/stocks/insider-cells"
 import { reportKey } from "@/domain/ownership-changes"
 import { lotsOfShares, NONE, plain, price, SIGN_INK } from "@/lib/format"
 import type { FiledTabRow } from "@/server/ownership-changes/insider-tab"
@@ -108,11 +113,6 @@ export function CardTransactions({ row, tip }: { row: OpenRow; tip: Tip }) {
   )
 }
 
-// The transactions of one table. A long list takes as many tables side by
-// side as fit, each with its own header: a wide screen reads it at a glance,
-// and a narrow one meets the header again as it scrolls.
-const TABLE_ROWS = 20
-
 // The columns on one line where the list is 40rem wide, and on two below: the
 // day over the side, the lots and the price over the broker and the purpose.
 const LINE =
@@ -153,7 +153,7 @@ const SIDE = {
   { label: string; tone: string }
 >
 
-// Every transaction of a row as filed, in the filing's order. A row opens in
+// Every transaction of a row as filed, in the order filed. A row opens in
 // the browser alone, so the server's render never holds the list, however
 // long.
 export function Transactions({ row, tip }: { row: OpenRow; tip: Tip }) {
@@ -165,39 +165,37 @@ export function Transactions({ row, tip }: { row: OpenRow; tip: Tip }) {
       aria-label={`Transactions of ${row.holder}, ${Effect.runSync(day(row.day))}`}
       className="@container w-full text-[13px] leading-[18px] whitespace-normal"
     >
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,40rem),1fr))] items-start gap-x-8 gap-y-3">
-        {Arr.chunksOf(row.transactions, TABLE_ROWS).map(
-          (transactions, index) => (
-            <TransactionTable
-              key={index}
-              transactions={transactions}
-              before={index * TABLE_ROWS}
-              row={row}
-              tip={tip}
-            />
-          )
+      <SideBySideTables
+        rows={row.transactions}
+        label="Transactions"
+        className="grid-cols-[repeat(auto-fill,minmax(min(100%,40rem),1fr))]"
+      >
+        {(transactions, name) => (
+          <TransactionTable
+            transactions={transactions}
+            name={name}
+            row={row}
+            tip={tip}
+          />
         )}
-      </div>
+      </SideBySideTables>
     </div>
   )
 }
 
 function TransactionTable({
   transactions,
-  before,
+  name,
   row,
   tip,
 }: {
   transactions: ReadonlyArray<InsiderTransaction>
-  before: number
+  name: string
   row: OpenRow
   tip: Tip
 }) {
   return (
-    <table
-      aria-label={`Transactions ${before + 1} to ${before + transactions.length}`}
-      className="block min-w-0"
-    >
+    <table aria-label={name} className="block min-w-0">
       <thead className="block">
         <tr className={cn(LINE, "text-xs text-muted-foreground")}>
           {COLUMNS.map(({ label, className }) => (

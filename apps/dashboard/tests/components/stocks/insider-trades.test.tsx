@@ -149,7 +149,7 @@ const lines = () =>
     [...line.children].map(({ textContent }) => textContent).join("|")
   )
 
-test("an inferred broker opens its trades, read only then, headed by the filing's share of the broker's lots", async () => {
+test("an inferred broker opens its trades, read only then, headed by the ownership change's share of the broker's lots", async () => {
   read.mockReturnValue(Effect.succeed(TRADES))
   const [button] = await show(inferred())
   expect(button?.getAttribute("aria-label")).toBe(
@@ -158,7 +158,7 @@ test("an inferred broker opens its trades, read only then, headed by the filing'
   expect(read).not.toHaveBeenCalled()
   await press(button)
   const opened = await says(
-    "The filing covers 1,000 of the 1,200 lots YP bought at the filed prices."
+    "The ownership change covers 1,000 of the 1,200 lots YP bought at the filed prices."
   )
   expect(read.mock.calls).toEqual([
     ["BBCA", { disclosure: DISCLOSURE, number: 2, side: "buy", day: DAY }],
@@ -186,7 +186,7 @@ test("the heading speaks of the whole day for an exact fit, names the day matche
   const [button] = await show(inferred(EARLIER), "sell")
   await press(button)
   const { textContent } = await says(
-    "The filing covers all 1,000 lots YP sold that day."
+    "The ownership change covers all 1,000 lots YP sold that day."
   )
   expect(textContent).toContain(
     "Sells of 3 Nov 2026, two trading days before the 5 Nov 2026 filed"
@@ -199,12 +199,12 @@ test("the heading speaks of the whole day for an exact fit, names the day matche
   expect(lines()).toEqual(["—|9,000|990"])
 })
 
-test("a filing a little over the broker's lots isn't said to cover them", async () => {
+test("an ownership change a little over the broker's lots isn't said to cover them", async () => {
   read.mockReturnValue(Effect.succeed({ ...TRADES, filedLots: 1_200.5 }))
   const [button] = await show(inferred())
   await press(button)
-  expect((await says("The filing states")).textContent).toContain(
-    "The filing states 1,200.5 lots, and YP bought 1,200 at the filed prices."
+  expect((await says("The ownership change states")).textContent).toContain(
+    "The ownership change states 1,200.5 lots, and YP bought 1,200 at the filed prices."
   )
 })
 
