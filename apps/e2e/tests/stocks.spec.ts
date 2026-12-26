@@ -20,6 +20,7 @@ import {
   seedInvestorTypeMonths,
   seedKseiMonths,
   seedOwnershipChangeReads,
+  seedKseiLines,
   seedOwnershipChanges,
   type SeededInsiderChange,
 } from "../support/holdings"
@@ -4076,7 +4077,7 @@ const INSIDER_CHANGES: ReadonlyArray<SeededInsiderChange> = [
           {
             kind: "sell",
             ownership: "direct",
-            shares: 1_000_000,
+            shares: 900_000,
             price: 8800,
             date: "2026-10-30",
             purpose: "Divestasi",
@@ -4116,6 +4117,9 @@ const PAGED_CHANGES: ReadonlyArray<SeededInsiderChange> = Array.from(
   }
 )
 
+// Wide enough for the Insider tab's table: the default 1280 px shows cards.
+const INSIDER_TABLE_VIEWPORT = { width: 1440, height: 900 }
+
 const insiderTable = (page: Page) =>
   page.getByRole("table", { name: "Ownership changes" })
 
@@ -4141,7 +4145,10 @@ test.describe("the Insider tab", () => {
     seedOwnershipChangeReads()
   })
 
-  test.use({ storageState: MEMBER.storageState })
+  test.use({
+    storageState: MEMBER.storageState,
+    viewport: INSIDER_TABLE_VIEWPORT,
+  })
 
   test("opens from its tab at ?tab=ownership-changes, reading neither other tab, a row for each holder with its transactions summed and its tags", async ({
     page,
@@ -4180,10 +4187,11 @@ test.describe("the Insider tab", () => {
     const budi = insiderRow(page, "Budi Santoso")
     await expect(budi.getByRole("cell")).toHaveText([
       "10 Nov 20263 Nov 2026 – 6 Nov 2026",
-      "Budi SantosoDirector/commissionerIndirect",
+      "Budi SantosoDirector/commissionerIndirectSome not counted Repo, other transaction",
       "3.44% → 4.30%100 → 125.54 lots▲ 25.54 lots",
       "2 · 1 · 1",
       "9,3009,600",
+      "—",
       "Investasi; Repo dengan PT Sekuritas Contoh untuk kebutuhan pendanaan; Hibah",
       "IDX",
     ])
@@ -4201,7 +4209,7 @@ test.describe("the Insider tab", () => {
     await expect(lestari).not.toContainText("Indirect")
     await lestari.getByRole("button", { name: "Not adding up" }).hover()
     await expect(page.getByRole("tooltip")).toHaveText(
-      "The ownership change's shares or dates don't reconcile. Its figures are shown as filed."
+      "The ownership change's shares don't reconcile. Its figures are shown as filed.\nIts shares don't count toward net buying."
     )
     await expect(page.getByText("Lots and prices as filed")).toBeVisible()
 
@@ -4453,7 +4461,7 @@ test.describe("the Insider tab", () => {
     await expect(rows.nth(1)).toContainText("Holder 55")
   })
 
-  test("on a phone each row is a card; from 1280 px the table shows every column with no scrolling", async ({
+  test("on a phone and at 1280 px each row is a card; from 1440 px the table shows every column with no scrolling", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -4487,8 +4495,11 @@ test.describe("the Insider tab", () => {
       expect(await right(filters)).toBeLessThanOrEqual(await right(card))
     }
 
-    // Beside the Shell's sidebar on a 1280 px screen, and wider.
-    for (const width of [1280, 1440, 5120]) {
+    // Beside the Shell's sidebar a 1280 px screen has room for cards alone.
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await expect(card).toBeVisible()
+    await expect(insiderTable(page)).toBeHidden()
+    for (const width of [1440, 5120]) {
       await page.setViewportSize({ width, height: 900 })
       await expect(insiderTable(page)).toBeVisible()
       await expect(
@@ -4500,6 +4511,7 @@ test.describe("the Insider tab", () => {
         "Stake before → after Net change",
         "Buys · Sells · Other",
         "Avg buy Avg sell",
+        "Brokers",
         "Purpose",
         "Source",
       ])
@@ -4535,6 +4547,103 @@ const CORRECTED = [
   title,
 }))
 
+// E2KS's one ownership change, whose two days of buying KSEI's record shows
+// on 9 and 10 November 2026.
+const KSEI_CHANGE: SeededInsiderChange = {
+  key: "20261111090000-00001/E2E/KSEI",
+  stock: "E2KS",
+  publishedAt: "2026-11-11T02:00:00.000Z",
+  path: "/StaticData/E2KS/1.pdf",
+  holders: [
+    {
+      holder: "PT Dana Lestari",
+      holderKey: "DANA LESTARI",
+      director: 0,
+      sharesBefore: 60_000_000,
+      sharesAfter: 65_000_000,
+      percentBefore: 6,
+      percentAfter: 6.5,
+      addsUp: true,
+      transactions: [
+        { shares: 2_000_000, date: "2026-11-05" },
+        { shares: 3_000_000, date: "2026-11-06" },
+      ].map((each) => ({
+        ...each,
+        kind: "buy",
+        ownership: "direct",
+        price: 500,
+        purpose: "Investasi",
+      })),
+    },
+  ],
+}
+const KSEI_LINES = [
+  {
+    day: "2026-11-09",
+    change: 1_900_000,
+    stake: [600, 619],
+    custodians: ["PT BANK CONTOH"],
+  },
+  {
+    day: "2026-11-10",
+    change: 3_100_000,
+    stake: [619, 650],
+    custodians: ["MANDIRI SEKURITAS", "PT BANK CONTOH"],
+  },
+] as const
+
+test.describe("the Insider tab's KSEI links", () => {
+  test.use({
+    storageState: MEMBER.storageState,
+    viewport: INSIDER_TABLE_VIEWPORT,
+  })
+
+  test("a filed row KSEI's record agrees with names its brokers and links to Daily holders on that day, in the table and on a card", async ({
+    page,
+  }) => {
+    seedOwnershipChanges([KSEI_CHANGE])
+    const row = insiderRow(page, "PT Dana Lestari")
+    // Seeded and opened until it shows: the Daily holders tests drop every
+    // line of KSEI's record as they seed theirs, at any moment.
+    const open = () =>
+      expect(async () => {
+        seedKseiLines(
+          KSEI_LINES.map((line) => ({
+            ...line,
+            stock: "E2KS",
+            name: "DANA LESTARI PT",
+            holderKey: "DANA LESTARI",
+            move: "up",
+          }))
+        )
+        await page.goto(`${DASHBOARD}/stocks/E2KS?tab=ownership-changes`)
+        await expect(row.getByRole("link", { name: /^KSEI/ })).toBeVisible({
+          timeout: 2000,
+        })
+      }).toPass()
+    await open()
+    await expect(row.getByRole("cell").nth(5)).toHaveText("CCCustodian")
+    await expect(row.getByRole("cell").last()).toHaveText("IDXKSEI")
+    // What was filed stays as filed.
+    await expect(row).toContainText("600,000 → 650,000 lots")
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    const card = page
+      .getByRole("list", { name: "Ownership changes" })
+      .getByRole("listitem")
+    await expect(card).toContainText("BrokersCCCustodian")
+    await expect(card).toContainText("SourceIDXKSEI")
+    await card
+      .getByRole("link", {
+        name: "KSEI's record of PT Dana Lestari, 10 Nov 2026",
+      })
+      .click()
+    await expect(page).toHaveURL(
+      `${DASHBOARD}/stocks/E2KS?tab=holdings&holdersDay=2026-11-10#daily-holders`
+    )
+  })
+})
+
 // Seeded and opened until a tag shows: disclosures-admin.spec.ts empties the
 // disclosure index once, at any moment.
 const openCorrected = (page: Page) =>
@@ -4555,6 +4664,8 @@ const openCorrected = (page: Page) =>
   }).toPass()
 
 test.describe("the Insider tab's corrections and the admin's Disclosure link", () => {
+  test.use({ viewport: INSIDER_TABLE_VIEWPORT })
+
   test.beforeAll(() => {
     seedOwnershipChanges(
       CORRECTED.map(({ key, name }) => ({

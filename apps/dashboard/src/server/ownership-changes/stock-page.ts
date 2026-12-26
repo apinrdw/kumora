@@ -14,6 +14,7 @@ import { decodeRows } from "../d1.ts"
 import { isCorrection } from "../disclosures/disclosure-category.ts"
 import { attachmentUrl, DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
+import { KseiRecord, stockKseiRecords } from "./ksei-moves.ts"
 import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 
 // The most changes a page holds. A change reports one holder or more, so a
@@ -74,6 +75,8 @@ const InsiderRow = Schema.Struct({
   // The change's disclosure is a correction; what it corrects stays listed.
   correction: Schema.Boolean,
   sources: Schema.Array(InsiderSource),
+  // Undefined where KSEI's record has no move the report accounts for.
+  ksei: Schema.UndefinedOr(KseiRecord),
 })
 export type InsiderRow = typeof InsiderRow.Type
 
@@ -284,7 +287,8 @@ const rowOf = Effect.fnUntraced(function* (
   holder: typeof Holder.Type,
   transactions: ReadonlyArray<Transaction>,
   sources: ReadonlyArray<typeof InsiderSource.Type>,
-  correction: boolean
+  correction: boolean,
+  ksei: InsiderRow["ksei"]
 ) {
   const before = holder.sharesBefore ?? undefined
   const after = holder.sharesAfter ?? undefined
@@ -306,6 +310,7 @@ const rowOf = Effect.fnUntraced(function* (
     addsUp: holder.addsUp === 1,
     correction,
     sources,
+    ksei,
   }
 })
 
@@ -422,13 +427,17 @@ const indexedOf = Effect.fnUntraced(function* (
 
 // One page of `code`'s ownership changes, `page` the newest when undefined,
 // the rows `filter` keeps. One HoldingsDb batch, so a change a parse run
-// replaces meanwhile reads whole, then one of ArchiveDb.
+// replaces meanwhile reads whole, then one of ArchiveDb. What KSEI's record
+// says of the rows is read beside them, over the whole stock.
 export const stockOwnershipChanges = Effect.fnUntraced(function* (
   code: StockCode,
   page: PageKey | undefined,
   filter: InsiderFilter
 ) {
-  const read = yield* readPage(code, page, filter)
+  const [read, records] = yield* Effect.all(
+    [readPage(code, page, filter), stockKseiRecords(code)],
+    { concurrency: "unbounded" }
+  )
   const toward = page?.newer === undefined ? "older" : "newer"
   const kept = read.changes.slice(0, PAGE_SIZE)
   const changes = toward === "older" ? kept : kept.reverse()
@@ -445,7 +454,8 @@ export const stockOwnershipChanges = Effect.fnUntraced(function* (
           holder,
           read.transactions.get(`${change.disclosure} ${holder.number}`) ?? [],
           sources,
-          corrections.has(change.disclosure)
+          corrections.has(change.disclosure),
+          records.recordOf(change.disclosure, holder.number)
         )
       )
   }

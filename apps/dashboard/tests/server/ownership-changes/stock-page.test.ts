@@ -280,6 +280,7 @@ describe("the Insider tab's read", () => {
                 url: "https://www.idx.id/StaticData/NewsAndAnnouncement/a.pdf",
               },
             ],
+            ksei: undefined,
           },
         ])
       })

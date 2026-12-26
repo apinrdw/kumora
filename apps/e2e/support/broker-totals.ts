@@ -110,11 +110,13 @@ export function seedBrokerTotals(
 
 /**
  * Adds a built `day` of one candle a code at its close, beside the days
- * there: the cold day spec's build may be writing its own.
+ * there: the cold day spec's build may be writing its own. A day built
+ * already is built anew, unless `keepBuilt` leaves its row as it is.
  */
 export function seedCloses(
   day: string,
-  closes: Readonly<Record<string, number>>
+  closes: Readonly<Record<string, number>>,
+  { keepBuilt = false }: { readonly keepBuilt?: boolean } = {}
 ) {
   writeTo("BrokerTotalsDb", (db) => {
     const candle = db.prepare(
@@ -123,7 +125,7 @@ export function seedCloses(
     for (const [code, close] of Object.entries(closes))
       candle.run(code, day, close, close, close, close, close * 100)
     db.prepare(
-      "INSERT OR REPLACE INTO built_days VALUES (?, ?, '2026-11-20T10:00:00.000Z', 0)"
+      `INSERT OR ${keepBuilt ? "IGNORE" : "REPLACE"} INTO built_days VALUES (?, ?, '2026-11-20T10:00:00.000Z', 0)`
     ).run(day, BROKER_TOTALS_VERSION)
   })
 }

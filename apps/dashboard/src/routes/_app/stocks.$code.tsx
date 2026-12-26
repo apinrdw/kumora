@@ -328,13 +328,14 @@ function StockPageView() {
         data.tab === "ownership-changes" && (
           <>
             {data.netBuying !== undefined && (
-              <NetBuyingTable netBuying={data.netBuying} />
+              <NetBuyingTable netBuying={data.netBuying} holder={data.holder} />
             )}
             <InsiderTab
               code={code}
               page={data.changes}
               admin={data.admin}
               filter={Effect.runSync(insiderFilterOf(search))}
+              holder={data.holder}
               setSearch={setSearch}
             />
           </>

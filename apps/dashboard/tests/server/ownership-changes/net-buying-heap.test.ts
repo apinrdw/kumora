@@ -9,6 +9,7 @@ import {
 } from "@/server/ownership-changes/net-buying"
 
 import { MIGRATIONS as ARCHIVE } from "../archive/memory-archive-db.ts"
+import { MIGRATIONS as TOTALS } from "../broker-totals/memory-broker-totals-db.ts"
 import { bundled, inBoundedHeap } from "../holdings/bounded-heap.ts"
 import { MIGRATIONS as HOLDINGS } from "../holdings/memory-holdings-db.ts"
 import type { NetBuyingSeed } from "./net-buying-worker.ts"
@@ -34,6 +35,7 @@ describe("insider net buying of the most rows read", () => {
             {
               holdings: HOLDINGS,
               archive: ARCHIVE,
+              totals: TOTALS,
               changes: Math.floor(NET_BUYING_ROWS / (2 + transactions)) + 1,
               transactions,
               corrections,
@@ -41,7 +43,7 @@ describe("insider net buying of the most rows read", () => {
             } satisfies NetBuyingSeed,
             HEAP_MIB
           ),
-          "1 unread"
+          "1 unread, 0 with no value"
         )
       }),
     { timeout: 30_000 }

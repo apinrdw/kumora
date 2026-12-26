@@ -1,16 +1,19 @@
 // Insider net buying at the Insider tab's read (spec apinrdw/kumora#1165,
-// ticket #1167): which transactions of a stock's ownership changes count, in
-// which period and group, in what lots, and what is said to be left out.
+// tickets #1167 and #1168): which transactions of a stock's ownership changes
+// count, in which period and group, in what lots, of what value and % of the
+// listed shares, and what is said to be left out.
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
+import { HolderKey } from "@/domain/holdings"
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
 import { OWNERSHIP_PARSER_VERSION } from "@/server/ownership-changes/version"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import {
   seedCorporateActions,
   type SeededCorporateAction,
@@ -25,6 +28,8 @@ type Transaction = readonly [
   shares: number | null,
   date: string | null,
   purpose?: string | null,
+  // Rp100 unless given.
+  price?: number | null,
 ]
 
 interface Report {
@@ -49,12 +54,39 @@ interface Change {
   readonly reports?: ReadonlyArray<Report>
 }
 
+// CYBR's closes and listed shares, by day and by month end.
+interface Market {
+  readonly closes?: Readonly<Record<string, number>>
+  // Closes of days with no built-days row.
+  readonly unbuilt?: Readonly<Record<string, number>>
+  readonly listed?: Readonly<Record<string, number>>
+}
+
 const world = (
   changes: ReadonlyArray<Change>,
-  actions: ReadonlyArray<Omit<SeededCorporateAction, "code">> = []
+  actions: ReadonlyArray<Omit<SeededCorporateAction, "code">> = [],
+  { closes = {}, unbuilt = {}, listed = {} }: Market = {}
 ) => {
   const holdings = memoryHoldingsDb()
   const archive = memoryArchiveDb()
+  const totals = memoryBrokerTotalsDb()
+  for (const [day, close] of Object.entries({ ...closes, ...unbuilt }))
+    // Another stock's close must not stand in.
+    for (const [code, at] of [
+      ["CYBR", close],
+      ["CYBS", close * 1_000],
+    ] as const)
+      totals.database
+        .prepare("INSERT INTO candles VALUES (?, ?, 1, 1, 1, ?, 1, 1, 1)")
+        .run(code, day, at)
+  for (const day of Object.keys(closes))
+    totals.database
+      .prepare("INSERT INTO built_days VALUES (?, 1, 'x', 0)")
+      .run(day)
+  for (const [month, shares] of Object.entries(listed))
+    holdings.database
+      .prepare("INSERT INTO investor_type_stock_month VALUES (?, 'CYBR', ?, 1)")
+      .run(month, shares)
   const run = (sql: string, ...params: ReadonlyArray<string | number | null>) =>
     holdings.database.prepare(sql).run(...params)
   seedCorporateActions(
@@ -111,36 +143,39 @@ const world = (
         report.after ?? null,
         Number(report.addsUp ?? true)
       )
-      report.transactions.forEach(([kind, shares, date, purpose], number) =>
-        run(
-          "INSERT INTO ownership_change_transaction VALUES " +
-            "(?, ?, ?, ?, 'direct', ?, 100, ?, ?)",
-          key,
-          at + 1,
-          number + 1,
-          kind,
-          shares,
-          date,
-          purpose === undefined ? "Investasi" : purpose
-        )
+      report.transactions.forEach(
+        ([kind, shares, date, purpose = "Investasi", price = 100], number) =>
+          run(
+            "INSERT INTO ownership_change_transaction VALUES " +
+              "(?, ?, ?, ?, 'direct', ?, ?, ?, ?)",
+            key,
+            at + 1,
+            number + 1,
+            kind,
+            shares,
+            price,
+            date,
+            purpose
+          )
       )
     })
   })
   holdings.database.exec("COMMIT")
-  return Object.assign(Layer.merge(holdings.layer, archive.layer), {
-    holdings,
-    archive,
-  })
+  return Object.assign(
+    Layer.mergeAll(holdings.layer, archive.layer, totals.layer),
+    { holdings, archive, totals }
+  )
 }
 
 const netBuying = (
   changes: ReadonlyArray<Change>,
   actions?: ReadonlyArray<Omit<SeededCorporateAction, "code">>,
   filter: InsiderFilter = {},
-  page?: PageKey
+  page?: PageKey,
+  market?: Market
 ) =>
   insiderTab(CYBR, page, filter, TODAY).pipe(
-    Effect.provide(world(changes, actions)),
+    Effect.provide(world(changes, actions, market)),
     Effect.map((tab) => tab.netBuying)
   )
 
@@ -181,7 +216,7 @@ describe("insider net buying", () => {
     "sums each group's lots bought and sold and its buyers and sellers, a holder with several reports once",
     () =>
       Effect.gen(function* () {
-        const net = yield* netBuying([
+        const changes = [
           change("2026-12-01", {
             transactions: [
               ["buy", 100_000, "2026-11-30"],
@@ -213,7 +248,11 @@ describe("insider net buying", () => {
             },
             { stock: "BBCA" }
           ),
-        ])
+        ]
+        const net = yield* netBuying(changes, [], {}, undefined, {
+          closes: { "2026-06-01": 100, "2026-12-01": 100 },
+          listed: { "2026-11-30": 100_000_000 },
+        })
         assert.deepStrictEqual(net, {
           rows: [
             {
@@ -222,6 +261,9 @@ describe("insider net buying", () => {
                 bought: 1500,
                 sold: 200.5,
                 net: 1299.5,
+                percent: 0.12995,
+                value: 12_995_000,
+                unvalued: 0,
                 buyers: 1,
                 sellers: 1,
               },
@@ -229,6 +271,9 @@ describe("insider net buying", () => {
                 bought: 1510,
                 sold: 200.5,
                 net: 1309.5,
+                percent: 0.13095,
+                value: 13_095_000,
+                unvalued: 0,
                 buyers: 2,
                 sellers: 1,
               },
@@ -239,6 +284,9 @@ describe("insider net buying", () => {
                 bought: 1,
                 sold: 3000,
                 net: -2999,
+                percent: -0.2999,
+                value: -29_990_000,
+                unvalued: 0,
                 buyers: 1,
                 sellers: 1,
               },
@@ -246,6 +294,9 @@ describe("insider net buying", () => {
                 bought: 1,
                 sold: 3000,
                 net: -2999,
+                percent: -0.2999,
+                value: -29_990_000,
+                unvalued: 0,
                 buyers: 1,
                 sellers: 1,
               },
@@ -774,6 +825,145 @@ describe("lots across a corporate action", () => {
   )
 })
 
+describe("one holder's insider net buying", () => {
+  const BUDI = HolderKey.make("BUDI SANTOSO")
+  // Budi spelled two ways, a director in one report alone, and Dewi.
+  const CHANGES = [
+    change("2026-06-02", {
+      holder: "BUDI SANTOSO",
+      director: 0,
+      transactions: [["sell", 20_000, "2026-06-01"]],
+    }),
+    change("2026-12-02", {
+      transactions: [
+        ["buy", 100_000, "2026-12-01"],
+        ["buy", 500_000, "2026-12-01", "Repo"],
+      ],
+    }),
+    change("2026-12-03", {
+      holder: "Dewi Lestiani",
+      transactions: [
+        ["buy", 300_000, "2026-12-01"],
+        ["sell", 100, "2026-12-01", "Repo"],
+        ["other", 100, "2026-12-01"],
+      ],
+    }),
+    { day: "2026-12-11", read: "waiting" },
+  ] as const
+  const tab = (
+    changes: ReadonlyArray<Change>,
+    filter: InsiderFilter,
+    page?: PageKey
+  ) =>
+    insiderTab(CYBR, page, filter, TODAY).pipe(Effect.provide(world(changes)))
+
+  it.effect(
+    "is one row of its own trades and left-out reports, however spelled or marked, and the stock's unread count",
+    () =>
+      Effect.gen(function* () {
+        const { netBuying: net } = yield* tab(CHANGES, { holder: BUDI })
+        assert.deepStrictEqual(net, {
+          rows: [
+            {
+              group: "holder",
+              threeMonths: {
+                bought: 1000,
+                sold: 0,
+                net: 1000,
+                percent: null,
+                value: null,
+                unvalued: 1,
+                buyers: 1,
+                sellers: 0,
+              },
+              year: {
+                bought: 1000,
+                sold: 200,
+                net: 800,
+                percent: null,
+                value: null,
+                unvalued: 2,
+                buyers: 1,
+                sellers: 1,
+              },
+            },
+          ],
+          leftOut: [{ reason: "repo", reports: 1 }],
+          unread: 1,
+        })
+      })
+  )
+
+  it.effect("counts a report the holder refiled once", () =>
+    Effect.gen(function* () {
+      const refiled = {
+        before: 0,
+        after: 100,
+        transactions: [["buy", 100, "2026-12-01"]],
+      } as const
+      const { netBuying: net } = yield* tab(
+        [
+          change("2026-12-02", refiled),
+          change("2026-12-03", { ...refiled, holder: "BUDI SANTOSO" }),
+        ],
+        { holder: BUDI }
+      )
+      assert.strictEqual(net?.rows[0]?.year.bought, 1)
+      assert.deepStrictEqual(net?.leftOut, [{ reason: "replaced", reports: 1 }])
+    })
+  )
+
+  it.effect(
+    "names the holder as its newest report does, on every page and whatever the other filters keep",
+    () =>
+      Effect.gen(function* () {
+        const older = { older: DisclosureKey.make("20261202120000-00001") }
+        for (const [filter, page, listed] of [
+          [{}, undefined, ["Budi Santoso", "BUDI SANTOSO"]],
+          [{}, older, ["BUDI SANTOSO"]],
+          [{ role: "director-or-commissioner", hasSell: true }, undefined, []],
+        ] as ReadonlyArray<
+          [InsiderFilter, PageKey | undefined, ReadonlyArray<string>]
+        >) {
+          const read = yield* tab(CHANGES, { ...filter, holder: BUDI }, page)
+          assert.deepStrictEqual(
+            read.changes.rows.map(({ holder }) => holder),
+            listed
+          )
+          assert.strictEqual(read.holder, "Budi Santoso")
+          assert.strictEqual(read.netBuying?.rows[0]?.year.net, 800)
+        }
+        assert.isUndefined((yield* tab(CHANGES, {})).holder)
+      })
+  )
+
+  it.effect(
+    "names by its key, with nothing counted, a holder with reports of another stock alone",
+    () =>
+      Effect.gen(function* () {
+        const { holder, netBuying: net } = yield* tab(
+          [
+            ...CHANGES,
+            change(
+              "2026-12-03",
+              {
+                holder: "Agus",
+                transactions: [["buy", 100, "2026-12-01"]],
+              },
+              { stock: "BBCA" }
+            ),
+          ],
+          { holder: HolderKey.make("AGUS") }
+        )
+        assert.strictEqual(holder, "AGUS")
+        assert.strictEqual(net?.rows.length, 1)
+        assert.strictEqual(net?.rows[0]?.year.bought, 0)
+        assert.deepStrictEqual(net?.leftOut, [])
+        assert.strictEqual(net?.unread, 1)
+      })
+  )
+})
+
 describe("what net buying's read covers", () => {
   const READ = change("2026-12-10", {
     transactions: [["buy", 100, "2026-12-01"]],
@@ -833,10 +1023,17 @@ describe("what net buying's read covers", () => {
     () =>
       Effect.gen(function* () {
         const layer = world([READ])
-        yield* insiderTab(CYBR, undefined, {}, TODAY).pipe(
-          Effect.provide(layer)
-        )
-        for (const { database, statements } of [layer.holdings, layer.archive])
+        yield* insiderTab(
+          CYBR,
+          undefined,
+          { holder: HolderKey.make("BUDI SANTOSO") },
+          TODAY
+        ).pipe(Effect.provide(layer))
+        for (const { database, statements } of [
+          layer.holdings,
+          layer.archive,
+          layer.totals,
+        ])
           for (const { sql, params } of statements)
             for (const { detail } of database
               .prepare(`EXPLAIN QUERY PLAN ${sql}`)
@@ -844,8 +1041,399 @@ describe("what net buying's read covers", () => {
               assert.notMatch(
                 String(detail),
                 // Not the subqueries', nor every stock's reads of a version.
-                /^SCAN (?!json_each|page|\()|by_version \(parser_version=\? AND/
+                /^SCAN (?!json_each|page|CONSTANT ROW|\()|by_version \(parser_version=\? AND/
               )
+      })
+  )
+})
+
+describe("the net value", () => {
+  const SPLIT = {
+    kind: "split",
+    exDate: "2026-05-13",
+    oldShares: 1,
+    newShares: 25,
+    status: "applied",
+    factor: 0.04,
+  } as const
+
+  // [net value, trades with none] of the directors' last year, each
+  // transaction in one report.
+  const value = (
+    transactions: ReadonlyArray<Transaction>,
+    market: Market,
+    actions: ReadonlyArray<Omit<SeededCorporateAction, "code">> = []
+  ) =>
+    Effect.map(
+      netBuying(
+        [change("2026-12-20", { transactions })],
+        actions,
+        {},
+        undefined,
+        market
+      ),
+      (net) => {
+        const year = net?.rows[0]?.year
+        return [year?.value, year?.unvalued]
+      }
+    )
+
+  const trade = (
+    price: number | null,
+    date = "2026-12-01",
+    shares = 1_000
+  ): Transaction => ["buy", shares, date, "Investasi", price]
+  const closes = { "2026-12-01": 200 }
+
+  it.effect(
+    "is the shares by the price as filed, within 10 times of the market's either way",
+    () =>
+      Effect.gen(function* () {
+        for (const [price, expected] of [
+          [200, 200_000],
+          [20, 20_000],
+          [2_000, 2_000_000],
+          [182.5, 182_500],
+        ] as const)
+          assert.deepStrictEqual(yield* value([trade(price)], { closes }), [
+            expected,
+            0,
+          ])
+        // Bought less sold.
+        assert.deepStrictEqual(
+          yield* value(
+            [trade(200), ["sell", 3_000, "2026-12-01", "Divestasi", 210]],
+            { closes }
+          ),
+          [-430_000, 0]
+        )
+      })
+  )
+
+  it.effect(
+    "takes a price that is the trade's total, by its price a share, as the total",
+    () =>
+      Effect.gen(function* () {
+        for (const total of [205_000, 20_000, 2_000_000])
+          assert.deepStrictEqual(yield* value([trade(total)], { closes }), [
+            total,
+            0,
+          ])
+      })
+  )
+
+  it.effect(
+    "leaves out a price out of range either way, zero or not stated, and says of how many trades, their lots counted",
+    () =>
+      Effect.gen(function* () {
+        for (const price of [19, 2_001, 19_999, 2_000_001, 0, null]) {
+          assert.deepStrictEqual(
+            yield* value([trade(price), trade(200)], { closes }),
+            [200_000, 1],
+            String(price)
+          )
+          // With no trade that has one, there is no value at all, not Rp0.
+          assert.deepStrictEqual(
+            yield* value([trade(price), trade(price)], { closes }),
+            [null, 2]
+          )
+        }
+        const net = yield* netBuying(
+          [change("2026-12-20", { transactions: [trade(0)] })],
+          [],
+          {},
+          undefined,
+          { closes }
+        )
+        assert.strictEqual(net?.rows[0]?.year.bought, 10)
+        // Of a cell with no trade, it is nothing.
+        assert.deepInclude(net?.rows[1]?.year, { value: 0, unvalued: 0 })
+      })
+  )
+
+  it.effect(
+    "compares with the nearest built day's close within 30 days, before or after, the earlier of two as near",
+    () =>
+      Effect.gen(function* () {
+        const on = (market: Market) => value([trade(200, "2026-10-31")], market)
+        const near: ReadonlyArray<Market> = [
+          { closes: { "2026-10-01": 200 } },
+          { closes: { "2026-11-30": 200 } },
+          // Rp200 fits none of the closes further away.
+          { closes: { "2026-10-28": 200, "2026-11-04": 9_000 } },
+          { closes: { "2026-10-27": 9_000, "2026-11-03": 200 } },
+          { closes: { "2026-10-29": 200, "2026-11-02": 9_000 } },
+          {
+            closes: { "2026-10-20": 200 },
+            unbuilt: { "2026-10-31": 9_000, "2026-11-01": 9_000 },
+          },
+        ]
+        for (const market of near)
+          assert.deepStrictEqual(yield* on(market), [200_000, 0])
+        const none: ReadonlyArray<Market> = [
+          {},
+          { closes: { "2026-09-30": 200 } },
+          { closes: { "2026-12-01": 200 } },
+          { unbuilt: { "2026-10-31": 200 } },
+        ]
+        for (const market of none)
+          assert.deepStrictEqual(yield* on(market), [null, 1])
+      })
+  )
+
+  it.effect(
+    "compares with a close on the trade's own side of a split, nearer ones across it or not, and stays as filed",
+    () =>
+      Effect.gen(function* () {
+        const market = {
+          closes: {
+            "2026-04-20": 5_000,
+            "2026-05-13": 200,
+            "2026-06-05": 200,
+          },
+        }
+        assert.deepStrictEqual(
+          yield* value([trade(5_000, "2026-05-12")], market, [SPLIT]),
+          [5_000_000, 0]
+        )
+        assert.deepStrictEqual(
+          yield* value([trade(200, "2026-05-13")], market, [SPLIT]),
+          [200_000, 0]
+        )
+        // Nor one of the other side alone.
+        assert.deepStrictEqual(
+          yield* value(
+            [trade(5_000, "2026-05-12")],
+            { closes: { "2026-05-13": 5_000 } },
+            [SPLIT]
+          ),
+          [null, 1]
+        )
+        assert.deepStrictEqual(
+          yield* value(
+            [trade(200, "2026-05-13")],
+            { closes: { "2026-05-12": 200 } },
+            [SPLIT]
+          ),
+          [null, 1]
+        )
+      })
+  )
+
+  it.effect("reads closes only for the days its trades need", () =>
+    Effect.gen(function* () {
+      const layer = world(
+        [
+          change("2026-12-20", {
+            transactions: [
+              trade(200),
+              trade(210),
+              trade(0, "2026-12-02"),
+              ["buy", 100, "2026-12-03", "Repo", 200],
+              ["other", 100, "2026-12-04", "Investasi", 200],
+              trade(200, "2025-12-01"),
+            ],
+          }),
+        ],
+        [],
+        { closes }
+      )
+      yield* insiderTab(CYBR, undefined, {}, TODAY).pipe(Effect.provide(layer))
+      const { statements } = layer.totals
+      assert.lengthOf(statements, 1)
+      assert.deepStrictEqual(
+        (
+          JSON.parse(String(statements[0]?.params[1])) as Array<Array<string>>
+        ).map(([day]) => day),
+        ["2026-12-01"]
+      )
+    })
+  )
+})
+
+describe("the % of listed shares", () => {
+  const percent = (
+    listed: Readonly<Record<string, number>>,
+    actions: ReadonlyArray<Omit<SeededCorporateAction, "code">> = []
+  ) =>
+    Effect.map(
+      netBuying(
+        [
+          change("2026-12-10", {
+            transactions: [["sell", 5_000, "2026-12-01"]],
+          }),
+        ],
+        actions,
+        {},
+        undefined,
+        { listed }
+      ),
+      (net) => net?.rows[0]?.year.percent
+    )
+
+  it.effect("is over the newest month's, and none when no month has any", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* percent({ "2026-10-30": 1_000_000, "2026-11-30": 2_000_000 }),
+        -0.25
+      )
+      assert.isNull(yield* percent({}))
+      assert.isNull(yield* percent({ "2026-11-30": 0 }))
+    })
+  )
+
+  it.effect("adjusts them for a split since the month, not one before", () =>
+    Effect.gen(function* () {
+      const split = (exDate: string) =>
+        ({
+          kind: "split",
+          exDate,
+          oldShares: 1,
+          newShares: 2,
+          status: "applied",
+          factor: 0.5,
+        }) as const
+      const listed = { "2026-10-30": 1_000_000 }
+      assert.strictEqual(yield* percent(listed), -0.5)
+      assert.strictEqual(yield* percent(listed, [split("2026-11-02")]), -0.25)
+      assert.strictEqual(yield* percent(listed, [split("2026-10-30")]), -0.5)
+    })
+  )
+})
+
+describe("what net buying counted of each row of the list", () => {
+  const rowsOf = (
+    changes: ReadonlyArray<Change>,
+    filter: InsiderFilter = {},
+    page?: PageKey
+  ) =>
+    insiderTab(CYBR, page, filter, TODAY).pipe(
+      Effect.provide(world(changes)),
+      Effect.map((tab) =>
+        tab.changes.rows.map(({ day, holder, counting }) => ({
+          day: String(day),
+          holder,
+          counting,
+        }))
+      )
+    )
+  // The rows' answers, newest first.
+  const countings = (changes: ReadonlyArray<Change>) =>
+    Effect.map(rowsOf(changes), (rows) => rows.map((row) => row.counting))
+  const whole = (counted: number) => ({
+    reasons: [],
+    counted,
+    replacedOn: undefined,
+  })
+
+  it.effect(
+    "is each reason once, and how many of its transactions count, for a row of any age",
+    () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* countings([
+            change("2024-02-10", {
+              transactions: [["buy", 100, "2024-02-09", "Repo"]],
+            }),
+            change("2026-12-09", {
+              transactions: [["buy", 300, "2026-12-01"]],
+            }),
+            change("2026-12-10", {
+              transactions: [
+                ["buy", 100, "2026-12-01", "Repo"],
+                ["sell", 100, "2026-12-01", "Repo"],
+                ["buy", 200, "2026-12-01"],
+                ["other", 100, "2026-12-01"],
+              ],
+            }),
+          ]),
+          [
+            {
+              reasons: ["repo", "other-transaction"],
+              counted: 1,
+              replacedOn: undefined,
+            },
+            whole(1),
+            { reasons: ["repo"], counted: 0, replacedOn: undefined },
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "names the day of the report that replaced it, on another page of the list or hidden by a filter",
+    () =>
+      Effect.gen(function* () {
+        const own: Report = {
+          before: 1_000,
+          after: 1_300,
+          transactions: [["buy", 300, "2026-11-01"]],
+        }
+        const changes = [
+          change("2026-11-02", own),
+          ...Array.from({ length: 50 }, (_, index) =>
+            change("2026-11-20", {
+              holder: `Holder ${index}`,
+              transactions: [["buy", 100, "2026-11-19"]],
+            })
+          ),
+          change(
+            "2026-12-03",
+            { ...own, transactions: [["sell", 300, "2026-11-01"]] },
+            { correction: true }
+          ),
+        ]
+        const replaced = {
+          day: "2026-11-02",
+          holder: "Budi Santoso",
+          counting: {
+            reasons: ["replaced" as const],
+            counted: 0,
+            replacedOn: WibDate.make("2026-12-03"),
+          },
+        }
+        const older = yield* rowsOf(
+          changes,
+          {},
+          { older: DisclosureKey.make("20261120120000-00001") }
+        )
+        assert.deepStrictEqual(older, [replaced])
+        const buys = yield* rowsOf(changes, {
+          hasBuy: true,
+          holder: HolderKey.make("BUDI SANTOSO"),
+        })
+        assert.deepStrictEqual(buys, [replaced])
+      })
+  )
+
+  it.effect(
+    "is each holder's of a change apart, and tells a wrong date, which counts, from wrong shares",
+    () =>
+      Effect.gen(function* () {
+        const wrong = { before: 0, after: 100, addsUp: false }
+        assert.deepStrictEqual(
+          yield* countings([
+            {
+              day: "2026-12-10",
+              reports: [
+                {
+                  ...wrong,
+                  holder: "Wrong date",
+                  transactions: [["buy", 100, "2026-12-31"]],
+                },
+                {
+                  ...wrong,
+                  holder: "Wrong shares",
+                  transactions: [["buy", 900, "2026-12-01"]],
+                },
+              ],
+            },
+          ]),
+          [
+            whole(1),
+            { reasons: ["not-adding-up"], counted: 0, replacedOn: undefined },
+          ]
+        )
       })
   )
 })
