@@ -173,6 +173,26 @@ export const compactIdr = Effect.fnUntraced(function* (n: number) {
 export const rupiah = (n: number) =>
   Effect.map(compact(n), (figure) => `Rp${figure}`)
 
+/**
+ * An unsigned amount to three figures or its whole units, for a column too
+ * narrow for `rupiah`: Rp2,426 B, Rp52.9 M, Rp1.26 B.
+ */
+export const rupiahShort = (n: number) =>
+  Effect.sync(() => {
+    const a = Math.abs(n)
+    const [unit, suffix] =
+      a >= 1e9
+        ? [1e9, " B"]
+        : a >= 1e6
+          ? [1e6, " M"]
+          : a >= 1e3
+            ? [1e3, " K"]
+            : [1, ""]
+    const size = a / unit
+    const figure = size >= 100 ? nfInt : size >= 10 ? nfUpTo1 : nfUpTo2
+    return `Rp${figure.format(size)}${suffix}`
+  })
+
 /** 1,250 or 0.25: a lot is SHARES_PER_LOT shares, so an odd lot needs its hundredths */
 export const lots = (n: number) => Effect.sync(() => nfUpTo2.format(n))
 

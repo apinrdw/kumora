@@ -220,6 +220,11 @@ const bodyState = (
         : null
   )
 
+// A header's button reads as its label: ui-sdk draws a tooltip's trigger as a
+// boxed button.
+const HEADER_BUTTON =
+  "h-auto min-h-0 rounded-xs border-0 bg-transparent p-0 [font:inherit] text-inherit hover:bg-transparent hover:text-foreground"
+
 /** Spreads every other button prop so it can serve as a tooltip trigger. */
 export function SortButton({
   label,
@@ -237,7 +242,8 @@ export function SortButton({
       type="button"
       {...buttonProps}
       className={cn(
-        "inline-flex items-center gap-1 rounded-xs hover:text-foreground",
+        HEADER_BUTTON,
+        "inline-flex items-center gap-1",
         align === "right" && "flex-row-reverse",
         kFocus,
         className
@@ -272,7 +278,7 @@ function HeaderLabel<TRow extends object>({
   const trigger = c.sortable ? (
     <SortButton label={c.label} align={align} dir={dir} onClick={onToggle} />
   ) : (
-    <button type="button" className={cn("rounded-xs", kFocus)}>
+    <button type="button" className={cn(HEADER_BUTTON, kFocus)}>
       {c.label}
     </button>
   )

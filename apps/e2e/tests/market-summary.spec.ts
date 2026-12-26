@@ -1,5 +1,5 @@
 // Market Summary (spec apinrdw/kumora#1045): the latest sealed trading day,
-// read from its seeded Day close, with its date, IHSG, Breadth, Top gainers,
+// read from its seeded Day close, with its date, the day in words, IHSG, Breadth, Top gainers,
 // Top losers, Most active and Sector change; Foreign flow and Top brokers
 // from its broker totals, or building before they are built; IHSG's
 // 1-minute line and a partial day's banner, from the day's recorded GETs;
@@ -85,12 +85,13 @@ test("shows the latest sealed day's date, IHSG and Breadth", async ({
       breadth.locator("dt", { hasText: group }).locator("+ dd")
     ).toHaveText(count)
 
-  // Side by side at 5120 CSS px; stacked on a phone, with no sideways
-  // page scroll.
+  // Foreign flow stands beside IHSG at 5120 CSS px, where the page fits the
+  // screen, and under it on a phone, with no sideways page scroll.
+  const foreignFlow = page.getByRole("region", { name: "Foreign flow" })
   const boxes = async () => {
     const [top, next] = await Promise.all([
       ihsg.boundingBox(),
-      breadth.boundingBox(),
+      foreignFlow.boundingBox(),
     ])
     if (top === null || next === null) throw new Error("A part isn't shown")
     return { top, next }
@@ -102,6 +103,13 @@ test("shows the latest sealed day's date, IHSG and Breadth", async ({
       return next.y === top.y && next.x >= top.x + top.width
     })
     .toBe(true)
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollHeight <=
+        document.documentElement.clientHeight
+    )
+  ).toBe(true)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect
     .poll(async () => {
@@ -150,10 +158,20 @@ test("shows each sector's Sector change, value and Breadth, and Unclassified", a
   await expect(sectors).toContainText("not IDX's sector index")
   await expect(
     sectors.getByRole("row", { name: /Basic Materials/ }).getByRole("cell")
-  ).toHaveText(["Basic Materials", "▲ 5.00% naik", "Rp4 B", "1", "1", "0"])
+  ).toHaveText([
+    "Basic Materials",
+    "▲ 5.00% naik",
+    "Rp4 B",
+    "1 Up · 0 Unchanged · 1 Down",
+  ])
   await expect(
     sectors.getByRole("row", { name: /Unclassified/ }).getByRole("cell")
-  ).toHaveText(["Unclassified", "0.00% tidak berubah", "Rp1 B", "0", "0", "1"])
+  ).toHaveText([
+    "Unclassified",
+    "0.00% tidak berubah",
+    "Rp1 B",
+    "0 Up · 1 Unchanged · 0 Down",
+  ])
 
   // On a phone the table scrolls inside its own box, never the page.
   await page.setViewportSize({ width: 390, height: 844 })
@@ -252,8 +270,8 @@ test("lists Top gainers, Top losers and Most active, each code opening its stock
   await expect(top("Most active")).toContainText("Rp900 B")
   // Retried: a click before the page hydrates picks nothing.
   await expect(async () => {
-    await ranking.getByRole("radio", { name: "Frequency" }).click()
-    await expect(picked).toHaveText("Frequency", { timeout: 1_000 })
+    await ranking.getByRole("radio", { name: "Freq" }).click()
+    await expect(picked).toHaveText("Freq", { timeout: 1_000 })
   }).toPass()
   await expect(top("Most active")).toContainText("TLKM")
   await expect(top("Most active")).toContainText("150,000")
@@ -275,6 +293,43 @@ test("lists Top gainers, Top losers and Most active, each code opening its stock
       .getByRole("radiogroup", { name: "Rank Most active by" })
       .getByRole("radio", { checked: true })
   ).toHaveText("Value")
+})
+
+test("lists ten codes on a laptop, and as many as fit the height of a wide screen", async ({
+  page,
+}) => {
+  const [latest] = tradingDaysBeforeToday(1) as [string]
+  // R01 to R60 rose 1% to 60%.
+  seedDayClose([
+    {
+      day: latest,
+      ihsgClose: 7_070,
+      closes: Array.from({ length: 60 }, (_, i) => ({
+        code: `R${String(i + 1).padStart(2, "0")}`,
+        last: 1_010 + i * 10,
+        previousClose: 1_000,
+        value: 2e9,
+      })),
+    },
+  ])
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(PAGE)
+  const gainers = page.getByRole("region", { name: "Top gainers" })
+  // A header row, then the codes.
+  await expect(gainers.getByRole("row")).toHaveCount(11)
+  await expect(gainers.getByRole("row").last()).toContainText("R51")
+
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  await expect(gainers.getByRole("row")).toHaveCount(51)
+  const last = gainers.getByRole("link", { name: "R11" })
+  await expect(last).not.toBeInViewport()
+  // The list scrolls in its panel, under its header; the page stays put.
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeInViewport()
+  await expect(
+    gainers.getByRole("columnheader", { name: "Code" })
+  ).toBeInViewport()
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
 
 // The pathname of `day`'s recorded GET of `resource`, without its query.
@@ -355,6 +410,8 @@ test("draws IHSG's 1-minute line, and names a partial day's relay gaps", async (
       name: "5 one-minute closes, 09:00 to 15:49 WIB",
     })
   ).toBeVisible()
+  // Each candle opens and closes on one price, so the last is the high.
+  await expect(ihsg).toContainText("High 7,040 · Low 7,000")
   await expect(page.getByRole("status")).toHaveCount(0)
 
   // A partial day: two relay gaps, one still open at the seal, and a
@@ -408,7 +465,9 @@ test("on a built day, shows Foreign flow's figures, its largest net buys and sel
     {
       day,
       ihsgClose: 7_100,
-      closes: [{ code: "BBCA", last: 8_100, previousClose: 8_000 }],
+      closes: [
+        { code: "BBCA", last: 8_100, previousClose: 8_000, value: 900e9 },
+      ],
     },
   ])
   const flow = page.getByRole("region", { name: "Foreign flow" })
@@ -447,19 +506,46 @@ test("on a built day, shows Foreign flow's figures, its largest net buys and sel
   await expect(
     flow.locator("dt", { hasText: "Sell" }).locator("+ dd")
   ).toHaveText("Rp6 B")
+  await expect(flow).toContainText("+Rp7 Bnet buy")
+  // Rp19 B of the Rp119 B bought plus sold.
+  await expect(flow).toContainText("16% of the day's trading was foreign")
   await expect(
-    flow.locator("dt", { hasText: "Net" }).locator("+ dd")
-  ).toHaveText("+Rp7 Bnet buy")
+    page.getByText(
+      "on Rp900 B traded, with 1 code up and 0 down. Foreign investors net bought Rp7 B, led by BBCA."
+    )
+  ).toBeVisible()
 
-  const buys = flow.getByRole("table", { name: "Largest net buys" })
-  await expect(buys.getByRole("row")).toHaveCount(2)
-  await expect(buys.getByRole("row").nth(1)).toContainText("+Rp10 B")
+  const buys = flow.getByRole("list", { name: "Largest net buys" })
+  await expect(buys.getByRole("listitem")).toHaveCount(1)
+  await expect(buys.getByRole("listitem")).toContainText("+Rp10 B")
   await expect(buys.getByRole("link", { name: "BBCA" })).toHaveAttribute(
     "href",
     "/stocks/BBCA"
   )
-  const sells = flow.getByRole("table", { name: "Largest net sells" })
-  await expect(sells.getByRole("row").nth(1)).toContainText("−Rp3 B")
+  const sells = flow.getByRole("list", { name: "Largest net sells" })
+  await expect(sells.getByRole("listitem")).toContainText("−Rp3 B")
+
+  // A listed code carries its foreign net, and pointing at it lights it in
+  // the other lists.
+  const gainer = page
+    .getByRole("region", { name: "Top gainers" })
+    .getByRole("row", { name: /BBCA/ })
+  await expect(gainer.getByRole("cell").last()).toHaveText("+Rp10 B")
+  const fill = () =>
+    buys
+      .getByRole("listitem")
+      .evaluate((row) => getComputedStyle(row).backgroundColor)
+  const unlit = await fill()
+  // Retried: a pointer that arrives before the page hydrates lights nothing.
+  await expect(async () => {
+    await page.mouse.move(0, 0)
+    await gainer.hover()
+    expect(await fill()).not.toBe(unlit)
+  }).toPass()
+  await page.mouse.move(0, 0)
+  await expect.poll(fill).toBe(unlit)
+  await gainer.getByRole("link").focus()
+  await expect.poll(fill).not.toBe(unlit)
 
   // Top brokers: YP's Rp100 B bought plus sold outranks AK's Rp19 B.
   const brokers = page
@@ -468,12 +554,14 @@ test("on a built day, shows Foreign flow's figures, its largest net buys and sel
   await expect(brokers.getByRole("row")).toHaveCount(3)
   await expect(brokers.getByRole("row").nth(1)).toContainText("YP")
   const ak = brokers.getByRole("row").nth(2)
-  await expect(ak.getByRole("cell").nth(0)).toHaveText("AK")
-  await expect(ak.getByRole("cell").nth(1)).toHaveText("Rp13 BD Rp0 · F Rp13 B")
-  await expect(ak.getByRole("cell").nth(2)).toHaveText("Rp6 BD Rp0 · F Rp6 B")
-  await expect(ak.getByRole("cell").nth(3)).toHaveText(
-    "+Rp7 Bnet buyD Rp0 · F +Rp7 B"
-  )
+  await expect(ak.getByRole("cell")).toHaveText([
+    "AK",
+    "+Rp7 B",
+    "Rp13 B",
+    "Rp6 B",
+    "Rp0",
+    "+Rp7 B",
+  ])
   await expect(brokers.getByRole("link")).toHaveCount(0)
 
   await sells.getByRole("link", { name: "TLKM" }).click()
@@ -502,4 +590,12 @@ test("on a sealed day not built yet, Foreign flow and Top brokers are building w
     await expect(page.getByRole("region", { name })).toContainText(
       "Building after the close"
     )
+  // A code's foreign net holds its column until then.
+  await expect(
+    page
+      .getByRole("region", { name: "Top gainers" })
+      .getByRole("row", { name: /BBCA/ })
+      .getByRole("cell")
+      .last()
+  ).toHaveText("—")
 })
