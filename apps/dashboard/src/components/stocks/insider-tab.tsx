@@ -36,6 +36,7 @@ import {
   plain,
 } from "@/lib/format"
 import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
+import { notAddingUpText, notCounted } from "@/lib/left-out-text"
 import { dayDateLabel } from "@/lib/stock-page-display"
 import { insiderFilterSearch, type StockSearch } from "@/lib/stock-search"
 import {
@@ -45,13 +46,10 @@ import {
 } from "@/domain/ownership-changes"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
-  InsiderCatchUp,
-  InsiderRow,
-  OwnershipChangesPage,
-} from "@/server/ownership-changes/stock-page"
-
-const NOT_ADDING_UP =
-  "The ownership change's shares or dates don't reconcile. Its figures are shown as filed."
+  InsiderTabPage,
+  InsiderTabRow,
+} from "@/server/ownership-changes/insider-tab"
+import type { InsiderCatchUp } from "@/server/ownership-changes/stock-page"
 
 // As filed, so a row matches the PDF a member checks it against; an
 // adjusted figure would match neither the PDF nor today's price.
@@ -71,6 +69,10 @@ const NOTES = (
       or focus on them, for the exact shares. Net change is lots after less lots
       before. Average prices are weighted by lots, over the transactions that
       state a price.
+    </p>
+    <p className="m-0">
+      A row net buying left something out of says so, with the reason, whatever
+      its age, though net buying covers only the last year.
     </p>
   </>
 )
@@ -98,7 +100,7 @@ export function InsiderTab({
   setSearch,
 }: {
   code: StockCode
-  page: OwnershipChangesPage
+  page: InsiderTabPage
   admin: boolean
   filter: InsiderFilter
   // The filtered holder's name.
@@ -303,7 +305,7 @@ function Filters({
 }
 
 // The holder's name, a link to the tab filtered to its holder key.
-function HolderName({ row }: { row: InsiderRow }) {
+function HolderName({ row }: { row: InsiderTabRow }) {
   return (
     <Link
       from="/stocks/$code"
@@ -320,13 +322,13 @@ function HolderName({ row }: { row: InsiderRow }) {
   )
 }
 
-const rowKey = (row: InsiderRow) =>
+const rowKey = (row: InsiderTabRow) =>
   Effect.succeed(`${row.disclosure} ${row.number}`)
 
 // The row's shares before → after, each drawn by `size`, and their unit;
 // undefined when the filing states neither.
 const beforeAfter = Effect.fnUntraced(function* (
-  { sharesBefore, sharesAfter }: InsiderRow,
+  { sharesBefore, sharesAfter }: InsiderTabRow,
   size: (shares: number) => Effect.Effect<string>,
   unit: string
 ) {
@@ -339,7 +341,7 @@ const beforeAfter = Effect.fnUntraced(function* (
 })
 
 // The exact shares behind a row's lots, to check against its PDF.
-const sharesAsFiled = Effect.fnUntraced(function* (row: InsiderRow) {
+const sharesAsFiled = Effect.fnUntraced(function* (row: InsiderTabRow) {
   const held = yield* beforeAfter(row, plain, "shares as filed")
   if (held === undefined || row.netChange === undefined) return held
   const change = yield* changeText(row.netChange, (n) => plain(Math.abs(n)))
@@ -363,7 +365,7 @@ const day = (date: string | undefined) =>
     : Effect.succeed(date ?? NONE)
 
 // The first and last transaction days, one a line; one day once.
-function TransactionDays({ row }: { row: InsiderRow }) {
+function TransactionDays({ row }: { row: InsiderTabRow }) {
   const first = Effect.runSync(day(row.firstDay))
   if (row.firstDay === undefined || row.firstDay === row.lastDay) return first
   return (
@@ -379,9 +381,44 @@ const ROLE = {
   "not-stated": "Role not stated",
 } as const
 
-// The holder's tags: its role, an indirect transaction, a correction, and a
-// mark when its figures don't add up.
-function Tags({ row, tip }: { row: InsiderRow; tip: Tip }) {
+// What net buying counted of the row, where that needs saying: its figures
+// don't add up, one badge that says too whether its shares count, or
+// something of it was left out, with the reason beside the badge.
+function CountedTag({ row, tip }: { row: InsiderTabRow; tip: Tip }) {
+  const { addsUp, counting, buys, sells, others } = row
+  const transactions = buys + sells + others
+  if (!addsUp)
+    return (
+      <TooltipTrigger
+        controller={tip}
+        payload={Effect.runSync(notAddingUpText(counting, transactions))}
+        className={PLAIN_TRIGGER}
+      >
+        <KBadge tone="warning">Not adding up</KBadge>
+      </TooltipTrigger>
+    )
+  const left = counting && Effect.runSync(notCounted(counting, transactions))
+  if (left === undefined) return null
+  return (
+    <TooltipTrigger
+      controller={tip}
+      payload={left.detail}
+      className={cn(
+        PLAIN_TRIGGER,
+        "inline-flex flex-wrap items-center justify-start gap-x-1 gap-y-0 text-left whitespace-normal"
+      )}
+    >
+      <KBadge icon={false}>{left.label}</KBadge>{" "}
+      <span className="text-[12px] leading-[18px] text-muted-foreground">
+        {left.reasons}
+      </span>
+    </TooltipTrigger>
+  )
+}
+
+// The holder's tags: its role, an indirect transaction, a correction, and
+// what net buying counted of it.
+function Tags({ row, tip }: { row: InsiderTabRow; tip: Tip }) {
   return (
     <span className="flex flex-wrap gap-1">
       {row.role !== "neither" && (
@@ -394,20 +431,12 @@ function Tags({ row, tip }: { row: InsiderRow; tip: Tip }) {
       )}
       {row.indirect && <KBadge icon={false}>Indirect</KBadge>}
       {row.correction && <KBadge icon={false}>Correction</KBadge>}
-      {!row.addsUp && (
-        <TooltipTrigger
-          controller={tip}
-          payload={NOT_ADDING_UP}
-          className={PLAIN_TRIGGER}
-        >
-          <KBadge tone="warning">Not adding up</KBadge>
-        </TooltipTrigger>
-      )}
+      <CountedTag row={row} tip={tip} />
     </span>
   )
 }
 
-function Stake({ row, end }: { row: InsiderRow; end: boolean }) {
+function Stake({ row, end }: { row: InsiderTabRow; end: boolean }) {
   return (
     <span className={cn("flex flex-col", end ? "items-end" : "items-start")}>
       <span className="num">
@@ -447,7 +476,7 @@ function Holding({
   end,
   className,
 }: {
-  row: InsiderRow
+  row: InsiderTabRow
   tip: Tip
   end: boolean
   className: string
@@ -500,7 +529,7 @@ function Sources({
   row,
   adminStock,
 }: {
-  row: InsiderRow
+  row: InsiderTabRow
   adminStock: StockCode | undefined
 }) {
   return (
@@ -544,7 +573,7 @@ const CELL = "whitespace-pre-line [&:is(td)]:py-2 [&:is(td)]:align-top"
 // The row as KDataTable's columns. A cell reads only its row, `tip` and
 // `adminStock`, which make a new array when they change.
 const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
-  Effect.succeed<ReadonlyArray<KColumn<InsiderRow>>>([
+  Effect.succeed<ReadonlyArray<KColumn<InsiderTabRow>>>([
     {
       key: "day",
       label: "Published\nTransactions",
@@ -623,7 +652,7 @@ function InsiderTable({
   tip,
   adminStock,
 }: {
-  rows: ReadonlyArray<InsiderRow>
+  rows: ReadonlyArray<InsiderTabRow>
   tip: Tip
   adminStock: StockCode | undefined
 }) {
@@ -654,7 +683,7 @@ function InsiderCard({
   tip,
   adminStock,
 }: {
-  row: InsiderRow
+  row: InsiderTabRow
   tip: Tip
   adminStock: StockCode | undefined
 }) {
@@ -707,7 +736,7 @@ function InsiderCard({
 }
 
 // Older and Newer, each a link to its page, the stock's other params kept.
-function Paging({ page }: { page: OwnershipChangesPage }) {
+function Paging({ page }: { page: InsiderTabPage }) {
   if (page.older === undefined && page.newer === undefined) return null
   return (
     <nav aria-label="Ownership change pages" className="flex justify-end gap-2">

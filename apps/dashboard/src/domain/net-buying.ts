@@ -114,15 +114,16 @@ export interface PriceWindow {
   readonly until: WibDate
 }
 
-// What was counted of a report: `reasons` each once, none when all of it
-// was, and `counted` how many of its transactions were.
-interface CountedReport {
-  readonly report: InsiderReport
-  readonly reasons: ReadonlyArray<LeftOutReason>
-  readonly counted: number
-  // The later report that states it again.
-  readonly replacedBy: InsiderReport | undefined
-}
+// What was counted of a report, whatever its age.
+const Counting = Schema.Struct({
+  // Why something of it wasn't, each once; none when all of it was.
+  reasons: Schema.Array(LeftOutReason),
+  // How many of its transactions were.
+  counted: Schema.Number,
+  // The day the later report that states it again was published.
+  replacedOn: Schema.UndefinedOr(WibDate),
+})
+export type Counting = typeof Counting.Type
 
 interface Trade {
   readonly kind: "buy" | "sell"
@@ -380,11 +381,13 @@ export const countNetBuying = Effect.fnUntraced(function* (
   return {
     rows,
     leftOut,
-    reports: judged.map(({ report, trades, leftOut: left }): CountedReport => ({
+    reports: judged.map(({ report, trades, leftOut: left }) => ({
       report,
-      reasons: [...left.keys()],
-      counted: trades.length,
-      replacedBy: replacedBy.get(report),
+      counting: {
+        reasons: [...left.keys()],
+        counted: trades.length,
+        replacedOn: replacedBy.get(report)?.day,
+      } satisfies Counting,
     })),
   }
 })

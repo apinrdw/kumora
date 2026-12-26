@@ -18,6 +18,17 @@ import {
 
 const dayAgo = (days: number) => wibDate(marketNow() - days * 86_400_000)
 
+// "12 Nov 2026", as the list names a day.
+const dayName = (daysAgo: number) =>
+  new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  })
+    .format(new Date(`${dayAgo(daysAgo)}T00:00:00Z`))
+    .replace("Sept", "Sep")
+
 let changes = 0
 
 const key = (daysAgo: number, number: number) =>
@@ -352,6 +363,62 @@ test.describe("the Insider tab's Net buying table", () => {
       )
     }
   })
+
+  for (const [where, width] of [
+    ["in the table", 1280],
+    ["on a phone's cards", 390],
+  ] as const)
+    test(`tags the list's rows it left something out of with the reason, the detail on hover and on focus, ${where}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await open(page, "E2NB")
+      const rows = page
+        .getByRole(width === 390 ? "list" : "table", {
+          name: "Ownership changes",
+        })
+        .getByRole(width === 390 ? "listitem" : "row")
+      const tags = rows.getByRole("button", { name: /not counted/i })
+
+      // Budi's repo beside a trade; Agus's report has its Not adding up
+      // badge alone; of Induk's two, the earlier.
+      await expect(tags).toHaveText([
+        "Some not counted Repo",
+        `Not counted Replaced by the report of ${dayName(15)}`,
+      ])
+      await expect(
+        rows.filter({ hasText: "Agus Pratama" }).getByRole("button", {
+          name: "Not adding up",
+        })
+      ).toBeVisible()
+
+      await expect(tags.last()).toHaveAttribute("data-slot", "tooltip-trigger")
+      await tags.last().hover()
+      const replaced = page.getByRole("tooltip").filter({
+        hasText: `Net buying doesn't count this report: replaced by the report of ${dayName(15)}.`,
+      })
+      await expect(replaced).toBeVisible()
+      await page.mouse.move(0, 0)
+      await expect(replaced).toBeHidden()
+
+      await rows
+        .getByRole("link", { name: "Budi Santoso", exact: true })
+        .first()
+        .focus()
+      await page.keyboard.press("Tab")
+      await expect(tags.first()).toBeFocused()
+      await expect(tags.first()).toHaveCSS("outline-style", "solid")
+      await expect(
+        page.getByRole("tooltip").filter({
+          hasText:
+            "Net buying counts 1 of this report's 2 transactions. Not counted: repo.",
+        })
+      ).toBeVisible()
+      expect(await fitsAcross(page)).toBe(true)
+
+      await open(page, "E2ND")
+      await expect(tags).toHaveText(["Not counted Repo"])
+    })
 
   test("counts the ownership changes not read yet, and says nothing when nothing is left out", async ({
     page,
