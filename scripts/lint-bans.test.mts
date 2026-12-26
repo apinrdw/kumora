@@ -372,6 +372,32 @@ layer(Linted.layer)((suite) => {
     )
   })
 
+  suite.layer(Layer.empty)("e2e specs", (it) => {
+    lints(
+      it,
+      "a spec's own wait for a tooltip trigger names expectTooltipReady",
+      "apps/e2e/tests/fixture.spec.ts",
+      [
+        'import { expect, test } from "../support/test"',
+        "",
+        'test("t", async ({ page }) => {',
+        '  const lots = page.getByRole("button")',
+        '  await expect(lots).toHaveAttribute("data-slot", "tooltip-trigger")',
+        '  await expect(lots).toHaveAttribute("data-slot", "badge")',
+        "})",
+        "",
+      ].join("\n"),
+      (diagnostics) => {
+        assertBanned(
+          diagnostics,
+          "kumora(restricted-syntax)",
+          "expectTooltipReady"
+        )
+        assert.lengthOf(diagnostics, 1)
+      }
+    )
+  })
+
   suite.layer(Layer.empty)("packages/ui/src is exempt", (it) => {
     lints(
       it,

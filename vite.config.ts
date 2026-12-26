@@ -318,6 +318,24 @@ export default defineConfig({
         },
       },
       {
+        // Playwright specs are plain async code, so a throw is theirs to use.
+        files: ["apps/e2e/tests/**"],
+        jsPlugins: [plugin],
+        rules: {
+          "kumora/restricted-syntax": [
+            "error",
+            globalThisProcess,
+            bareSpawn,
+            {
+              selector:
+                "CallExpression[callee.property.name='toHaveAttribute'][arguments.1.value='tooltip-trigger']",
+              message:
+                "Wait with expectTooltipReady (apps/e2e/support/tooltip.ts): a page can take longer than the default 5 s to hydrate.",
+            },
+          ],
+        },
+      },
+      {
         // Root scripts hold none of the exceptions to CODING_STANDARDS.md's
         // "Every non-component function returns an Effect" but the ones the
         // next override names, so lint holds the rule there.

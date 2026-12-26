@@ -30,6 +30,7 @@ const allowedOmissions: Readonly<
     '{"selector":"ThrowStatement"}': [
       "apps/web/src/routes/**",
       "apps/dashboard/src/routes/**",
+      "apps/e2e/tests/**",
     ],
   },
   "no-restricted-properties": {
