@@ -164,11 +164,11 @@ export const judgeBumpMerge = Effect.fn("judgeBumpMerge")(function* (
     return yield* refuse(
       `${sha}: it doesn't bump the Release version. Tag the merge of the PR that does.`
     )
-  const moved = yield* changedFiles(root, head, sha)
-  if (moved.length > 0)
+  const unlikeHead = yield* changedFiles(root, head, sha)
+  if (unlikeHead.length > 0)
     return yield* new CheckFailed({
       summary: `Refusing ${sha}: staging moved while its PR was open, so that PR's checks ran on other files. Bump the Release version again, and merge that PR before staging moves:`,
-      findings: moved,
+      findings: unlikeHead,
     })
 })
 

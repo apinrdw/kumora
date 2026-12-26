@@ -46,11 +46,11 @@ type Job = ReturnType<typeof job>
 // The verdict on a merge of `c0ffee`, whose CI runs hold `runs`, newest first.
 const judged = (
   runs: ReadonlyArray<ReadonlyArray<Job>>,
-  changed: ReadonlyArray<string> = []
+  unlikeHead: ReadonlyArray<string> = []
 ) =>
   judgeReuse(
     unitTests,
-    { head: "c0ffee", changed, before: "ba5e", moved: ["a.ts"] },
+    { head: "c0ffee", unlikeHead, before: "ba5e", unlikeBefore: ["a.ts"] },
     () => Effect.succeed(runs)
   )
 
@@ -173,9 +173,9 @@ describe("judgeReuse", () => {
         unitTests,
         {
           head: "c0ffee",
-          changed: ["a.ts", "b.ts"],
+          unlikeHead: ["a.ts", "b.ts"],
           before: "ba5e",
-          moved: ["a.ts"],
+          unlikeBefore: ["a.ts"],
         },
         () => Effect.die("looked up a run")
       )
@@ -233,17 +233,17 @@ const e2eJudged = (
   given: {
     readonly pr?: ReadonlyArray<ReadonlyArray<Job>>
     readonly staging?: ReadonlyArray<ReadonlyArray<Job>>
-    readonly changed?: ReadonlyArray<string>
-    readonly moved?: ReadonlyArray<string>
+    readonly unlikeHead?: ReadonlyArray<string>
+    readonly unlikeBefore?: ReadonlyArray<string>
   } = {}
 ) =>
   judgeReuse(
     e2e,
     {
       head: "c0ffee",
-      changed: given.changed ?? [],
+      unlikeHead: given.unlikeHead ?? [],
       before: "ba5e",
-      moved: given.moved ?? ["apps/web/a.ts"],
+      unlikeBefore: given.unlikeBefore ?? ["apps/web/a.ts"],
     },
     (sha, event) =>
       event === "pull_request" && sha === "c0ffee"
@@ -340,7 +340,7 @@ describe("judgeReuse of e2e from the previous staging commit", () => {
       const { reuse, why } = yield* e2eJudged({
         pr: [noAppCode],
         staging: [greenPush],
-        moved: ["docs/a.md", "scripts/a.mts", "apps/webhooks/a.ts"],
+        unlikeBefore: ["docs/a.md", "scripts/a.mts", "apps/webhooks/a.ts"],
       })
       assert.isTrue(reuse)
       assert.include(why, "ba5e")
@@ -350,9 +350,9 @@ describe("judgeReuse of e2e from the previous staging commit", () => {
   it.effect("reuses it on a merge that differs from its PR's head", () =>
     Effect.gen(function* () {
       const { reuse } = yield* e2eJudged({
-        changed: ["apps/web/other-pr.ts"],
+        unlikeHead: ["apps/web/other-pr.ts"],
         staging: [greenPush],
-        moved: ["docs/a.md"],
+        unlikeBefore: ["docs/a.md"],
       })
       assert.isTrue(reuse)
     })
@@ -375,7 +375,7 @@ describe("judgeReuse of e2e from the previous staging commit", () => {
       const { reuse, why } = yield* e2eJudged({
         pr: [noAppCode],
         staging: [greenPush],
-        moved: ["docs/a.md", file],
+        unlikeBefore: ["docs/a.md", file],
       })
       assert.isFalse(reuse)
       assert.include(why, file)
@@ -392,7 +392,7 @@ describe("judgeReuse of e2e from the previous staging commit", () => {
       const { reuse } = yield* e2eJudged({
         pr: [noAppCode],
         staging,
-        moved: ["docs/a.md"],
+        unlikeBefore: ["docs/a.md"],
       })
       assert.isFalse(reuse)
     })
@@ -402,7 +402,12 @@ describe("judgeReuse of e2e from the previous staging commit", () => {
     Effect.gen(function* () {
       const { reuse } = yield* judgeReuse(
         unitTests,
-        { head: "c0ffee", changed: [], before: "ba5e", moved: ["docs/a.md"] },
+        {
+          head: "c0ffee",
+          unlikeHead: [],
+          before: "ba5e",
+          unlikeBefore: ["docs/a.md"],
+        },
         (_, event) =>
           event === "push"
             ? Effect.die("looked at staging")
@@ -413,7 +418,7 @@ describe("judgeReuse of e2e from the previous staging commit", () => {
   )
 })
 
-// What a Release bump's merge leaves of `moved` for both suites.
+// What a Release bump's merge leaves of `unlikeBefore` for both suites.
 describe.each([
   ["unit-tests", unitTests],
   ["e2e", e2e],
@@ -425,7 +430,7 @@ describe.each([
     ) =>
       judgeReuse(
         suite,
-        { head: "c0ffee", changed: [], before: "ba5e", moved: [] },
+        { head: "c0ffee", unlikeHead: [], before: "ba5e", unlikeBefore: [] },
         (_sha, event) =>
           Effect.succeed(
             event in given
@@ -467,7 +472,7 @@ describe.each([
         const ran = suite === e2e ? e2eRun() : [job("unit-tests", "success")]
         const { reuse, why } = yield* judgeReuse(
           suite,
-          { head: "c0ffee", changed: [], before: "ba5e", moved: [] },
+          { head: "c0ffee", unlikeHead: [], before: "ba5e", unlikeBefore: [] },
           (_sha, event) => Effect.succeed(event === "push" ? [] : [ran])
         )
         assert.isTrue(reuse)

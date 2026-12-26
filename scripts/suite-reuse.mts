@@ -76,13 +76,13 @@ const Runs = Schema.fromJsonString(
 
 // A PR's merge into staging, against each of its parents.
 interface Merge {
-  // The PR's head, and the files the merge holds differently.
+  // The PR's head, and the files that differ from it.
   readonly head: string
-  readonly changed: ReadonlyArray<string>
-  // The previous staging commit, and the files the merge holds differently, but
-  // for those that change the Release version alone, which no suite reads.
+  readonly unlikeHead: ReadonlyArray<string>
+  // The previous staging commit, and the files that differ from it, but for
+  // those that change the Release version alone, which no suite reads.
   readonly before: string
-  readonly moved: ReadonlyArray<string>
+  readonly unlikeBefore: ReadonlyArray<string>
 }
 
 type Event = "pull_request" | "push"
@@ -188,12 +188,12 @@ export const judgeReuse = Effect.fn("judgeReuse")(function* <E, R>(
       false,
       "Running the suite: the commit is no merge of a PR."
     )
-  const { head, changed, before, moved } = merge
+  const { head, unlikeHead, before, unlikeBefore } = merge
   const ofHead =
-    changed.length > 0
+    unlikeHead.length > 0
       ? yield* verdict(
           false,
-          `${changed.length} files differ from the PR's head ${head}, such as ${changed[0]}.`
+          `${unlikeHead.length} files differ from the PR's head ${head}, such as ${unlikeHead[0]}.`
         )
       : yield* judgeRuns(
           suite.job,
@@ -207,7 +207,7 @@ export const judgeReuse = Effect.fn("judgeReuse")(function* <E, R>(
       `The files are the same, so reusing ${ofHead.why}`
     )
   const { sees } = suite
-  const seen = moved.filter(
+  const seen = unlikeBefore.filter(
     (file) => sees === undefined || sees.some((pattern) => pattern.test(file))
   )
   const ofBefore =
@@ -260,15 +260,18 @@ const mergeAt = Effect.fn("mergeAt")(function* (root: string, sha: string) {
   const parents = yield* mergeParents(root, sha)
   if (parents === undefined) return undefined
   const { before, head } = parents
-  const moved = yield* changedFiles(root, before, sha)
-  const bumped = yield* onlyBumped(root, before, sha, moved)
-  const rest = moved.filter((file) => !bumped.some((name) => name === file))
+  const changed = yield* changedFiles(root, before, sha)
+  const bumped = yield* onlyBumped(root, before, sha, changed)
+  const unlikeBefore = changed.filter(
+    (file) => !bumped.some((name) => name === file)
+  )
   return {
     head,
-    changed: yield* changedFiles(root, head, sha),
+    unlikeHead: yield* changedFiles(root, head, sha),
     before,
-    moved: rest,
-    bump: rest.length === 0 && bumped.length === releaseVersionFiles.length,
+    unlikeBefore,
+    bump:
+      unlikeBefore.length === 0 && bumped.length === releaseVersionFiles.length,
   }
 })
 

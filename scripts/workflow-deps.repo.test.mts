@@ -18,6 +18,7 @@ import { isSetup } from "../apps/e2e/support/projects.ts"
 import { collect } from "./lib/command.mts"
 import { expand } from "./lib/testing.mts"
 import { longestWait } from "./lib/staging-run.mts"
+import { releaseVersionFiles } from "./release-tag.mts"
 import { appCode, testedHead, unitTests } from "./suite-reuse.mts"
 
 const Manifest = Schema.fromJsonString(
@@ -119,8 +120,10 @@ const pullRequest = (
   sha: "c0ffee",
   event: { pull_request: { number, draft, changed_files, additions } },
 })
-// A Release bump: one line in each of its three files.
-const bump = pullRequest(7, false, "staging", 3, 3)
+// A Release bump: one line in each of its files. The workflows' own counts,
+// which GitHub's event gives before any checkout, are tied to the list here.
+const bumped = releaseVersionFiles.length
+const bump = pullRequest(7, false, "staging", bumped, bumped)
 
 // The events that ask for an earlier pass, then those that never do. The judge
 // installs first, so an ordinary PR must not wait for it.
@@ -129,11 +132,11 @@ const others = [
   pushTo("main"),
   pullRequest(7),
   // One file, or one line, more than a Release bump.
-  pullRequest(7, false, "staging", 4, 4),
-  pullRequest(7, false, "staging", 3, 4),
+  pullRequest(7, false, "staging", bumped + 1, bumped + 1),
+  pullRequest(7, false, "staging", bumped, bumped + 1),
   // The bump's shape in a PR into another branch: a Hotfix, or a stacked PR.
-  pullRequest(7, false, "main", 3, 3),
-  pullRequest(7, false, "feat/a", 3, 3),
+  pullRequest(7, false, "main", bumped, bumped),
+  pullRequest(7, false, "feat/a", bumped, bumped),
 ]
 
 const asks = (condition: string | undefined, github: unknown) =>
@@ -634,7 +637,7 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         ...others,
         pullRequest(7, true),
         // A draft bump, whose suite doesn't run either.
-        pullRequest(7, true, "staging", 3, 3),
+        pullRequest(7, true, "staging", bumped, bumped),
       ])
         assert.strictEqual(asks(reuse?.if, event), "false")
     })
