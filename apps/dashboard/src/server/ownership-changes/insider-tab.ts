@@ -2,7 +2,8 @@
 // filters and paging pick, and insider net buying above it (net-buying.ts),
 // which only the holder filter changes, to that holder's own. Each of the
 // page's filed rows says what net buying counted of it, from the answer the
-// figures come from; net buying counts no KSEI move.
+// figures come from; net buying counts no KSEI move. The built days' span is
+// what Broker inventory can show, where a broker's link opens.
 //
 // Decision: insider net buying counts insider trades alone, each once, on read
 // (apps/dashboard/docs/adr/0199-insider-net-buying-counts-insider-trades-alone-each-once-on-read.md)
@@ -17,6 +18,7 @@ import {
   reportKey,
 } from "@/domain/ownership-changes"
 
+import { readBuiltSpan } from "../broker-totals/db.ts"
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import type { KseiMoveRow } from "./ksei-moves.ts"
@@ -73,11 +75,12 @@ export const insiderTab = Effect.fnUntraced(function* (
   filter: InsiderFilter,
   today: WibDate
 ) {
-  const [changes, net, holder] = yield* Effect.all(
+  const [changes, net, holder, built] = yield* Effect.all(
     [
       stockOwnershipChanges(code, page, filter),
       stockNetBuying(code, today, filter.holder),
       holderName(code, filter.holder),
+      readBuiltSpan(today),
     ],
     { concurrency: "unbounded" }
   )
@@ -100,6 +103,7 @@ export const insiderTab = Effect.fnUntraced(function* (
     } satisfies InsiderTabPage,
     netBuying: net?.figures,
     holder,
+    built,
   }
 })
 export type InsiderTabRead = Effect.Success<ReturnType<typeof insiderTab>>

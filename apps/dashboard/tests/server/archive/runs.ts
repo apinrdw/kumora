@@ -38,6 +38,10 @@ export const ATTACHMENT_MIGRATION: ArchiveRunKind = {
   archive: "disclosure",
   runKind: "migrate-attachments",
 }
+export const INFERRED_BROKER_MATCH: ArchiveRunKind = {
+  archive: "disclosure",
+  runKind: "match-inferred-brokers",
+}
 export type ShareholdingParseKind =
   | "investor-classification"
   | "investor-type"

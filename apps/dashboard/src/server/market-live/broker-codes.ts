@@ -29,6 +29,11 @@ import {
 import { Effect, Option, Schema } from "effect"
 
 import {
+  decodeCodedTradesAsk,
+  type CodedTradeRow,
+  type CodedTradesPage,
+} from "./coded-trades.ts"
+import {
   Fact,
   TAPE_SUMMARY_BUILT,
   type Sql,
@@ -296,6 +301,7 @@ const holesOf = (row: Record<string, SqlValue>) =>
 const fieldsOf = (row: Record<string, SqlValue>) =>
   Effect.sync((): TapeFields => ({
     number: Number(row.number),
+    time: undefined,
     code: StockCode.make(String(row.code)),
     price: Number(row.price),
     lots: Number(row.lots),
@@ -633,6 +639,7 @@ export interface HeldReads {
 
 // A trade the day holds codes and fields for.
 interface HeldTrade {
+  readonly time: TapeFields["time"]
   readonly code: StockCode
   readonly price: number
   readonly lots: number
@@ -1505,13 +1512,44 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
       (last + 1) * CHUNK
     )
     const trades: Array<HeldTrade> = []
-    for (const { number, code, price, lots, board } of fields) {
+    for (const { number, time, code, price, lots, board } of fields) {
       const { chunk, at } = yield* placeOf(number)
       const record = chunks.get(chunk)?.subarray(at, at + RECORD)
       if (record === undefined || !record[SOURCE]) continue
-      trades.push({ code, price, lots, board, codes: yield* codesOf(record) })
+      trades.push({
+        time,
+        code,
+        price,
+        lots,
+        board,
+        codes: yield* codesOf(record),
+      })
     }
     return { trades, last }
+  })
+
+  // A page of the held trades after chunk `after`, those of `codes` alone,
+  // walk-filled ones too, for the inferred broker run (coded-trades.ts).
+  const codedTrades = Effect.fnUntraced(function* (search: URLSearchParams) {
+    const { after, codes } = yield* decodeCodedTradesAsk(search)
+    const page = yield* heldTradesPage(after)
+    const trades: Array<CodedTradeRow> = []
+    for (const { time, code, price, lots, board, codes: of } of page?.trades ??
+      [])
+      if (codes.has(code))
+        trades.push([
+          time ?? null,
+          code,
+          price,
+          lots,
+          board,
+          of.buyer,
+          of.seller,
+        ])
+    return Response.json({
+      trades,
+      last: page?.last ?? null,
+    } satisfies CodedTradesPage)
   })
 
   // A POSTed batch: 200 once `taken` took it, it is written with what
@@ -1561,6 +1599,7 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
     codesCompleteFactForSeal,
     buildable,
     heldTradesPage,
+    codedTrades,
     holdsNone,
   }
 })

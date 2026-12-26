@@ -6,5 +6,6 @@ Sites:
 
 - `apps/e2e/playwright.config.ts`
 - `apps/e2e/tests/disclosures-admin.spec.ts`
+- `apps/e2e/tests/stocks.spec.ts`
 
 Source: apinrdw/kumora#168

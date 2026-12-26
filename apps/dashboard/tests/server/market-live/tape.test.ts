@@ -210,6 +210,7 @@ describe("the tape", () => {
       assert.deepStrictEqual(yield* tape.fieldsBetween(2, 3), [
         {
           number: 2,
+          time: 1_794_189_600_200,
           code: StockCode.make("TLKM"),
           price: 3_000,
           lots: 1,
@@ -217,6 +218,7 @@ describe("the tape", () => {
         },
         {
           number: 3,
+          time: 1_794_189_600_300,
           code: StockCode.make("BBCA"),
           price: 9_000,
           lots: 0.5,

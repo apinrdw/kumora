@@ -2,23 +2,28 @@
 // #1153): the stock's ownership changes, a row for each holder a change
 // reports, and the KSEI moves none of them accounts for (apinrdw/kumora#1173),
 // newest first, in pages with Older and Newer, filtered by source, role, a buy,
-// a sell or a holder, with how far back the changes are read so far. A row
+// a sell, a holder or a broker, with how far back the changes are read so far. A row
 // KSEI's record agrees with links to it and names its brokers
-// (apinrdw/kumora#1172). A wide table where the tab is 63rem wide, as on a
+// (apinrdw/kumora#1172); its other brokers are inferred from running trades
+// (apinrdw/kumora#1179). A wide table where the tab is 63rem wide, as on a
 // 1366 px screen, below it a card for each row, in one or two columns.
 import { IconX } from "@tabler/icons-react"
 import { Link, useHydrated } from "@tanstack/react-router"
-import { SHARES_PER_LOT, type StockCode, WibDate } from "@workspace/relay"
+import {
+  type BrokerCode,
+  SHARES_PER_LOT,
+  type StockCode,
+  WibDate,
+} from "@workspace/relay"
 import {
   createTooltipController,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-  type TooltipController,
 } from "@ui-sdk/react/tooltip"
 import { Toggle } from "@ui-sdk/react/toggle"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { type ReactNode, useState } from "react"
 
 import { KBadge } from "@/components/k/badge"
@@ -26,15 +31,32 @@ import { KIconButton } from "@/components/k/button"
 import { type KColumn, KDataTable } from "@/components/k/data-table"
 import { KEmptyState } from "@/components/k/empty-state"
 import { KSegmentedControl } from "@/components/k/segmented-control"
+import { KSelect } from "@/components/k/select"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
 import {
   lotsChangeSize,
   MoveChip,
   offListText,
-  ThroughChips,
   THRESHOLDS,
 } from "@/components/stocks/holder-cells"
+import {
+  BuiltDays,
+  FiledRowBrokers,
+  KseiBrokers,
+} from "@/components/stocks/insider-brokers"
+import { day, PLAIN_TRIGGER, type Tip } from "@/components/stocks/insider-cells"
+import {
+  CardTransactions,
+  OpenedRows,
+  Transactions,
+  TransactionsToggle,
+  useIsOpened,
+} from "@/components/stocks/insider-transactions"
+import {
+  type ReadTrades,
+  TradesDialog,
+} from "@/components/stocks/insider-trades"
 import { PanelHead } from "@/components/stocks/panel-head"
 import {
   changeText,
@@ -44,9 +66,9 @@ import {
   NONE,
   plain,
 } from "@/lib/format"
+import type { BuiltSpan } from "@/lib/broker-inventory"
 import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
 import { notAddingUpText, notCounted } from "@/lib/left-out-text"
-import { dayDateLabel } from "@/lib/stock-page-display"
 import {
   insiderFilterSearch,
   type StockSearch,
@@ -88,11 +110,11 @@ const NOTES = (
   <>
     <p className="m-0">
       Ownership changes the holder reported to IDX, read from each disclosure,
-      and KSEI moves, in one list, newest first: a reported row by the day it
-      was published, a row for each holder, and a KSEI move by its trading day.
-      Insider covers directors and commissioners, and holders above 5% who are
-      neither. One still waiting to be read, or whose figures couldn't be read,
-      isn't listed.
+      and KSEI moves, in one list, newest first: an ownership change by the day
+      it was published, a row for each holder, and a KSEI move by its trading
+      day. Insider covers directors and commissioners, and holders above 5% who
+      are neither. One still waiting to be read, or whose figures couldn't be
+      read, isn't listed.
     </p>
     <p className="m-0">
       {AS_FILED} A lot is {SHARES_PER_LOT} shares: hover over a row&apos;s lots,
@@ -109,29 +131,54 @@ const NOTES = (
       transactions or role, and doesn&apos;t list a holder {BELOW}: New and Off
       list have no net change. A KSEI move is tagged as a director&apos;s or
       commissioner&apos;s when the holder&apos;s newest ownership change for
-      this stock says so. Transfers and stock splits are left out. Brokers are
-      those the shares moved through in that record, largest change first, and
-      where a row has several moves, the largest move&apos;s first; Custodian is
-      a bank or other custodian that isn&apos;t an exchange member.
+      this stock says so. Transfers and stock splits are left out.
     </p>
     <p className="m-0">
       A row net buying left something out of says so, with the reason, whatever
       its age, though net buying covers only the last year. A row it
       couldn&apos;t read says nothing.
     </p>
+    <p className="m-0">
+      An ownership change&apos;s row opens to its transactions, each as filed
+      and in the order filed, with the broker of each buy and sell. The button
+      beside a ~ broker lists the running trades behind it.
+    </p>
+    <p className="m-0">
+      Brokers lists a row&apos;s brokers, most lots first. A plain one is where
+      KSEI&apos;s record shows the shares moved; Custodian is a bank or other
+      custodian that isn&apos;t an exchange member. One with a ~ is matched from
+      running trades and can be wrong: it alone traded what was filed that day,
+      or two trading days earlier where that fits exactly, as some ownership
+      changes state the settlement day. &quot;3 of 5 days&quot; says how many of
+      the row&apos;s days have a broker, a day with both buys and sells counting
+      as two. Where KSEI&apos;s record names several brokers for a row but not
+      each day&apos;s, only the row lists them, and those days count. A ~ broker
+      that isn&apos;t one of them is left out there, unless KSEI&apos;s record
+      leaves the broker open, as a Custodian does. Where two ownership changes
+      each add up to the same moves in KSEI&apos;s record, it names no
+      day&apos;s broker, and those days go by running trades alone.
+    </p>
+    <p className="m-0">
+      The broker filter offers every broker code found for the stock, and keeps
+      the rows that list the one picked, with their other brokers.
+    </p>
+    <p className="m-0">
+      Where no broker is named: Several possible, the running trades and
+      KSEI&apos;s record don&apos;t point to one alone; No match, none fits; No
+      broker data, the day&apos;s broker codes aren&apos;t held; Not matched
+      yet, a run each evening still has to reach it. None named: the row&apos;s
+      days differ in why.
+    </p>
+    <p className="m-0">
+      A broker code opens Broker inventory with that broker plotted, from a
+      month before its first day on the row or transaction to a month after its
+      last, as far as the built days and the longest range go. The day is the
+      one its trades were matched on.
+    </p>
   </>
 )
 
-type Tip = TooltipController<string>
-
-// A tooltip trigger drawn as its own text or badge, with the focus ring:
-// once hydrated, ui-sdk styles every trigger as a bordered button.
-const PLAIN_TRIGGER = cn(
-  "h-auto cursor-default rounded-xs border-0 bg-transparent p-0 text-inherit [font:inherit]",
-  kFocus
-)
-
-// Where the tab is wide enough for the table's 62.25rem, as beside the
+// Where the tab is wide enough for the table's 62.75rem, as beside the
 // Shell's sidebar on a 1366 px screen; a card for each row below.
 const WIDE = "@min-[63rem]:block"
 const NARROW = "@min-[63rem]:hidden"
@@ -139,18 +186,23 @@ const NARROW = "@min-[63rem]:hidden"
 export function InsiderTab({
   code,
   page,
+  built,
   admin,
   filter,
   holder,
   setSearch,
+  readTrades,
 }: {
   code: StockCode
   page: InsiderTabPage
+  // The days Broker inventory can show.
+  built: BuiltSpan
   admin: boolean
   filter: InsiderFilter
   // The filtered holder's name.
   holder: string | undefined
   setSearch: (change: StockSearch) => void
+  readTrades: ReadTrades
 }) {
   const setFilter = (change: Partial<InsiderFilter>) =>
     setSearch(Effect.runSync(insiderFilterSearch(change)))
@@ -171,7 +223,12 @@ export function InsiderTab({
           title="Insider"
           notes={NOTES}
           controls={
-            <Filters filter={filter} holder={holder} setFilter={setFilter} />
+            <Filters
+              filter={filter}
+              holder={holder}
+              brokers={page.brokers}
+              setFilter={setFilter}
+            />
           }
         />
         <p className="text-[13px] text-muted-foreground">
@@ -192,26 +249,38 @@ export function InsiderTab({
           clearFilters={() => setFilter(NO_INSIDER_FILTER)}
         />
       ) : (
-        <>
-          <InsiderTable rows={page.rows} tip={tip} adminStock={adminStock} />
-          <ul
-            aria-label={ROWS}
-            className={cn("grid gap-3 @min-[40rem]:grid-cols-2", NARROW)}
-          >
-            {/* Decision: a page renders a list of stored rows through BoundedRows
-                (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
-            <BoundedRows rows={page.rows}>
-              {(row) => (
-                <InsiderCard
-                  key={Effect.runSync(rowKey(row))}
-                  row={row}
-                  tip={tip}
-                  adminStock={adminStock}
-                />
-              )}
-            </BoundedRows>
-          </ul>
-        </>
+        <BuiltDays value={built}>
+          <TradesDialog code={code} read={readTrades}>
+            <OpenedRows>
+              <InsiderTable
+                rows={page.rows}
+                tip={tip}
+                adminStock={adminStock}
+              />
+              <ul
+                aria-label={ROWS}
+                // An open card leaves the one beside it its own height.
+                className={cn(
+                  "grid gap-3 has-aria-expanded:items-start @min-[40rem]:grid-cols-2",
+                  NARROW
+                )}
+              >
+                {/* Decision: a page renders a list of stored rows through BoundedRows
+                    (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+                <BoundedRows rows={page.rows}>
+                  {(row) => (
+                    <InsiderCard
+                      key={Effect.runSync(rowKey(row))}
+                      row={row}
+                      tip={tip}
+                      adminStock={adminStock}
+                    />
+                  )}
+                </BoundedRows>
+              </ul>
+            </OpenedRows>
+          </TradesDialog>
+        </BuiltDays>
       )}
       <Paging page={page} />
       <Tooltip controller={tip}>
@@ -338,33 +407,99 @@ const FILTERS = [
   { value: "hasSell", label: "Has sell" },
 ] as const
 
-// The source, the role, buy and sell toggles, and the holder's chip while a
-// holder name filters the tab, named as the Net buying table names it.
+// What a holder or a broker filters the tab to, and the button that clears it.
+function FilterChip({
+  name,
+  value,
+  onClear,
+}: {
+  name: "Holder" | "Broker"
+  value: string | undefined
+  onClear: () => void
+}) {
+  const hydrated = useHydrated()
+  return (
+    <span className="bg-selected inline-flex h-8 items-center gap-1 rounded-sm border border-primary pl-3 text-[13px] text-foreground">
+      {name}: {value}
+      <KIconButton
+        icon={IconX}
+        label={`Clear ${name.toLowerCase()} filter`}
+        tooltip={false}
+        size="sm"
+        disabled={!hydrated}
+        onClick={onClear}
+        className="h-full rounded-none"
+      />
+    </span>
+  )
+}
+
+const ALL_BROKERS = "all"
+
+// The brokers found for the stock to pick one from; none to show where none
+// is found.
+function BrokerSelect({
+  brokers,
+  picked,
+  onPick,
+}: {
+  brokers: ReadonlyArray<BrokerCode>
+  picked: BrokerCode | undefined
+  onPick: (broker: BrokerCode | undefined) => void
+}) {
+  const hydrated = useHydrated()
+  if (brokers.length === 0 && picked === undefined) return null
+  return (
+    <KSelect<BrokerCode | typeof ALL_BROKERS>
+      label="Broker"
+      hideLabel
+      size="xs"
+      disabled={!hydrated}
+      options={[
+        { value: ALL_BROKERS, label: "All brokers" },
+        ...brokers.map((broker) => ({ value: broker, label: broker })),
+      ]}
+      value={picked ?? ALL_BROKERS}
+      // One from a link that is found on no row.
+      placeholder={picked}
+      onValueChange={(value) =>
+        onPick(value === ALL_BROKERS ? undefined : value)
+      }
+      triggerClassName="w-32"
+    />
+  )
+}
+
+// The source, the broker, the role, buy and sell toggles, and a chip each for
+// the holder and the broker that filter the tab, the holder named as the Net
+// buying table names it.
 function Filters({
   filter,
   holder,
+  brokers,
   setFilter,
 }: {
   filter: InsiderFilter
   holder: string | undefined
+  brokers: ReadonlyArray<BrokerCode>
   setFilter: (change: Partial<InsiderFilter>) => void
 }) {
   const hydrated = useHydrated()
   return (
     <>
       {filter.holder !== undefined && (
-        <span className="bg-selected inline-flex h-8 items-center gap-1 rounded-sm border border-primary pl-3 text-[13px] text-foreground">
-          Holder: {holder}
-          <KIconButton
-            icon={IconX}
-            label="Clear holder filter"
-            tooltip={false}
-            size="sm"
-            disabled={!hydrated}
-            onClick={() => setFilter({ holder: undefined })}
-            className="h-full rounded-none"
-          />
-        </span>
+        <FilterChip
+          name="Holder"
+          value={holder}
+          onClear={() => setFilter({ holder: undefined })}
+        />
+      )}
+      {filter.broker !== undefined && (
+        <FilterChip
+          name="Broker"
+          value={filter.broker}
+          onClear={() => setFilter({ broker: undefined })}
+        />
       )}
       <div className="text-[13px]">
         <KSegmentedControl
@@ -377,6 +512,11 @@ function Filters({
           }
         />
       </div>
+      <BrokerSelect
+        brokers={brokers}
+        picked={filter.broker}
+        onPick={(broker) => setFilter({ broker })}
+      />
       {/* Toggles of their own, each changing only its param. */}
       <div
         role="group"
@@ -475,14 +615,6 @@ const percent = (n: number | undefined, unstated: string) =>
 
 const price = (n: number | undefined) =>
   n === undefined ? Effect.succeed(NONE) : plain(n, Number.isInteger(n) ? 0 : 2)
-
-const isRealDay = Schema.is(WibDate)
-
-// A date that isn't real, which marks its row as not adding up, as filed.
-const day = (date: string | undefined) =>
-  date !== undefined && isRealDay(date)
-    ? dayDateLabel(date)
-    : Effect.succeed(date ?? NONE)
 
 // The first and last transaction days, one a line; one day once.
 function TransactionDays({ row }: { row: ListRow }) {
@@ -647,7 +779,7 @@ function Holding({
 }
 
 // How many buys, sells and other transactions the row sums.
-function Transactions({ row }: { row: ListRow }) {
+function TransactionCounts({ row }: { row: ListRow }) {
   if (row.kind === "ksei")
     return <span className="text-muted-foreground">{NONE}</span>
   return (
@@ -679,12 +811,14 @@ function Purposes({
   )
 }
 
-// The brokers KSEI's record names, in its order: none where the
-// report left the account out.
-function Brokers({ row }: { row: InsiderTabRow }) {
-  if (row.ksei === undefined || row.ksei.brokers.length === 0)
+// A KSEI move's brokers, in its record's order, none where the report left the
+// account out; or a filed row's.
+function Brokers({ row, tip }: { row: ListRow; tip: Tip }) {
+  if (row.kind === "filed")
+    return <FiledRowBrokers brokers={row.brokers} tip={tip} />
+  if (row.ksei.brokers.length === 0)
     return <span className="text-muted-foreground">{NONE}</span>
-  return <ThroughChips through={row.ksei.brokers} transfer={undefined} />
+  return <KseiBrokers brokers={row.ksei.brokers} on={row.ksei.day} tip={tip} />
 }
 
 // Each file the row was read from, named by its source, then the stock's
@@ -748,7 +882,7 @@ function Sources({
 
 // Each column's width in rem, wrapping inside it, a two-figure cell's
 // figures one over the other, so the row fits the tab beside the Shell's
-// sidebar on a 1366 px screen: 62.25rem without Purpose's growth.
+// sidebar on a 1366 px screen: 62.75rem without Purpose's growth.
 const CELL = "whitespace-pre-line [&:is(td)]:py-2 [&:is(td)]:align-top"
 
 // The row as KDataTable's columns. A cell reads only its row, `tip` and
@@ -798,7 +932,16 @@ const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
       label: "Buys · Sells · Other",
       align: "right",
       className: cn(CELL, "min-w-[8.75rem]"),
-      cell: (row) => <Transactions row={row} />,
+      cell: (row) => (
+        <span className="flex items-start justify-end gap-1">
+          <TransactionCounts row={row} />
+          {row.kind === "filed" && (
+            <span className="-my-[3px] flex">
+              <TransactionsToggle row={row} />
+            </span>
+          )}
+        </span>
+      ),
     },
     {
       key: "averageBuyPrice",
@@ -815,8 +958,8 @@ const columnsOf = (tip: Tip, adminStock: StockCode | undefined) =>
     {
       key: "ksei",
       label: "Brokers",
-      className: cn(CELL, "min-w-[6rem] @min-[100rem]:min-w-[12rem]"),
-      cell: (row) => <Brokers row={row} />,
+      className: cn(CELL, "min-w-[6.5rem] @min-[100rem]:min-w-[12rem]"),
+      cell: (row) => <Brokers row={row} tip={tip} />,
     },
     {
       key: "purposes",
@@ -843,12 +986,18 @@ function InsiderTable({
   tip: Tip
   adminStock: StockCode | undefined
 }) {
+  const isOpened = useIsOpened()
   return (
     <KDataTable
       label={ROWS}
       columns={Effect.runSync(columnsOf(tip, adminStock))}
       rows={rows}
       getRowId={(row) => Effect.runSync(rowKey(row))}
+      detail={(row) =>
+        row.kind === "filed" && isOpened(row) ? (
+          <Transactions row={row} tip={tip} />
+        ) : undefined
+      }
       className={cn("hidden", WIDE)}
     />
   )
@@ -894,7 +1043,7 @@ function InsiderCard({
           {Effect.runSync(day(row.day))}
         </Field>
         <Field label="Buys · Sells · Other">
-          <Transactions row={row} />
+          <TransactionCounts row={row} />
         </Field>
         <Field label="Avg buy">
           <span className="num">
@@ -910,7 +1059,7 @@ function InsiderCard({
           <TransactionDays row={row} />
         </Field>
         <Field label="Brokers">
-          <Brokers row={row} />
+          <Brokers row={row} tip={tip} />
         </Field>
         <Field label="Source">
           <Sources row={row} adminStock={adminStock} />
@@ -921,6 +1070,7 @@ function InsiderCard({
           </Field>
         </div>
       </dl>
+      {row.kind === "filed" && <CardTransactions row={row} tip={tip} />}
     </li>
   )
 }

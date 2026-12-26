@@ -2,7 +2,7 @@
 // #1151 and #1152; KSEI moves, apinrdw/kumora#1173), apart from its read
 // (server/ownership-changes/stock-page.ts), so the page's search params parse
 // them without the server's bindings.
-import { WibDate } from "@workspace/relay"
+import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { DisclosureKey } from "@/server/disclosures/key"
@@ -10,7 +10,9 @@ import { DisclosureKey } from "@/server/disclosures/key"
 import { HolderKey } from "./holdings.ts"
 
 // One holder's report in an ownership change, among every change's: the
-// change's disclosure and the holder's number in it.
+// change's disclosure and the holder's number in it. The Insider tab's broker
+// filter builds the same key in SQL (`keptOf`,
+// server/ownership-changes/stock-page.ts), so the two change together.
 export const reportKey = (disclosure: DisclosureKey, number: number) =>
   Effect.succeed(`${disclosure} ${number}`)
 
@@ -73,6 +75,8 @@ export const InsiderFilter = Schema.Struct({
   hasBuy: Schema.optional(Schema.Literal(true)),
   hasSell: Schema.optional(Schema.Literal(true)),
   holder: Schema.optional(HolderKey),
+  // One the row lists among its brokers, reported or inferred.
+  broker: Schema.optional(BrokerCode),
 })
 export type InsiderFilter = typeof InsiderFilter.Type
 
@@ -83,4 +87,5 @@ export const NO_INSIDER_FILTER = InsiderFilter.make({
   hasBuy: undefined,
   hasSell: undefined,
   holder: undefined,
+  broker: undefined,
 })

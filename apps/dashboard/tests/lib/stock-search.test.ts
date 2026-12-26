@@ -7,6 +7,7 @@ import { BrokerPair, type Chip } from "@/lib/broker-inventory"
 import { stringifySearch } from "@/lib/search-url"
 
 import {
+  brokerInventorySearch,
   chipsOf,
   chipsSearch,
   insiderFilterSearch,
@@ -859,6 +860,7 @@ describe("the Insider tab's filters in the URL", () => {
     hasBuy: true,
     hasSell: true,
     holder: "BUDI SANTOSO",
+    broker: "YP",
   }
   const NONE = {
     source: undefined,
@@ -866,6 +868,7 @@ describe("the Insider tab's filters in the URL", () => {
     hasBuy: undefined,
     hasSell: undefined,
     holder: undefined,
+    broker: undefined,
   }
 
   it.effect("keeps each filter that parses, with the tab", () =>
@@ -877,6 +880,7 @@ describe("the Insider tab's filters in the URL", () => {
         "hasBuy",
         "hasSell",
         "holder",
+        "broker",
       ] as const)
         expect(
           yield* parseStockSearch({ tab: ALL.tab, [key]: ALL[key] })
@@ -900,6 +904,12 @@ describe("the Insider tab's filters in the URL", () => {
         ["holder", "   "],
         ["holder", 7],
         ["holder", "X".repeat(1000)],
+        ["broker", ""],
+        ["broker", "yp"],
+        ["broker", "custodian"],
+        ["broker", "YP,CC"],
+        ["broker", ["YP"]],
+        ["broker", 7],
       ] as const)
         expect(
           yield* parseStockSearch({ tab: ALL.tab, [key]: value })
@@ -920,7 +930,7 @@ describe("the Insider tab's filters in the URL", () => {
           yield* parseStockSearch({ ...ALL, older: KEY })
         )
         expect(url).toBe(
-          "?tab=ownership-changes&older=20261124230949-02894%2FFMS%2FOPS-BTIM%2FXI%2F26&source=ksei&role=director-or-commissioner&hasBuy=true&hasSell=true&holder=BUDI+SANTOSO"
+          "?tab=ownership-changes&older=20261124230949-02894%2FFMS%2FOPS-BTIM%2FXI%2F26&source=ksei&role=director-or-commissioner&hasBuy=true&hasSell=true&holder=BUDI+SANTOSO&broker=YP"
         )
         expect(yield* parseStockSearch(defaultParseSearch(url))).toMatchObject({
           ...ALL,
@@ -946,7 +956,7 @@ describe("the Insider tab's filters in the URL", () => {
   )
 
   it.effect(
-    "another tab leaves the filters; the picker carries all but the holder",
+    "another tab leaves the filters; the picker carries all but the holder and the broker",
     () =>
       Effect.gen(function* () {
         const filtered = yield* parseStockSearch(ALL)
@@ -963,6 +973,94 @@ describe("the Insider tab's filters in the URL", () => {
           hasSell: true,
         })
         expect(picked).not.toHaveProperty("holder")
+        expect(picked).not.toHaveProperty("broker")
       })
+  )
+})
+
+describe("the link to a broker's Broker inventory", () => {
+  const YP = BrokerCode.make("YP")
+  const BUILT = {
+    earliest: WibDate.make("2024-01-02"),
+    newest: WibDate.make("2026-12-23"),
+  }
+  // Its URL's From and To for a broker's first and last days, or none.
+  const linked = Effect.fnUntraced(function* (
+    first: string,
+    last = first,
+    built: Parameters<typeof brokerInventorySearch>[2] = BUILT
+  ) {
+    const search = yield* brokerInventorySearch(
+      YP,
+      { first: WibDate.make(first), last: WibDate.make(last) },
+      built
+    )
+    return search && [search.from, search.to]
+  })
+
+  it.effect("opens Broker inventory with the broker plotted alone", () =>
+    Effect.gen(function* () {
+      const day = WibDate.make("2026-10-15")
+      const search = yield* brokerInventorySearch(
+        YP,
+        { first: day, last: day },
+        BUILT
+      )
+      const url = stringifySearch(search ?? {})
+      expect(url).toBe("?from=2026-09-15&to=2026-11-15&brokers=YP")
+      const read = yield* parseStockSearch(defaultParseSearch(url))
+      expect(read.tab).toBeUndefined()
+      expect(yield* chipsOf(read)).toStrictEqual([YP])
+    })
+  )
+
+  it.effect("covers a month before the first day to one after the last", () =>
+    Effect.gen(function* () {
+      expect(yield* linked("2026-03-31", "2026-08-31")).toStrictEqual([
+        "2026-02-28",
+        "2026-09-30",
+      ])
+    })
+  )
+
+  it.effect("ends on the newest built day and starts on the first", () =>
+    Effect.gen(function* () {
+      expect(yield* linked("2026-12-10")).toStrictEqual([
+        "2026-11-10",
+        "2026-12-23",
+      ])
+      // Filed for a day not built yet.
+      expect(yield* linked("2026-12-24")).toStrictEqual([
+        "2026-11-24",
+        "2026-12-23",
+      ])
+      expect(yield* linked("2024-01-10")).toStrictEqual([
+        "2024-01-02",
+        "2024-02-10",
+      ])
+    })
+  )
+
+  it.effect("covers the last 2 years, the longest Custom range", () =>
+    Effect.gen(function* () {
+      expect(yield* linked("2024-03-01", "2026-08-15")).toStrictEqual([
+        "2024-09-16",
+        "2026-09-15",
+      ])
+      // Counted back from the newest built day where the range ends on it.
+      expect(yield* linked("2024-03-01", "2026-12-20")).toStrictEqual([
+        "2024-12-24",
+        "2026-12-23",
+      ])
+    })
+  )
+
+  it.effect("is none where Broker inventory has no day of the range", () =>
+    Effect.gen(function* () {
+      expect(yield* linked("2023-11-30")).toBeUndefined()
+      expect(yield* linked("2027-01-25")).toBeUndefined()
+      const none = { earliest: null, newest: null }
+      expect(yield* linked("2026-10-15", undefined, none)).toBeUndefined()
+    })
   )
 })

@@ -79,6 +79,24 @@ export const customFrom = Effect.fnUntraced(function* (
   return from < earliest ? earliest : from
 })
 
+// The first and the newest built day, both null before any build.
+export interface BuiltSpan {
+  readonly earliest: WibDate | null
+  readonly newest: WibDate | null
+}
+
+// The Custom range Broker inventory reads for From and To: it ends on the
+// newest built day at the latest. Its From is after its To where every built
+// day is before From.
+export const customWindow = Effect.fnUntraced(function* (
+  from: WibDate,
+  to: WibDate,
+  newest: BuiltSpan["newest"]
+) {
+  const end = newest !== null && newest < to ? newest : to
+  return { from: yield* customFrom(from, end), to: end }
+})
+
 // What a figure counts: net lots or net value, over every side or only the
 // foreign or domestic ones.
 export type Measure = "lots" | "value"

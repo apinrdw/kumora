@@ -12,7 +12,7 @@ import {
 import { DateTime, Effect, Schema } from "effect"
 
 import {
-  customFrom,
+  customWindow,
   type InventoryWindow,
   rangeStart,
   shiftDay,
@@ -134,8 +134,7 @@ const rangeOf = Effect.fnUntraced(function* (
     const to = newest ?? today
     return { from: yield* rangeStart(window.range, to), to }
   }
-  const to = newest !== null && newest < window.to ? newest : window.to
-  return { from: yield* customFrom(window.from, to), to }
+  return yield* customWindow(window.from, window.to, newest)
 })
 
 // The range read answers for `today` on Market Live Waves' clock, the
