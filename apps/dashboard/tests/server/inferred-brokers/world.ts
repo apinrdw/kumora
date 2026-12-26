@@ -238,11 +238,18 @@ export const world = () => {
       parsedAt
     ).pipe(Effect.provide(holdings.layer))
   })
+  const steps = localSteps(layer)
+  const results = new Map<string, unknown>()
   // A run; the days whose trades it asked for, each ask of a page.
   const run = Effect.gen(function* () {
     asks.length = 0
     const { daysMatched, daysFailed } = yield* inferredBrokerRun(
-      localSteps(layer),
+      {
+        do: (name, effect) =>
+          Effect.tap(steps.do(name, effect), (result) =>
+            Effect.sync(() => void results.set(name, result))
+          ),
+      },
       RUN
     )
     return {
@@ -257,6 +264,8 @@ export const world = () => {
       .all()
       .map((row) => Object.values(row).join(" "))
   return {
+    // What each step returned, by its name.
+    results,
     // The record of the last run.
     record: () => storedRun(archive, INFERRED_BROKER_MATCH, RUN.id),
     holdings,

@@ -476,6 +476,39 @@ describe("a filing one broker or several fit on its day", () => {
     )
 })
 
+describe("a day's step", () => {
+  it.effect("counts what an attempt that failed stored too", () =>
+    Effect.gen(function* () {
+      const { asks, build, file, matches, objects, results, run } = world()
+      yield* build(DAY, OTHERS)
+      yield* build(EARLIER, TRADES)
+      const answer = objects.get(EARLIER)!
+      let refused = false
+      objects.set(EARLIER, (url) => {
+        if (refused) return answer(url)
+        refused = true
+        return Effect.succeed(new Response(null, { status: 500 }))
+      })
+      yield* file("change-1", "BUMI", BUY)
+      yield* file("change-2", "BUMI", [
+        [["sell", 30_000, 205, DAY]],
+        [["sell", 90_000, 205, DAY]],
+      ])
+      assert.strictEqual((yield* run).failed, 0)
+      assert.isTrue(refused)
+      assert.include(asks, EARLIER)
+      assert.strictEqual(matches().length, 3)
+      assert.deepStrictEqual(results.get(`match:${DAY}`), {
+        stocks: 1,
+        named: 1,
+        namedEarlier: 1,
+        several: 0,
+        none: 1,
+      })
+    })
+  )
+})
+
 describe("a filing only a broker with missing trades could fit on its day", () => {
   for (const [what, seen, missing] of [
     [
