@@ -46,7 +46,7 @@ import { OWNERSHIP_PARSER_VERSION } from "./version.ts"
 export const NET_BUYING_ROWS = 20_000
 
 // The most characters of a purpose and of a transaction's date, whose length
-// no parse bounds. The longest purpose filed by 26 Dec 2026 had under 800.
+// no parse bounds. The longest purpose filed by 26 Dec 2026 had 844.
 export const PURPOSE_LENGTH = 1_000
 const DATE_LENGTH = 32
 
@@ -216,20 +216,13 @@ const listedOf = Effect.fnUntraced(function* (code: StockCode) {
 
 const Closed = Schema.Struct({ day: WibDate, close: Schema.Number })
 
-// The built day nearest a price window's own day, on the side `where` names:
-// a seek of the code's candles that ends at the first built one. A day
-// without its built-days row reads as a gap, whatever candles it holds.
-const nearest = (where: string, order: "ASC" | "DESC") =>
-  `(SELECT c.day FROM candles c WHERE c.code = ?1 AND ${where}
-    AND EXISTS (SELECT 1 FROM built_days b WHERE b.day = c.day)
-    ORDER BY c.day ${order} LIMIT 1)`
-
 // Decision: a stock's holders are read from its newest periods that fit a
 // row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
 //
 // The close of the built day nearest each window's own, the earlier of two as
 // near. At most a row for each day of a year, and two seeks of the code's
-// candles for each.
+// candles for each, which end at the first built one. A day without its
+// built-days row reads as a gap, whatever candles it holds.
 const CLOSES = `WITH price_window AS (
     SELECT value ->> 0 AS day, value ->> 1 AS since, value ->> 2 AS until
     FROM json_each(?2)
@@ -238,9 +231,19 @@ const CLOSES = `WITH price_window AS (
   FROM price_window w CROSS JOIN candles near
     ON near.code = ?1 AND near.day = (
       SELECT day FROM (
-        SELECT ${nearest("c.day BETWEEN w.since AND w.day", "DESC")} AS day
+        SELECT (
+          SELECT c.day FROM candles c
+          WHERE c.code = ?1 AND c.day BETWEEN w.since AND w.day
+          AND EXISTS (SELECT 1 FROM built_days b WHERE b.day = c.day)
+          ORDER BY c.day DESC LIMIT 1
+        ) AS day
         UNION ALL
-        SELECT ${nearest("c.day > w.day AND c.day < w.until", "ASC")}
+        SELECT (
+          SELECT c.day FROM candles c
+          WHERE c.code = ?1 AND c.day > w.day AND c.day < w.until
+          AND EXISTS (SELECT 1 FROM built_days b WHERE b.day = c.day)
+          ORDER BY c.day LIMIT 1
+        )
       ) WHERE day IS NOT NULL
       ORDER BY abs(julianday(day) - julianday(w.day)), day LIMIT 1
     )`

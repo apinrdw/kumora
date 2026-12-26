@@ -1,5 +1,6 @@
-// Which purposes make a buy or sell no insider trade, over purposes filed on
-// Production by 26 December 2026, spelled as filed.
+// Which purposes make a buy or sell no insider trade: most as filed on
+// Production by 26 December 2026, some shortened, and a few not filed by then,
+// a word or a language away from one that was.
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
@@ -24,7 +25,6 @@ describe("a purpose's group", () => {
     ["subtitution", "repo"],
     ["PENCAIRAN", "repo"],
     ["Penempatan dan Pencairan", "repo"],
-    // Not filed by then, but a word or language away from one that was.
     ["Substitusi", "repo"],
     ["Pinjam Saham", "share-lending"],
     ["Peminjaman Saham", "share-lending"],
