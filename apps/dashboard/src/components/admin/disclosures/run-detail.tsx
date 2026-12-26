@@ -140,6 +140,7 @@ function Counts({ result }: { result: DisclosureRunResult }) {
       />
       <Count label="Fields filled" n={result.fieldsFilled} />
       <Count label="Versions added" n={result.versionsAdded} />
+      <Count label="Revisions added" n={result.revisionsAdded} />
       <Count label="Attachments stored" n={result.attachmentsStored} />
       <Count label="Attachments waiting" n={result.attachmentsWaiting} />
       <Named

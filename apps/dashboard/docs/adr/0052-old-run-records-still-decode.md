@@ -8,10 +8,13 @@ A KSEI archive run's `deep`, a Deep backfill's finds, came after the first KSEI 
 
 A disclosure run's `fieldsFilled` came after the first disclosure records, with the run's `fields` step. It decodes as 0 there, which is how many they filled.
 
+The recent runs read cuts each record to its summary fields in ArchiveDb, and leaves out a field the record lacks rather than writing it as null, so a summary field added later, as a disclosure run's `revisionsAdded` was, still meets its decoding default there.
+
 Sites:
 
+- `apps/dashboard/src/server/archive/run-rows.ts`
 - `apps/dashboard/src/server/disclosures/run-result.ts`
 - `apps/dashboard/src/server/ksei/run-result.ts`
 - `apps/dashboard/src/server/shareholding/run-result.ts`
 
-Source: apinrdw/kumora#402, apinrdw/kumora#846
+Source: apinrdw/kumora#402, apinrdw/kumora#846, apinrdw/kumora#1144

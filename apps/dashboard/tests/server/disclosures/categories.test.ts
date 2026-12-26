@@ -145,7 +145,7 @@ describe("a disclosure's category", () => {
           "category = NULL, category_rules = 0"
       )
       assert.deepStrictEqual(yield* categories(), {
-        categories: [{ category: "uncategorized", disclosures: 1 }],
+        categories: [{ category: "not-categorized-yet", disclosures: 1 }],
         olderRules: 0,
       })
 

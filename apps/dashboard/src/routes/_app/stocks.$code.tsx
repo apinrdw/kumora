@@ -3,7 +3,7 @@ import { clientRuntime } from "@workspace/client"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 import type { StockCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { useCallback, useEffect, useMemo } from "react"
 
 import { StockCodePicker } from "@/components/market-live/stock-code-picker"
@@ -12,11 +12,13 @@ import { DailyHolders } from "@/components/stocks/daily-holders"
 import { HolderSize } from "@/components/stocks/holder-size"
 import { HoldingComposition } from "@/components/stocks/holding-composition"
 import { HoldingsBar } from "@/components/stocks/holdings-bar"
+import { InsiderTab } from "@/components/stocks/insider-tab"
 import { MajorHolders } from "@/components/stocks/major-holders"
 import { ShareholdersComposition } from "@/components/stocks/shareholders-composition"
 import { StockHeader } from "@/components/stocks/stock-header"
 import { useStockList } from "@/components/stocks/use-stock-list"
 import type { Month } from "@/domain/holdings"
+import { PageKey } from "@/domain/ownership-changes"
 import { headerQuote } from "@/lib/broker-inventory"
 import {
   holdingsMonth,
@@ -27,6 +29,7 @@ import { rememberStock } from "@/lib/last-stock"
 import {
   chipsOf,
   chipsSearch,
+  insiderFilterOf,
   inventoryWindow,
   legacyHoldings,
   lensOf,
@@ -49,25 +52,38 @@ import {
 } from "@/lib/stock-search"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 import type { StockPage } from "@/server/holdings/stock-page"
+import type { OwnershipChangesPage } from "@/server/ownership-changes/stock-page"
 import {
   brokerInventoryFn,
+  ownershipChangesFn,
   stockPageFn,
 } from "@/server/stocks/stocks.functions"
 
 // Each tab's own read, and nothing else: Broker inventory never reads the
-// holdings. Either read answers not found to a code that isn't a stock's,
-// and names the issuer for the header.
+// holdings. Each read answers not found to a code that isn't a stock's, and
+// names the issuer for the header.
 type StockPageData = {
   readonly code: StockCode
   readonly issuerName: string | undefined
 } & (
   | { readonly tab: "brokers"; readonly inventory: BrokerInventoryRead }
   | { readonly tab: "holdings"; readonly page: StockPage }
+  | {
+      readonly tab: "ownership-changes"
+      readonly changes: OwnershipChangesPage
+      // The viewer may open the admin Disclosure list.
+      readonly admin: boolean
+    }
 )
+
+const decodePageKey = Schema.decodeUnknownSync(PageKey)
 
 const TABS: ReadonlyArray<{ value: Tab; label: string }> = [
   { value: "brokers", label: "Broker inventory" },
   { value: "holdings", label: "Holdings" },
+  // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
+  // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
+  { value: "ownership-changes", label: "Insider" },
 ]
 
 export const Route = createFileRoute("/_app/stocks/$code")({
@@ -100,14 +116,21 @@ export const Route = createFileRoute("/_app/stocks/$code")({
         replace: true,
       })
   },
-  // Each tab's params only, so neither tab reloads for the other's.
+  // Each tab's params only, so no tab reloads for another's.
   loaderDeps: ({ search }) =>
     search.tab === "holdings"
       ? { tab: search.tab, month: search.month }
-      : {
-          tab: "brokers" as const,
-          window: Effect.runSync(inventoryWindow(search)),
-        },
+      : search.tab === "ownership-changes"
+        ? {
+            tab: search.tab,
+            // The search holds Older or Newer, never both.
+            page: decodePageKey({ older: search.older, newer: search.newer }),
+            filter: Effect.runSync(insiderFilterOf(search)),
+          }
+        : {
+            tab: "brokers" as const,
+            window: Effect.runSync(inventoryWindow(search)),
+          },
   // Declared, so the route's type doesn't depend on itself through
   // loadServerFn.
   loader: ({ params, deps }): Promise<StockPageData> =>
@@ -124,19 +147,38 @@ export const Route = createFileRoute("/_app/stocks/$code")({
               page,
             })
           )
-        : Effect.map(
-            loadServerFn(() =>
-              brokerInventoryFn({
-                data: { code: params.code, window: deps.window },
+        : deps.tab === "ownership-changes"
+          ? Effect.map(
+              loadServerFn(() =>
+                ownershipChangesFn({
+                  data: {
+                    code: params.code,
+                    page: deps.page,
+                    filter: deps.filter,
+                  },
+                })
+              ),
+              ({ code, read, issuerName, admin }) => ({
+                code,
+                issuerName,
+                tab: "ownership-changes",
+                changes: read,
+                admin,
               })
-            ),
-            ({ code, read, issuerName }) => ({
-              code,
-              issuerName,
-              tab: "brokers",
-              inventory: read,
-            })
-          )
+            )
+          : Effect.map(
+              loadServerFn(() =>
+                brokerInventoryFn({
+                  data: { code: params.code, window: deps.window },
+                })
+              ),
+              ({ code, read, issuerName }) => ({
+                code,
+                issuerName,
+                tab: "brokers",
+                inventory: read,
+              })
+            )
     ),
   head: ({ params }) => ({
     meta: [{ title: `${params.code} · KUMORA Terminal` }],
@@ -286,9 +328,17 @@ function StockPageView() {
             })
           }
         />
+      ) : data.tab === "holdings" ? (
+        <Holdings page={data.page} setSearch={setSearch} />
       ) : (
-        data.tab === "holdings" && (
-          <Holdings page={data.page} setSearch={setSearch} />
+        data.tab === "ownership-changes" && (
+          <InsiderTab
+            code={code}
+            page={data.changes}
+            admin={data.admin}
+            filter={Effect.runSync(insiderFilterOf(search))}
+            setSearch={setSearch}
+          />
         )
       )}
     </div>

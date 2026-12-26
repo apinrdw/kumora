@@ -13,6 +13,8 @@ import { KSEI_CRON, KSEI_PARSE_CRON } from "./ksei/schedule.ts"
 import { runSectorCron } from "./sectors/cron.ts"
 import { SECTOR_CRON } from "./sectors/schedule.ts"
 import { runLogoCron } from "./logos/cron.ts"
+import { runOwnershipChangeCatchUpCron } from "./ownership-changes/cron.ts"
+import { OWNERSHIP_CHANGE_CATCH_UP_CRON } from "./ownership-changes/schedule.ts"
 import { LOGO_CRON } from "./logos/schedule.ts"
 import { runProfileSnapshotCron } from "./profile-snapshots/cron.ts"
 import { PROFILE_SNAPSHOT_CRON } from "./profile-snapshots/schedule.ts"
@@ -21,14 +23,16 @@ import { PARSE_CRON } from "./shareholding/schedule.ts"
 import { runSpecialBoardCron } from "./special-board/cron.ts"
 import { SPECIAL_BOARD_CRON } from "./special-board/schedule.ts"
 
-// The archive crons, the parse crons, the sector, logo, board, disclosure,
-// profile snapshot and corporate-action check crons, on Production only, and the broker totals reconcile, on every stage
+// The archive crons, the parse crons, the ownership-change catch-up, sector,
+// logo, board, disclosure, profile snapshot and corporate-action check
+// crons, on Production only, and the broker totals reconcile, on every stage
 // (stage-crons.ts). Each firing names its expression, which picks its
 // handler here; any other expression is the shareholding archive's.
 const HANDLERS = new Map([
   [KSEI_CRON, runKseiCron],
   [KSEI_PARSE_CRON, runKseiParseCron],
   [PARSE_CRON, runParseCron],
+  [OWNERSHIP_CHANGE_CATCH_UP_CRON, runOwnershipChangeCatchUpCron],
   [RECONCILE_CRON, runReconcileCron],
   [SECTOR_CRON, runSectorCron],
   [LOGO_CRON, runLogoCron],

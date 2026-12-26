@@ -72,6 +72,7 @@ Sites:
 - `apps/dashboard/src/components/admin/ksei/month-panel.tsx`
 - `apps/dashboard/src/components/admin/archive/day-log.tsx`
 - `apps/dashboard/src/components/k/bounded-rows.tsx`
+- `apps/dashboard/src/components/stocks/insider-tab.tsx`
 - `apps/dashboard/src/components/k/data-table.tsx`
 - `apps/dashboard/src/components/admin/disclosures/day-detail.tsx`
 - `apps/dashboard/src/components/admin/disclosures/needs-attention.tsx`

@@ -405,7 +405,7 @@ describe("Investor Harbor's read of a hub", () => {
         // As many failed reads, each later than any report.
         db.database.exec(`INSERT INTO register_report_read
           SELECT 'unread' || disclosure_key, day, stock_code, 'failed', period,
-            NULL, 1, parsed_at
+            NULL, 1, parsed_at, NULL
           FROM register_report`)
         const undrawn = yield* investorHarborRead({
           focus: { kind: "stock", code: StockCode.make("S0000") },

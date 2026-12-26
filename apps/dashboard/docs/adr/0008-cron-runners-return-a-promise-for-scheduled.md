@@ -10,5 +10,6 @@ Sites:
 - `apps/dashboard/src/server/corporate-actions/cron.ts`
 - `apps/dashboard/src/server/disclosures/cron.ts`
 - `apps/dashboard/src/server/profile-snapshots/cron.ts`
+- `apps/dashboard/src/server/ownership-changes/cron.ts`
 
 Source: apinrdw/kumora#308

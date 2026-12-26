@@ -9,6 +9,7 @@ import { Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 
 import { collectCapped, parseJson } from "../archive/capped-body.ts"
+import { sha256Hex } from "../archive/hash.ts"
 import { runError } from "../archive/run.ts"
 import {
   type DisclosureKey,
@@ -50,8 +51,13 @@ export const MAX_PATH_LENGTH = 400
 // characters.
 export const MAX_KEY_LENGTH = 200
 
+// IDX may list an entry before it has filled in its Id2, as it seems to have
+// on 2026-12-23: that entry alone is skipped. One without the field is
+// another shape, and fails the page.
+// Decision: a malformed disclosure entry is skipped, not failed
+// (apps/dashboard/docs/adr/0140-a-malformed-disclosure-entry-is-skipped-not-failed.md)
 const Reply = Schema.Struct({
-  pengumuman: Schema.Struct({ Id2: Schema.String }),
+  pengumuman: Schema.Struct({ Id2: Schema.NullOr(Schema.String) }),
   attachments: Schema.Array(Schema.Struct({ FullSavePath: Schema.String })),
 })
 
@@ -102,11 +108,13 @@ export type VersionFields =
   // At most MAX_RUN_ERROR_LENGTH characters.
   | { readonly read: false; readonly error: string }
 
-// A version as the index takes it: its attachments' paths, each once, and
-// an Indonesian version's fields, undefined for an English one.
+// A version as the index takes it: its attachments' paths, each once and
+// sorted, an Indonesian version's fields, undefined for an English one, and
+// its listing's digest.
 export interface VersionContent {
   readonly paths: ReadonlyArray<string>
   readonly fields: VersionFields | undefined
+  readonly digest: string
 }
 
 // A version as a listing step stores it: its key, the reply exactly as IDX
@@ -187,7 +195,30 @@ const attachmentsOf = Effect.fnUntraced(function* (
       )
     else paths.add(path)
   }
-  return { paths: [...paths], skipped }
+  return { paths: [...paths].sort(), skipped }
+})
+
+// A reply's title as IDX lists it, trimmed; empty when it lists none.
+const ListedTitle = Schema.Struct({
+  pengumuman: Schema.Struct({ JudulPengumuman: Schema.String }),
+})
+
+// What tells a listing's revision from another's, the same way for both
+// languages: its title and its attachments' paths, sorted, and nothing
+// else, IDX's CreatedDate included. A SHA-256 of them as JSON, in hex.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+const digestOf = Effect.fnUntraced(function* (
+  raw: unknown,
+  paths: ReadonlyArray<string>
+) {
+  const title = yield* Schema.decodeUnknownEffect(ListedTitle)(raw).pipe(
+    Effect.map(({ pengumuman }) => pengumuman.JudulPengumuman.trim()),
+    Effect.orElseSucceed(() => "")
+  )
+  return yield* sha256Hex(
+    new TextEncoder().encode(JSON.stringify([title, paths]))
+  )
 })
 
 const unreadable = Effect.fnUntraced(function* (error: string) {
@@ -243,12 +274,15 @@ export const storedContent = Effect.fnUntraced(function* (
   language: DisclosureLanguage,
   stored: string
 ) {
-  const reply = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Reply))(
-    stored
-  )
+  const raw = yield* Schema.decodeUnknownEffect(
+    Schema.fromJsonString(Schema.Unknown)
+  )(stored)
+  const reply = yield* Schema.decodeUnknownEffect(Reply)(raw)
+  const { paths } = yield* attachmentsOf(key, language, reply)
   const content: VersionContent = {
-    paths: (yield* attachmentsOf(key, language, reply)).paths,
+    paths,
     fields: language === "id" ? yield* storedFields(stored) : undefined,
+    digest: yield* digestOf(raw, paths),
   }
   return content
 })
@@ -260,12 +294,13 @@ const versionOf = Effect.fnUntraced(function* (
   raw: unknown,
   reply: typeof Reply.Type
 ) {
-  const key = yield* disclosureKeyOf(reply.pengumuman.Id2, language)
+  const { Id2 } = reply.pengumuman
+  const key = Id2 === null ? undefined : yield* disclosureKeyOf(Id2, language)
   if (key === undefined || key.length > MAX_KEY_LENGTH)
     return {
       version: undefined,
       skipped: [
-        `IDX listed a disclosure on ${day} (${language}) whose Id2 isn't a publish time and number: ${reply.pengumuman.Id2.slice(0, 200)}`,
+        `IDX listed a disclosure on ${day} (${language}) whose Id2 isn't a publish time and number: ${Id2 === null ? "null" : Id2.slice(0, 200)}`,
       ],
     }
   const { paths, skipped } = yield* attachmentsOf(key, language, reply)
@@ -274,6 +309,7 @@ const versionOf = Effect.fnUntraced(function* (
     reply: JSON.stringify(raw),
     paths,
     fields: language === "id" ? yield* fieldsOf(raw) : undefined,
+    digest: yield* digestOf(raw, paths),
   }
   return { version, skipped }
 })

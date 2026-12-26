@@ -1,20 +1,22 @@
 // One register-report parse run (spec apinrdw/kumora#835, "Parser"): `plan`,
 // which opens the run's record, a `plan:<month>` step a month, which list the
-// disclosure archive's register reports not yet read, one `parse:<n>` step per REPORTS_PER_STEP of them, then `summary`. It reads the
-// archive alone, never IDX. A report it can't parse fails alone; a later run
-// reads it again only under a new parser version, as its bytes never change.
+// disclosure archive's register reports not yet read, one `parse:<n>` step per
+// REPORTS_PER_STEP of them, then `summary`. It reads the archive alone, never
+// IDX. A report it can't parse fails alone; a later run reads it again only
+// under a new parser version, or once its current revision has a different main
+// file.
 import { WibDate } from "@workspace/relay"
 import type { StepFailed, WorkflowSteps } from "@workspace/server"
-import { DateTime, Effect, Option, Result } from "effect"
+import { DateTime, Effect, Result } from "effect"
 
 import type { Month } from "@/domain/holdings"
 
 import type { ArchiveDb } from "../archive/archive-db.ts"
-import { ArchiveBucket } from "../archive/bucket.ts"
+import type { ArchiveBucket } from "../archive/bucket.ts"
 import { failingRun } from "../archive/failing-run.ts"
 import { sha256Hex } from "../archive/hash.ts"
 import { type Run, runError } from "../archive/run.ts"
-import { heldFile } from "../disclosures/attachment-file.ts"
+import { blobSha256, readFile } from "../disclosures/attachment-file.ts"
 import {
   mainAttachmentsOf,
   otherTitledReports,
@@ -25,6 +27,7 @@ import {
 import { planByMonth } from "../disclosures/plan-months.ts"
 import { type DisclosureKey, publishedAt } from "../disclosures/key.ts"
 import type { HoldingsDb } from "../holdings/db.ts"
+import { isRead, type ReadCandidate } from "../holdings/read-at-version.ts"
 import { MAX_PDF_BYTES, PDF_TOO_LARGE } from "../holdings/pdf.ts"
 import {
   FIRST_PERIOD,
@@ -64,9 +67,28 @@ export const REPORTS_PER_STEP = 10
 // Failures a run's record keeps, of those it counts.
 const MAX_FAILURES_SHOWN = 100
 
+// Each disclosure on `page` with the SHA-256 of its main file: its first
+// main attachment's, as a read takes it.
+const mainFiles = Effect.fnUntraced(function* (
+  page: ReadonlyArray<RegisterReport>
+) {
+  const files = new Map<DisclosureKey, ReadCandidate>()
+  for (const { disclosure, objectKey, revision } of page)
+    if (!files.has(disclosure))
+      files.set(disclosure, {
+        disclosure,
+        file: yield* blobSha256(objectKey),
+        revision,
+      })
+  return files
+})
+
 // The newest of the disclosures published from `from` to `through` that
-// aren't read yet, newest first: one more than a run reads at most. It holds
-// that many, and a page of each kind.
+// aren't read yet, or whose current main file is another than the one read,
+// newest first: one more than a run reads at most. It holds that many, and a
+// page of each kind.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
 const waitingOf = Effect.fnUntraced(function* (
   from: WibDate,
   through: WibDate
@@ -76,11 +98,12 @@ const waitingOf = Effect.fnUntraced(function* (
   for (const pageOf of [registerReports, otherTitledReports]) {
     let page = yield* pageOf(from, through)
     while (page.length > 0) {
-      const keys = new Set(page.map(({ disclosure }) => disclosure))
-      const read = yield* readCandidates([...keys])
-      waiting = [
-        ...new Set([...waiting, ...[...keys].filter((key) => !read.has(key))]),
-      ]
+      const files = yield* mainFiles(page)
+      const reads = yield* readCandidates([...files.keys()])
+      const unread: Array<DisclosureKey> = []
+      for (const [key, candidate] of files)
+        if (!(yield* isRead(reads, candidate))) unread.push(key)
+      waiting = [...new Set([...waiting, ...unread])]
         .sort((a, b) => (a < b ? 1 : -1))
         .slice(0, MAX_REPORTS_PER_RUN + 1)
       page =
@@ -129,18 +152,16 @@ const unreadable = (message: string, period: Month | null = null) =>
 // (apps/dashboard/docs/adr/0154-a-register-reports-addresses-are-cut-as-its-table-is-read.md)
 const BROKEN = "The reader broke on the register report"
 
-// The candidate's file, through the pointer its object may be. Its size is
-// checked before it is read: a main attachment may be a scan of any size.
+// The candidate's file, through the pointer its object may be, found in the
+// same read as its bytes, since an attachment migration run may move a whole
+// copy at any moment (readFile). Its size is checked before it is read: a
+// main attachment may be a scan of any size.
 // Decision: a disclosure attachment points to its file, stored once by SHA-256
 // (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
 const fileOf = Effect.fnUntraced(function* ({ objectKey }: RegisterReport) {
-  const file = yield* heldFile(objectKey)
-  if (file !== undefined && file.bytes > MAX_PDF_BYTES)
-    return yield* unreadable(PDF_TOO_LARGE)
-  const bytes =
-    file === undefined
-      ? undefined
-      : yield* (yield* ArchiveBucket).getBytes(file.objectKey)
+  const bytes = yield* readFile(objectKey, MAX_PDF_BYTES, () =>
+    unreadable(PDF_TOO_LARGE)
+  )
   if (bytes === undefined)
     return yield* unreadable("The disclosure archive has no such file")
   return bytes
@@ -157,24 +178,27 @@ const isListedAsReport = Effect.fnUntraced(function* ({
   return category === "register-report"
 })
 
-// Reads one candidate and stores what it holds: whether it was parsed, or
-// passed over.
+// Reads one candidate, read from `file`, and stores what it holds: whether
+// it was parsed, or passed over.
 const parseCandidate = Effect.fnUntraced(function* (
   candidate: RegisterReport,
+  file: string | null,
   now: string
 ) {
   const bytes = yield* fileOf(candidate)
+  const sha256 = yield* sha256Hex(new Uint8Array(bytes))
   const read = yield* readRegisterReport(bytes).pipe(
     Effect.catchDefect(() => Effect.fail(unreadable(BROKEN)))
   )
+  const readFrom = { ...candidate, file }
   if (read._tag === "Other") {
     if (yield* isListedAsReport(candidate))
       return yield* unreadable("The file isn't headed as a register report")
-    yield* storePassedOver(candidate, "other", null, now)
+    yield* storePassedOver(readFrom, "other", null, now)
     return "passed over" as const
   }
   if (read._tag === "Early") {
-    yield* storePassedOver(candidate, "early", read.period, now)
+    yield* storePassedOver(readFrom, "early", read.period, now)
     return "passed over" as const
   }
   // A month in the future would stay the stock's newest.
@@ -190,20 +214,16 @@ const parseCandidate = Effect.fnUntraced(function* (
       read.period
     )
   const published = yield* publishedAt(candidate.disclosure)
-  if (Option.isNone(published))
-    return yield* unreadable(
-      "The disclosure key has no publish time",
-      read.period
-    )
   yield* storeReport(
     {
       disclosure: candidate.disclosure,
       day: candidate.day,
       stockCode,
       period: read.period,
-      publishedAt: published.value,
+      publishedAt: published,
       path: candidate.path,
-      sha256: yield* sha256Hex(new Uint8Array(bytes)),
+      sha256,
+      file,
       rows: read.rows,
     },
     now
@@ -229,19 +249,25 @@ const isKnownReport = Effect.fnUntraced(function* (
 })
 
 // Reads one candidate; its failure is recorded, and returned. Only a store
-// that can't be reached fails it, and so its step.
+// that can't be reached fails it, and so its step. Its read names the file
+// from the candidate's object key, as mainFiles does, so the next plan
+// compares like with like.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
 const settleCandidate = Effect.fnUntraced(function* (
   candidate: RegisterReport
 ) {
   const now = DateTime.formatIso(yield* DateTime.now)
-  return yield* parseCandidate(candidate, now).pipe(
+  const file = yield* blobSha256(candidate.objectKey)
+  return yield* parseCandidate(candidate, file, now).pipe(
     Effect.catchTag("RegisterReportUnreadable", ({ message, period }) =>
       Effect.gen(function* () {
+        const readFrom = { ...candidate, file }
         if (!(yield* isKnownReport(candidate, period))) {
-          yield* storePassedOver(candidate, "other", null, now)
+          yield* storePassedOver(readFrom, "other", null, now)
           return "passed over" as const
         }
-        yield* storeFailed(candidate, period, message, now)
+        yield* storeFailed(readFrom, period, message, now)
         return {
           disclosure: candidate.disclosure,
           stockCode: candidate.stockCode,

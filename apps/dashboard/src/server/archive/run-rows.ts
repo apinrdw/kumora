@@ -69,9 +69,14 @@ export const finishedRunsStatement = (
 // `counts` to the length of the list of the record it names: 30 days of
 // hourly runs of the largest record would hold 720 MiB, past a Worker's 128.
 // `->` keeps each field's JSON type, where json_extract would turn true into
-// 1 and an object into text.
+// 1 and an object into text. A field the record lacks, where `->` gives SQL
+// NULL rather than JSON null, is removed again, so its decoding default
+// applies; `$.""` is a key no record holds, the no-op path of the rest.
 // Decision: ArchiveDb is the source of truth for runs
 // (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
+//
+// Decision: a change to a run's result keeps old records decoding
+// (apps/dashboard/docs/adr/0052-old-run-records-still-decode.md)
 export const recentRunsStatement = (
   kind: ArchiveRunKind,
   fields: ReadonlyArray<string>,
@@ -80,14 +85,20 @@ export const recentRunsStatement = (
   beforeMs?: number
 ): Statement => ({
   sql:
-    `SELECT json_object(${fields
+    `SELECT json_remove(json_object(${fields
       .map((field) => {
         const list = counts[field]
         return list === undefined
           ? `'${field}', record -> '$.${field}'`
           : `'${field}', json_array_length(record, '$.${list}')`
       })
-      .join(", ")}) AS record FROM run WHERE ${OF_KIND} ` +
+      .join(", ")})${fields
+      .filter((field) => counts[field] === undefined)
+      .map(
+        (field) =>
+          `, CASE WHEN record -> '$.${field}' IS NULL THEN '$.${field}' ELSE '$.""' END`
+      )
+      .join("")}) AS record FROM run WHERE ${OF_KIND} ` +
     `AND started_at >= ? ${beforeMs === undefined ? "" : "AND started_at < ? "}` +
     "ORDER BY started_at DESC, id DESC",
   params: [

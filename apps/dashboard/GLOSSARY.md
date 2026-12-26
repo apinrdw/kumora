@@ -568,16 +568,24 @@ _Avoid_: Health, parse status, outcome (which is one run's)
 ### Disclosures
 
 **Disclosure**:
-One announcement IDX publishes on its Keterbukaan Informasi page, for a listed company, fund, bond, broker or IDX itself, identified by when it was published and its number. It is kept exactly as published and never changes once stored; a correction is a disclosure of its own.
+One announcement IDX publishes on its Keterbukaan Informasi page, for a listed company, fund, bond, broker or IDX itself, identified by when it was published and its number. Each listing of it that differs is kept as a revision, and nothing stored is ever changed; a correction is a disclosure of its own.
 _Avoid_: Announcement, pengumuman, filing, news
 
 **Disclosure version**:
 The Indonesian or the English text of a disclosure, with the attachments IDX lists for that language. A disclosure may have only one of the two for a while.
 _Avoid_: Translation, listing, edition
 
+**Revision**:
+One listing of a disclosure version as IDX gave it: the first stored, or a later one whose title or attachments differ from the current revision's. The newest is the version's **current** revision; it decides the disclosure category and what is parsed. An earlier revision stays stored with its attachments.
+_Avoid_: Version (which is a language's), edition, amendment, correction (which is a disclosure of its own), re-listing
+
 **Disclosure category**:
 Which one of the dashboard's own fixed list a disclosure belongs to, such as a register report, an ownership change or a financial statement; **Uncategorized** when none fits, or while only its English version is stored. It is decided from the title IDX lists for the disclosure's Indonesian version, never from its form (which marks the kind of security) or its files, and decided again for every stored disclosure whenever the list's rules change; until then, one whose category the new rules no longer have keeps it under its stored name. A correction is categorized as what it corrects.
 _Avoid_: Type, kind (which a shareholding report has), form, Form_Id (which is IDX's own code)
+
+**Not categorized yet**:
+Said of a disclosure whose Indonesian version is stored but has never been given a disclosure category, because its title isn't read yet or it was stored before categories existed. It is apart from Uncategorized, which a disclosure is once decided when no category fits. One decided under older rules is not this: it keeps its stored category until a run decides it again.
+_Avoid_: Uncategorized, pending, undecided
 
 **Parsed category**:
 A disclosure category the dashboard has a parser for and an admin has turned parsing on for. Its disclosures are read into rows of their own by its own parse run; turning it off stops reading new ones and keeps what was read.
@@ -589,14 +597,14 @@ _Avoid_: LBRE in text, monthly report; report, which is a file of the shareholdi
 
 **Ownership change**:
 A disclosure in which a holder, or a company's director or commissioner, reports buying or selling a listed company's shares: what it held before and after, when, at what price and why. It is what the holder reported, separate from the above-5% holders IDX reports each day.
-_Avoid_: Insider trade, transaction report, LK; holder move, which Investor Harbor draws
+_Avoid_: Insider trade for the disclosure (the Insider tab lists them), transaction report, LK; holder move, which Investor Harbor draws
 
 **Disclosure archive**:
-Every disclosure the dashboard has kept, both versions and every attachment of each. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
+Every disclosure the dashboard has kept, both versions, every revision of each and every attachment of each revision. Each distinct file is stored once, however many attachments list it. Nothing a disclosure listed is ever lost or changed. It is separate from the shareholding and KSEI archives.
 _Avoid_: Announcement archive, IDX archive
 
 **Disclosure run**:
-One pass that compares IDX's Keterbukaan Informasi list with the disclosure archive and stores any disclosure, version or attachment the archive lacks, newest first: the recent days first, then the older days not yet complete, those already begun before any other, back toward IDX's first disclosure day. The schedule starts one every 15 minutes, and an admin can start one when none is in progress. It ends **complete**, **partial** or **failed** (IDX's list of a recent day could not be read; an older day's is left for the next run, and the run ends partial).
+One pass that compares IDX's Keterbukaan Informasi list with the disclosure archive and stores any disclosure, version, revision or attachment the archive lacks, newest first: the recent days first, then the older days not yet complete, those already begun before any other, back toward IDX's first disclosure day. The schedule starts one every 15 minutes, and an admin can start one when none is in progress. With budget left, it also lists a few complete days from 1 April 2026 on once more, each once, for the revisions IDX listed after they were stored. It ends **complete**, **partial** or **failed** (IDX's list of a recent day could not be read; an older day's is left for the next run, and the run ends partial).
 _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
 
 **Attachment migration run**:
@@ -604,7 +612,7 @@ One pass that moves the attachments the disclosure archive stored before each di
 _Avoid_: Dedup run, blob migration, backfill (which is the disclosure days')
 
 **Disclosure day**:
-The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again.
+The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again, but for one more listing of a day from 1 April 2026 on for its revisions. A revision whose attachment waits makes its day incomplete again.
 _Avoid_: Complete, which is a day's broker codes; covered day
 
 **Recent day**:
@@ -634,6 +642,10 @@ _Avoid_: Archive status, which is the shareholding archive's; health
 **Run log**:
 The disclosure runs, the register-report parse runs and the attachment migration runs by WIB day, newest first: the disclosure archive's day log, under the name its page gives it. It differs from a day log in what it shows first and what it folds. It shows the recent days, and the rest of the 30 once asked. Today starts open and every earlier day closed; a closed day still shows its runs that are not complete, except a partial run that only spent its budget. An open day, today too, folds its runs that stored, parsed or moved nothing and are complete or only spent their budget. Its Not complete filter leaves out the partial runs that only spent their budget, and it lists no run the schedule is still to start.
 _Avoid_: Day log, which is the shareholding and KSEI archives'; recent runs, history
+
+**Disclosure list**:
+The admin page that lists the disclosure archive's disclosures, newest day first, filtered by disclosure category, stock code, day range and title. Each row shows its current revision's title and its current revisions' attachments, opens the archive's stored copy of each and, when its disclosure has been parsed, shows what was read from it. A disclosure with an earlier revision is marked **revised**, and opened shows each earlier revision with its attachments. A disclosure stored only in English is listed as Uncategorized, with no title or stock code.
+_Avoid_: Disclosure browser, disclosure feed, disclosures page (which is the disclosure archive's status)
 
 ### Profile snapshots
 
@@ -758,7 +770,7 @@ The same pass for holders-above-5% reports, parsed into above-5% holders, one tr
 _Avoid_: Daily parse run; archive run
 
 **Register-report parse run**:
-One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its ultimate beneficial owners: the disclosures its category puts there, and those of other categories under a title that may be one's, kept only when the file is headed as one; a disclosure still categorized under older rules waits. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress, both only while the register report is a parsed category. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
+One pass that reads each register report in the disclosure archive that the parser's version hasn't read, newest first, into its ultimate beneficial owners: the disclosures its category puts there, and those of other categories under a title that may be one's, kept only when the file is headed as one; a disclosure still categorized under older rules waits. The schedule starts one each day with the other parse runs, and an admin can start one when none is in progress, both only while the register report is a parsed category. A report that can't be read fails alone, keeps its earlier rows and is read again only by a new parser version. A report is read again, too, once its current revision has a different main file from the one read; a revision that lists the same file again reads nothing again. It ends **complete**, **partial** (some reports failed, or their stores couldn't be reached) or **failed**.
 _Avoid_: Disclosure run, which stores disclosures; LBRE run
 
 **Ownership-change coverage**:
@@ -769,8 +781,22 @@ _Avoid_: Parse coverage, which is of a kind's archived months
 For each period, the companies whose register report is **parsed**, **failed** or **missing**. Of a company's several reports of a period, the last published counts. Missing is a stock in the period's investor-classification report with no register report read, whether it wasn't filed, isn't archived or waits for a run, and isn't known until that report is parsed. A failed report whose period couldn't be read counts in the month before its publish day's.
 _Avoid_: Parse coverage, which is of a kind's archived months
 
+**Not adding up**:
+The mark on a holder's report in an ownership change whose own figures contradict each other, with the reason, a short phrase of what they show. A report has the mark exactly when it has a reason, and shows the first that fits, its shares' before a date's:
+
+- **Unchanged holding**: the shares before and after are the same, but the transactions listed don't cancel out.
+- **No transaction**: the holding changed, but none is listed.
+- **Reversed**: the shares bought or sold are exactly the change, the other way.
+- **Whole holding**: the amount listed equals the holding before or after, not the change.
+- **10 or 100 times**: the amount listed is exactly that many times more or less than the change, the same way.
+- **Gap**: any other difference, in shares. An other transaction doesn't say which way it goes, so when that leaves several gaps the smallest shows, as "at least".
+- **Date**: a transaction's date isn't a real date, or is after the disclosure's.
+
+The reason states what the figures show, never why the filer wrote them. It is worked out from the stored rows when shown (`src/domain/not-adding-up.ts`).
+_Avoid_: Invalid, wrong; parse failure, which stores no rows
+
 **Ownership-change parse run**:
-The same pass as a register-report parse run, for ownership changes, on its own schedule and in its own progress, while ownership change is a parsed category. Plain rules read the text of the two machine-made forms, KSEI's AKSes form and IDX's e-reporting form, each table cell by the column it sits under, and Workers AI the text of any other layout, or of a form whose fields the rules can't tell apart, that lacks a field they read or that states a value they can't read; a file with no text, a scan, isn't read, nor one our reader can't read or that holds more text than it takes. A disclosure waits until each of its attachments is stored or unavailable. Its other files are read too when the main one holds no figures. An answer whose shares or dates don't add up keeps its rows, marked as not adding up, since a disclosure can itself be wrong, while shares left unstated are taken as adding up; an answer that can't be read, or files that hold no figures, are a failure of that one disclosure, and Workers AI that can't be reached, or that refuses in its answer, leaves it for the next run. A daily spend cap on Workers AI, counted by WIB day across runs, leaves the changes that need it for the next day; the rules read on. It ends **complete**, **partial** or **failed** as a register-report parse run does.
+The same pass as a register-report parse run, for ownership changes, on its own schedule and in its own progress, while ownership change is a parsed category. Plain rules read the text of the two machine-made forms, KSEI's AKSes form and IDX's e-reporting form, each table cell by the column it sits under, and Workers AI the text of any other layout, or of a form whose fields the rules can't tell apart, that lacks a field they read or that states a value they can't read; a file with no text, a scan, isn't read, nor one our reader can't read or that holds more text than it takes. A disclosure waits until each of its attachments is stored or unavailable. Its other files are read too when the main one holds no figures. An answer whose shares or dates don't add up keeps its rows, marked as not adding up, since a disclosure can itself be wrong, while shares left unstated are taken as adding up; an answer that can't be read, or files that hold no figures, are a failure of that one disclosure. So is an answer of Workers AI with a share figure that isn't in the file's text as a whole number, unless another file gives figures: it names the figure, and the disclosure's earlier rows go. Workers AI that can't be reached, or that refuses in its answer, leaves it for the next run. A run reads at most 400 changes: the parse cron starts one each day, and while the last ended leaving more it could read that day, another starts each hour. A daily spend cap on Workers AI of 10,000 neurons, its free daily allowance, counted by WIB day across runs, leaves the changes that need it for the next day, and the day's later runs pass over them; the rules read on. An ownership change is read again once its current revision has a different main file from the one read, as a register report is. It ends **complete**, **partial** or **failed** as a register-report parse run does.
 _Avoid_: Disclosure run, which stores disclosures
 
 **KSEI parse run**:
@@ -790,7 +816,7 @@ Scripless shares are a stock's shares held electronically in KSEI accounts, the 
 _Avoid_: Free float, which is a different measure
 
 **Stock page**:
-The page of one stock, `/stocks/<code>`, open to every signed-in member: its broker inventory first, then who holds the stock, from parsed holdings.
+The page of one stock, `/stocks/<code>`, open to every signed-in member: its broker inventory first, then who holds the stock, from parsed holdings, then its Insider tab.
 _Avoid_: Ownership page, stock detail
 
 **Holdings month**:
@@ -807,7 +833,7 @@ _Avoid_: Ownership concentration, block holders
 
 **≥5% holders / <5% holders**:
 A ≥5% holder is one investor holding at least 5% of a stock's shares outstanding in scripless form; every other holder is a <5% holder. IDX's investor-type report splits each investor type's holding between the two. A large holder's stake spread over several types can count partly as <5%, so the split by type is approximate.
-_Avoid_: Minor holders, insiders, block holders
+_Avoid_: Minor holders, insiders (the holders the Insider tab lists, who may hold less), block holders
 
 **Major holders**:
 The stock page's panel that lists a stock's ≥1% holders for one above-1% report month, each against the month before, with the stock's listed shares split among them, and every holder's share across every month the stock has. Every earlier ≥1% holder of the stock stays listed below them as Off list since the month it left. A calendar month with two above-1% reports shows the newer one that lists the stock.
@@ -816,6 +842,10 @@ _Avoid_: Shareholder list, top holders, ≥5% holders (Holder size's band)
 **Daily holders**:
 The stock page's panel that lists a stock's above-5% holders for one trading day, each against the trading day before, with every securities account each holds through, the stock's listed shares split among them, and the holder moves of each over the last 20 trading days. Every earlier above-5% holder of the stock stays listed below them as Off list since the day it left.
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
+
+**Insider tab**:
+The stock page's tab that lists the stock's parsed ownership changes, newest published first, one row for each holder an ownership change reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source it was read from, named by its source, such as IDX. Shares and prices are as filed, never adjusted for corporate actions. "Insider" here covers every holder an ownership change reports: directors and commissioners, and holders above 5% who are neither. A director's or commissioner's row is marked as one, and a row whose ownership change doesn't say is marked as not stated. An ownership change that doesn't add up is listed with a mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
+_Avoid_: Ownership changes tab; insider meaning only a director or commissioner; Daily holders (IDX's own daily above-5% list)
 
 **Investor Tides**:
 The page that shows, across every stock, the holders that moved in one period: above-5% holders against the trading day before (Daily), or ≥1% holders against the month before (Monthly). It leads with a tape of the last periods' tides, then lists the stocks by stock code with their holders' moves, beside the shown stocks' tides ranked and their largest holder moves, brokers, stake changes and crossings. A broker there counts the whole value of each move whose largest account change went through it. Each daily holder move names the brokers it went through.

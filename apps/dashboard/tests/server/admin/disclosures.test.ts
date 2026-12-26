@@ -100,6 +100,7 @@ const PARTIAL: DisclosureRunResult = {
   unlistedDays: [],
   fieldsFilled: 0,
   versionsAdded: 380,
+  revisionsAdded: 0,
   entriesSkipped: 1,
   skipped: [
     "IDX listed a disclosure on 2026-11-26 (en) whose Id2 isn't a publish time and number: 20261126090000-C/1",
@@ -395,6 +396,7 @@ describe("the Disclosures admin page", () => {
           finishedAt: PARTIAL.finishedAt,
           outcome: "partial",
           versionsAdded: 380,
+          revisionsAdded: 0,
           entriesSkipped: 1,
           attachmentsStored: 610,
           notStoredCount: 1,
@@ -698,8 +700,9 @@ describe("the Disclosures admin page", () => {
           headers(cookie)
         )
 
+        // Not categorized yet: none of them was decided.
         assert.deepStrictEqual(categories, {
-          categories: [{ category: "uncategorized", disclosures: 2 }],
+          categories: [{ category: "not-categorized-yet", disclosures: 2 }],
           olderRules: 2,
         })
         assert.strictEqual(status.state, "waiting")
@@ -2084,6 +2087,46 @@ describe("the register-report parse runs, for the admin page", () => {
       ])
     })
   })
+})
+
+describe("the ownership-change parse runs, for the admin page", () => {
+  // The next run on Production at `at`, ownership change parsed, after the
+  // last run `last`.
+  const nextRunAt = (at: string, last: OwnershipChangeResult) => {
+    const { layer, mails, db } = archive("production")
+    seedRun(db, OWNERSHIP_CHANGE_PARSE, last, { latest: true })
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at))
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      yield* setCategoryParsing(headers(cookie), {
+        category: "ownership-change",
+        parsing: true,
+      })
+      return (yield* disclosureArchivePage(headers(cookie))).ownershipChangeRun
+        .nextRun
+    }).pipe(Effect.provide(layer))
+  }
+
+  it.effect(
+    "shows the next run within the hour while more wait, and the parse cron's once none do",
+    () =>
+      Effect.gen(function* () {
+        const leftMore: OwnershipChangeResult = { ...CHANGES_READ, more: true }
+        assert.strictEqual(
+          yield* nextRunAt("2026-11-25T15:30:00.000Z", leftMore),
+          "2026-11-25T16:00:00.000Z"
+        )
+        // The parse cron's 14:00 is the hour's.
+        assert.strictEqual(
+          yield* nextRunAt("2026-11-26T13:59:00.000Z", leftMore),
+          "2026-11-26T14:00:00.000Z"
+        )
+        assert.strictEqual(
+          yield* nextRunAt("2026-11-25T15:30:00.000Z", CHANGES_READ),
+          "2026-11-26T14:00:00.000Z"
+        )
+      })
+  )
 })
 
 describe("the attachment migration runs, for the admin page", () => {

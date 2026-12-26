@@ -23,5 +23,7 @@ Sites:
 - `apps/dashboard/src/server/holdings/pdf-lexer.ts`
 - `apps/dashboard/src/server/holdings/register-report.ts`
 - `apps/dashboard/src/server/ownership-changes/attachment-text.ts`
+- `apps/dashboard/src/server/ownership-changes/figures-in-text.ts`
+- `apps/dashboard/tests/server/ownership-changes/figures-in-text-heap.test.ts`
 
 Source: none

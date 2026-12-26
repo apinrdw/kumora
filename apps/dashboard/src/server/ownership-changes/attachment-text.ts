@@ -10,7 +10,7 @@ import { openPdf } from "../holdings/pdf.ts"
 
 // Why our reader can't read an attachment: its own reason, or that the
 // attachment holds more text than the most.
-class AttachmentUnreadable extends Schema.TaggedError<AttachmentUnreadable>()(
+export class AttachmentUnreadable extends Schema.TaggedError<AttachmentUnreadable>()(
   "AttachmentUnreadable",
   { message: Schema.String }
 ) {}

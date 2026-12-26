@@ -1,7 +1,8 @@
 // What each parse cron firing runs (cron.ts): a classification parse run,
 // an investor-type parse run, an above-1% parse run, an above-5% parse run,
 // a register-report parse run and an ownership-change parse run, one a day
-// of each, named after its scheduled date (UTC), unless one of that kind is
+// of each, named after its scheduled date (UTC), the ownership-change one
+// after its hour (../ownership-changes/runs.ts), unless one of that kind is
 // still in progress. One cron starts all six kinds, not a cron each, and each kind
 // starts whether the others did or not: they read only R2, ArchiveDb and
 // HoldingsDb and write different tables, so none waits on another. The above-5% parse run

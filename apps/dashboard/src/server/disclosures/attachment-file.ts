@@ -5,7 +5,9 @@
 // such metadata, until the attachment migration run moves it.
 // Decision: a disclosure attachment points to its file, stored once by SHA-256
 // (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
-import { Effect, type Stream } from "effect"
+import { Effect, Stream } from "effect"
+
+import { collectCapped } from "../archive/capped-body.ts"
 
 import {
   ArchiveBucket,
@@ -22,6 +24,18 @@ export interface AttachmentFile {
 }
 
 const SHA256 = /^[0-9a-f]{64}$/
+
+// The SHA-256 of the file at `objectKey`, an attachment's in the index:
+// its blob's, or null for a whole copy stored before pointers, which names
+// none.
+// Decision: a disclosure version keeps every revision IDX lists
+// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
+export const blobSha256 = Effect.fnUntraced(function* (objectKey: string) {
+  const sha256 = objectKey.startsWith(BLOBS_PREFIX)
+    ? objectKey.slice(BLOBS_PREFIX.length)
+    : ""
+  return SHA256.test(sha256) ? sha256 : null
+})
 
 // The file `head`, the object at `key`, holds: the blob its pointer names,
 // or, with no SHA-256 in its metadata, itself. A pointer's metadata is the
@@ -54,6 +68,49 @@ const pointerTo = ({ sha256, bytes }: StoredBlob) => ({
 export const heldFile = Effect.fnUntraced(function* (key: string) {
   const head = yield* (yield* ArchiveBucket).head(key)
   return head === undefined ? undefined : yield* pointedFile(key, head)
+})
+
+// The file the object at `key` holds, as it streams out, with its size and
+// content type; undefined when there is no object at `key`. Whether the
+// object is a pointer is read with its bytes, in one read, as moveToBlob
+// does: the attachment migration run may put a pointer in a whole copy's
+// place at any moment, and a copy that an earlier read found would then be
+// read as an empty file. The blob is a second read, of an object that can't
+// change under it: a pointer is written only after its blob, an attachment's
+// pointers all name the blob of the same bytes, and no blob is overwritten
+// or deleted.
+// Decision: a disclosure attachment points to its file, stored once by SHA-256
+// (apps/dashboard/docs/adr/0187-a-disclosure-attachment-points-to-its-file-stored-once-by-sha-256.md)
+export const openFile = Effect.fnUntraced(function* (key: string) {
+  const bucket = yield* ArchiveBucket
+  const object = yield* bucket.getStream(key)
+  if (object === undefined) return undefined
+  if (object.customMetadata["sha256"] === undefined) return object
+  // A pointer's body is empty: read it out so its connection is let go.
+  yield* Stream.runDrain(object.body)
+  const { objectKey } = yield* pointedFile(key, object)
+  const blob = yield* bucket.getStream(objectKey)
+  if (blob === undefined)
+    return yield* new BucketError({
+      operation: "get",
+      key: objectKey,
+      cause: new Error("A pointer's blob is missing"),
+    })
+  return blob
+})
+
+// The bytes of the file at `key`, through openFile; undefined when there is
+// no object at `key`. A file over `maxBytes` fails with `over()`: refused by
+// its size before any of it is read, and stopped at `maxBytes` as it streams.
+export const readFile = Effect.fnUntraced(function* <Over>(
+  key: string,
+  maxBytes: number,
+  over: () => Over
+) {
+  const file = yield* openFile(key)
+  if (file === undefined) return undefined
+  if (file.size > maxBytes) return yield* Effect.fail(over())
+  return yield* collectCapped(file.body, maxBytes, over)
 })
 
 // Streams `body` into its blob and answers it.

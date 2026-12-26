@@ -258,6 +258,20 @@ export const StoredCategory = Schema.Union([
 ])
 export type StoredCategory = typeof StoredCategory.Type
 
+// The count key of the disclosures Not categorized yet (GLOSSARY.md), whose
+// Indonesian version's category is still null: no category, counted apart
+// from Uncategorized (archive-migrations/0032_not_categorized_yet_count.sql).
+export const NOT_CATEGORIZED_YET = "not-categorized-yet"
+
+// What a disclosure is counted and listed under: a stored category, a
+// retired one among them, or Not categorized yet. The literal comes first: a
+// stored category takes any other string as a retired one.
+export const CountedCategory = Schema.Union([
+  Schema.Literal(NOT_CATEGORIZED_YET),
+  StoredCategory,
+])
+export type CountedCategory = typeof CountedCategory.Type
+
 // The titles in other categories that a parsed category's parse run reads
 // too, keeping one only when its file proves it is the category's, as SQL
 // LIKE patterns (ASCII case ignored): a disclosure keeps the category its
@@ -274,11 +288,21 @@ export const POSSIBLE_TITLES = {
   ],
 } as const satisfies Partial<Record<DisclosureCategory, ReadonlyArray<string>>>
 
-// What marks a correction, so it is categorized as what it corrects: IDX's
-// `(KOREKSI)` after the title, and a company's own `Ralat`, `Revisi` or
-// `Koreksi atas` before it.
-const STRIP =
-  /\((koreksi|publish|revisi|ralat)\)|\b(koreksi|ralat|revisi) ?(atas|:)?/gi
+// What marks a correction: IDX's `(KOREKSI)` after the title, and a
+// company's own `Ralat`, `Revisi` or `Koreksi atas` before it.
+const CORRECTION = String.raw`\((koreksi|revisi|ralat)\)|\b(koreksi|ralat|revisi) ?(atas|:)?`
+
+// The markers stripped before the rules read a title, so a correction is
+// categorized as what it corrects: a correction's, and IDX's `(Publish)`,
+// which marks none.
+const STRIP = new RegExp(String.raw`\(publish\)|${CORRECTION}`, "gi")
+
+const CORRECTS = new RegExp(CORRECTION, "i")
+
+// Whether a disclosure whose Indonesian version is titled `title` is a
+// correction; not when its title couldn't be read.
+export const isCorrection = (title: string | null) =>
+  Effect.sync(() => title !== null && CORRECTS.test(title))
 
 // The category of a disclosure whose Indonesian version is titled `title`;
 // Uncategorized when no rule fits, or its title couldn't be read.

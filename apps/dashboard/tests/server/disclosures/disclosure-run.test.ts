@@ -722,6 +722,54 @@ describe("a disclosure run", () => {
     })
   )
 
+  // As IDX seems to have listed one on 2026-12-23, seconds after a batch.
+  it.effect("skips a disclosure whose Id2 is null until IDX fills it in", () =>
+    Effect.gen(function* () {
+      const { idx, run } = world()
+      publish(idx, NAV)
+      const reply = replyOf(
+        { stamp: "20261125100000", number: "N/1", files: [] },
+        "id"
+      )
+      const index = idx.versions.id.push({
+        ...reply,
+        pengumuman: { ...reply.pengumuman, Id2: null },
+      })
+
+      const first = yield* run()
+
+      assert.deepInclude(first, {
+        outcome: "partial",
+        versionsAdded: 2,
+        entriesSkipped: 1,
+      })
+      assert.deepStrictEqual(first.skipped, [
+        "IDX listed a disclosure on 2026-11-25 (id) whose Id2 isn't a publish time and number: null",
+      ])
+
+      idx.versions.id[index - 1] = reply
+      const second = yield* run()
+
+      assert.deepInclude(second, { versionsAdded: 1, entriesSkipped: 0 })
+    })
+  )
+
+  it.effect("fails when a disclosure has no Id2 field", () =>
+    Effect.gen(function* () {
+      const { idx, run } = world()
+      const { Id2: _, ...pengumuman } = replyOf(NAV, "id").pengumuman
+      idx.listingResponse = () =>
+        Response.json({
+          ResultCount: 1,
+          Replies: [{ pengumuman, attachments: [] }],
+        })
+
+      const error = yield* Effect.flip(run())
+
+      assert.match(String(error), /no longer match their Schema: Missing key/)
+    })
+  )
+
   it.effect(
     "completes a backfilled day despite a malformed entry, and never lists it again",
     () =>

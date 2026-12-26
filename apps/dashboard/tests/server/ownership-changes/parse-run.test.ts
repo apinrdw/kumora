@@ -5,7 +5,8 @@ import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
 import { MAX_ATTACHMENT_RUNS } from "@/server/ownership-changes/attachment-text"
 import { MAX_CHANGES_PER_RUN } from "@/server/ownership-changes/parse-run"
 
-import { pathOf } from "../disclosures/fake-idx.ts"
+import { pathOf, replyOf } from "../disclosures/fake-idx.ts"
+import { movedAsRead } from "../disclosures/moved-copy.ts"
 import { pdfOf } from "../holdings/pdf-of.ts"
 import { recorded } from "./fake-workers-ai.ts"
 import { fixtureText } from "./attachment-pdf.ts"
@@ -18,6 +19,34 @@ const VERSION = "rules/1+gpt-oss-120b/1"
 const HMSP_TICKS = 3_505_484
 const ASHA_TICKS = 7_495_974
 const BBKP_TICKS = 10_776_967
+// SPMA's, 150 neurons.
+const SPMA_TICKS = 16_500_000
+
+// An answer of one holder of `before` and `after` shares, `sold` sold.
+const answered = (before: number, after: number, sold: number) =>
+  JSON.stringify({
+    reports: [
+      {
+        holder: "Santoso",
+        stock_code: "SPMA",
+        is_director_or_commissioner: null,
+        shares_before: before,
+        shares_after: after,
+        voting_pct_before: null,
+        voting_pct_after: null,
+        transactions: [
+          {
+            kind: "sell",
+            ownership: "indirect",
+            shares: sold,
+            price_rp: 146,
+            date: "2026-10-21",
+            purpose: null,
+          },
+        ],
+      },
+    ],
+  })
 
 describe("the ownership-change parse run, by rules", () => {
   it.effect(
@@ -597,6 +626,28 @@ const UNREADABLE_VALUES: ReadonlyArray<{
   })),
 ]
 
+describe("an ownership change stored before pointers", () => {
+  it.effect(
+    "is read whole when the migration moves it as the run reads it",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("BBKP"))
+        yield* w.archive()
+        movedAsRead(w.bucket, w.db, "bbkp.pdf")
+
+        assert.deepInclude(yield* w.parse, {
+          changesParsed: 1,
+          changesFailed: 0,
+        })
+        assert.deepInclude(w.holders("BBKP")[0], {
+          holder: "Widodo Suryadi",
+          shares_after: 1_000_000,
+        })
+      })
+  )
+})
+
 describe("the ownership-change parse run, by every stated value", () => {
   for (const { reader, stock, akses, from, to } of UNREADABLE_VALUES)
     it.effect(
@@ -1038,10 +1089,10 @@ describe("the ownership-change parse run, by Workers AI", () => {
         const w = changesWorld()
         w.publish(changeOf("HMSP", { files: ["hmsp.pdf", "jsmr.pdf"] }))
         w.publish(changeOf("ASHA", { stamp: "20261126101500" }))
-        // 272,728 neurons: $3.00, the cap, spent on ASHA, read first.
+        // 10,000 neurons, the cap, spent on ASHA, read first.
         w.ai.replies.set("asha", {
           ...recorded("bbkp"),
-          usage: { neurons: 272_728 },
+          usage: { neurons: 10_000 },
         })
         w.ai.replies.set("hmsp", recorded("hmsp"))
         yield* w.archive()
@@ -1178,6 +1229,129 @@ describe("the ownership-change parse run, by Workers AI", () => {
         cost_ticks: 5_500_000,
       })
     })
+  )
+
+  it.effect(
+    "fails an answer whose share figure isn't in its file's text, naming it, and asks no more",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        // Both of SPMA's disclosures Workers AI misread on Production.
+        for (const day of ["21", "23"]) {
+          w.publish(
+            changeOf("SPMA", {
+              stamp: `202611${day}101500`,
+              number: `SPM/${day}`,
+              files: [`spma-${day}.pdf`],
+            })
+          )
+          w.ai.replies.set(`spma-${day}`, recorded(`spma-${day}`))
+        }
+        yield* w.archive()
+
+        const result = yield* w.parse
+
+        assert.deepInclude(result, {
+          outcome: "partial",
+          changesParsed: 0,
+          changesFailed: 2,
+          changesWaiting: 0,
+          costTicks: 2 * SPMA_TICKS,
+        })
+        assert.deepStrictEqual(
+          result.failures.map(({ message }) => message),
+          [
+            "Workers AI's answer for spma-23.pdf has 399,972,734,263 shares, which its text doesn't state",
+            "Workers AI's answer for spma-21.pdf has 22,247,263 shares, which its text doesn't state",
+          ]
+        )
+        assert.deepStrictEqual(w.changes(), [])
+        assert.deepStrictEqual(
+          w.reads().map(({ outcome, cost_ticks }) => [outcome, cost_ticks]),
+          [
+            ["failed", SPMA_TICKS],
+            ["failed", SPMA_TICKS],
+          ]
+        )
+
+        yield* w.parse
+
+        assert.strictEqual(w.ai.requests.length, 2)
+      })
+  )
+
+  it.effect(
+    "keeps a right answer whose figures the reader split into runs",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("SPMA", { files: ["spma-21.pdf"] }))
+        w.ai.replies.set("spma-21", {
+          text: answered(4_022_247_263, 3_999_722_263, 22_525_000),
+          usage: { neurons: 150 },
+        })
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          changesParsed: 1,
+          changesNotAddingUp: 0,
+        })
+        assert.deepInclude(w.holders("SPMA")[0], {
+          shares_before: 4_022_247_263,
+          shares_after: 3_999_722_263,
+        })
+      })
+  )
+
+  it.effect(
+    "tries the next file after an answer whose figures aren't in the first's text",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("SPMA", { files: ["asha.pdf", "spma-21.pdf"] }))
+        w.ai.replies.set("asha", {
+          text: answered(500, 400, 100),
+          usage: { neurons: 100 },
+        })
+        w.ai.replies.set("spma-21", {
+          text: answered(4_022_247_263, 3_999_722_263, 22_525_000),
+          usage: { neurons: 150 },
+        })
+        yield* w.archive()
+
+        assert.deepInclude(yield* w.parse, {
+          outcome: "complete",
+          changesParsed: 1,
+          costTicks: 27_500_000,
+        })
+        assert.deepInclude(w.changes()[0], { path: pathOf("spma-21.pdf") })
+      })
+  )
+
+  it.effect(
+    "names the figure not in a file's text when no other file gives any",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(
+          changeOf("SPMA", {
+            files: ["spma-21.pdf", "hmsp.pdf", "spma-scan.pdf"],
+          })
+        )
+        w.ai.replies.set("spma-21", recorded("spma-21"))
+        w.ai.replies.set("hmsp", recorded("hmsp"))
+        yield* w.archive()
+
+        const { failures } = yield* w.parse
+
+        assert.deepStrictEqual(
+          failures.map(({ message }) => message),
+          [
+            "Workers AI's answer for spma-21.pdf has 22,247,263 shares, which its text doesn't state",
+          ]
+        )
+      })
   )
 
   it.effect("counts a reply without its neurons by its tokens", () =>
@@ -1398,10 +1572,10 @@ describe("the ownership-change parse run's plan and cap", () => {
         w.publish(changeOf("JSMR"))
         w.publish(changeOf("HMSP", { stamp: "20261125101500" }))
         w.publish(changeOf("ASHA", { stamp: "20261126101500" }))
-        // 272,728 neurons: $3.00, the cap, at $0.011 for 1,000.
+        // 10,000 neurons, the cap: Workers AI's free daily allowance.
         w.ai.replies.set("asha", {
           ...recorded("bbkp"),
-          usage: { neurons: 272_728 },
+          usage: { neurons: 10_000 },
         })
         w.ai.replies.set("hmsp", recorded("bbkp"))
         yield* w.archive()
@@ -1413,7 +1587,8 @@ describe("the ownership-change parse run's plan and cap", () => {
           changesWaiting: 0,
           changesOverCap: 1,
           failures: [],
-          costTicks: 30_000_080_000,
+          // $0.11, at $0.011 for 1,000 neurons.
+          costTicks: 1_100_000_000,
         })
         assert.strictEqual(w.ai.requests.length, 1)
         assert.deepStrictEqual(
@@ -1421,11 +1596,12 @@ describe("the ownership-change parse run's plan and cap", () => {
           ["ASHA", "JSMR"]
         )
 
-        // 23:59 WIB, the same day.
+        // 23:59 WIB, the same day: HMSP, over the day's cap, is passed over.
         assert.deepInclude(yield* w.parseAt("2026-12-01T16:59:00Z"), {
-          outcome: "partial",
+          outcome: "complete",
           changesParsed: 0,
-          changesOverCap: 1,
+          changesOverCap: 0,
+          more: false,
         })
         assert.strictEqual(w.ai.requests.length, 1)
 
@@ -1439,16 +1615,110 @@ describe("the ownership-change parse run's plan and cap", () => {
       })
   )
 
+  it.effect("asks Workers AI on below the cap's 10,000 neurons", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("HMSP", { stamp: "20261125101500" }))
+      w.publish(changeOf("ASHA", { stamp: "20261126101500" }))
+      w.ai.replies.set("asha", {
+        ...recorded("bbkp"),
+        usage: { neurons: 9_999 },
+      })
+      w.ai.replies.set("hmsp", recorded("bbkp"))
+      yield* w.archive()
+
+      assert.deepInclude(yield* w.parse, {
+        outcome: "complete",
+        changesParsed: 2,
+        changesOverCap: 0,
+      })
+      assert.strictEqual(w.ai.requests.length, 2)
+    })
+  )
+
+  it.effect(
+    "plans past the changes over the day's cap, so the day's next run reads the forms behind them, and leaves none more for it",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        w.publish(changeOf("ASHA", { stamp: "20261125101500" }))
+        yield* w.archive()
+        // 400 more changes Workers AI must read, newer than the form JSMR:
+        // copies of ASHA, its file and all.
+        const asha = "20261125101500-LK/ASHA"
+        for (const n of Array.from(
+          { length: MAX_CHANGES_PER_RUN },
+          (_, index) => index
+        ))
+          for (const table of ["disclosure_version", "disclosure_attachment"]) {
+            w.db.database.exec("DROP TABLE IF EXISTS temp.copied")
+            w.db.database
+              .prepare(
+                `CREATE TEMP TABLE copied AS SELECT * FROM ${table} ` +
+                  "WHERE disclosure_key = ?"
+              )
+              .run(asha)
+            w.db.database
+              .prepare("UPDATE temp.copied SET disclosure_key = ?")
+              .run(`20261125101600-LK/A${String(n).padStart(4, "0")}`)
+            w.db.database.exec(`INSERT INTO ${table} SELECT * FROM temp.copied`)
+          }
+        // 1 December's cap, 10,000 neurons, already spent.
+        w.db.database
+          .prepare(
+            "INSERT INTO ai_spend (day, spent_at, disclosure_key, path, " +
+              "parser_version, cost_ticks, run_id, refused) VALUES " +
+              "('2026-12-01', '2026-12-01T03:00:00.000Z', ?, '/x.pdf', ?, " +
+              "1100000000, 'admin-1', 0)"
+          )
+          .run(asha, VERSION)
+
+        // 1 December, 21:00 WIB: the newest 400, all over the cap.
+        assert.deepInclude(yield* w.parse, {
+          changesParsed: 0,
+          changesOverCap: MAX_CHANGES_PER_RUN,
+          more: true,
+        })
+        // 22:00 WIB, the same day: past them, the last for Workers AI and
+        // the form behind it, and none left this day's runs could read.
+        assert.deepInclude(yield* w.parseAt("2026-12-01T15:00:00Z"), {
+          changesParsed: 1,
+          changesOverCap: 1,
+          more: false,
+        })
+        assert.deepStrictEqual(
+          w.changes().map(({ stock_code }) => stock_code),
+          ["JSMR"]
+        )
+        // 23:00 WIB: nothing to plan.
+        assert.deepInclude(yield* w.parseAt("2026-12-01T16:00:00Z"), {
+          changesParsed: 0,
+          changesOverCap: 0,
+          more: false,
+        })
+        assert.deepStrictEqual(w.ai.requests, [])
+
+        // 2 December, 00:30 WIB: the next day plans them again.
+        assert.deepInclude(yield* w.parseAt("2026-12-01T17:30:00Z"), {
+          changesOverCap: 0,
+          more: true,
+        })
+        assert.strictEqual(w.ai.requests.length, MAX_CHANGES_PER_RUN)
+      }),
+    { timeout: 60_000 }
+  )
+
   it.effect(
     "decides a retried read as its first attempt did, past its own spend",
     () =>
       Effect.gen(function* () {
         const w = changesWorld()
         w.publish(changeOf("ASHA"))
-        // 272,728 neurons: $3.00, the cap, spent by this change alone.
+        // 10,000 neurons, the cap, spent by this change alone.
         w.ai.replies.set("asha", {
           ...recorded("bbkp"),
-          usage: { neurons: 272_728 },
+          usage: { neurons: 10_000 },
         })
         yield* w.archive()
         // The first attempt's rows don't reach HoldingsDb: the step retries.
@@ -1473,10 +1743,10 @@ describe("the ownership-change parse run's plan and cap", () => {
       Effect.gen(function* () {
         const w = changesWorld()
         w.publish(changeOf("ASHA"))
-        // 272,728 neurons: $3.00, the cap, at $0.011 for 1,000.
+        // 10,000 neurons, the cap: Workers AI's free daily allowance.
         w.ai.replies.set("asha", {
           ...recorded("bbkp"),
-          usage: { neurons: 272_728 },
+          usage: { neurons: 10_000 },
         })
         yield* w.archive()
         // Every attempt of the read step: the first and its five retries.
@@ -1635,5 +1905,104 @@ describe("the ownership-change parse run's plan and cap", () => {
       assert.deepInclude(yield* w.parse, { changesParsed: 0, changesFailed: 0 })
       assert.deepStrictEqual(w.ai.requests, [])
     })
+  )
+})
+
+describe("an ownership change IDX lists again", () => {
+  // 10:15 and 10:30 WIB on 26 November 2026, after the world's first run.
+  const AGAIN = new Date("2026-11-26T03:15:00Z")
+  const RECATEGORIZED = new Date("2026-11-26T03:30:00Z")
+
+  // Lists JSMR's change again in both languages with its file at `file`,
+  // a PDF of `text`, stores that revision, and decides its category again,
+  // which a parse run waits for.
+  const revise = Effect.fnUntraced(function* (
+    w: ReturnType<typeof changesWorld>,
+    file: string,
+    text: string
+  ) {
+    const again = changeOf("JSMR", { files: [file] })
+    for (const language of ["id", "en"] as const)
+      w.idx.versions[language].splice(0, 1, replyOf(again, language))
+    w.file(file, text)
+    const revised = yield* w.archive(AGAIN)
+    yield* w.archive(RECATEGORIZED)
+    return revised
+  })
+
+  it.effect("is read again from its current revision's other file", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("JSMR"))
+      yield* w.archive()
+      assert.deepInclude(yield* w.parse, { changesParsed: 1 })
+      yield* revise(w, "jsmr_r.pdf", fixtureText("tris"))
+
+      assert.deepInclude(yield* w.parse, { changesParsed: 1 })
+
+      assert.deepInclude(w.changes()[0], { path: pathOf("jsmr_r.pdf") })
+      assert.deepInclude(yield* w.parse, { changesParsed: 0 })
+    })
+  )
+
+  it.effect(
+    "loses its earlier rows when Workers AI's answer for its new file has a figure that isn't in it",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        yield* w.archive()
+        yield* w.parse
+        yield* revise(w, "jsmr_r.pdf", fixtureText("spma-21"))
+        w.ai.replies.set("spma-21", recorded("spma-21"))
+
+        assert.deepInclude(yield* w.parse, { changesFailed: 1 })
+
+        assert.deepStrictEqual(w.changes(), [])
+        assert.deepStrictEqual(w.stored(), {
+          ownership_change: 0,
+          ownership_change_holder: 0,
+          ownership_change_transaction: 0,
+        })
+        assert.deepInclude(w.reads()[0], { outcome: "failed" })
+      })
+  )
+
+  it.effect("is not read again when its new path holds the same bytes", () =>
+    Effect.gen(function* () {
+      const w = changesWorld()
+      w.publish(changeOf("JSMR"))
+      yield* w.archive()
+      yield* w.parse
+      const revised = yield* revise(w, "jsmr_r.pdf", fixtureText("jsmr"))
+      assert.strictEqual(revised.revisionsAdded, 2)
+
+      assert.deepInclude(yield* w.parse, {
+        changesParsed: 0,
+        changesFailed: 0,
+      })
+      assert.deepInclude(w.changes()[0], { path: pathOf("jsmr.pdf") })
+    })
+  )
+
+  it.effect(
+    "read before reads named their file is read again once its revision's main file is stored, and one never revised is not",
+    () =>
+      Effect.gen(function* () {
+        const w = changesWorld()
+        w.publish(changeOf("JSMR"))
+        yield* w.archive()
+        yield* w.parse
+        w.holdings.database.exec(
+          "UPDATE ownership_change_read SET file_sha256 = NULL"
+        )
+        assert.deepInclude(yield* w.parse, { changesParsed: 0 })
+        yield* revise(w, "jsmr_r.pdf", fixtureText("tris"))
+
+        assert.deepInclude(yield* w.parse, { changesParsed: 1 })
+
+        assert.deepInclude(w.changes()[0], { path: pathOf("jsmr_r.pdf") })
+        assert.deepInclude(yield* w.parse, { changesParsed: 0 })
+      })
   )
 })

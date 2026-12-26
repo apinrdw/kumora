@@ -9,6 +9,7 @@ import { stringifySearch } from "@/lib/search-url"
 import {
   chipsOf,
   chipsSearch,
+  insiderFilterSearch,
   inventoryWindow,
   legacyHoldings,
   lensOf,
@@ -736,5 +737,198 @@ describe("the Broker inventory Scale in the URL", () => {
           .scale
       ).toBe("shared")
     })
+  )
+})
+
+describe("the Insider tab's search params", () => {
+  const KEY = "20261124230949-02894/FMS/OPS-BTIM/XI/26"
+
+  it.effect(
+    "opens at ?tab=ownership-changes, Broker inventory still first",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          (yield* parseStockSearch({ tab: "ownership-changes" })).tab
+        ).toBe("ownership-changes")
+        expect(yield* strayTab({ tab: "ownership-changes" })).toBe(false)
+        expect((yield* parseStockSearch({})).tab).toBeUndefined()
+        expect(yield* stockHref("BBCA", "ownership-changes")).toBe(
+          "/stocks/BBCA?tab=ownership-changes"
+        )
+      })
+  )
+
+  it.effect(
+    "keeps an Older or a Newer page key with the tab, and drops a stray one",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* parseStockSearch({ tab: "ownership-changes", older: KEY })
+        ).toMatchObject({ older: KEY, newer: undefined })
+        expect(
+          yield* parseStockSearch({ tab: "ownership-changes", newer: KEY })
+        ).toMatchObject({ older: undefined, newer: KEY })
+        // Both: Older is kept.
+        expect(
+          yield* parseStockSearch({
+            tab: "ownership-changes",
+            older: KEY,
+            newer: KEY,
+          })
+        ).toMatchObject({ older: KEY, newer: undefined })
+        for (const key of ["", "BBCA", "2026-11-24", "20261324230949-1", 1])
+          expect(
+            yield* parseStockSearch({ tab: "ownership-changes", older: key })
+          ).toMatchObject({ older: undefined })
+        // Another tab's page doesn't hold them.
+        for (const tab of [undefined, "holdings"])
+          expect(yield* parseStockSearch({ tab, older: KEY })).toMatchObject({
+            older: undefined,
+            newer: undefined,
+          })
+        // The newest page leaves both out; a page key reads back from its URL.
+        expect(
+          stringifySearch(yield* parseStockSearch({ tab: "ownership-changes" }))
+        ).toBe("?tab=ownership-changes")
+        const url = stringifySearch(
+          yield* parseStockSearch({ tab: "ownership-changes", older: KEY })
+        )
+        expect((yield* parseStockSearch(defaultParseSearch(url))).older).toBe(
+          KEY
+        )
+      })
+  )
+
+  it.effect(
+    "leaves the Holdings panels' params and its page behind between tabs",
+    () =>
+      Effect.gen(function* () {
+        const holdings = yield* parseStockSearch({
+          tab: "holdings",
+          month: "2026-03",
+          range: "1Y",
+        })
+        const insider = {
+          ...holdings,
+          ...(yield* tabSearch("ownership-changes")),
+        }
+        expect(stringifySearch(insider)).toBe("?tab=ownership-changes&range=1Y")
+        const paged = yield* parseStockSearch({ ...insider, older: KEY })
+        for (const tab of ["brokers", "holdings"] as const) {
+          const next = { ...paged, ...(yield* tabSearch(tab)) }
+          expect(next).toMatchObject({ older: undefined, newer: undefined })
+        }
+        // The picker carries the tab, not the stock's own page.
+        expect(yield* pickerSearch(paged)).toMatchObject({
+          tab: "ownership-changes",
+        })
+        expect(yield* pickerSearch(paged)).not.toHaveProperty("older")
+      })
+  )
+})
+
+describe("the Insider tab's filters in the URL", () => {
+  const KEY = "20261124230949-02894/FMS/OPS-BTIM/XI/26"
+  const ALL = {
+    tab: "ownership-changes",
+    role: "director-or-commissioner",
+    hasBuy: true,
+    hasSell: true,
+    holder: "BUDI SANTOSO",
+  }
+  const NONE = {
+    role: undefined,
+    hasBuy: undefined,
+    hasSell: undefined,
+    holder: undefined,
+  }
+
+  it.effect("keeps each filter that parses, with the tab", () =>
+    Effect.gen(function* () {
+      expect(yield* parseStockSearch(ALL)).toMatchObject(ALL)
+      for (const key of ["role", "hasBuy", "hasSell", "holder"] as const)
+        expect(
+          yield* parseStockSearch({ tab: ALL.tab, [key]: ALL[key] })
+        ).toMatchObject({ ...NONE, [key]: ALL[key] })
+    })
+  )
+
+  it.effect("drops a stray value, and every filter without the tab", () =>
+    Effect.gen(function* () {
+      for (const [key, value] of [
+        ["role", "director"],
+        ["role", "neither"],
+        ["role", ""],
+        ["hasBuy", false],
+        ["hasBuy", "true"],
+        ["hasBuy", "yes"],
+        ["hasSell", 1],
+        ["holder", ""],
+        ["holder", "   "],
+        ["holder", 7],
+        ["holder", "X".repeat(1000)],
+      ] as const)
+        expect(
+          yield* parseStockSearch({ tab: ALL.tab, [key]: value })
+        ).toMatchObject(NONE)
+      for (const tab of [undefined, "holdings"])
+        expect(yield* parseStockSearch({ ...ALL, tab })).toMatchObject(NONE)
+    })
+  )
+
+  it.effect(
+    "leaves each filter out at its default, and reads one back from its URL",
+    () =>
+      Effect.gen(function* () {
+        expect(stringifySearch(yield* parseStockSearch({ tab: ALL.tab }))).toBe(
+          "?tab=ownership-changes"
+        )
+        const url = stringifySearch(
+          yield* parseStockSearch({ ...ALL, older: KEY })
+        )
+        expect(url).toBe(
+          "?tab=ownership-changes&older=20261124230949-02894%2FFMS%2FOPS-BTIM%2FXI%2F26&role=director-or-commissioner&hasBuy=true&hasSell=true&holder=BUDI+SANTOSO"
+        )
+        expect(yield* parseStockSearch(defaultParseSearch(url))).toMatchObject({
+          ...ALL,
+          older: KEY,
+        })
+      })
+  )
+
+  it.effect("a filter set or cleared opens the newest page", () =>
+    Effect.gen(function* () {
+      const paged = yield* parseStockSearch({ ...ALL, older: KEY })
+      const next = {
+        ...paged,
+        ...(yield* insiderFilterSearch({ holder: undefined })),
+      }
+      expect(next).toMatchObject({
+        older: undefined,
+        newer: undefined,
+        holder: undefined,
+        role: "director-or-commissioner",
+      })
+    })
+  )
+
+  it.effect(
+    "another tab leaves the filters; the picker carries all but the holder",
+    () =>
+      Effect.gen(function* () {
+        const filtered = yield* parseStockSearch(ALL)
+        for (const tab of ["brokers", "holdings"] as const)
+          expect({
+            ...filtered,
+            ...(yield* tabSearch(tab)),
+          }).toMatchObject(NONE)
+        const picked = yield* pickerSearch(filtered)
+        expect(picked).toMatchObject({
+          role: "director-or-commissioner",
+          hasBuy: true,
+          hasSell: true,
+        })
+        expect(picked).not.toHaveProperty("holder")
+      })
   )
 })

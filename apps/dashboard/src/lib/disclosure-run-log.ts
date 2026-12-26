@@ -9,7 +9,7 @@ import { DateTime, Effect, Schema } from "effect"
 
 import { dayLogKey } from "@/lib/day-log"
 import { figure, runsText } from "@/lib/disclosure-run-text"
-import { count } from "@/lib/format"
+import { count, plain } from "@/lib/format"
 import {
   type DisclosureRunSummary,
   isBudgetSpent,
@@ -54,13 +54,24 @@ export const PARSING_OFF = {
  * the daily cap (spend.ts) and what the page shows. */
 // Decision: ownership changes are read by rules, other layouts by Workers AI
 // (apps/dashboard/docs/adr/0196-ownership-changes-are-read-by-grok-and-checked-by-rules.md)
-export const TICKS_PER_DOLLAR = 1e10
+const TICKS_PER_DOLLAR = 1e10
+
+// Workers AI's price, $0.011 for 1,000 neurons, in ticks: what an answer
+// costs (server/ownership-changes/workers-ai.ts), and the daily cap's size
+// (spend.ts).
+export const TICKS_PER_NEURON = (0.011 * TICKS_PER_DOLLAR) / 1000
 
 // "$0.0091" or "$2.99", from ticks: one read costs under a cent.
 export const spendDollars = (ticks: number) =>
   Effect.succeed(
     `$${(ticks / TICKS_PER_DOLLAR).toFixed(ticks >= TICKS_PER_DOLLAR ? 2 : 4)}`
   )
+
+// "10,000 neurons ($0.1100)", from ticks: the daily cap as Workers AI's
+// free allowance names it, and what it costs past that.
+export const spendNeurons = Effect.fnUntraced(function* (ticks: number) {
+  return `${yield* plain(Math.round(ticks / TICKS_PER_NEURON))} neurons (${yield* spendDollars(ticks)})`
+})
 
 // Ownership changes a run left for the next WIB day at the spend cap.
 export const overCapOf = Effect.fnUntraced(function* (changesOverCap: number) {
@@ -151,7 +162,11 @@ export interface RunLogDay {
 const didSomething = Effect.fnUntraced(function* (run: RunLogRun) {
   switch (run.kind) {
     case "archive":
-      return run.versionsAdded > 0 || run.attachmentsStored > 0
+      return (
+        run.versionsAdded > 0 ||
+        run.revisionsAdded > 0 ||
+        run.attachmentsStored > 0
+      )
     case "parse-register-report":
       return run.reportsParsed > 0
     case "parse-ownership-change":
@@ -161,15 +176,22 @@ const didSomething = Effect.fnUntraced(function* (run: RunLogRun) {
   }
 })
 
-// The versions and attachments stored, those above 0.
+// The versions, revisions and attachments stored, those above 0.
 const storedPhrases = Effect.fnUntraced(function* ({
   versionsAdded,
+  revisionsAdded,
   attachmentsStored,
-}: Pick<DisclosureRunSummary, "versionsAdded" | "attachmentsStored">) {
+}: Pick<
+  DisclosureRunSummary,
+  "versionsAdded" | "revisionsAdded" | "attachmentsStored"
+>) {
   return [
     ...(versionsAdded === 0
       ? []
       : [yield* figure(versionsAdded, "version", "versions")]),
+    ...(revisionsAdded === 0
+      ? []
+      : [yield* figure(revisionsAdded, "revision", "revisions")]),
     ...(attachmentsStored === 0
       ? []
       : [yield* figure(attachmentsStored, "attachment", "attachments")]),
@@ -343,6 +365,10 @@ const dayOf = Effect.fnUntraced(function* (
     ...(yield* storedPhrases({
       versionsAdded: disclosures.reduce(
         (sum, run) => sum + run.versionsAdded,
+        0
+      ),
+      revisionsAdded: disclosures.reduce(
+        (sum, run) => sum + run.revisionsAdded,
         0
       ),
       attachmentsStored: disclosures.reduce(
