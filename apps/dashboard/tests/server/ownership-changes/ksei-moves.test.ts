@@ -146,7 +146,11 @@ const world = (reports: ReadonlyArray<Report>, moves: ReadonlyArray<Move>) => {
         now
       )
   })
-  return Layer.merge(holdings.layer, archive.layer)
+  return Layer.mergeAll(
+    holdings.layer,
+    archive.layer,
+    memoryBrokerTotalsDb().layer
+  )
 }
 
 // Each row's KSEI day and brokers, newest published first; undefined where
@@ -432,7 +436,7 @@ const reported = (report: Report, moves: ReadonlyArray<Move>) =>
         .flatMap((row) => (row.kind === "filed" ? row.transactions : []))
         .map(
           ({ kind, day, broker }) =>
-            `${kind} ${day ?? "—"} ${broker?.brokers.join(" ") ?? "—"}`
+            `${kind} ${day ?? "—"} ${broker?._tag === "Reported" ? broker.brokers.join(" ") : "—"}`
         )
     )
   )
@@ -1059,9 +1063,7 @@ describe("the whole tab with KSEI moves", () => {
     filter: InsiderFilter = {}
   ) =>
     insiderTab(BSML, undefined, filter, WibDate.make("2026-12-01")).pipe(
-      Effect.provide(
-        Layer.merge(world(reports, moves), memoryBrokerTotalsDb().layer)
-      )
+      Effect.provide(world(reports, moves))
     )
   const UNFILED: ReadonlyArray<Move> = [
     { day: "2026-11-09", change: 5_000 },

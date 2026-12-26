@@ -305,8 +305,15 @@ export function OpenInvestorHarborLink({
 }
 
 // A broker code, or Custodian for an account at a bank or other custodian
-// that is not an exchange member.
-export function BrokerChip({ broker }: { broker: BrokerCode | "custodian" }) {
+// that is not an exchange member; a `~` before one inferred from running
+// trades.
+export function BrokerChip({
+  broker,
+  inferred = false,
+}: {
+  broker: BrokerCode | "custodian"
+  inferred?: boolean
+}) {
   return (
     <span
       data-chip
@@ -315,6 +322,7 @@ export function BrokerChip({ broker }: { broker: BrokerCode | "custodian" }) {
         broker === "custodian" ? "text-muted-foreground" : "num text-foreground"
       )}
     >
+      {inferred && "~"}
       {broker === "custodian" ? "Custodian" : broker}
     </span>
   )

@@ -6,6 +6,7 @@ import { ADMIN, DASHBOARD, MEMBER } from "../support/accounts"
 import {
   type SeededDay,
   seedBrokerTotals,
+  seedBuiltDays,
   tradingDaysBeforeToday,
 } from "../support/broker-totals"
 import {
@@ -17,11 +18,13 @@ import {
   seedClassificationMonths,
   seedAbove1Months,
   seedAbove5Days,
+  seedInferredBrokers,
   seedInvestorTypeMonths,
   seedKseiMonths,
   seedOwnershipChangeReads,
   seedKseiLines,
   seedOwnershipChanges,
+  type SeededBrokerMatch,
   type SeededInsiderChange,
   type SeededKseiLine,
 } from "../support/holdings"
@@ -4121,6 +4124,10 @@ const PAGED_CHANGES: ReadonlyArray<SeededInsiderChange> = Array.from(
 // Wide enough for the Insider tab's table: the default 1280 px shows cards.
 const INSIDER_TABLE_VIEWPORT = { width: 1440, height: 900 }
 
+// The Brokers cell of trades no run matched, by whether another test has built
+// their days in the broker totals.
+const NO_BROKER = /^(No broker data|Not matched yet|None named)$/
+
 const insiderTable = (page: Page) =>
   page.getByRole("table", { name: "Ownership changes" })
 
@@ -4192,7 +4199,7 @@ test.describe("the Insider tab", () => {
       "3.44% → 4.30%100 → 125.54 lots▲ 25.54 lots",
       "2 · 1 · 1",
       "9,3009,600",
-      "—",
+      NO_BROKER,
       "Investasi; Repo dengan PT Sekuritas Contoh untuk kebutuhan pendanaan; Hibah",
       "IDX",
     ])
@@ -4797,7 +4804,7 @@ test.describe("the Insider tab's transactions", () => {
       "Buy",
       "1,000.57",
       "557",
-      "—",
+      NO_BROKER,
       "Investasi",
     ])
     expect(await heads()).toEqual(before)
@@ -4849,6 +4856,204 @@ test.describe("the Insider tab's transactions", () => {
         .evaluateAll((each) => each.map((one) => one.getBoundingClientRect().y))
       expect(tops.filter((top) => top === tops[0])).toHaveLength(abreast)
     }
+  })
+})
+
+// E2IB's one ownership change, a holder for each way its brokers can show. Its
+// days are ones no other test builds in the broker totals.
+const BROKER_BUY = {
+  kind: "buy",
+  ownership: "direct",
+  shares: 1_000_000,
+  price: 500,
+  purpose: "Investasi",
+} as const
+const brokerHolder = (
+  name: string,
+  trades: ReadonlyArray<readonly [day: string, shares?: number]>
+): SeededInsiderChange["holders"][number] => ({
+  holder: name,
+  holderKey: name.toUpperCase(),
+  director: 0,
+  sharesBefore: 60_000_000,
+  sharesAfter: 65_000_000,
+  percentBefore: 6,
+  percentAfter: 6.5,
+  addsUp: true,
+  transactions: trades.map(([date, shares = BROKER_BUY.shares]) => ({
+    ...BROKER_BUY,
+    date,
+    shares,
+  })),
+})
+const BROKER_CHANGE: SeededInsiderChange = {
+  key: "20260612090000-00001/E2E/BROKERS",
+  stock: "E2IB",
+  publishedAt: "2026-06-12T02:00:00.000Z",
+  path: "/StaticData/E2IB/1.pdf",
+  holders: [
+    brokerHolder("Budi Santoso", [
+      ["2026-06-02"],
+      ["2026-06-03", 3_000_000],
+      ["2026-06-04"],
+      ["2026-06-05"],
+      ["2026-05-04"],
+    ]),
+    brokerHolder("Sari Wijaya", [["2026-06-02"]]),
+    brokerHolder("Agus Halim", [["2026-06-02"]]),
+    brokerHolder("Rina Kusuma", [["2026-05-04"]]),
+    brokerHolder("Joko Susilo", [["2026-06-05"]]),
+    brokerHolder("Maya Putri", [["2026-06-02"], ["2026-05-04"]]),
+    brokerHolder("Dana Lestari", [
+      ["2026-06-02", 1_500_000],
+      ["2026-06-03"],
+      ["2026-06-05"],
+    ]),
+    brokerHolder("Eko Prasetyo", [["2026-06-02"], ["2026-06-03", 2_000_000]]),
+  ],
+}
+const BROKER_MATCHES: ReadonlyArray<SeededBrokerMatch> = [
+  { holder: 1, side: "buy", day: "2026-06-02", outcome: "named", broker: "YP" },
+  {
+    holder: 1,
+    side: "buy",
+    day: "2026-06-03",
+    outcome: "named",
+    broker: "PD",
+    matchedDay: "2026-05-29",
+  },
+  { holder: 1, side: "buy", day: "2026-06-04", outcome: "several" },
+  { holder: 2, side: "buy", day: "2026-06-02", outcome: "several" },
+  { holder: 3, side: "buy", day: "2026-06-02", outcome: "none" },
+  { holder: 6, side: "buy", day: "2026-06-02", outcome: "none" },
+  // Overridden by KSEI's record.
+  { holder: 7, side: "buy", day: "2026-06-02", outcome: "named", broker: "YP" },
+  { holder: 7, side: "buy", day: "2026-06-03", outcome: "named", broker: "AK" },
+  { holder: 8, side: "buy", day: "2026-06-02", outcome: "none" },
+]
+
+test.describe("the Insider tab's inferred brokers", () => {
+  test.use({
+    storageState: MEMBER.storageState,
+    viewport: INSIDER_TABLE_VIEWPORT,
+  })
+
+  // Seeded and opened until the matches show: the spec's other tests replace
+  // every built day, and the above-5% parse runs KSEI's lines.
+  const open = (page: Page) =>
+    expect(async () => {
+      seedBuiltDays([
+        "2026-05-29",
+        "2026-06-02",
+        "2026-06-03",
+        "2026-06-04",
+        "2026-06-05",
+      ])
+      seedKseiLines([
+        {
+          day: "2026-06-04",
+          stock: "E2IB",
+          name: "DANA LESTARI",
+          holderKey: "DANA LESTARI",
+          move: "up",
+          change: 1_500_000,
+          stake: [600, 650],
+          custodians: ["MANDIRI SEKURITAS", "PT BANK CONTOH"],
+        },
+        // Both days together through two brokers, neither day alone.
+        ...(
+          [
+            ["2026-06-04", 1_400_000, "MANDIRI SEKURITAS"],
+            ["2026-06-05", 1_600_000, "BCA SEKURITAS"],
+          ] as const
+        ).map(([day, change, custodian]) => ({
+          day,
+          stock: "E2IB",
+          name: "EKO PRASETYO",
+          holderKey: "EKO PRASETYO",
+          move: "up" as const,
+          change,
+          stake: [600, 650] as const,
+          custodians: [custodian],
+        })),
+      ])
+      await page.goto(`${DASHBOARD}/stocks/E2IB?tab=ownership-changes`)
+      const brokers = (name: string) =>
+        insiderRow(page, name).getByRole("cell").nth(5)
+      for (const [name, text] of [
+        ["Budi Santoso", "~PD~YP2 of 5 days"],
+        ["Dana Lestari", "CCCustodian~AK2 of 3 days"],
+        ["Eko Prasetyo", "SQCC"],
+        ["Sari Wijaya", "Several possible"],
+        ["Agus Halim", "No match"],
+        ["Rina Kusuma", "No broker data"],
+        ["Joko Susilo", "Not matched yet"],
+        ["Maya Putri", "None named"],
+      ] as const)
+        await expect(brokers(name)).toHaveText(text, { timeout: 2000 })
+    }).toPass()
+
+  test.beforeAll(() => {
+    seedOwnershipChanges([BROKER_CHANGE])
+    seedInferredBrokers(BROKER_CHANGE, BROKER_MATCHES)
+  })
+
+  test("a row names its inferred brokers with a ~ and its reported ones plain, or says why it names none, each with a tooltip by hover and by keyboard", async ({
+    page,
+  }) => {
+    await open(page)
+    const row = insiderRow(page, "Budi Santoso")
+    const tooltip = (text: string) =>
+      page.getByRole("tooltip").filter({ hasText: text })
+    const toggle = row.getByRole("button", { name: /^5 transactions/ })
+    await expect(toggle).toBeEnabled()
+    await row.getByRole("button", { name: "~PD" }).hover()
+    await expect(tooltip("Matched from running trades")).toContainText(
+      "It can be wrong."
+    )
+    await expect(tooltip("Matched from running trades")).toContainText(
+      "Filed for 3 Jun 2026, matched on 29 May 2026"
+    )
+    await toggle.click()
+    const list = insiderTable(page).getByRole("group", {
+      name: "Transactions of Budi Santoso, 12 Jun 2026",
+    })
+    const each = list.getByRole("row").filter({ has: page.locator("td") })
+    for (const [index, text] of [
+      "~YP",
+      "~PD",
+      "Several possible",
+      "Not matched yet",
+      "No broker data",
+    ].entries())
+      await expect(each.nth(index).getByRole("cell").nth(4)).toHaveText(text)
+    // By the Tab key alone, from the lots before it.
+    await each.nth(2).getByRole("button", { name: "10,000" }).focus()
+    await page.keyboard.press("Tab")
+    await expect(
+      each.nth(2).getByRole("button", { name: "Several possible" })
+    ).toBeFocused()
+    await expect(tooltip("more than one broker")).toBeVisible()
+  })
+
+  test("a phone's card shows the same", async ({ page }) => {
+    await open(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const card = (name: string) =>
+      page
+        .getByRole("list", { name: "Ownership changes" })
+        .getByRole("listitem")
+        .filter({ hasText: name })
+    await expect(card("Budi Santoso")).toContainText("Brokers~PD~YP2 of 5 days")
+    await expect(card("Dana Lestari")).toContainText(
+      "BrokersCCCustodian~AK2 of 3 days"
+    )
+    await expect(card("Agus Halim")).toContainText("BrokersNo match")
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth
+      )
+    ).toBe(true)
   })
 })
 

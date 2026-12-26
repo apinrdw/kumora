@@ -33,30 +33,47 @@ const LONG = NET_BUYING_ROWS / PAGE - 2
 describe("the Insider tab of the most rows read", () => {
   it.live.each([
     // Each of the page's rows is read whole against KSEI's record.
-    ["many reports", 1, undefined, "50 of 50 filed, 0 KSEI, 50 transactions"],
+    [
+      "many reports",
+      1,
+      1,
+      undefined,
+      "50 of 50 filed, 0 KSEI, 50 transactions, 0 inferred",
+    ],
     [
       "many reports, KSEI's rows",
       1,
+      1,
       "ksei",
-      "0 of 0 filed, 50 KSEI, 0 transactions",
+      "0 of 0 filed, 50 KSEI, 0 transactions, 0 inferred",
     ],
     // One report over FILED_ROWS is the newest: none is matched, and only the
     // other holders' moves are listed.
     [
       "one report past the budget",
       FILED_ROWS,
+      1,
       undefined,
-      `0 of 1 filed, 49 KSEI, ${FILED_ROWS} transactions`,
+      `0 of 1 filed, 49 KSEI, ${FILED_ROWS} transactions, ${FILED_ROWS} inferred`,
     ],
     [
       "a page of long reports",
       LONG,
+      1,
       undefined,
-      `${Math.floor(FILED_ROWS / (1 + LONG))} of ${PAGE} filed, 0 KSEI, ${PAGE * LONG} transactions`,
+      `${Math.floor(FILED_ROWS / (1 + LONG))} of ${PAGE} filed, 0 KSEI, ${PAGE * LONG} transactions, ${LONG * (PAGE - Math.floor(FILED_ROWS / (1 + LONG)))} inferred`,
+    ],
+    // Every transaction on a day of its own, so each has a stored match.
+    [
+      "a page of long reports, a trade day each transaction",
+      LONG,
+      LONG,
+      undefined,
+      `0 of ${PAGE} filed, 0 KSEI, ${PAGE * LONG} transactions, ${PAGE * LONG} inferred`,
     ],
   ] as const)(
     `fits ${HEAP_MIB} MiB: %s`,
-    ([, transactions, source, rows]) =>
+    ([, transactions, tradeDays, source, rows]) =>
       Effect.gen(function* () {
         const worker = yield* bundled(
           new URL("./insider-tab-worker.ts", import.meta.url)
@@ -77,6 +94,7 @@ describe("the Insider tab of the most rows read", () => {
               ),
               changes,
               transactions,
+              tradeDays,
               source,
               purpose: "Investasi ".repeat(PURPOSE_READ / 10),
             } satisfies InsiderTabSeed,
