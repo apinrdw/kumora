@@ -12,7 +12,9 @@ import { TREND_PERIODS } from "@/domain/holdings"
 export type Move = "new" | "up" | "down" | "transfer" | "unchanged" | "off list"
 
 // A holder's identity across a stock's periods, through returns: the same
-// investor's listings in every period share one.
+// investor's listings in every period share one. It is the holder key, a `#` and
+// a number, which a KSEI move's page key is checked against (KSEI_MOVE in
+// domain/ownership-changes.ts).
 export type HolderId = string & { readonly HolderId: unique symbol }
 
 // One period of a stock's holders, in the report's order. Undefined holders

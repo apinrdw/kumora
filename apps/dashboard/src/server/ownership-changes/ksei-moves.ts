@@ -1,5 +1,6 @@
 // A stock's KSEI moves and the ownership-change reports that account for them
-// (spec apinrdw/kumora#1171): both from HoldingsDb, matched on read by
+// (spec apinrdw/kumora#1171): both from HoldingsDb, and whether a report is a
+// correction from its title in ArchiveDb, matched on read by
 // domain/ksei-moves.ts. Nothing of it is stored, so a filing read later
 // accounts for its moves at once. A move none accounts for is a row of its
 // own, with the role its holder's newest report states.

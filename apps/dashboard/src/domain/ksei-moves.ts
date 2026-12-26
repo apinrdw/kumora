@@ -85,6 +85,11 @@ export interface KseiDay<M> {
 
 // The KSEI days that can show what `holderKey` did on `day`, the earliest
 // first.
+//
+// It, `take`, `agreeing` and `ownOn` are plain functions, not Effects: the
+// match calls them for every trade and holding of every report. Measured
+// 2026-12-26 on the dev machine, 10,000 reports against 5,000 moves: 185 ms
+// plain, 299 ms with them as Effects. What calls them stays an Effect.
 type Showing<M> = (
   holderKey: HolderKey,
   day: WibDate
