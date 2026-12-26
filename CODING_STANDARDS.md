@@ -18,7 +18,7 @@ A parameter or field that holds a glossary term (an Environment, a Preview) carr
 
 ## Bounded memory on a Worker
 
-Code on a Worker whose memory grows with stored or uploaded data (an uploaded file, a whole table, a list built from stored rows) has a bound that holds at the largest accepted size, and a test at that size. A size check after the body is read is no bound, and neither is a limit on a compressed file's bytes: it leaves what they decode to unbounded, so the bound counts the decoded characters, runs or rows. Spec #1099's review passed a PDF reader for its byte limit, and an accepted 18 KB PDF then took 151 MB. Three separate review rounds of spec #133 found this class, and spec #244's status endpoint built 750,000 ranges from one day's stored trades.
+Code on a Worker whose memory grows with stored or uploaded data (an uploaded file, a whole table, a list built from stored rows) has a bound that holds at the largest accepted size, and a test at that size, with the data as concentrated as it can be (one stock, one broker, one day). A size check after the body is read is no bound, and neither is a limit on a compressed file's bytes: it leaves what they decode to unbounded, so the bound counts the decoded characters, runs or rows. Spec #1099's review passed a PDF reader for its byte limit, and an accepted 18 KB PDF then took 151 MB. Three separate review rounds of spec #133 found this class, and spec #244's status endpoint built 750,000 ranges from one day's stored trades. Spec #1177's test spread 1.5 million trades over 900 stocks and passed, and one dominant stock then took 242 MiB.
 
 ## Readers of outside documents
 
