@@ -30,7 +30,7 @@ export interface NetBuyingSeed {
   // one change to the next.
   readonly corrections: boolean
   readonly holder: string
-  // Each purpose's own, so that no two share a string.
+  // The characters of each purpose, a transaction's number with zeros before.
   readonly purposeLength: number
 }
 
