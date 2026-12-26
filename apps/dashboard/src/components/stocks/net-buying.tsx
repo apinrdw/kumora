@@ -24,11 +24,11 @@ const NOTES = (
       holders.
     </p>
     <p className="m-0">
-      Only trades count, each once: not repo, share lending, a restructuring
-      other than a portfolio&apos;s, pay in shares, or a tender offer, rights
-      issue, warrant, buyback, share dividend or conversion, told by the purpose
-      as filed, nor a report whose shares don't add up or that a later one
-      states again.
+      Only trades count, each once: not repo, share lending, a move of shares
+      held as collateral, a restructuring other than a portfolio&apos;s, pay in
+      shares, or a tender offer, rights issue, warrant, buyback, share dividend
+      or conversion, told by the purpose as filed, nor a report whose shares
+      don't add up or that a later one states again.
     </p>
     <p className="m-0">
       A trade counts on its own day, or on its report's published day when it

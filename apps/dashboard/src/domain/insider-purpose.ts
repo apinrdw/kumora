@@ -10,6 +10,7 @@ import { Effect } from "effect"
 type PurposeGroup =
   | "repo"
   | "share-lending"
+  | "collateral"
   | "restructuring"
   | "pay-in-shares"
   | "share-offer"
@@ -30,6 +31,12 @@ const GROUPS: ReadonlyArray<readonly [PurposeGroup, RegExp]> = [
     // A loan repaid (`pembayaran pinjaman`) is a reason to sell, not a loan
     // of shares.
     /\bpinjam\b|\b(peminjaman|pinjaman|meminjamkan|pengembalian) (saham|efek)\b|\bsecurities l[ae]nding\b/,
+  ],
+  [
+    "collateral",
+    // Shares pledged another way. A sale to repay a loan they secure is a
+    // trade.
+    /\bpenataan (kembali )?jaminan\b/,
   ],
   [
     "restructuring",
