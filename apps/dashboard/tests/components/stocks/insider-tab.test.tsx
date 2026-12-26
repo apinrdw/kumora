@@ -89,6 +89,7 @@ const show = async ({
     <InsiderTab
       code={BBCA}
       page={{ rows, older: undefined, newer, catchUp, brokers }}
+      built={{ earliest: null, newest: null }}
       admin={false}
       readTrades={() => Effect.never}
       filter={filter}

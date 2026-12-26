@@ -19,9 +19,11 @@ import {
 import { stringifySearch } from "@/lib/search-url"
 import {
   BrokerPair,
+  type BuiltSpan,
   type Chip,
   ChipGroup,
   customFrom,
+  customWindow,
   DEFAULT_CHIPS,
   DEFAULT_LENS,
   DEFAULT_RANGE,
@@ -33,6 +35,7 @@ import {
   RANGE_PRESETS,
   type Scale,
   type Segment,
+  shiftDay,
   SortDir,
   SummaryColumn,
   type SummarySort,
@@ -411,6 +414,34 @@ export const windowSearch = (window: InventoryWindow) =>
     selFrom: undefined,
     selTo: undefined,
   })
+
+// The first and last of the days a broker's trades were matched on.
+export interface BrokerDays {
+  readonly first: WibDate
+  readonly last: WibDate
+}
+
+// The search that opens Broker inventory with `broker` plotted alone, from a
+// month before its first day to a month after its last, cut to the longest
+// Custom range and to the built days: none where the range has none of them.
+export const brokerInventorySearch = Effect.fnUntraced(function* (
+  broker: BrokerCode,
+  { first, last }: BrokerDays,
+  { earliest, newest }: BuiltSpan
+) {
+  if (earliest === null) return undefined
+  const { from, to } = yield* customWindow(
+    yield* shiftDay(first, { months: -1 }),
+    yield* shiftDay(last, { months: 1 }),
+    newest
+  )
+  const start = from < earliest ? earliest : from
+  if (start > to) return undefined
+  return {
+    ...(yield* windowSearch({ from: start, to })),
+    ...(yield* chipsSearch([broker])),
+  } satisfies StockSearch
+})
 
 // The drag selection as the first and last of `days`, the read's axis, it
 // covers; none when it reaches outside them or covers no day.

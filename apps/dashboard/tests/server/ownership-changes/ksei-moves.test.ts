@@ -725,7 +725,93 @@ const brokersOf = (
     )
   )
 
+// Each filed row's brokers, with the first and last day a code's link opens
+// around.
+const linkDaysOf = (
+  reports: ReadonlyArray<Report>,
+  moves: ReadonlyArray<Move>
+) =>
+  stockOwnershipChanges(BSML, undefined, {}).pipe(
+    Effect.provide(world(reports, moves)),
+    Effect.map(({ rows }) =>
+      rows.flatMap((row) =>
+        row.kind === "filed"
+          ? [
+              row.brokers.brokers.map(
+                ({ broker, first, last }) => `${broker} ${first} ${last}`
+              ),
+            ]
+          : []
+      )
+    )
+  )
+
 describe("a trade day's reported broker, where the filing has other moves", () => {
+  it.effect(
+    "links around its trades' filed days, and around KSEI's where the row has no trade of its own through it",
+    () =>
+      Effect.gen(function* () {
+        // The newer filing's trade shares the older one's move.
+        assert.deepStrictEqual(
+          yield* linkDaysOf(
+            [
+              {
+                day: "2026-11-13",
+                transactions: [["buy", 1_000, "2026-11-06"]],
+              },
+              BOUGHT,
+            ],
+            [{ day: "2026-11-09", change: 1_000 }]
+          ),
+          [["CC 2026-11-09 2026-11-09"], ["CC 2026-11-05 2026-11-05"]]
+        )
+        // A day of several brokers, which KSEI's record can't tell apart.
+        assert.deepStrictEqual(
+          yield* linkDaysOf(
+            [
+              {
+                transactions: [
+                  ["sell", 500, "2026-11-05"],
+                  ["buy", 1_500, "2026-11-05"],
+                ],
+              },
+            ],
+            [
+              {
+                day: "2026-11-09",
+                change: 1_000,
+                through: ["MANDIRI SEKURITAS", "BCA SEKURITAS"],
+              },
+            ]
+          ),
+          [["CC 2026-11-05 2026-11-05", "SQ 2026-11-05 2026-11-05"]]
+        )
+        // A corrected report, with its own trade's day.
+        const corrected = {
+          before: 4_000,
+          after: 5_000,
+        }
+        assert.deepStrictEqual(
+          yield* linkDaysOf(
+            [
+              {
+                ...corrected,
+                day: "2026-11-13",
+                correction: true,
+                transactions: [["buy", 1_000, "2026-11-05"]],
+              },
+              {
+                ...corrected,
+                transactions: [["buy", 1_000, "2026-11-06"]],
+              },
+            ],
+            [{ day: "2026-11-09", change: 1_000 }]
+          ),
+          [["CC 2026-11-05 2026-11-05"], ["CC 2026-11-06 2026-11-06"]]
+        )
+      })
+  )
+
   it.effect(
     "is none where another filing's trade has the only move of its size, though the row lists that move's",
     () =>

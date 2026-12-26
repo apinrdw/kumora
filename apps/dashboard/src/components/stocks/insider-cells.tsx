@@ -17,7 +17,7 @@ export const PLAIN_TRIGGER = cn(
   kFocus
 )
 
-const isRealDay = Schema.is(WibDate)
+export const isRealDay = Schema.is(WibDate)
 
 // A date that isn't real, which marks its row as not adding up, as filed.
 export const day = (date: string | undefined) =>

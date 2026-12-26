@@ -104,6 +104,7 @@ const show = async (
         catchUp: { caughtUp: true },
         brokers: [],
       }}
+      built={{ earliest: null, newest: null }}
       admin={false}
       readTrades={read}
       filter={{}}
