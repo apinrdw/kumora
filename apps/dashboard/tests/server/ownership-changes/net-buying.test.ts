@@ -730,6 +730,56 @@ describe("a replaced report", () => {
   )
 
   it.effect(
+    "is another for each report of a correction's disclosure, when two of them share most with the same one",
+    () =>
+      Effect.gen(function* () {
+        const buys = (...shares: ReadonlyArray<number>): Report => ({
+          transactions: shares.map((each) => ["buy", each, "2026-12-01"]),
+        })
+        assert.deepStrictEqual(
+          yield* counted([
+            { day: "2026-12-10", reports: [buys(100, 200), buys(100)] },
+            {
+              day: "2026-12-11",
+              correction: true,
+              reports: [buys(100, 200, 300), buys(100, 200, 400)],
+            },
+          ]),
+          [13, 2]
+        )
+      })
+  )
+
+  it.effect(
+    "goes to the report of a correction's disclosure that shares the most with it, whichever is listed first",
+    () =>
+      Effect.gen(function* () {
+        const first = (before: number): Report => ({
+          before,
+          after: before + 10_000,
+          transactions: [["buy", 10_000, "2026-11-30"]],
+        })
+        const second: Report = {
+          before: 50_000,
+          after: 80_000,
+          transactions: [
+            ["buy", 10_000, "2026-11-30"],
+            ["buy", 20_000, "2026-11-29"],
+          ],
+        }
+        const corrected = [first(1_000), second]
+        for (const reports of [corrected, [...corrected].reverse()])
+          assert.deepStrictEqual(
+            yield* counted([
+              { day: "2026-12-10", reports: [first(0), second] },
+              { day: "2026-12-11", correction: true, reports },
+            ]),
+            [400, 2]
+          )
+      })
+  )
+
+  it.effect(
     "is matched before the period is applied: one from before the year takes its correction from another",
     () =>
       Effect.gen(function* () {
