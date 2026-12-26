@@ -62,9 +62,11 @@ jobs:
     name: ${{ github.event.pull_request.draft && 'unit-tests (draft)' || 'unit-tests' }}
     if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 15 for a full run. A PR with a Release bump's shape may first wait for its
+    # base (the reuse step), which gets 35.
+    timeout-minutes: ${{ github.base_ref == 'staging' && github.event.pull_request.changed_files == 3 && github.event.pull_request.additions == 3 && 50 || 15 }}
     permissions:
-      actions: read # the PR's runs, for the reuse step
+      actions: read # the earlier runs, for the reuse step
       contents: read
     steps:
       - uses: actions/checkout@v5
@@ -82,18 +84,28 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: vp install --frozen-lockfile
-      # A staging merge whose files passed on its PR skips the tests, not the
-      # job, which the ruleset and a Release tag's wait read. If this step
-      # breaks, the tests run and the job's result is theirs.
+      # A staging merge skips the tests when an earlier run covers its files,
+      # and a Release bump takes the result of the staging commit it sits on,
+      # waiting for it. Only the tests are skipped, not the job, which the
+      # ruleset and a Release tag's wait read. If this step breaks, the tests
+      # run and the job's result is theirs.
+      # The event's own counts keep every other PR from asking: a Release bump
+      # changes one line in each of three files, and the script then judges by
+      # those lines.
       # Decision: a staging commit reuses a pass on the same files
       # (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
       - id: reuse
-        if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/staging') ||
+          (github.base_ref == 'staging' &&
+          github.event.pull_request.changed_files == 3 &&
+          github.event.pull_request.additions == 3)
         continue-on-error: true
-        timeout-minutes: 2
+        # The wait is up to 30 (longestWait in scripts/lib/staging-run.mts).
+        timeout-minutes: ${{ github.event_name == 'pull_request' && 35 || 2 }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/judge-suite-reuse.mts unit-tests "$GITHUB_SHA" "$GITHUB_OUTPUT"
+        run: node scripts/judge-suite-reuse.mts unit-tests "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"
       # The same turbo cache as static's, pinned to the same commit.
       - uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e
       # One package's tests at a time on CI's 2 cores. A shared

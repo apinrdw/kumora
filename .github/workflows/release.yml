@@ -32,7 +32,7 @@ jobs:
     if: github.event_name == 'push' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     # Waits up to 30 minutes for the commit's CI and e2e, both at once
-    # (longestWait in scripts/release-ci.mts).
+    # (longestWait in scripts/lib/staging-run.mts).
     timeout-minutes: 40
     env:
       TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}

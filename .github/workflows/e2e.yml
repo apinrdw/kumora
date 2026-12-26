@@ -1,7 +1,7 @@
 # The Playwright suite, on every ready PR that touches app code, on every
-# Hotfix that lands on main, and on every push to staging that can't reuse an
-# earlier pass. The `e2e` job is the one the ruleset requires; the jobs it
-# waits on run the suite.
+# Hotfix that lands on main, and on every push to staging. A push to staging
+# and a Release bump skip it when an earlier pass covers their files. The `e2e`
+# job is the one the ruleset requires; the jobs it waits on run the suite.
 # A PR's video still comes from `vp run e2e:evidence` and its own
 # e2e-evidence status (e2e-evidence.yml).
 name: e2e
@@ -64,15 +64,24 @@ jobs:
             )
 
   # Whether a push to staging takes an earlier pass: its PR head's, or the
-  # previous staging commit's when e2e can't see what changed. `reused` is set
+  # previous staging commit's when e2e can't see what changed. A Release bump
+  # takes that of the staging commit it sits on, waiting for it. `reused` is set
   # only by a yes, so a step that breaks runs the suite. No step turns the job
   # red, since a Release tag waits for the whole run (scripts/release-ci.mts).
+  # The suite waits for this job, so the event's own counts keep every other PR
+  # out of it: a Release bump changes one line in each of three files, and the
+  # script then judges by those lines.
   # Decision: a staging commit reuses a pass on the same files
   # (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
   reuse:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/staging') ||
+      (!github.event.pull_request.draft && github.base_ref == 'staging' &&
+      github.event.pull_request.changed_files == 3 &&
+      github.event.pull_request.additions == 3)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # A Release bump waits up to 30 (longestWait in scripts/lib/staging-run.mts).
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 40 || 5 }}
     permissions:
       actions: read # the earlier runs
       contents: read
@@ -97,7 +106,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/judge-suite-reuse.mts e2e "$GITHUB_SHA" "$GITHUB_OUTPUT"
+        run: node scripts/judge-suite-reuse.mts e2e "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"
 
   # Decision: e2e runs on GitHub's free runners; local evidence is video only
   # (docs/adr/0024-e2e-runs-on-github-s-free-runners-and-local-evidence-is-video-only.md)

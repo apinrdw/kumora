@@ -1,4 +1,4 @@
-# Fills turbo's cache for a staging push whose unit-tests job reused its PR's
+# Fills turbo's cache for a staging push whose unit-tests job reused an earlier
 # pass (ci.yml): a PR replays staging's entries and never another PR's, so
 # without this run the next PR would test packages it never touched. It is a
 # workflow of its own because a Release tag waits for the whole CI run. Nothing
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  actions: read # the PR's runs, for the reuse step
+  actions: read # the earlier runs, for the reuse step
   contents: read
 
 jobs:
@@ -43,7 +43,7 @@ jobs:
       - id: reuse
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/judge-suite-reuse.mts unit-tests "$GITHUB_SHA" "$GITHUB_OUTPUT"
+        run: node scripts/judge-suite-reuse.mts unit-tests "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"
       # The same turbo cache as ci.yml's, pinned to the same commit.
       # Decision: turbo replays tasks from the GitHub Actions cache, pinned by commit
       # (docs/adr/0005-turbo-replays-tasks-from-the-github-actions-cache.md)

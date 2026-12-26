@@ -1,13 +1,15 @@
-// Whether a staging commit may take a suite's earlier pass instead of running
-// the suite again: its PR head's, or for e2e the previous staging commit's.
-// Anything unknown runs it.
+// Whether a commit may take a suite's earlier pass instead of running the suite
+// again: a staging commit its PR head's or the previous staging commit's, and a
+// Release bump PR that of the staging commit it sits on. Anything unknown runs
+// it.
 // Decision: a staging commit reuses a pass on the same files
 // (docs/adr/0028-a-staging-commit-reuses-a-pass-on-the-same-files.md)
-import { Effect, Schedule, Schema } from "effect"
+import { Console, Effect, Schedule, Schema } from "effect"
 
 import { stdoutOf } from "./lib/command.mts"
 import { changedFiles, mergeParents } from "./lib/merge.mts"
-import { onlyBumped } from "./release-tag.mts"
+import { awaitEnd, newestStagingRun } from "./lib/staging-run.mts"
+import { onlyBumped, releaseVersionFiles } from "./release-tag.mts"
 
 interface Suite {
   readonly workflow: string
@@ -148,6 +150,16 @@ const judgeRuns = Effect.fnUntraced(function* (
       )
 })
 
+// A staging push's own result stands for its suite however it came by it: a
+// reused one goes back to a run on files the suite can't tell from these.
+const judgePush = Effect.fnUntraced(function* (
+  { workflow, job }: Suite,
+  sha: string,
+  runs: ReadonlyArray<Run>
+) {
+  return yield* judgeRuns({ workflow, job }, runs, `staging's ${sha}`)
+})
+
 // `runsOn` reads the jobs of each of the suite's runs on a commit, newest run
 // first: a PR's own runs, or a staging push's.
 export const judgeReuse = Effect.fn("judgeReuse")(function* <E, R>(
@@ -181,19 +193,13 @@ export const judgeReuse = Effect.fn("judgeReuse")(function* <E, R>(
   const seen = moved.filter(
     (file) => sees === undefined || sees.some((pattern) => pattern.test(file))
   )
-  // A staging push's own result stands for its suite however it came by it: a
-  // reused one goes back to a run on files the suite can't tell from these.
   const ofBefore =
     seen.length > 0
       ? yield* verdict(
           false,
           `${seen.length} files the suite can see changed since staging's ${before}, such as ${seen[0]}.`
         )
-      : yield* judgeRuns(
-          { workflow: suite.workflow, job: suite.job },
-          yield* runsOn(before, "push"),
-          `staging's ${before}`
-        )
+      : yield* judgePush(suite, before, yield* runsOn(before, "push"))
   return ofBefore.reuse
     ? yield* verdict(
         true,
@@ -239,28 +245,65 @@ const mergeAt = Effect.fn("mergeAt")(function* (root: string, sha: string) {
   const { before, head } = parents
   const moved = yield* changedFiles(root, before, sha)
   const bumped = yield* onlyBumped(root, before, sha, moved)
+  const rest = moved.filter((file) => !bumped.some((name) => name === file))
   return {
     head,
     changed: yield* changedFiles(root, head, sha),
     before,
-    moved: moved.filter((file) => !bumped.some((name) => name === file)),
+    moved: rest,
+    bump: rest.length === 0 && bumped.length === releaseVersionFiles.length,
   }
 })
 
-// `judgeReuse` on a commit of this repo. A lookup that fails runs the suite.
-export const suiteReuse = Effect.fn("suiteReuse")(function* (
+// A PR reuses only as a Release bump, and only the result of the staging commit
+// it sits on, which it waits for. `sha` is GitHub's test merge of the PR, whose
+// first parent is that commit.
+const bumpReuse = Effect.fn("bumpReuse")(function* (
   root: string,
   suite: Suite,
   sha: string
 ) {
-  return yield* mergeAt(root, sha).pipe(
-    Effect.flatMap((merge) =>
-      judgeReuse(suite, merge, (commit, event) =>
-        listRuns(root, suite, commit, event)
-      )
-    ),
-    Effect.catch((error) =>
-      verdict(false, `Running the suite: the lookup failed. ${error.message}`)
+  const merge = yield* mergeAt(root, sha)
+  if (!merge?.bump)
+    return yield* verdict(
+      false,
+      "Running the suite: the PR is no Release bump."
     )
+  const { before } = merge
+  yield* Console.log(
+    `A Release bump: taking ${suite.job} from staging's ${before}, once its run ends.`
+  )
+  yield* awaitEnd(newestStagingRun(root, suite.workflow, before))
+  const { reuse, why } = yield* judgePush(
+    suite,
+    before,
+    yield* listRuns(root, suite, before, "push")
+  )
+  return yield* verdict(
+    reuse,
+    reuse
+      ? `Only the Release version changed, so reusing ${why}`
+      : `Running the suite: ${why}`
+  )
+})
+
+// Whether `sha`, a push to staging or a PR's test merge into it, may skip the
+// suite. A lookup that fails runs it.
+export const suiteReuse = Effect.fn("suiteReuse")(function* (
+  root: string,
+  suite: Suite,
+  sha: string,
+  event: Event
+) {
+  const judging =
+    event === "pull_request"
+      ? bumpReuse(root, suite, sha)
+      : Effect.flatMap(mergeAt(root, sha), (merge) =>
+          judgeReuse(suite, merge, (commit, of) =>
+            listRuns(root, suite, commit, of)
+          )
+        )
+  return yield* Effect.catch(judging, (error) =>
+    verdict(false, `Running the suite: the lookup failed. ${error.message}`)
   )
 })

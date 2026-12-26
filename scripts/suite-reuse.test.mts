@@ -422,14 +422,18 @@ describe.each([
 const merge = "5e1f"
 const broken = { exitCode: 1, stderr: "gh: HTTP 502" }
 
-type Answers = Readonly<Record<string, FakeProcess>>
+// A list answers each call with its next, then keeps to the last.
+type Answers = Readonly<
+  Record<string, FakeProcess | ReadonlyArray<FakeProcess>>
+>
 
 // What git and gh answer for a merge whose files equal its PR head's and whose
 // unit tests passed there, after a draft's run, each keyed by a part of its
 // command. `over` answers first.
 const verdictOn = Effect.fnUntraced(function* (
   over: Answers = {},
-  suite: Parameters<typeof suiteReuse>[1] = unitTests
+  suite: Parameters<typeof suiteReuse>[1] = unitTests,
+  event: Parameters<typeof suiteReuse>[3] = "push"
 ) {
   const passed: Answers = {
     "rev-list": { stdout: `${merge} ba5e c0ffee\n` },
@@ -444,18 +448,27 @@ const verdictOn = Effect.fnUntraced(function* (
       stdout: JSON.stringify({ jobs: [job("unit-tests", "success")] }),
     },
   }
+  const asked = new Map<string, number>()
   const spawner = recordingSpawner(({ args }) => {
     const line = args.map(String).join(" ")
-    const answer = [...Object.entries(over), ...Object.entries(passed)].find(
-      ([part]) => line.includes(part)
-    )
-    return answer?.[1] ?? { exitCode: 1, stderr: `not faked: ${line}` }
+    const [part, answer] =
+      [...Object.entries(over), ...Object.entries(passed)].find(([one]) =>
+        line.includes(one)
+      ) ?? []
+    if (part === undefined || answer === undefined)
+      return { exitCode: 1, stderr: `not faked: ${line}` }
+    const answers = [answer].flat()
+    const nth = asked.get(part) ?? 0
+    asked.set(part, nth + 1)
+    return answers[Math.min(nth, answers.length - 1)] as FakeProcess
   })
   const fiber = yield* Effect.forkChild(
-    suiteReuse("/repo", suite, merge).pipe(Effect.provide(spawner.layer))
+    suiteReuse("/repo", suite, merge, event).pipe(Effect.provide(spawner.layer))
   )
-  yield* TestClock.adjust("1 minute")
-  return yield* Fiber.join(fiber)
+  yield* TestClock.adjust("1 hour")
+  const { reuse, why } = yield* Fiber.join(fiber)
+  const lines = spawner.calls.map(({ args }) => args.map(String).join(" "))
+  return { reuse, why, lines }
 })
 
 describe("suiteReuse", () => {
@@ -602,6 +615,129 @@ describe.each([
       )
       assert.isFalse(reuse)
       assert.include(why, "such as package.json")
+    })
+  )
+})
+
+// Each poll's answer for ba5e's newest push run.
+const polled = (...runs: ReadonlyArray<string | undefined>) =>
+  runs.map((status) => ({
+    stdout: JSON.stringify({
+      workflow_runs:
+        status === undefined
+          ? []
+          : [{ status, conclusion: null, html_url: "https://example.com/4" }],
+    }),
+  }))
+const newestPush = "head_sha=ba5e&branch=staging&event=push&per_page=1"
+
+describe.each([
+  ["unit-tests", unitTests],
+  ["e2e", e2e],
+] as const)("suiteReuse of %s on a PR", (_, suite) => {
+  const onPr = (over: Answers) => verdictOn(bump(over), suite, "pull_request")
+
+  it.effect("takes the pass of the commit a Release bump sits on", () =>
+    Effect.gen(function* () {
+      const { reuse, why, lines } = yield* onPr({
+        ...basePush(suite, "success"),
+        [newestPush]: polled("completed"),
+      })
+      assert.isTrue(reuse, why)
+      assert.include(why, "/runs/4/")
+      // The PR's own newest run is the one asking.
+      assert.notMatch(lines.join("\n"), /head_sha=c0ffee/)
+    })
+  )
+
+  it.effect("waits for that commit's run, listed or not yet", () =>
+    Effect.gen(function* () {
+      const { reuse, why, lines } = yield* onPr({
+        ...basePush(suite, "success"),
+        [newestPush]: polled(
+          undefined,
+          "queued",
+          ...Array.from({ length: 60 }, () => "in_progress"),
+          "completed"
+        ),
+      })
+      assert.isTrue(reuse, why)
+      assert.lengthOf(
+        lines.filter((line) => line.includes(newestPush)),
+        63
+      )
+    })
+  )
+
+  it.effect.each(["failure", "cancelled", "timed_out"])(
+    "runs the suite when that commit's ended %s",
+    (conclusion) =>
+      Effect.gen(function* () {
+        const { reuse, why } = yield* onPr({
+          ...basePush(suite, conclusion),
+          [newestPush]: polled("in_progress", "completed"),
+        })
+        assert.isFalse(reuse)
+        assert.include(why, `ended ${conclusion}`)
+      })
+  )
+
+  it.effect.each([
+    ["never ran", { [newestPush]: polled(undefined) }],
+    [
+      "never ends",
+      { ...basePush(suite, null), [newestPush]: polled("in_progress") },
+    ],
+  ] as const)("runs the suite when that commit's %s", ([, over]) =>
+    Effect.gen(function* () {
+      const { reuse } = yield* onPr(over)
+      assert.isFalse(reuse)
+    })
+  )
+
+  it.effect.each([newestPush, "actions/runs/4/jobs"])(
+    "runs the suite when %s can't be read",
+    (part) =>
+      Effect.gen(function* () {
+        const { reuse, why } = yield* onPr({
+          ...basePush(suite, "success"),
+          [newestPush]: polled("completed"),
+          [part]: broken,
+        })
+        assert.isFalse(reuse)
+        assert.include(why, "the lookup failed")
+      })
+  )
+
+  it.effect.each([
+    [
+      "changes another line with the version",
+      { "show 5e1f:package.json": { stdout: manifest("0.7.82", "vp dev") } },
+    ],
+    [
+      "changes another file with the version",
+      {
+        "ba5e 5e1f": {
+          stdout: `${[...releaseVersionFiles, "docs/a.md"].join("\0")}\0`,
+        },
+      },
+    ],
+    [
+      "leaves one version file behind",
+      { "ba5e 5e1f": { stdout: `${releaseVersionFiles[0]}\0` } },
+    ],
+    ["changes only docs", { "ba5e 5e1f": { stdout: "docs/a.md\0" } }],
+    ["changes nothing", { "ba5e 5e1f": { stdout: "" } }],
+  ] as const)("runs the suite, asking GitHub nothing, when it %s", ([, over]) =>
+    Effect.gen(function* () {
+      const { reuse, why, lines } = yield* verdictOn(
+        { ...over, ...bump(basePush(suite, "success")), ...over },
+        suite,
+        "pull_request"
+      )
+      assert.isFalse(reuse)
+      assert.include(why, "no Release bump")
+      assert.notMatch(lines.join("\n"), /^api /m)
     })
   )
 })
