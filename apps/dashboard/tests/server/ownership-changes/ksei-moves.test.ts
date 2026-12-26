@@ -546,15 +546,15 @@ const reported = (report: Report, moves: ReadonlyArray<Move>) =>
 
 describe("a transaction's reported broker", () => {
   it.effect(
-    "is the brokers of the move its day agrees with, on every buy and sell of the day, none on an other transaction or another day",
+    "is the brokers of the move its day agrees with, none on an other transaction or another day",
     () =>
       Effect.gen(function* () {
         assert.deepStrictEqual(
           yield* reported(
             {
               transactions: [
-                ["sell", 500, "2026-11-05"],
-                ["buy", 1_500, "2026-11-05"],
+                ["buy", 400, "2026-11-05"],
+                ["buy", 600, "2026-11-05"],
                 ["other", 700, "2026-11-05"],
                 ["buy", 400, "2026-11-04"],
               ],
@@ -568,7 +568,7 @@ describe("a transaction's reported broker", () => {
             ]
           ),
           [
-            "sell 2026-11-05 CC custodian",
+            "buy 2026-11-05 CC custodian",
             "buy 2026-11-05 CC custodian",
             "other 2026-11-05 —",
             "buy 2026-11-04 —",
@@ -862,6 +862,76 @@ describe("a trade day's reported broker, where the filing has other moves", () =
           "CC 1/1: CC",
           "CC 1/1: CC",
         ])
+      })
+  )
+
+  it.effect(
+    "is one broker's on both sides of a day whose net has one, and with several none, though the row lists them and counts both",
+    () =>
+      Effect.gen(function* () {
+        const through = (...brokers: ReadonlyArray<string>) =>
+          brokersOf(
+            [
+              {
+                transactions: [
+                  ["sell", 500, "2026-11-05"],
+                  ["buy", 1_500, "2026-11-05"],
+                ],
+              },
+            ],
+            [{ day: "2026-11-09", change: 1_000, through: brokers }]
+          )
+        assert.deepStrictEqual(yield* through("MANDIRI SEKURITAS"), [
+          "CC 2/2: CC, CC",
+        ])
+        assert.deepStrictEqual(
+          yield* through("MANDIRI SEKURITAS", "BCA SEKURITAS"),
+          ["CC SQ 2/2: —, —"]
+        )
+      })
+  )
+
+  it.effect(
+    "is a New or Off list move's where that has one broker, and with several only where the trade is the whole holding",
+    () =>
+      Effect.gen(function* () {
+        const listing = (before: number, ...through: ReadonlyArray<string>) =>
+          brokersOf(
+            [
+              {
+                before,
+                after: 5_000,
+                transactions: [["buy", 5_000 - before, "2026-11-05"]],
+              },
+            ],
+            [{ day: "2026-11-09", move: "new", change: 5_000, through }]
+          )
+        const CC = "MANDIRI SEKURITAS"
+        const SQ = "BCA SEKURITAS"
+        assert.deepStrictEqual(yield* listing(4_000, CC), ["CC 1/1: CC"])
+        // SQ can have held the rest since before.
+        assert.deepStrictEqual(yield* listing(4_000, CC, SQ), ["CC SQ 1/1: —"])
+        assert.deepStrictEqual(yield* listing(0, CC, SQ), ["CC SQ 1/1: CC SQ"])
+        assert.deepStrictEqual(
+          yield* brokersOf(
+            [
+              {
+                before: 5_000,
+                after: 4_000,
+                transactions: [["sell", 1_000, "2026-11-05"]],
+              },
+            ],
+            [
+              {
+                day: "2026-11-09",
+                move: "off list",
+                change: -5_000,
+                through: [CC, SQ],
+              },
+            ]
+          ),
+          ["CC SQ 1/1: —"]
+        )
       })
   )
 
