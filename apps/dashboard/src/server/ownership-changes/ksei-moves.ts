@@ -14,10 +14,11 @@ import {
   unfiledMoves,
 } from "@/domain/ksei-moves"
 import { HolderKey } from "@/domain/holdings"
-import { KseiMoveKey, kseiMoveKey } from "@/domain/ownership-changes"
+import { KseiMoveKey, kseiMoveKey, reportKey } from "@/domain/ownership-changes"
 import { throughOf } from "@/lib/daily-holders"
 
 import { decodeRows } from "../d1.ts"
+import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
 import { holderKey } from "../holdings/holder-key.ts"
 
@@ -55,7 +56,7 @@ export interface StockMove extends KseiLine {
 }
 
 const Report = Schema.Struct({
-  disclosure: Schema.String,
+  disclosure: DisclosureKey,
   number: Schema.Number,
   holderKey: Schema.String,
   sharesBefore: Schema.NullOr(Schema.Number),
@@ -63,7 +64,7 @@ const Report = Schema.Struct({
 })
 
 const Transaction = Schema.Struct({
-  disclosure: Schema.String,
+  disclosure: DisclosureKey,
   holderNumber: Schema.Number,
   kind: Schema.Literals(["buy", "sell", "other"]),
   shares: Schema.NullOr(Schema.Number),
@@ -147,8 +148,6 @@ const REPORTED = `WITH sized AS (
       AND h.holder_key IN (SELECT value FROM json_each(?2))
   ), reported AS (SELECT * FROM sized WHERE total <= ${FILED_ROWS})`
 
-const rowKey = (disclosure: string, number: number) => `${disclosure} ${number}`
-
 const Unread = Schema.Struct({ holderKey: Schema.String, through: WibDate })
 
 // The stock's reports by the holders of `keys`, and by holder key the newest
@@ -181,16 +180,21 @@ const reportsOf = Effect.fnUntraced(function* (
     ])
   const own = new Map<string, Array<typeof Transaction.Type>>()
   for (const each of yield* decodeRows(Transaction)(transactions)) {
-    const key = rowKey(each.disclosure, each.holderNumber)
+    const key = yield* reportKey(each.disclosure, each.holderNumber)
     const held = own.get(key)
     if (held === undefined) own.set(key, [each])
     else held.push(each)
   }
   return {
-    reports: (yield* decodeRows(Report)(reports)).map((report) => {
-      const row = rowKey(report.disclosure, report.number)
-      return { ...report, row, transactions: own.get(row) ?? [] }
-    }) satisfies ReadonlyArray<FiledTrades>,
+    reports: (yield* Effect.forEach(
+      yield* decodeRows(Report)(reports),
+      (report) =>
+        Effect.map(reportKey(report.disclosure, report.number), (row) => ({
+          ...report,
+          row,
+          transactions: own.get(row) ?? [],
+        }))
+    )) satisfies ReadonlyArray<FiledTrades>,
     unreadThrough: new Map(
       (yield* decodeRows(Unread)(unread)).map(
         (each) => [each.holderKey, each.through] as const
@@ -266,8 +270,8 @@ export const stockKseiRecords = Effect.fn("stockKseiRecords")(function* (
     unfiled = yield* unfiledMoves(moves, accounted.values(), unreadThrough)
   }
   return {
-    recordOf: (disclosure: string, number: number) =>
-      records.get(rowKey(disclosure, number)),
+    recordOf: (disclosure: DisclosureKey, number: number) =>
+      Effect.map(reportKey(disclosure, number), (row) => records.get(row)),
     unfiled,
   }
 })

@@ -301,8 +301,9 @@ test.describe("the Insider tab's Net buying table", () => {
     const one = async () => {
       await expect(cells(1)).toHaveText([
         "Budi Santoso",
-        /^\+1,000 lots1,000 bought · 0 sold$/,
-        /^\+800 lots1,000 bought · 200 sold$/,
+        // The stock has no close to check a price against.
+        "+1,000 lots1 trade has no value1,000 bought · 0 sold",
+        "+800 lots2 trades have no value1,000 bought · 200 sold",
       ])
       await expect(cells(2)).toHaveCount(0)
       await expect(netBuying(page)).toContainText(

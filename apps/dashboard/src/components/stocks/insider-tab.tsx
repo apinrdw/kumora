@@ -56,6 +56,7 @@ import {
   type InsiderFilter,
   NO_INSIDER_FILTER,
   type PageKey,
+  reportKey,
 } from "@/domain/ownership-changes"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
@@ -394,9 +395,9 @@ function HolderName({ row }: { row: InsiderTabRow }) {
 type ListRow = InsiderTabRow & Partial<Omit<FiledTabRow, keyof KseiMoveRow>>
 
 const rowKey = (row: InsiderTabRow) =>
-  Effect.succeed(
-    row.kind === "ksei" ? row.key : `${row.disclosure} ${row.number}`
-  )
+  row.kind === "ksei"
+    ? Effect.succeed(row.key)
+    : reportKey(row.disclosure, row.number)
 
 // The row's shares before → after, each drawn by `size`, and their unit;
 // undefined when neither is stated.

@@ -11,7 +11,11 @@ import { Effect, Schema } from "effect"
 
 import type { HolderKey } from "@/domain/holdings"
 import type { Counting } from "@/domain/net-buying"
-import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
+import {
+  type InsiderFilter,
+  type PageKey,
+  reportKey,
+} from "@/domain/ownership-changes"
 
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb } from "../holdings/db.ts"
@@ -77,22 +81,21 @@ export const insiderTab = Effect.fnUntraced(function* (
     ],
     { concurrency: "unbounded" }
   )
-  const countings = new Map<string, Counting>(
-    net?.reports.map(({ report, counting }) => [
-      `${report.disclosure} ${report.number}`,
-      counting,
-    ])
-  )
+  const countings = new Map<string, Counting>()
+  for (const { report, counting } of net?.reports ?? [])
+    countings.set(yield* reportKey(report.disclosure, report.number), counting)
   return {
     changes: {
       ...changes,
-      rows: changes.rows.map((row) =>
-        row.kind === "ksei"
-          ? row
-          : {
-              ...row,
-              counting: countings.get(`${row.disclosure} ${row.number}`),
-            }
+      rows: yield* Effect.forEach(
+        changes.rows,
+        (row): Effect.Effect<InsiderTabRow> =>
+          row.kind === "ksei"
+            ? Effect.succeed(row)
+            : Effect.map(reportKey(row.disclosure, row.number), (key) => ({
+                ...row,
+                counting: countings.get(key),
+              }))
       ),
     } satisfies InsiderTabPage,
     netBuying: net?.figures,

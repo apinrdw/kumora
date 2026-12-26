@@ -452,6 +452,12 @@ describe("what net buying left out of a row", () => {
       "Net buying doesn't count this report: share lending, other transaction.",
     ],
     [
+      "a rights issue",
+      counting(0, ["share-offer"]),
+      "Not counted Tender, rights or buyback",
+      "Net buying doesn't count this report: tender, rights or buyback.",
+    ],
+    [
       "all of it, as a later report states it again",
       counting(0, ["replaced"], "2026-11-12"),
       "Not counted Replaced by the report of 12 Nov 2026",
