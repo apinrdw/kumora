@@ -4700,6 +4700,49 @@ const BESIDE_MOVES: SeededInsiderChange = {
     },
   ],
 }
+// E2KR's moves of a director, of one its newest ownership change no longer
+// calls a director, and of a holder that never filed.
+const ROLE_LINES: ReadonlyArray<SeededKseiLine> = [
+  "SARI WIJAYA",
+  "BUDI SANTOSO",
+  "DEWI LESTIANI",
+].map((name) => ({
+  day: "2026-10-07",
+  stock: "E2KR",
+  name,
+  holderKey: name,
+  move: "up",
+  change: 1_000_000,
+  stake: [600, 610],
+  custodians: ["MANDIRI SEKURITAS"],
+  held: 61_000_000,
+}))
+const ROLE_CHANGES: ReadonlyArray<SeededInsiderChange> = (
+  [
+    ["20260901090000-00001/E2E/ROLES", "SARI WIJAYA", 0],
+    ["20260902090000-00001/E2E/ROLES", "SARI WIJAYA", 1],
+    ["20260901090000-00002/E2E/ROLES", "BUDI SANTOSO", 1],
+    ["20260902090000-00002/E2E/ROLES", "BUDI SANTOSO", 0],
+  ] as const
+).map(([key, name, director]) => ({
+  key,
+  stock: "E2KR",
+  publishedAt: `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}T02:00:00.000Z`,
+  path: `/StaticData/E2KR/${key.slice(0, 20)}.pdf`,
+  holders: [
+    {
+      holder: name,
+      holderKey: name,
+      director,
+      sharesBefore: 60_000_000,
+      sharesAfter: 60_000_000,
+      percentBefore: 6,
+      percentAfter: 6,
+      addsUp: true,
+      transactions: [],
+    },
+  ],
+}))
 // E2KP's 55 moves, one a day from 1 August 2026.
 const PAGED_LINES: ReadonlyArray<SeededKseiLine> = Array.from(
   { length: 55 },
@@ -4731,8 +4774,8 @@ test.describe("the Insider tab's KSEI moves", () => {
     stock = "E2KM"
   ) =>
     expect(async () => {
-      seedOwnershipChanges([BESIDE_MOVES])
-      seedKseiLines([...UNFILED_LINES, ...PAGED_LINES])
+      seedOwnershipChanges([BESIDE_MOVES, ...ROLE_CHANGES])
+      seedKseiLines([...UNFILED_LINES, ...ROLE_LINES, ...PAGED_LINES])
       await page.goto(
         `${DASHBOARD}/stocks/${stock}?tab=ownership-changes${search}`
       )
@@ -4844,6 +4887,85 @@ test.describe("the Insider tab's KSEI moves", () => {
     )
     await page.getByRole("button", { name: "Clear filters" }).click()
     await expect(page).toHaveURL(/\/stocks\/E2KM\?tab=ownership-changes$/)
+  })
+
+  test("tags a director's KSEI moves by the newest filing, says so on hover and focus, and keeps them under the role filter, in the table and on a card", async ({
+    page,
+  }) => {
+    const rows = insiderTable(page).getByRole("row")
+    const source = page
+      .getByRole("tooltip")
+      .filter({ hasText: "the holder's newest ownership change" })
+    const said =
+      "Role as stated in the holder's newest ownership change for this stock. KSEI's record states none."
+    await opened(
+      page,
+      "&source=ksei",
+      () => expect(rows).toHaveCount(4, FAST),
+      "E2KR"
+    )
+    await expect(
+      rows.filter({ hasText: "BUDI SANTOSO" }).getByRole("cell").nth(1)
+    ).toHaveText("BUDI SANTOSOUp")
+    await expect(
+      rows.filter({ hasText: "DEWI LESTIANI" }).getByRole("cell").nth(1)
+    ).toHaveText("DEWI LESTIANIUp")
+    const sari = insiderRow(page, "SARI WIJAYA")
+    await expect(sari.getByRole("cell").nth(1)).toHaveText(
+      "SARI WIJAYAUpDirector/commissioner"
+    )
+    const tag = sari.getByRole("button", { name: "Director/commissioner" })
+    await expect(tag).toHaveAttribute("data-slot", "tooltip-trigger")
+    await tag.hover()
+    await expect(source).toHaveText(said)
+    await page.mouse.move(0, 0)
+    await expect(source).toBeHidden()
+    await sari.getByRole("link", { name: "SARI WIJAYA", exact: true }).focus()
+    await page.keyboard.press("Tab")
+    await expect(tag).toBeFocused()
+    await expect(source).toHaveText(said)
+
+    // The role filter alone: her move, and each filing that calls its holder
+    // a director.
+    await opened(
+      page,
+      "&role=director-or-commissioner",
+      async () => {
+        await expect(rows).toHaveCount(4, FAST)
+        await expect(rows.nth(1)).toContainText("7 Oct 2026", FAST)
+      },
+      "E2KR"
+    )
+    await expect(rows.nth(1).getByRole("cell").nth(1)).toHaveText(
+      "SARI WIJAYAUpDirector/commissioner"
+    )
+    await expect(rows.nth(2)).toContainText("2 Sep 2026")
+    await expect(rows.nth(3)).toContainText("BUDI SANTOSO")
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    const card = page
+      .getByRole("list", { name: "Ownership changes" })
+      .getByRole("listitem", { name: "SARI WIJAYA, 7 Oct 2026, KSEI move" })
+    const cardTag = card.getByRole("button", { name: "Director/commissioner" })
+    await cardTag.hover()
+    await expect(source).toHaveText(said)
+    await page.mouse.move(0, 0)
+    await expect(source).toBeHidden()
+    await card.getByRole("link", { name: "SARI WIJAYA", exact: true }).focus()
+    await page.keyboard.press("Tab")
+    await expect(cardTag).toBeFocused()
+    await expect(source).toHaveText(said)
+    for (const width of [360, 390, 1280, 1366, 5120]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(
+        page.getByRole("button", { name: "Director/commissioner" })
+      ).toHaveCount(1)
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true)
+    }
   })
 
   test("pages KSEI moves, Older and Newer, in the URL", async ({ page }) => {
