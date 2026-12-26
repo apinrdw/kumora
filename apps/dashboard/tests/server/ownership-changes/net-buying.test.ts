@@ -10,6 +10,7 @@ import { HolderKey } from "@/domain/holdings"
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
 import { insiderTab } from "@/server/ownership-changes/insider-tab"
+import { stockNetBuying } from "@/server/ownership-changes/net-buying"
 import { OWNERSHIP_PARSER_VERSION } from "@/server/ownership-changes/version"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
@@ -34,6 +35,8 @@ type Transaction = readonly [
 
 interface Report {
   readonly holder?: string
+  // The name in capitals unless given.
+  readonly holderKey?: string
   readonly director?: 0 | 1 | null
   readonly before?: number | null
   readonly after?: number | null
@@ -137,7 +140,7 @@ const world = (
         key,
         at + 1,
         holder,
-        holder.toUpperCase(),
+        report.holderKey ?? holder.toUpperCase(),
         report.director === undefined ? 1 : report.director,
         report.before ?? null,
         report.after ?? null,
@@ -1062,6 +1065,54 @@ describe("what net buying's read covers", () => {
           { day: "2026-12-11", read: "waiting", stock: "BBCA" },
         ])
         assert.strictEqual(unread, 4)
+      })
+  )
+
+  // The attachments' readers bound no text, and a key has 1 to 256
+  // characters. Cut, a purpose could lose the words that keep it out.
+  const BUY = ["buy", 10_000, "2026-12-01"] as const
+  it.effect.each([
+    [
+      "a holder's key longer than a published name",
+      { holderKey: "BUDI ".repeat(100), transactions: [BUY] },
+    ],
+    [
+      "a holder's name with no word its key keeps",
+      { holderKey: "", transactions: [BUY] },
+    ],
+    [
+      "a holder's name longer than a published one",
+      { holder: "SE ".repeat(100), holderKey: "BUDI", transactions: [BUY] },
+    ],
+    [
+      "a date longer than any text of one",
+      { transactions: [["buy", 10_000, "1 Desember 2026 ".repeat(20)]] },
+    ],
+    [
+      "a purpose that says repo past its first 1,000 characters",
+      { transactions: [[...BUY, `${"Investasi ".repeat(100)}repo`]] },
+    ],
+  ] satisfies ReadonlyArray<readonly [string, Report]>)(
+    "leaves a change with %s unread, and counts the rest",
+    ([, report]) =>
+      Effect.gen(function* () {
+        const net = yield* stockNetBuying(CYBR, TODAY).pipe(
+          Effect.provide(
+            world([
+              { day: "2026-12-02", reports: [{ transactions: [BUY] }] },
+              {
+                day: "2026-12-03",
+                reports: [{ transactions: [BUY] }, report],
+              },
+            ])
+          )
+        )
+        const { rows, unread } = net?.figures ?? {}
+        assert.strictEqual(
+          rows?.find(({ group }) => group === "directors")?.year.bought,
+          100
+        )
+        assert.strictEqual(unread, 1)
       })
   )
 

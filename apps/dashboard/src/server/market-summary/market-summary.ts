@@ -128,6 +128,15 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
       _tag: "NoDayClose",
       refreshIn: yield* refreshInAt(now),
     } satisfies MarketSummary
+  const gainersAndLosers = yield* gainersAndLosersOf(latest.closes)
+  const mostActive = yield* mostActiveOf(latest.closes)
+  const listedCodes = new Set(
+    [
+      gainersAndLosers.gainers,
+      gainersAndLosers.losers,
+      ...Object.values(mostActive),
+    ].flatMap((rows) => rows.map(({ code }) => code))
+  )
   // Asked at most once a read, for both broker parts.
   const unbuildable = yield* Effect.cached(dayUnbuildable(latest.day))
   const [ihsg, breadth, todayPending, sectors, foreignFlow, topBrokers] =
@@ -142,7 +151,9 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
         latest.day,
         now,
         Effect.flatMap(readDayTotalsByCode(latest.day), (totals) =>
-          totals === undefined ? Effect.undefined : foreignFlowOf(totals)
+          totals === undefined
+            ? Effect.undefined
+            : foreignFlowOf(totals, listedCodes)
         ),
         unbuildable
       ),
@@ -155,13 +166,12 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
         unbuildable
       ),
     ])
-  const gainersAndLosers = yield* gainersAndLosersOf(latest.closes)
-  const mostActive = yield* mostActiveOf(latest.closes)
   const building =
     foreignFlow.state === "building" || topBrokers.state === "building"
   return {
     _tag: "Day",
     day: latest.day,
+    totalValue: latest.closes.reduce((sum, { value }) => sum + value, 0),
     todayPending,
     refreshIn: yield* refreshInAt(now, building ? latest.day : undefined),
     parts: {

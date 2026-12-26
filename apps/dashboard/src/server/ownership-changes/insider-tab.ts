@@ -58,7 +58,7 @@ const holderName = Effect.fnUntraced(function* (
 })
 
 // A filed row of the list, with what net buying counted of it: none for a
-// report past the read's row budget, which nothing judged.
+// report that read leaves out (net-buying.ts), which nothing judged.
 export interface FiledTabRow extends FiledRow {
   readonly counting: Counting | undefined
 }

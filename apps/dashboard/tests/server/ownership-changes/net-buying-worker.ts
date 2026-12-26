@@ -29,7 +29,9 @@ export interface NetBuyingSeed {
   // same days, so each replaces the one before it; else the days differ from
   // one change to the next.
   readonly corrections: boolean
-  readonly purpose: string
+  readonly holder: string
+  // Each purpose's own, so that no two share a string.
+  readonly purposeLength: number
 }
 
 const seed = workerData as NetBuyingSeed
@@ -49,17 +51,19 @@ holdings.database
     `${NUMBERS} INSERT INTO ownership_change SELECT ${KEY}, 'CAPS', ${DAY}, strftime('%Y-%m-%dT%H:%M:%S.000Z', '2026-12-01', i || ' minutes'), 'p', 's', 1, 'v', 'x' FROM n`
   )
   .run({ n: seed.changes })
-holdings.database.exec(
-  "INSERT INTO ownership_change_holder SELECT disclosure_key, 1, 'Budi Santoso', 'BUDI SANTOSO', 1, NULL, NULL, NULL, NULL, 1 FROM ownership_change"
-)
 holdings.database
   .prepare(
-    `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key, 1, i, 'buy', 'direct', i, 100, date('2026-12-01', -((i + iif(:corrections, 0, substr(disclosure_key, 9, 4))) % 330) || ' days'), :purpose || i FROM ownership_change, n`
+    "INSERT INTO ownership_change_holder SELECT disclosure_key, 1, :holder, upper(:holder), 1, NULL, NULL, NULL, NULL, 1 FROM ownership_change"
+  )
+  .run({ holder: seed.holder })
+holdings.database
+  .prepare(
+    `${NUMBERS} INSERT INTO ownership_change_transaction SELECT disclosure_key, 1, i, 'buy', 'direct', i, 100, date('2026-12-01', -((i + iif(:corrections, 0, substr(disclosure_key, 9, 4))) % 330) || ' days'), printf('%0' || :length || 'd', i) FROM ownership_change, n`
   )
   .run({
     n: seed.transactions,
     corrections: Number(seed.corrections),
-    purpose: seed.purpose,
+    length: seed.purposeLength,
   })
 holdings.database
   .prepare(

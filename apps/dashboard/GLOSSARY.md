@@ -346,19 +346,27 @@ Each stock code's figures as one trading day sealed them: its last price, the ex
 _Avoid_: Closing prices, EOD candle (the broker totals' candle is regular board only and has no previous close)
 
 **Top gainers**, **Top losers**:
-Market Summary's ten codes that rose most and ten that fell most by their day close's change, among codes that traded at least Rp1 B on the regular board that day.
+Market Summary's codes that rose most and those that fell most by their day close's change, ten of each or more on a wide screen, among codes that traded at least Rp1 B on the regular board that day.
 _Avoid_: Movers (that reads as breadth), top movers
 
 **Foreign flow**:
-Foreign investors' buy value, sell value and net in rupiah over one trading day, from its broker totals' foreign rows: regular-board trades and auction matches, never negotiated crossings. Market Summary shows it for the whole market and lists the ten codes with the largest foreign net buy and the ten with the largest net sell.
-_Avoid_: Foreign net (alone), asing, net flow (that is the live aggressor figure)
+Foreign investors' buy value, sell value and net in rupiah over one trading day, from its broker totals' foreign rows: regular-board trades and auction matches, never negotiated crossings. Market Summary shows it for the whole market, lists the codes with the largest foreign net buys and net sells, and gives each code in its other lists its foreign net.
+_Avoid_: asing, net flow (that is the live aggressor figure)
+
+**Foreign net**:
+Foreign investors' buy value less their sell value over one trading day, in Foreign flow's trades: one stock code's, or the whole market's.
+_Avoid_: Foreign flow (that is the buy, the sell and the net together)
+
+**Foreign share**:
+The part of one trading day's trading that was foreign: foreign buy plus sell value over all buy plus sell value, both in Foreign flow's trades.
+_Avoid_: Foreign ownership (that is holdings), foreign participation
 
 **Top brokers**:
-Market Summary's ten broker codes with the most value bought plus sold across every stock code that day, each with its buy, sell and net, split into its domestic and foreign parts.
+Market Summary's broker codes with the most value bought plus sold, ten or more on a wide screen, across every stock code that day, each with its buy, sell and net, split into its domestic and foreign parts.
 _Avoid_: Broker ranking, broker summary (that is one stock code's)
 
 **Most active**:
-Market Summary's ten codes with the most value, volume or frequency that day, one ranking at a time, value by default, counting every board.
+Market Summary's codes with the most value, volume or frequency that day, ten or more on a wide screen, one ranking at a time, value by default, counting every board.
 _Avoid_: Top volume, hot stocks
 
 **Sector change**:
@@ -844,7 +852,7 @@ The stock page's panel that lists a stock's above-5% holders for one trading day
 _Avoid_: Block holders, ≥5% holders (Holder size's band), Major holders
 
 **Insider tab**:
-The stock page's tab that lists the stock's parsed ownership changes and the KSEI moves none of them accounts for, newest first, an ownership change by the day it was published and a KSEI move by its trading day, the ownership changes first within a day. It can show either source alone, **Filed** or **KSEI**; its buy and sell filters keep ownership changes only. An ownership change has one row for each holder it reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source: **IDX** for the file as filed, and **KSEI** for the stock's Daily holders on the day of a KSEI move the ownership change accounts for, whose brokers the row then names. Shares, shown in lots, and prices are as filed, never adjusted for corporate actions. Insider net buying stands above the list and counts ownership changes alone, and a row it leaves out is marked **Not counted**, or **Some not counted** when it leaves out only some of it, with the reason. "Insider" here covers every holder an ownership change or a KSEI move reports: directors and commissioners, and holders above 5% who are neither, nominees and custodians among them. A director's or commissioner's row is marked as one, a KSEI move by the role its holder's newest ownership change for the stock states, and a row whose ownership change doesn't say is marked as not stated; its Directors and commissioners filter keeps the rows so marked, of either source. An ownership change that doesn't add up is listed with a mark, and a row whose shares don't add up keeps only that mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
+The stock page's tab that lists the stock's parsed ownership changes and the KSEI moves none of them accounts for, newest first, an ownership change by the day it was published and a KSEI move by its trading day, the ownership changes first within a day. It can show either source alone, **Filed** or **KSEI**; its buy and sell filters keep ownership changes only. An ownership change has one row for each holder it reports: what it held before and after, its buys, sells and other transactions summed on the row, their purposes as filed, and a link to each source: **IDX** for the file as filed, and **KSEI** for the stock's Daily holders on the day of a KSEI move the ownership change accounts for, whose brokers the row then names. Shares, shown in lots, and prices are as filed, never adjusted for corporate actions. Insider net buying stands above the list and counts ownership changes alone, and a row it leaves out is marked **Not counted**, or **Some not counted** when it leaves out only some of it, with the reason. A row of an ownership change it counts as not read has no such mark. "Insider" here covers every holder an ownership change or a KSEI move reports: directors and commissioners, and holders above 5% who are neither, nominees and custodians among them. A director's or commissioner's row is marked as one, a KSEI move by the role its holder's newest ownership change for the stock states, and a row whose ownership change doesn't say is marked as not stated; its Directors and commissioners filter keeps the rows so marked, of either source. An ownership change that doesn't add up is listed with a mark, and its row keeps only that mark. A correction and what it corrects are both listed, the correction marked as one. While older ownership changes are still being read, it says how far back it has read.
 _Avoid_: Ownership changes tab; insider meaning only a director or commissioner; Daily holders (IDX's own daily above-5% list)
 
 **KSEI move**:

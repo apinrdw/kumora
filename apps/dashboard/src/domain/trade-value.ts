@@ -28,6 +28,9 @@ export interface PriceWindow {
 
 // PRICE_DAYS either side of `day`, cut at the splits around it: a close
 // across one is on another basis.
+//
+// Decision: corporate actions adjust on read, to today's basis
+// (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
 export const windowOf = Effect.fnUntraced(function* (
   day: WibDate,
   splits: ReadonlyArray<{ readonly exDate: WibDate }>

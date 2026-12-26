@@ -66,8 +66,9 @@ const NetBuying = Schema.Struct({
   leftOut: Schema.Array(
     Schema.Struct({ reason: LeftOutReason, reports: Schema.Number })
   ),
-  // The stock's ownership changes published in the last year that aren't
-  // read into the figures yet.
+  // The stock's ownership changes published in the last year that the current
+  // parser version hasn't parsed, or that the read leaves out. One an older
+  // version parsed is in the figures as that version read it.
   unread: Schema.Number,
 })
 export type NetBuying = typeof NetBuying.Type

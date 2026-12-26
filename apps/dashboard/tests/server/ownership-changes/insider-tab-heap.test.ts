@@ -10,7 +10,7 @@ import { Effect } from "effect"
 import { FILED_ROWS, KSEI_LINES } from "@/server/ownership-changes/ksei-moves"
 import {
   NET_BUYING_ROWS,
-  PURPOSE_READ,
+  PURPOSE_LENGTH,
 } from "@/server/ownership-changes/net-buying"
 
 import { MIGRATIONS as ARCHIVE } from "../archive/memory-archive-db.ts"
@@ -62,7 +62,7 @@ describe("the Insider tab of the most rows read", () => {
               changes,
               transactions,
               source,
-              purpose: "Investasi ".repeat(PURPOSE_READ / 10),
+              purpose: "Investasi ".repeat(PURPOSE_LENGTH / 10),
             } satisfies InsiderTabSeed,
             HEAP_MIB
           ),
