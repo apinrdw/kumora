@@ -28,14 +28,36 @@ export const windowAround = (middle: number, count: number) =>
 const CENTRED_MOST = 60
 const CENTRED_INSTEAD = 30
 
-// The visible logical range that centres bar `index`: `shown`'s zoom kept,
-// unless that is wider than an hour.
-export const centredOn = (index: number, shown: BarRange) =>
-  Effect.sync((): BarRange => {
-    const width = shown.to - shown.from
-    const half = (width > CENTRED_MOST ? CENTRED_INSTEAD : width) / 2
-    return { from: index - half, to: index + half }
-  })
+// The bars of `range` left of a strip that covers the plot's right `share` of
+// its width, 0 for no strip. Lightweight Charts counts the bars under one
+// as visible too.
+// Decision: a strip's chart is only as wide as the plot left of it
+// (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+export const leftOfStrip = (range: BarRange, share: number) =>
+  Effect.sync((): BarRange => ({
+    from: range.from,
+    to: range.to - share * (range.to - range.from + 1),
+  }))
+
+// The visible logical range that shows the bars of `seen` left of the strip.
+export const behindStrip = (seen: BarRange, share: number) =>
+  Effect.sync((): BarRange => ({
+    from: seen.from,
+    to: seen.from + (seen.to - seen.from + 1) / (1 - share) - 1,
+  }))
+
+// The visible logical range that centres bar `index` left of a strip covering
+// `share` of the plot: `shown`'s zoom kept, unless that is wider than an hour.
+export const centredOn = Effect.fnUntraced(function* (
+  index: number,
+  shown: BarRange,
+  share = 0
+) {
+  const seen = yield* leftOfStrip(shown, share)
+  const width = seen.to - seen.from
+  const half = (width > CENTRED_MOST ? CENTRED_INSTEAD : width) / 2
+  return yield* behindStrip({ from: index - half, to: index + half }, share)
+})
 
 // How many bars a range change moved, when it is a pan: the width kept and
 // the range moved. A zoom (the width changed) or no move is no pan.

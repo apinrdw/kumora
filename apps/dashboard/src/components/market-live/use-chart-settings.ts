@@ -46,6 +46,18 @@ export function useChartSettings() {
 export const savedZoom = <K extends keyof ChartZooms>(chart: K) =>
   snapshot().zoom[chart]
 
+// The POC toggle, which outlines the POC on both charts, for a canvas: it reads
+// the toggle at each draw and hears each change of the settings.
+export const shownPoc = Effect.sync(() => snapshot().poc)
+export const onSettings = subscribe
+
+// The day profiles' columns the viewer turned on or off, and their TPO block's
+// length, for the canvas too.
+export const profileSettings = Effect.sync(() => {
+  const { columns, block } = snapshot()
+  return { columns, block }
+})
+
 // Saves `change` into `chart`'s zoom; a field set to undefined goes back to
 // the default.
 export const saveZoom = <K extends keyof ChartZooms>(

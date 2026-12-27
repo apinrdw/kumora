@@ -186,12 +186,36 @@ Market Ocean's upper chart: the selected stock code's footprint for each minute,
 _Avoid_: Chart 2
 
 **Candle chart**:
-Market Ocean's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap.
+Market Ocean's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap, and its day profiles in columns beside them (`src/lib/day-profiles.ts` says which show).
 _Avoid_: Chart 1, bubble chart
 
 **Delta**:
-Buy-aggressor lots minus sell-aggressor lots, for one candle or one price in it. Its running sum over the trading day is the cumulative delta.
+Buy-aggressor lots minus sell-aggressor lots, for one candle, one price in it, or one price over the trading day so far. Its running sum over the trading day is the cumulative delta.
 _Avoid_: Net volume
+
+**Day profiles**:
+A stock code's trading day so far, added up by price: its volume profile (where it traded), its delta profile (who was the aggressor) and its TPO (how long). They cover the whole day, not one session and not the candles in view. `src/lib/day-profiles.ts` adds them up.
+_Avoid_: Session profile, session volume profile, market profile
+
+**Volume profile**:
+The day profile of lots: every regular-board lot traded at each price, auction matches included (`src/lib/day-profiles.ts`).
+_Avoid_: Footprint (that is one candle's), VPVR
+
+**Delta profile**:
+The day profile of Delta: each price's Delta over the trading day so far (`src/lib/day-profiles.ts`).
+_Avoid_: Cumulative delta (that runs over time, not by price)
+
+**TPO**:
+How many periods of session 1 and session 2 a price traded in, one block for each. The viewer picks the period's length. `src/lib/day-profiles.ts` says which period a minute is in.
+_Avoid_: Time profile, market profile, time at price
+
+**POC**:
+The price with the most lots: of one minute on the footprint chart (`src/lib/footprint.ts`), or of the trading day so far on the volume profile (`src/lib/day-profiles.ts`, which picks between equal ones).
+_Avoid_: Point of control (on the page), busiest price
+
+**Value area**:
+The run of prices around the day's POC that holds 70% of the volume profile's lots. `src/lib/day-profiles.ts` says how it grows.
+_Avoid_: Fair value, value zone
 
 **Book heatmap**:
 The order book's resting lots at each price over the trading day, drawn as a shaded band behind the price. A day keeps one only for the codes whose order book it recorded; any other code's is shown as not recorded.
@@ -322,7 +346,7 @@ A stock code's average regular-board volume up to each minute of the day across 
 _Avoid_: Average volume, ADV
 
 **Market Ocean**:
-The page that puts the map, the Sonar's scanner and the charts, sweeps and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, Watchlist sweeps and All codes, in that order). The selected code's readout sits right under its order book at every width; below 1280 px a Watchlist · Book bar is added. Until Dec 2026 a Running trades tab showed the whole market's tape.
+The page that puts the map, the Sonar's scanner and the charts, sweeps and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. Its charts give that code's footprint by the minute, and its day profiles beside the candles. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, Watchlist sweeps and All codes, in that order). The selected code's readout sits right under its order book at every width; below 1280 px a Watchlist · Book bar is added. Until Dec 2026 a Running trades tab showed the whole market's tape.
 _Avoid_: Merged page, combined page, Market Live Waves
 
 **Map**:

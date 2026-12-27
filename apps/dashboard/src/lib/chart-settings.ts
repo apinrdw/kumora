@@ -1,8 +1,15 @@
 // The chart settings a browser remembers (spec apinrdw/kumora#263,
 // "Settings"): the candle chart's top-N, the footprint chart's view mode,
-// imbalance ratio and POC and VWAP toggles, and each chart's zoom.
+// imbalance ratio and POC and VWAP toggles, the day profiles' columns and TPO
+// block length (spec apinrdw/kumora#1210), and each chart's zoom.
 import { Effect, Schema } from "effect"
 
+import {
+  BLOCK_MINUTES,
+  type BlockMinutes,
+  type ChosenColumns,
+  type ProfileColumn,
+} from "./day-profiles"
 import { TOP_N_DEFAULT } from "./sweeps"
 
 export const FOOTPRINT_MODES = [
@@ -51,6 +58,8 @@ export interface ChartSettings {
   readonly imbalance: ImbalanceRatio
   readonly poc: boolean
   readonly vwap: boolean
+  readonly columns: ChosenColumns
+  readonly block: BlockMinutes
   readonly zoom: ChartZooms
 }
 
@@ -60,6 +69,8 @@ export const CHART_SETTINGS_DEFAULT: ChartSettings = {
   imbalance: 3,
   poc: true,
   vwap: true,
+  columns: {},
+  block: 30,
   zoom: { candles: {}, footprint: {} },
 }
 
@@ -99,6 +110,8 @@ export const parseChartSettings = Effect.fnUntraced(function* (
   const at = (key: keyof ChartSettings): unknown => stored[key]
   const zoom = (chart: keyof ChartZooms, key: string) =>
     zoomOr(fieldOf(fieldOf(at("zoom"), chart), key))
+  const column = (name: ProfileColumn) =>
+    storedOr(Schema.Boolean, fieldOf(at("columns"), name), undefined)
   const fallback = CHART_SETTINGS_DEFAULT
   return {
     topN: yield* storedOr(TopN, at("topN"), fallback.topN),
@@ -114,6 +127,16 @@ export const parseChartSettings = Effect.fnUntraced(function* (
     ),
     poc: yield* storedOr(Schema.Boolean, at("poc"), fallback.poc),
     vwap: yield* storedOr(Schema.Boolean, at("vwap"), fallback.vwap),
+    columns: {
+      volume: yield* column("volume"),
+      delta: yield* column("delta"),
+      tpo: yield* column("tpo"),
+    },
+    block: yield* storedOr(
+      Schema.Literals(BLOCK_MINUTES),
+      at("block"),
+      fallback.block
+    ),
     zoom: {
       candles: {
         barSpacing: yield* zoom("candles", "barSpacing"),

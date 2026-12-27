@@ -12,6 +12,8 @@ import type {
 
 import { stretchAfter, stretchedRange } from "@/lib/price-axis"
 
+import { chartPartOf } from "./chart-part"
+
 export type ZoomChange =
   // A gesture left the time axis at `barSpacing` px a minute.
   | { readonly _tag: "Time"; readonly barSpacing: number }
@@ -114,19 +116,15 @@ export const watchZoom = ({
     wheelTimer = setTimeout(wheelOver, WHEEL_SETTLE_MS)
   }
 
-  // A double click on an axis: the price axis right of the panes, pane 0's
-  // only, and the time axis below them.
-  const doubleClick = (event: MouseEvent) => {
-    const box = element.getBoundingClientRect()
-    const x = event.clientX - box.left
-    const y = event.clientY - box.top
-    const timeScale = chart.timeScale()
-    if (x >= timeScale.width()) {
-      if (y >= (chart.panes()[0]?.getHeight() ?? 0)) return
+  // A double click on an axis: pane 0's price axis, or the time axis.
+  // Decision: a strip's chart is only as wide as the plot left of it
+  // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+  const doubleClick = ({ target }: MouseEvent) => {
+    const part = Effect.runSync(chartPartOf(chart, target))
+    if (part?._tag === "PriceAxis" && part.pane === 0) {
       stretchTo(1)
       zoomed({ _tag: "PriceReset" })
-    } else if (y >= element.clientHeight - timeScale.height())
-      zoomed({ _tag: "TimeReset" })
+    } else if (part?._tag === "TimeAxis") zoomed({ _tag: "TimeReset" })
   }
 
   const heard = new AbortController()

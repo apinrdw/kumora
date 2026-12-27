@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest"
 import type {
   IChartApi,
   ISeriesApi,
+  MouseEventParams,
   SeriesType,
   Time,
 } from "lightweight-charts"
@@ -20,8 +21,13 @@ import {
   landOnPicked,
   makeChartPair,
 } from "@/components/market-live/chart-pair"
+import type { ChartStrip } from "@/components/market-live/chart-strip"
 import { eventKey } from "@/lib/book-events"
 import type { BarRange } from "@/lib/chart-nav"
+
+import { chartTable } from "./chart-table"
+
+type TouchedPart = "plot" | "timeAxis"
 
 // A chart as the pair sees one of Lightweight Charts 5.2.1's:
 // - it reports a changed range at its next paint, or sooner to whoever reads
@@ -52,7 +58,13 @@ const chartShowing = (
     get: () => WIDTH.now,
     configurable: true,
   })
-  const own = element.appendChild(document.createElement("div"))
+  Object.defineProperty(element, "clientHeight", { value: 400 })
+  const table = chartTable(element)
+  const own = table.plot
+  const crosshairs = new Set<(at: MouseEventParams<Time>) => void>()
+  const clicks = new Set<(at: MouseEventParams<Time>) => void>()
+  // The time the pair put the crosshair on; none once it cleared it.
+  let crosshair: Time | undefined
   own.addEventListener("wheel", (event) => {
     // A vertical wheel zooms: the width changes, then the range shifts to
     // keep the bar under the pointer.
@@ -65,8 +77,23 @@ const chartShowing = (
   })
   const fire = (target: EventTarget, event: Event) =>
     void target.dispatchEvent(event)
+  // happy-dom's TouchEvent takes no plain touches. The fingers on the chart,
+  // each on the bars but the ones said to be on the time axis.
+  const touching = (type: string, on: number | ReadonlyArray<TouchedPart>) =>
+    Object.assign(new Event(type, { bubbles: true }), {
+      touches: (typeof on === "number"
+        ? Array.from({ length: on }, () => "plot" as const)
+        : on
+      ).map((part) => ({ clientY: 0, target: table[part] })),
+    })
   const chart = {
+    chartElement: table.chartElement,
+    panes: table.panes,
     timeScale: () => ({
+      // The time axis, along the chart's bottom.
+      height: () => 30,
+      // 10 px a minute.
+      timeToCoordinate: (time: number) => time / 6,
       getVisibleLogicalRange: () => {
         report()
         return shown
@@ -86,12 +113,32 @@ const chartShowing = (
         return index === -1 ? drawn.minutes.length - 1 : index
       },
     }),
-    subscribeCrosshairMove() {},
+    subscribeCrosshairMove: (heard: (at: MouseEventParams<Time>) => void) =>
+      crosshairs.add(heard),
     unsubscribeCrosshairMove() {},
-    subscribeClick() {},
+    subscribeClick: (heard: (at: MouseEventParams<Time>) => void) =>
+      clicks.add(heard),
     unsubscribeClick() {},
+    setCrosshairPosition: (_price: number, time: Time) => {
+      crosshair = time
+    },
+    clearCrosshairPosition: () => {
+      crosshair = undefined
+    },
   }
-  const series = { attachPrimitive() {}, detachPrimitive() {} }
+  const series = {
+    attachPrimitive() {},
+    detachPrimitive() {},
+    coordinateToPrice: () => 1000,
+  }
+  // The pointer over a minute's bar, 10 px a minute.
+  const at = (minute: number) =>
+    ({
+      logical: minute,
+      time: minute * 60,
+      point: { x: minute * 10, y: 50 },
+      paneIndex: 0,
+    }) as unknown as MouseEventParams<Time>
   return {
     side: {
       chart: chart as unknown as IChartApi,
@@ -122,6 +169,23 @@ const chartShowing = (
         own,
         new PointerEvent("pointerdown", { pointerType: "mouse", bubbles: true })
       ),
+    // The button goes down on the time axis' first row of pixels.
+    pressTimeAxis: () =>
+      fire(
+        table.timeAxis,
+        new PointerEvent("pointerdown", {
+          pointerType: "mouse",
+          clientY: 370,
+          bubbles: true,
+        })
+      ),
+    hover: (minute: number) => {
+      for (const heard of crosshairs) heard(at(minute))
+    },
+    click: (minute: number) => {
+      for (const heard of clicks) heard(at(minute))
+    },
+    crosshair: () => crosshair,
     // A right click, whose button the page may never hear come up.
     rightClick: () =>
       fire(
@@ -147,15 +211,25 @@ const chartShowing = (
           bubbles: true,
         })
       ),
-    touch: () => {
+    // A finger comes down, `fingers` with those already there.
+    touch: (fingers: number | ReadonlyArray<TouchedPart> = 1) => {
       fire(
         own,
         new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true })
       )
-      fire(own, new TouchEvent("touchstart", { bubbles: true }))
+      fire(own, touching("touchstart", fingers))
     },
-    lift: () => {
-      fire(own, new TouchEvent("touchend", { touches: [], bubbles: true }))
+    // A step of a pinch, as Lightweight Charts reports it: the width changes,
+    // then the range shifts to keep the bar between the fingers.
+    pinch: () => {
+      if (shown === null) return
+      shown = { from: shown.from + 2, to: shown.to }
+      report()
+      shift(-0.5)
+    },
+    // A finger lifts, and `fingers` stay.
+    lift: (fingers: number | ReadonlyArray<TouchedPart> = 0) => {
+      fire(own, touching("touchend", fingers))
       fire(
         document.body,
         new PointerEvent("pointerup", { pointerType: "touch", bubbles: true })
@@ -326,6 +400,57 @@ describe("a zoom", () => {
 
     expect(footprint.range()).toEqual({ from: 53.5, to: 60.5 })
     expect(candles.range()).toEqual({ from: -65, to: 65 })
+  })
+
+  it("by a pinch on either chart leaves the other where it was, and the finger left on it pans both", () => {
+    for (const by of ["candles", "footprint"] as const) {
+      const charts = paired()
+      const { frame } = charts
+      const pinched = charts[by]
+      const other = charts[by === "candles" ? "footprint" : "candles"]
+      const { from } = other.range()!
+      pinched.touch()
+      pinched.touch(2)
+      pinched.pinch()
+      pinched.pinch()
+      frame()
+      pinched.pinch()
+      pinched.lift(1)
+      // The chart reports the pinch's last move as it paints it, a finger up by
+      // then.
+      pinched.shift(-1)
+      frame()
+      frame()
+      expect(other.range()!.from).toBe(from)
+
+      pinched.shift(-3)
+      frame()
+      frame()
+      expect(other.range()!.from).toBe(from - 3)
+      pinched.lift()
+
+      // Both fingers up at once: it neither pans nor coasts.
+      pinched.touch()
+      pinched.touch(2)
+      pinched.pinch()
+      pinched.lift()
+      pinched.shift(-1)
+      frame()
+      frame()
+      expect(other.range()!.from).toBe(from - 3)
+    }
+  })
+
+  it("isn't what a second finger down during a drag makes of it", () => {
+    const { candles, footprint, frame } = paired()
+    candles.touch()
+    candles.shift(-2)
+    frame()
+    candles.touch(2)
+    candles.shift(-3)
+    frame()
+    frame()
+    expect(footprint.range()).toEqual({ from: 47, to: 56 })
   })
 })
 
@@ -668,6 +793,142 @@ describe("a picked event lands both charts on its minute", () => {
 
     expect(next.candles.range()).toEqual({ from: 36, to: 69 })
     expect(next.footprint.range()).toEqual({ from: 60, to: 69 })
+  })
+})
+
+// The strip covers a quarter of the plot, and a point from minute 50 on is on it.
+const stripped = (opening: BarRange) => {
+  const candles = chartShowing(opening)
+  const strip = {
+    share: () => 0.25,
+    onRoom: () => () => {},
+    covers: ({ point }) => point !== undefined && point.x >= 500,
+  } satisfies Partial<ChartStrip>
+  Object.assign(candles.side, { strip })
+  return paired(candles)
+}
+
+describe("a drag on the candle chart's time axis", () => {
+  // It zooms about the strip's edge, and holding that shifts the range.
+  it("moves the footprint chart by nothing, though the range shifts", () => {
+    const { candles, footprint, frame } = paired()
+    candles.pressTimeAxis()
+    candles.shift(-5)
+    frame()
+    frame()
+
+    expect(footprint.range()).toEqual({ from: 52, to: 61 })
+  })
+
+  it("moves it by nothing by a finger either, one that panned the bars just lifted", () => {
+    const { candles, footprint, frame } = stripped({ from: 0, to: 69 })
+    candles.touch()
+    candles.shift(-2)
+    frame()
+    candles.touch(["plot", "timeAxis"])
+    candles.lift(["timeAxis"])
+    frame()
+    expect(footprint.range()).toEqual({ from: 50, to: 59 })
+    // The chart coasts on, until the finger on the axis zooms it.
+    candles.shift(-1)
+    frame()
+    frame()
+    expect(footprint.range()).toEqual({ from: 49, to: 58 })
+    candles.pinch()
+    frame()
+    frame()
+    candles.shift(-5)
+    frame()
+    frame()
+    expect(footprint.range()).toEqual({ from: 49, to: 58 })
+  })
+})
+
+describe("a candle chart with a strip", () => {
+  it("lands a picked event in the middle of the plot left of the strip", () => {
+    const { pair, candles, frame } = stripped({ from: 30, to: 69 })
+    pair.landOn(30 * 60_000)
+    frame()
+    frame()
+
+    const { from, to } = candles.range()!
+    expect(to - from).toBeCloseTo(39, 6)
+    // 40 bars across the plot, 30 of them left of the strip.
+    expect(30 - from).toBeCloseTo(14.5, 6)
+  })
+
+  it("puts no crosshair on the footprint chart from the strip, nor on a minute under it", () => {
+    const { candles, footprint } = stripped({ from: 0, to: 69 })
+    candles.hover(20)
+    expect(footprint.crosshair()).toBe(20 * 60)
+    candles.hover(55)
+    expect(footprint.crosshair()).toBeUndefined()
+
+    footprint.hover(20)
+    expect(candles.crosshair()).toBe(20 * 60)
+    footprint.hover(55)
+    expect(candles.crosshair()).toBeUndefined()
+  })
+
+  it("keeps the charts paired when a column turned on or off moves the candle chart, in a drag's coast too", () => {
+    const heard = new Set<(bars: number) => void>()
+    const candles = chartShowing({ from: 0, to: 39 })
+    const strip = {
+      share: () => 0.25,
+      onRoom: (listener) => {
+        heard.add(listener)
+        return () => heard.delete(listener)
+      },
+      covers: () => false,
+    } satisfies Partial<ChartStrip>
+    Object.assign(candles.side, { strip })
+    const { footprint, frame, drag } = paired(candles)
+    // As the strip does: it tells, and the chart moves at its next paint.
+    const makeRoom = (bars: number) => {
+      for (const listener of heard) listener(bars)
+      candles.shift(bars)
+      frame()
+    }
+    makeRoom(10)
+    expect(footprint.range()).toEqual({ from: 52, to: 61 })
+
+    // The finger is off the chart and on the toggle, the coast not yet over.
+    candles.touch()
+    candles.shift(-5)
+    frame()
+    candles.lift()
+    frame()
+    expect(footprint.range()).toEqual({ from: 47, to: 56 })
+    makeRoom(-10)
+    frame()
+    expect(footprint.range()).toEqual({ from: 47, to: 56 })
+
+    // The next drag of either moves the other by its own bars alone.
+    drag(candles, -3)
+    expect(footprint.range()).toEqual({ from: 44, to: 53 })
+    drag(footprint, 2)
+    expect(candles.range()).toEqual({ from: -6, to: 33 })
+
+    // Room made before the candle chart painted the footprint chart's move.
+    footprint.press()
+    footprint.shift(4)
+    footprint.release()
+    for (const listener of heard) listener(10)
+    candles.show({ from: 8, to: 47 })
+    drag(footprint, 1)
+    expect(candles.range()!.from).toBeCloseTo(9, 6)
+  })
+
+  it("moves the footprint chart on a click left of the strip, not on it", () => {
+    const { candles, footprint, frame } = stripped({ from: 0, to: 69 })
+    candles.click(55)
+    frame()
+    frame()
+    expect(footprint.range()).toEqual({ from: 52, to: 61 })
+    candles.click(20)
+    frame()
+    frame()
+    expect(footprint.range()).not.toEqual({ from: 52, to: 61 })
   })
 })
 

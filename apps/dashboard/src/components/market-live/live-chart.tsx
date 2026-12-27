@@ -1,5 +1,11 @@
 import { ClientOnly } from "@tanstack/react-router"
-import { Suspense, lazy, useCallback, useSyncExternalStore } from "react"
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import type { ReactNode } from "react"
 
 import type { RelayGap, StockCode } from "@workspace/relay"
@@ -13,11 +19,14 @@ import { lastCloseAt } from "@/lib/recorded-day"
 
 import type { CandleStore } from "./candle-store"
 import type { ChartPair } from "./chart-pair"
+import { DayProfileControls } from "./day-profile-controls"
+import { DayProfilesHeader, type DayProfilesRead } from "./day-profiles-header"
 import { useDayState, type DayStateStore } from "./day-state-store"
 import { candlesClass, chartColumnClass } from "./chart-stack"
 import { FootprintChart } from "./footprint-chart"
 import type { BookEventStore } from "./book-event-store"
 import type { HeatmapStore } from "./heatmap-store"
+import { makeListenerStore, type ListenerStore } from "./listener-store"
 import { useHeatmapNotRecorded } from "./use-heatmap"
 import { useAuctionIndicative, useMergedStale } from "./market-conditions"
 import type { ReplayCursor } from "./replay-cursor"
@@ -162,23 +171,50 @@ function MarksLegend({ shown }: { shown: boolean }) {
   )
 }
 
-// The candle chart's title and its top-N filter, for a stock code: an index
-// has no sweeps, so no filter and no title.
+// The candle chart's title, its day profiles' controls and its top-N filter, for
+// a stock code: an index has none of them, so no title.
 function CandlesTitle({
   sweeps,
   cursor,
+  profiles,
 }: {
   sweeps: SweepStore | undefined
   cursor: ReplayCursor | undefined
+  profiles: ListenerStore<DayProfilesRead>
 }) {
   if (sweeps === undefined) return null
   return (
     <div className="flex flex-wrap items-center gap-3">
       <h3 className="text-[15px] font-bold">Candles</h3>
+      {/* Before the filter: it fits beside the title at every width, and the
+          filter doesn't. */}
+      <DayProfileControls store={profiles} />
       {/* Under the title on a phone. */}
       <div className="max-lg:basis-full">
         <TopNControl store={sweeps} cursor={cursor} />
       </div>
+    </div>
+  )
+}
+
+// What stands over the candles: the title row, the day profiles' figures and
+// whether the day has no heatmap. An index has only the last, if any.
+function CandlesHeader({
+  sweeps,
+  cursor,
+  profiles,
+  heatmap,
+}: {
+  sweeps: SweepStore | undefined
+  cursor: ReplayCursor | undefined
+  profiles: ListenerStore<DayProfilesRead>
+  heatmap: HeatmapStore | undefined
+}) {
+  return (
+    <div className="flex flex-col gap-2 empty:hidden">
+      <CandlesTitle sweeps={sweeps} cursor={cursor} profiles={profiles} />
+      <DayProfilesHeader store={profiles} />
+      {heatmap !== undefined && <HeatmapNotRecorded heatmap={heatmap} />}
     </div>
   )
 }
@@ -225,6 +261,9 @@ export function LiveChart({
   // Both feeds down: the candles stay, dimmed.
   const stale = useMergedStale()
   const stacked = sweeps !== undefined
+  const [profiles] = useState(() =>
+    Effect.runSync(makeListenerStore<DayProfilesRead>(undefined))
+  )
   return (
     <section
       aria-label="Chart"
@@ -260,10 +299,12 @@ export function LiveChart({
       >
         {/* The canvas has no text: this says what it draws. */}
         <p className="sr-only">One-minute candles: {count}</p>
-        <div className="flex flex-col gap-2 empty:hidden">
-          <CandlesTitle sweeps={sweeps} cursor={cursor} />
-          {heatmap !== undefined && <HeatmapNotRecorded heatmap={heatmap} />}
-        </div>
+        <CandlesHeader
+          sweeps={sweeps}
+          cursor={cursor}
+          profiles={profiles}
+          heatmap={heatmap}
+        />
         <div
           className={`flex min-h-0 flex-1 flex-col ${stale ? "opacity-50" : ""}`}
         >
@@ -277,6 +318,7 @@ export function LiveChart({
                 cursor={cursor}
                 gaps={gaps}
                 pair={pair}
+                profiles={profiles}
               />
             </Suspense>
           </ClientOnly>

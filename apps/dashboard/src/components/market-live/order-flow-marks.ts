@@ -28,6 +28,7 @@ import { cursorLogical } from "@/lib/replay"
 
 import type { BookEventStore } from "./book-event-store"
 import type { CandleStore } from "./candle-store"
+import type { ChartStrip } from "./chart-strip"
 import type { ListenerStore } from "./listener-store"
 import { logicalX } from "./logical-x"
 import type { ReplayCursor } from "./replay-cursor"
@@ -207,6 +208,7 @@ export function attachOrderFlowMarks({
   tip,
   row = false,
   times,
+  strip,
 }: {
   chart: IChartApi
   series: ISeriesApi<SeriesType, Time>
@@ -218,6 +220,9 @@ export function attachOrderFlowMarks({
   tip: ListenerStore<OrderFlowTipAt | undefined>
   row?: boolean
   times: () => ReadonlyArray<number>
+  // The strip of columns over the chart's right edge: a point on it is on no
+  // mark.
+  strip?: ChartStrip | undefined
 }) {
   const primitive = new OrderFlowMarks(colors, marks, row, times)
   series.attachPrimitive(primitive)
@@ -246,10 +251,13 @@ export function attachOrderFlowMarks({
   const stopCursor = cursor?.subscribe(schedule)
   // The tooltip of the mark at the pointer, or none once it is on no mark;
   // a pinned one is left alone by a hover. A point in another pane (the
-  // volume, the footer) is on no mark.
+  // volume, the footer) is on no mark, nor is one on the strip.
+  // Decision: a strip's chart is only as wide as the plot left of it
+  // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
   const show = (parameter: MouseEventParams<Time>, pin: boolean) => {
     const point =
-      parameter.paneIndex === series.getPane().paneIndex()
+      parameter.paneIndex === series.getPane().paneIndex() &&
+      strip?.covers(parameter) !== true
         ? parameter.point
         : undefined
     const mark = point && primitive.at(point.x, point.y)
