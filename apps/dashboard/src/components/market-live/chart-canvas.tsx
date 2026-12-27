@@ -11,7 +11,6 @@ import {
 import { DateTime, Effect, Option } from "effect"
 import {
   CandlestickSeries,
-  LineStyle,
   createChart,
   type IPrimitivePaneRenderer,
   type IPrimitivePaneView,
@@ -23,7 +22,12 @@ import {
 } from "lightweight-charts"
 import { useEffect, useRef, useState } from "react"
 
-import { chartMinutes, windowAround } from "@/lib/chart-nav"
+import {
+  behindStrip,
+  chartMinutes,
+  leftOfStrip,
+  windowAround,
+} from "@/lib/chart-nav"
 import { cursorLogical } from "@/lib/replay"
 
 import { attachBookEventMarks } from "./book-event-marks"
@@ -34,9 +38,10 @@ import type { ChartPair } from "./chart-pair"
 import { CHART_SCALE_WIDTH, crosshairTime, tickMark } from "./chart-time"
 import { watchZoom } from "./chart-zoom"
 import { CursorLine } from "./cursor-line"
+import { makeDayProfiles } from "./day-profiles"
 import type { HeatmapStore } from "./heatmap-store"
+import { useIndicativeLine, type DrawnCandles } from "./indicative-line"
 import { makeListenerStore } from "./listener-store"
-import { useAuctionIndicative } from "./market-conditions"
 import { attachOrderFlowMarks, type OrderFlowTipAt } from "./order-flow-marks"
 import { OrderFlowTip } from "./order-flow-tip"
 import { idxPriceAxis } from "./price-axis"
@@ -176,8 +181,9 @@ class GapShades implements ISeriesPrimitive<Time> {
 // With `cursor`, a recorded day: candles and volume after the cursor's minute
 // are greyed under a cursor line at the cursor's second, and clicking a
 // candle picks its minute. Each relay gap in `gaps` is shaded; a gap with no
-// end yet is shaded once it ends, or on a recorded day up to the close. It
-// moves with the footprint chart through `pair`.
+// end yet is shaded once it ends, or on a recorded day up to the close. A
+// stock's day profiles stand in columns over its right edge. It moves with the
+// footprint chart through `pair`.
 export default function ChartCanvas({
   store,
   heatmap,
@@ -205,11 +211,9 @@ export default function ChartCanvas({
   // Every time point the candles draw, epoch seconds ascending, whitespace
   // included: the cursor line's and the marks' place among them.
   const shownTimes = useRef<ReadonlyArray<number>>([])
-  // The candle series, once drawn: the indicative line goes on it.
-  const [series, setSeries] = useState<ReturnType<
-    ReturnType<typeof createChart>["addSeries"]
-  > | null>(null)
-  const indicative = useAuctionIndicative(store.code)?.price
+  // The candle series, once drawn, for what goes on it from React.
+  const [layer, setLayer] = useState<DrawnCandles | null>(null)
+  useIndicativeLine(layer, store.code)
   const [orderFlowTip] = useState(() =>
     Effect.runSync(makeListenerStore<OrderFlowTipAt | undefined>(undefined))
   )
@@ -269,11 +273,26 @@ export default function ChartCanvas({
     candles
       .priceScale()
       .applyOptions({ scaleMargins: { top: 0.08, bottom: 0.08 } })
+    const { strip, follow } = Effect.runSync(
+      makeDayProfiles({
+        chart,
+        element,
+        store,
+        cursor,
+        shown: !anIndex,
+        colors: {
+          volume: token("--chart-volume"),
+          ground: token("--bg-canvas"),
+          edge: token("--border-subtle"),
+          text: token("--text-secondary"),
+        },
+      })
+    )
     const unzoom = watchZoom({
       chart,
       element,
       series: candles,
-      base: (original) => original(),
+      base: strip.fit(candles),
       stretch: zoom.priceStretch,
       zoomed: (change) => {
         switch (change._tag) {
@@ -282,12 +301,18 @@ export default function ChartCanvas({
           case "TimeReset": {
             const timeScale = chart.timeScale()
             const shown = timeScale.getVisibleLogicalRange()
+            const share = strip.share()
             if (shown !== null)
               timeScale.setVisibleLogicalRange(
                 Effect.runSync(
-                  windowAround(
-                    (shown.from + shown.to) / 2,
-                    timeScale.width() / BAR_SPACING_DEFAULT
+                  leftOfStrip(shown, share).pipe(
+                    Effect.flatMap((seen) =>
+                      windowAround(
+                        (seen.from + seen.to) / 2,
+                        (timeScale.width() * (1 - share)) / BAR_SPACING_DEFAULT
+                      )
+                    ),
+                    Effect.flatMap((seen) => behindStrip(seen, share))
                   )
                 )
               )
@@ -302,14 +327,18 @@ export default function ChartCanvas({
     })
     const grey = token("--text-muted")
     const volume = Effect.runSync(
-      makeVolumePane(chart, {
-        buy: up,
-        sell: down,
-        none: `${grey}aa`,
-        later: `${grey}33`,
-      })
+      makeVolumePane(
+        chart,
+        {
+          buy: up,
+          sell: down,
+          none: `${grey}aa`,
+          later: `${grey}33`,
+        },
+        strip.fit
+      )
     )
-    setSeries(candles)
+    setLayer({ series: candles, covered: strip.share })
     const axis = anIndex
       ? undefined
       : Effect.runSync(
@@ -370,6 +399,7 @@ export default function ChartCanvas({
               selected: token("--accent-primary"),
             },
             marks: element,
+            strip,
           })
     const orderFlow =
       bookEvents &&
@@ -387,6 +417,7 @@ export default function ChartCanvas({
         },
         marks: element,
         tip: orderFlowTip,
+        strip,
         times: () => shownTimes.current,
       })
     const marker = new CursorLine(token("--text-primary"), element)
@@ -427,6 +458,7 @@ export default function ChartCanvas({
       ).runs.map((run) => run.map((minute) => (minute / 1000) as UTCTimestamp))
       const blank = runs.flat()
       latest = Math.max(newest, blank.at(-1) ?? 0)
+      strip.beforeData()
       candles.setData(
         [
           ...all.map((candle, index) => bar(candle, times[index]!)),
@@ -458,10 +490,13 @@ export default function ChartCanvas({
     })
     // A click or a tap on an order flow mark pins its tooltip, and one on a
     // bubble picks its sweep, each found by its own hit test; anywhere else,
-    // a recorded day's minute.
+    // a recorded day's minute. One on the strip of columns picks none of them.
+    // Decision: a strip's chart is only as wide as the plot left of it
+    // (apps/dashboard/docs/adr/0202-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
     const click = (parameter: MouseEventParams<Time>) => {
       if (orderFlow?.click(parameter) === true) return
       if (bubbles?.click(parameter) === true) return
+      if (strip.covers(parameter)) return
       if (cursor !== undefined && parameter.time !== undefined)
         cursor.pickMinute((parameter.time as UTCTimestamp) * 1000)
     }
@@ -491,6 +526,7 @@ export default function ChartCanvas({
         return
       }
       let starts = false
+      strip.beforeData()
       for (const [time, candle] of changed) {
         const historical = time < latest
         candles.update(bar(candle, time), historical)
@@ -527,10 +563,15 @@ export default function ChartCanvas({
       if (frame === 0) frame = requestAnimationFrame(flush)
     })
     const unpair = pair.attachCandles(
-      { chart, series: candles, element },
+      { chart, series: candles, element, strip },
       { shade: `${token("--text-primary")}1a`, edge: token("--accent-primary") }
     )
+    // Last, over the drawings above.
+    const unstrip = strip.attach([candles, volume.series[0]])
+    const stopProfiles = follow()
     return () => {
+      stopProfiles()
+      unstrip()
       unpair()
       unzoom()
       redrawGaps.current = undefined
@@ -540,7 +581,7 @@ export default function ChartCanvas({
       unsubscribe()
       stopCursor?.()
       cancelAnimationFrame(frame)
-      setSeries(null)
+      setLayer(null)
       chart.remove()
     }
   }, [store, heatmap, sweeps, bookEvents, orderFlowTip, cursor, pair])
@@ -553,11 +594,11 @@ export default function ChartCanvas({
   // The book events' marks, on the candle series once it is drawn.
   useEffect(() => {
     const element = host.current
-    if (series === null || element === null || bookEvents === undefined) return
+    if (layer === null || element === null || bookEvents === undefined) return
     const css = getComputedStyle(document.documentElement)
     const token = (name: string) => css.getPropertyValue(name).trim()
     return attachBookEventMarks(
-      series,
+      layer.series,
       bookEvents,
       cursor,
       {
@@ -569,23 +610,7 @@ export default function ChartCanvas({
       element,
       () => shownTimes.current
     )
-  }, [series, bookEvents, cursor])
-
-  // During the auctions, the indicative price as a dashed line.
-  useEffect(() => {
-    const candles = series
-    if (candles === null || indicative === undefined) return
-    const line = candles.createPriceLine({
-      price: indicative,
-      color: getComputedStyle(document.documentElement)
-        .getPropertyValue("--semantic-info")
-        .trim(),
-      lineStyle: LineStyle.Dashed,
-      lineWidth: 1,
-      title: "Indicative",
-    })
-    return () => candles.removePriceLine(line)
-  }, [indicative, series])
+  }, [layer, bookEvents, cursor])
 
   return (
     <>

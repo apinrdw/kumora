@@ -2,8 +2,10 @@ import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 
 import {
+  behindStrip,
   centredOn,
   chartMinutes,
+  leftOfStrip,
   panShift,
   windowAround,
 } from "@/lib/chart-nav"
@@ -40,6 +42,44 @@ describe("the candle chart centred on a picked minute", () => {
         to: 45,
       })
     })
+  )
+})
+
+describe("a plot whose right quarter a strip covers", () => {
+  // 100 bars across the plot: 75 left of the strip.
+  const plot = { from: 0, to: 99 }
+
+  it.effect(
+    "shows the bars left of the strip, and no strip shows them all",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* leftOfStrip(plot, 0.25)).toEqual({ from: 0, to: 74 })
+        expect(yield* leftOfStrip(plot, 0)).toEqual(plot)
+        expect(yield* behindStrip({ from: 0, to: 74 }, 0.25)).toEqual(plot)
+      })
+  )
+
+  it.effect("centres a picked minute left of the strip, its zoom kept", () =>
+    Effect.gen(function* () {
+      // 40 bars across the plot, 30 of them left of the strip.
+      const centred = yield* centredOn(50, { from: 100, to: 139 }, 0.25)
+      expect(centred).toEqual({ from: 35.5, to: 74.5 })
+      expect(yield* leftOfStrip(centred, 0.25)).toEqual({
+        from: 35.5,
+        to: 64.5,
+      })
+    })
+  )
+
+  it.effect(
+    "zoomed out past an hour left of it, shows half an hour there",
+    () =>
+      Effect.gen(function* () {
+        const centred = yield* centredOn(50, plot, 0.25)
+        const seen = yield* leftOfStrip(centred, 0.25)
+        expect(seen.from).toBeCloseTo(35, 6)
+        expect(seen.to).toBeCloseTo(65, 6)
+      })
   )
 })
 

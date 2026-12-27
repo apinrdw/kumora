@@ -30,7 +30,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 // needs a bar at that time. Its chart keeps its click and double-click
 // subscribers, and places every minute's centre at x 100 and every price at
 // y 50, a minute 60 px wide. Each series knows the pane it was added to.
-const { series, FakeSeries, mouse } = vi.hoisted(() => {
+const { series, FakeSeries, mouse, timeScale } = vi.hoisted(() => {
   type Row = { readonly time: number } & Record<string, unknown>
   type Listener = (parameter: unknown) => void
   const listeners = {
@@ -41,6 +41,14 @@ const { series, FakeSeries, mouse } = vi.hoisted(() => {
     timeScale: () => ({
       options: () => ({ barSpacing: 60 }),
       timeToCoordinate: () => 100,
+      // Too narrow for the day profiles' columns.
+      width: () => 400,
+      scrollPosition: () => 4,
+      applyOptions() {},
+      subscribeSizeChange() {},
+      unsubscribeSizeChange() {},
+      subscribeVisibleLogicalRangeChange() {},
+      unsubscribeVisibleLogicalRangeChange() {},
     }),
     chartElement: () => document.body,
   }
@@ -90,7 +98,12 @@ const { series, FakeSeries, mouse } = vi.hoisted(() => {
     removePriceLine() {}
   }
   const added: Array<Series> = []
-  return { series: added, FakeSeries: Series, mouse: listeners }
+  return {
+    series: added,
+    FakeSeries: Series,
+    mouse: listeners,
+    timeScale: chart.timeScale,
+  }
 })
 
 vi.mock("lightweight-charts", () => ({
@@ -99,6 +112,7 @@ vi.mock("lightweight-charts", () => ({
   LineStyle: { Dashed: 2 },
   TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2 },
   createChart: () => ({
+    timeScale,
     addSeries: (_type: unknown, _options: unknown, paneIndex = 0) => {
       const added = new FakeSeries(paneIndex)
       series.push(added)

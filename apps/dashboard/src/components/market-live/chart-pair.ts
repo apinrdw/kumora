@@ -41,6 +41,7 @@ import {
 import { windowOfLast } from "@/lib/footprint"
 
 import type { BookEventStore } from "./book-event-store"
+import type { ChartStrip } from "./chart-strip"
 import { makeWindowBand } from "./window-band"
 
 // The footprint chart opens on 10 whole minutes, the most whose cells
@@ -55,6 +56,10 @@ export interface PairedChart {
   // The series the crosshair's price is read from and set on.
   readonly series: ISeriesApi<SeriesType, Time>
   readonly element: HTMLElement
+  // The strip of columns over its plot's right edge, if it has one.
+  // Decision: a strip's chart is only as wide as the plot left of it
+  // (apps/dashboard/docs/adr/0202-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+  readonly strip?: ChartStrip | undefined
 }
 
 interface PairedFootprint extends PairedChart {
@@ -198,7 +203,10 @@ export const makeChartPair = () =>
           sentTo.get(side.chart) ?? timeScale.getVisibleLogicalRange()
         if (index === null || shown === null) return
         centring = undefined
-        move(side.chart, Effect.runSync(centredOn(index, shown)))
+        move(
+          side.chart,
+          Effect.runSync(centredOn(index, shown, side.strip?.share()))
+        )
       })
     }
     // Refits the window around its middle, or the fit still waiting.
@@ -248,10 +256,22 @@ export const makeChartPair = () =>
         chart.timeScale().getVisibleLogicalRange()
         panning = undefined
       }
+      // A drag on the time axis zooms the chart about one of its bars, and
+      // keeping that bar in place shifts the range: no pan either.
+      const onTimeAxis = (at: { readonly clientY: number }) =>
+        at.clientY - element.getBoundingClientRect().top >
+        element.clientHeight - chart.timeScale().height()
       // Lightweight Charts drags with the main button only, and a right
       // click may never report its button coming up.
       const press = (event: PointerEvent) => {
-        if (event.button === 0) begin()
+        if (event.button !== 0) return
+        if (onTimeAxis(event)) end()
+        else begin()
+      }
+      const touch = (event: TouchEvent) => {
+        const finger = event.touches[0]
+        if (finger !== undefined && onTimeAxis(finger)) end()
+        else begin()
       }
       // A mouse's button comes up wherever the pointer is by then.
       const release = (event: PointerEvent) => {
@@ -273,7 +293,7 @@ export const makeChartPair = () =>
       // move it before a bubbling listener would hear the gesture.
       const capturing = { passive: true, capture: true, signal: heard.signal }
       element.addEventListener("pointerdown", press, capturing)
-      element.addEventListener("touchstart", begin, capturing)
+      element.addEventListener("touchstart", touch, capturing)
       element.addEventListener("touchend", lift, capturing)
       element.addEventListener("touchcancel", lift, capturing)
       element.addEventListener("wheel", wheel, capturing)
@@ -334,9 +354,17 @@ export const makeChartPair = () =>
           parameter.point === undefined || (parameter.paneIndex ?? 0) !== 0
             ? null
             : side.series.coordinateToPrice(parameter.point.y)
+        // The time's minute is under the other chart's own strip.
+        const covered = (time: Time) => {
+          if (target.strip === undefined) return false
+          const x = target.chart.timeScale().timeToCoordinate(time)
+          return x !== null && target.strip.covers({ point: { x } })
+        }
         if (
           parameter.time === undefined ||
+          side.strip?.covers(parameter) === true ||
           price === null ||
+          covered(parameter.time) ||
           target.chart.timeScale().getVisibleLogicalRange() === null
         )
           target.chart.clearCrosshairPosition()
@@ -382,7 +410,8 @@ export const makeChartPair = () =>
         const click = (parameter: MouseEventParams<Time>) => {
           if (
             parameter.logical !== undefined &&
-            parameter.hoveredObjectId === undefined
+            parameter.hoveredObjectId === undefined &&
+            side.strip?.covers(parameter) !== true
           )
             fit({ _tag: "Middle", logical: parameter.logical })
         }

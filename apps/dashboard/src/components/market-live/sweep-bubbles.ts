@@ -27,6 +27,7 @@ import {
   type KeptSweep,
 } from "@/lib/sweeps"
 
+import type { ChartStrip } from "./chart-strip"
 import type { ReplayCursor } from "./replay-cursor"
 import type { SweepStore } from "./sweep-store"
 
@@ -283,6 +284,7 @@ export function attachSweepBubbles({
   cursor,
   colors,
   marks,
+  strip,
 }: {
   chart: IChartApi
   series: ISeriesApi<SeriesType>
@@ -290,6 +292,9 @@ export function attachSweepBubbles({
   cursor: ReplayCursor | undefined
   colors: BubbleColors
   marks: HTMLElement
+  // The strip of columns over the chart's right edge: a point on it is on no
+  // bubble.
+  strip?: ChartStrip | undefined
 }) {
   const bubbles = new SweepBubbles(colors, marks)
   series.attachPrimitive(bubbles)
@@ -314,13 +319,15 @@ export function attachSweepBubbles({
     if (frame === 0) frame = requestAnimationFrame(redraw)
   }
   redraw()
+  // Decision: a strip's chart is only as wide as the plot left of it
+  // (apps/dashboard/docs/adr/0202-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
   const jump = (minute: number) => {
     const timeScale = chart.timeScale()
     const index = timeScale.timeToIndex((minute / 1000) as Time, true)
     const range = timeScale.getVisibleLogicalRange()
     if (index === null || range === null) return
     timeScale.setVisibleLogicalRange(
-      Effect.runSync(centredOn(index, range)) as LogicalRange
+      Effect.runSync(centredOn(index, range, strip?.share())) as LogicalRange
     )
   }
   // The place of the pin this layer last placed: its sweep's id, time and
@@ -361,7 +368,8 @@ export function attachSweepBubbles({
   // a point in another pane (the candle chart's volume) is on no bubble.
   const tip = (parameter: MouseEventParams<Time>, pin = false) => {
     const point =
-      parameter.paneIndex === series.getPane().paneIndex()
+      parameter.paneIndex === series.getPane().paneIndex() &&
+      strip?.covers(parameter) !== true
         ? parameter.point
         : undefined
     const id = point && bubbles.topmost(point.x, point.y)?.id

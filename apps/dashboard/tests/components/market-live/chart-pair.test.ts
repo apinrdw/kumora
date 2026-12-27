@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest"
 import type {
   IChartApi,
   ISeriesApi,
+  MouseEventParams,
   SeriesType,
   Time,
 } from "lightweight-charts"
@@ -20,6 +21,7 @@ import {
   landOnPicked,
   makeChartPair,
 } from "@/components/market-live/chart-pair"
+import type { ChartStrip } from "@/components/market-live/chart-strip"
 import { eventKey } from "@/lib/book-events"
 import type { BarRange } from "@/lib/chart-nav"
 
@@ -52,7 +54,12 @@ const chartShowing = (
     get: () => WIDTH.now,
     configurable: true,
   })
+  Object.defineProperty(element, "clientHeight", { value: 400 })
   const own = element.appendChild(document.createElement("div"))
+  const crosshairs = new Set<(at: MouseEventParams<Time>) => void>()
+  const clicks = new Set<(at: MouseEventParams<Time>) => void>()
+  // The time the pair put the crosshair on; none once it cleared it.
+  let crosshair: Time | undefined
   own.addEventListener("wheel", (event) => {
     // A vertical wheel zooms: the width changes, then the range shifts to
     // keep the bar under the pointer.
@@ -67,6 +74,10 @@ const chartShowing = (
     void target.dispatchEvent(event)
   const chart = {
     timeScale: () => ({
+      // The time axis, along the chart's bottom.
+      height: () => 30,
+      // 10 px a minute.
+      timeToCoordinate: (time: number) => time / 6,
       getVisibleLogicalRange: () => {
         report()
         return shown
@@ -86,12 +97,32 @@ const chartShowing = (
         return index === -1 ? drawn.minutes.length - 1 : index
       },
     }),
-    subscribeCrosshairMove() {},
+    subscribeCrosshairMove: (heard: (at: MouseEventParams<Time>) => void) =>
+      crosshairs.add(heard),
     unsubscribeCrosshairMove() {},
-    subscribeClick() {},
+    subscribeClick: (heard: (at: MouseEventParams<Time>) => void) =>
+      clicks.add(heard),
     unsubscribeClick() {},
+    setCrosshairPosition: (_price: number, time: Time) => {
+      crosshair = time
+    },
+    clearCrosshairPosition: () => {
+      crosshair = undefined
+    },
   }
-  const series = { attachPrimitive() {}, detachPrimitive() {} }
+  const series = {
+    attachPrimitive() {},
+    detachPrimitive() {},
+    coordinateToPrice: () => 1000,
+  }
+  // The pointer over a minute's bar, 10 px a minute.
+  const at = (minute: number) =>
+    ({
+      logical: minute,
+      time: minute * 60,
+      point: { x: minute * 10, y: 50 },
+      paneIndex: 0,
+    }) as unknown as MouseEventParams<Time>
   return {
     side: {
       chart: chart as unknown as IChartApi,
@@ -122,6 +153,23 @@ const chartShowing = (
         own,
         new PointerEvent("pointerdown", { pointerType: "mouse", bubbles: true })
       ),
+    // The button goes down on the time axis, along the chart's bottom.
+    pressTimeAxis: () =>
+      fire(
+        own,
+        new PointerEvent("pointerdown", {
+          pointerType: "mouse",
+          clientY: 390,
+          bubbles: true,
+        })
+      ),
+    hover: (minute: number) => {
+      for (const heard of crosshairs) heard(at(minute))
+    },
+    click: (minute: number) => {
+      for (const heard of clicks) heard(at(minute))
+    },
+    crosshair: () => crosshair,
     // A right click, whose button the page may never hear come up.
     rightClick: () =>
       fire(
@@ -668,6 +716,69 @@ describe("a picked event lands both charts on its minute", () => {
 
     expect(next.candles.range()).toEqual({ from: 36, to: 69 })
     expect(next.footprint.range()).toEqual({ from: 60, to: 69 })
+  })
+})
+
+describe("a drag on the candle chart's time axis", () => {
+  // It zooms about the strip's edge, and holding that shifts the range.
+  it("moves the footprint chart by nothing, though the range shifts", () => {
+    const { candles, footprint, frame } = paired()
+    candles.pressTimeAxis()
+    candles.shift(-5)
+    frame()
+    frame()
+
+    expect(footprint.range()).toEqual({ from: 52, to: 61 })
+  })
+})
+
+// The strip takes the plot from minute 50 on: 200 of its 700 px.
+describe("a candle chart with a strip", () => {
+  const stripped = (opening: BarRange) => {
+    const candles = chartShowing(opening)
+    const strip = {
+      share: () => 0.25,
+      covers: ({ point }) => point !== undefined && point.x >= 500,
+    } satisfies Partial<ChartStrip>
+    Object.assign(candles.side, { strip })
+    return paired(candles)
+  }
+
+  it("lands a picked event in the middle of the plot left of the strip", () => {
+    const { pair, candles, frame } = stripped({ from: 30, to: 69 })
+    pair.landOn(30 * 60_000)
+    frame()
+    frame()
+
+    const { from, to } = candles.range()!
+    expect(to - from).toBeCloseTo(39, 6)
+    // 40 bars across the plot, 30 of them left of the strip.
+    expect(30 - from).toBeCloseTo(14.5, 6)
+  })
+
+  it("puts no crosshair on the footprint chart from the strip, nor on a minute under it", () => {
+    const { candles, footprint } = stripped({ from: 0, to: 69 })
+    candles.hover(20)
+    expect(footprint.crosshair()).toBe(20 * 60)
+    candles.hover(55)
+    expect(footprint.crosshair()).toBeUndefined()
+
+    footprint.hover(20)
+    expect(candles.crosshair()).toBe(20 * 60)
+    footprint.hover(55)
+    expect(candles.crosshair()).toBeUndefined()
+  })
+
+  it("moves the footprint chart on a click left of the strip, not on it", () => {
+    const { candles, footprint, frame } = stripped({ from: 0, to: 69 })
+    candles.click(55)
+    frame()
+    frame()
+    expect(footprint.range()).toEqual({ from: 52, to: 61 })
+    candles.click(20)
+    frame()
+    frame()
+    expect(footprint.range()).not.toEqual({ from: 52, to: 61 })
   })
 })
 

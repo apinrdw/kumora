@@ -11,6 +11,8 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts"
 
+import type { ChartStrip } from "./chart-strip"
+
 // One minute's lots: buy, sell and every lot. A minute with no footprint
 // (an index's) counts its candle's volume as no-side.
 interface VolumeBar {
@@ -52,10 +54,15 @@ export interface VolumeColors {
 
 // Three overlapping histograms of running totals, each drawn over the one
 // before: every lot (grey), then buy + sell (red), then buy (green).
-export const makeVolumePane = (chart: IChartApi, colors: VolumeColors) =>
+// `fit` gives each its automatic fit.
+export const makeVolumePane = (
+  chart: IChartApi,
+  colors: VolumeColors,
+  fit: ChartStrip["fit"]
+) =>
   Effect.sync(() => {
-    const addHistogram = (color: string) =>
-      chart.addSeries(
+    const addHistogram = (color: string) => {
+      const histogram = chart.addSeries(
         HistogramSeries,
         {
           color,
@@ -65,6 +72,9 @@ export const makeVolumePane = (chart: IChartApi, colors: VolumeColors) =>
         },
         PANE
       )
+      histogram.applyOptions({ autoscaleInfoProvider: fit(histogram) })
+      return histogram
+    }
     const all = addHistogram(colors.none)
     const sides = addHistogram(colors.sell)
     const buys = addHistogram(colors.buy)
@@ -86,6 +96,7 @@ export const makeVolumePane = (chart: IChartApi, colors: VolumeColors) =>
     const series = [all, sides, buys] as const
 
     return {
+      series,
       // `blank` are the minutes the candles draw as whitespace.
       // Decision: the candle chart's volume series hold every minute its candles do
       // (apps/dashboard/docs/adr/0176-the-candle-charts-volume-series-hold-every-minute-its-candles-do.md)
