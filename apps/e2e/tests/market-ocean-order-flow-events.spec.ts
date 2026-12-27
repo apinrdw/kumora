@@ -14,6 +14,7 @@ import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibDate, wibInstant, wibTime } from "../support/clock"
+import { stripOf } from "../support/day-profiles"
 import {
   ajaibTradeToday,
   freshCode,
@@ -186,5 +187,19 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
   const morning = await pickedMark(candles)
   await page.mouse.move(morning.x, morning.y)
   await expect(tip).toContainText("Selling exhaustion at the day's low")
+
+  // On a screen wide enough for the day's Volume column, a picked event lands
+  // in the middle of the plot left of it.
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await expect(candles).toHaveAttribute("data-strip-columns", "Volume")
+  await picked.click()
+  await expect(picked).toHaveAttribute("aria-pressed", "true")
+  await expect
+    .poll(async () => {
+      const { plot, strip } = await stripOf(candles)
+      const at = await candles.getAttribute("data-picked-order-flow-at")
+      return Math.abs(Number(at?.split(",")[0]) - (plot - strip) / 2)
+    })
+    .toBeLessThan(4)
   relay.close()
 })

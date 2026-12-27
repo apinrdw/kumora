@@ -1,0 +1,106 @@
+import type { Locator } from "@playwright/test"
+
+/**
+ * The candle chart's strip of day profile columns as a viewer sees it, in CSS
+ * px from the chart's top left: every canvas of the chart, laid over each
+ * other as the page does.
+ *
+ * - `plot`: the plot's width, and `strip`, how much of it the strip covers;
+ * - `bars`: the Volume column's bars, bottom one first;
+ * - `showing`: the green and red pixels that show on the strip, over the
+ *   candles, the volume pane and the time axis, and `left`, those left of it;
+ * - `under`: those on the strip before what covers them is drawn.
+ */
+export const stripOf = (chart: Locator) =>
+  chart.evaluate((host) => {
+    const box = host.getBoundingClientRect()
+    const canvases = [...host.querySelectorAll("canvas")]
+    const plot = Math.max(
+      ...canvases.map((canvas) => canvas.getBoundingClientRect().width)
+    )
+    const strip = Number(host.dataset.stripWidth)
+    const layered = (from: ReadonlyArray<HTMLCanvasElement>) => {
+      const sheet = document.createElement("canvas")
+      sheet.width = Math.ceil(box.width)
+      sheet.height = Math.ceil(box.height)
+      const context = sheet.getContext("2d")!
+      for (const canvas of from) {
+        const { left, top, width, height } = canvas.getBoundingClientRect()
+        if (canvas.width > 0 && canvas.height > 0)
+          context.drawImage(
+            canvas,
+            left - box.left,
+            top - box.top,
+            width,
+            height
+          )
+      }
+      const { data, width } = context.getImageData(
+        0,
+        0,
+        sheet.width,
+        sheet.height
+      )
+      return (x: number, y: number) => {
+        const at = (y * width + x) * 4
+        return [data[at]!, data[at + 1]!, data[at + 2]!, data[at + 3]!] as const
+      }
+    }
+    const height = Math.floor(box.height)
+    const coloured = (
+      pixel: ReturnType<typeof layered>,
+      from: number,
+      to: number
+    ) => {
+      let count = 0
+      for (let y = 0; y < height; y++)
+        for (let x = from; x < to; x++) {
+          const [red, green, , alpha] = pixel(x, y)
+          if (alpha >= 128 && Math.abs(green - red) > 60) count++
+        }
+      return count
+    }
+    const seen = layered(canvases)
+    // Each pane's lower canvas: the one the library puts first in its cell.
+    const lower = layered(
+      canvases.filter((canvas) => canvas.previousElementSibling === null)
+    )
+    const start = Math.round(plot - strip)
+    const end = Math.floor(plot)
+
+    const swatch = document.createElement("canvas").getContext("2d")!
+    swatch.fillStyle = getComputedStyle(host).getPropertyValue("--chart-volume")
+    swatch.fillRect(0, 0, 1, 1)
+    const gray = swatch.getImageData(0, 0, 1, 1).data
+    const isBar = (x: number, y: number) =>
+      seen(x, y)
+        .slice(0, 3)
+        .every((channel, index) => Math.abs(channel - gray[index]!) < 12)
+    const bars: Array<{ top: number; bottom: number; length: number }> = []
+    if (strip > 0)
+      for (let y = 18; y < height; y++) {
+        const from = start + 6
+        let x = from
+        while (x < end && isBar(x, y)) x++
+        const above = bars.at(-1)
+        if (x === from) continue
+        if (above?.bottom === y && above.length === x - from)
+          above.bottom = y + 1
+        else bars.push({ top: y, bottom: y + 1, length: x - from })
+      }
+    return {
+      plot,
+      strip,
+      bars: bars.reverse(),
+      showing: coloured(seen, start, end),
+      under: coloured(lower, start, end),
+      left: coloured(seen, 0, start),
+    }
+  })
+
+/** What the Volume column last drew: each row's lowest price and its lots. */
+export const volumeProfile = async (chart: Locator) =>
+  ((await chart.getAttribute("data-volume-profile")) ?? "")
+    .split(" ")
+    .filter((row) => row !== "")
+    .map((row) => row.split(":").map(Number) as [number, number])
