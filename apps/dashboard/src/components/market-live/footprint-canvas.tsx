@@ -1137,9 +1137,11 @@ export default function FootprintCanvas({
 
   return (
     <div className="relative flex flex-col lg:flex-1">
+      {/* Size contained: a drawn canvas would hold the plot open, and a header
+          that gains a line would lengthen the page instead. */}
       <div
         ref={host}
-        className="h-[420px] w-full lg:h-auto lg:min-h-[420px] lg:flex-1"
+        className="h-[420px] w-full lg:h-auto lg:min-h-[420px] lg:flex-1 lg:contain-size"
         data-chart="footprint"
       />
       <FootprintLadder store={ladder} />

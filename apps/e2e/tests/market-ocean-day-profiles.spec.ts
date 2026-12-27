@@ -485,6 +485,47 @@ test("the header line gives the live day's POC and value area, the column shows 
   relay.close()
 })
 
+test("the header line takes its height from the plots, not from the page", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const code = freshCode("DH")
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: freshTradeNumbers() + 1,
+      time: wibTime(marketNow()),
+      ticker: code,
+      price: 500,
+      lot: 3,
+    }),
+  ])
+  // A window tall enough to stretch the plots past their least height.
+  const window = { width: 5120, height: 1440 }
+  const chart = page.getByRole("region", { name: "Chart" })
+  const footOf = async () => {
+    const box = (await chart.boundingBox())!
+    return Math.round(box.y + box.height)
+  }
+  // The page's bottom padding, 16 px, under the charts.
+  const foot = window.height - 16
+  await page.setViewportSize(window)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+  await expect(headerOf(page)).toHaveText("Day 3 lotsPOC 500Value area 500")
+  expect(await settled(footOf)).toBe(foot)
+  const tall = await heightsOf(page)
+  expect(tall[0]).toBe(tall[1])
+  expect(tall[0]).toBeGreaterThan(420)
+
+  // The line gone and back again adds nothing.
+  await page.setViewportSize({ width: 1440, height: window.height })
+  await expect(headerOf(page)).toHaveCount(0)
+  await page.setViewportSize(window)
+  await expect(headerOf(page)).toHaveCount(1)
+  await expect.poll(() => settled(footOf)).toBe(foot)
+  expect(await heightsOf(page)).toEqual(tall)
+  relay.close()
+})
+
 test("on a recorded day the column follows the replay cursor", async ({
   page,
 }) => {
