@@ -89,6 +89,20 @@ test("a toggle chooses its own column, and leaves the others to the width", asyn
   expect(Effect.runSync(profileSettings).columns).toEqual({ delta: false })
 })
 
+test("a toggle pressed twice before the canvas draws again is back where it was", async () => {
+  const { tell } = await open(512)
+  await act(async () => tell())
+  // A held chart takes a toggle up as it is let go.
+  stop()
+  await click(toggles()[1])
+  expect(pressed()).toEqual(["Volume", "TPO"])
+  await click(toggles()[1])
+  expect(pressed()).toEqual(["Volume", "Delta", "TPO"])
+  expect(Effect.runSync(profileSettings).columns).toEqual({ delta: true })
+  await click(toggles()[2])
+  expect(blocks()).toEqual([])
+})
+
 test("the block length shows only while TPO is on, and picks 5, 15 or 30 minutes", async () => {
   const { tell } = await open(288)
   await act(async () => tell())
