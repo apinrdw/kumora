@@ -1194,14 +1194,9 @@ test.describe("by touch", () => {
         })
       }
     expect(jumps.filter(({ px }) => Math.abs(px) > 2)).toEqual([])
-    // A zoom moves no minute of the other chart. Lightweight Charts takes a
-    // pinch's end for a tap too, which left of the columns picks a minute.
-    expect(
-      drifts.filter(
-        ({ gesture, at, minutes }) =>
-          minutes !== 0 && !(gesture.startsWith("pinch") && at === left)
-      )
-    ).toEqual([])
+    // A zoom moves no minute of the other chart, though Lightweight Charts
+    // takes a pinch's end for a tap too.
+    expect(drifts.filter(({ minutes }) => minutes !== 0)).toEqual([])
     relay.close()
   })
 
@@ -1423,9 +1418,8 @@ test.describe("by touch", () => {
         return {
           gesture: `fingers at ${one.name} and ${two.name}, ${far} px on`,
           ...about,
-          taps: [one, two].some(
-            ({ part, x }) => part === "plot" && x < plot - strip
-          ),
+          // The lone finger's tap picks a minute, the two fingers' end none.
+          taps: two.part === "plot" && two.x < plot - strip,
         }
       },
       async ({ plot }) => {
@@ -1689,64 +1683,84 @@ test.describe("by touch", () => {
   })
 })
 
-test("on a recorded day the columns follow the replay cursor", async ({
-  page,
-}) => {
-  const code = freshCode("DR")
-  const base = freshTradeNumbers()
-  const day = WibDate.make(wibToday())
-  const late = Math.floor(marketNow() / MINUTE) * MINUTE
-  const early = late - 3 * MINUTE
-  const relay = await openIngest()
-  await relay.sendAjaib([
-    ajaibTradeToday({
-      seq: base + 1,
-      time: wibTime(early),
-      ticker: code,
-      price: 500,
-      lot: 30,
-      type: "SELL",
-    }),
-    ajaibTradeToday({
-      seq: base + 2,
-      time: wibTime(late),
-      ticker: code,
-      price: 505,
-      lot: 20,
-      type: "BUY",
-    }),
-  ])
-  await page.setViewportSize({ width: 1920, height: 1080 })
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
-  const candles = candlesOf(page)
-  const shows = async (volume: string, delta: string, tpo: string) => {
-    await expect(candles).toHaveAttribute("data-volume-profile", volume)
-    await expect(candles).toHaveAttribute("data-delta-profile", delta)
-    await expect(candles).toHaveAttribute("data-tpo-profile", tpo)
-  }
-  const whole = ["500:30 505:20", "500:-30 505:20", "500:1 505:1"] as const
-  await shows(...whole)
-  // Closed once the trades left the merge window: the close flushes them.
-  await page.waitForTimeout(untilMarketTime(marketNow() + MERGE_WINDOW))
-  relay.close()
-  await untilRecorded(page, day, code, 50)
+test.describe("on a recorded day", () => {
+  test.use({ hasTouch: true })
 
-  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}`)
-  await expect(
-    page.getByRole("group", { name: "Market conditions" })
-  ).toContainText("RECORDED")
-  await shows(...whole)
-  const header = headerOf(page)
-  await expect(header).toHaveText(
-    "Day 50 lotsPOC 500Value area 500–505Most TPOs 1"
-  )
-  const scrubber = page.getByRole("slider", { name: "Replay cursor" })
-  await scrubber.fill(String(late - MINUTE))
-  await shows("500:30", "500:-30", "500:1")
-  await expect(header).toHaveText("Day 30 lotsPOC 500Value area 500Most TPOs 1")
-  await scrubber.fill(String(early - MINUTE))
-  await shows("", "", "")
-  await expect(header).toHaveText("Day 0 lotsPOC —Value area —Most TPOs —")
-  await scrubber.fill(String(late + 1_000))
-  await shows(...whole)
+  test("the columns follow the replay cursor, which a tap moves and a pinch leaves", async ({
+    page,
+  }) => {
+    const code = freshCode("DR")
+    const base = freshTradeNumbers()
+    const day = WibDate.make(wibToday())
+    const late = Math.floor(marketNow() / MINUTE) * MINUTE
+    const early = late - 3 * MINUTE
+    const relay = await openIngest()
+    await relay.sendAjaib([
+      ajaibTradeToday({
+        seq: base + 1,
+        time: wibTime(early),
+        ticker: code,
+        price: 500,
+        lot: 30,
+        type: "SELL",
+      }),
+      ajaibTradeToday({
+        seq: base + 2,
+        time: wibTime(late),
+        ticker: code,
+        price: 505,
+        lot: 20,
+        type: "BUY",
+      }),
+    ])
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+    const candles = candlesOf(page)
+    const shows = async (volume: string, delta: string, tpo: string) => {
+      await expect(candles).toHaveAttribute("data-volume-profile", volume)
+      await expect(candles).toHaveAttribute("data-delta-profile", delta)
+      await expect(candles).toHaveAttribute("data-tpo-profile", tpo)
+    }
+    const whole = ["500:30 505:20", "500:-30 505:20", "500:1 505:1"] as const
+    await shows(...whole)
+    // Closed once the trades left the merge window: the close flushes them.
+    await page.waitForTimeout(untilMarketTime(marketNow() + MERGE_WINDOW))
+    relay.close()
+    await untilRecorded(page, day, code, 50)
+
+    await page.goto(`${DASHBOARD}${PAGE}?code=${code}&day=${day}`)
+    await expect(
+      page.getByRole("group", { name: "Market conditions" })
+    ).toContainText("RECORDED")
+    await shows(...whole)
+    const header = headerOf(page)
+    await expect(header).toHaveText(
+      "Day 50 lotsPOC 500Value area 500–505Most TPOs 1"
+    )
+    const scrubber = page.getByRole("slider", { name: "Replay cursor" })
+    await scrubber.fill(String(late - MINUTE))
+    await shows("500:30", "500:-30", "500:1")
+    await expect(header).toHaveText(
+      "Day 30 lotsPOC 500Value area 500Most TPOs 1"
+    )
+    await scrubber.fill(String(early - MINUTE))
+    await shows("", "", "")
+    await expect(header).toHaveText("Day 0 lotsPOC —Value area —Most TPOs —")
+    await scrubber.fill(String(late + 1_000))
+    await shows(...whole)
+
+    // Two fingers over an earlier minute's volume, then one.
+    await candles.scrollIntoViewIfNeeded()
+    const box = (await candles.boundingBox())!
+    const at = { x: box.x + 100, y: box.y + box.height * 0.8 }
+    const cursor = await scrubber.inputValue()
+    const unzoomed = spacingOf(await restOf(candles))
+    await pinch(page, at, 10, 20)
+    expect(spacingOf(await restOf(candles))).toBeGreaterThan(unzoomed * 1.05)
+    await expect(scrubber).toHaveValue(cursor)
+    // So soon after the pinch the library would take a tap for a double one.
+    await page.waitForTimeout(500)
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(scrubber).not.toHaveValue(cursor)
+  })
 })

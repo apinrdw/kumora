@@ -49,6 +49,7 @@ import { footprintLadder } from "@/lib/footprint-ladder"
 
 import type { BookEventStore } from "./book-event-store"
 import type { CandleStore } from "./candle-store"
+import { subscribeClicks } from "./chart-click"
 import type { ChartPair } from "./chart-pair"
 import { CHART_SCALE_WIDTH, crosshairTime, tickMark } from "./chart-time"
 import { watchZoom } from "./chart-zoom"
@@ -1058,7 +1059,9 @@ export default function FootprintCanvas({
       })
     const click = (parameter: MouseEventParams<Time>) =>
       void orderFlow?.click(parameter)
-    chart.subscribeClick(click)
+    const unclick = Effect.runSync(
+      subscribeClicks({ chart, element, clicked: click })
+    )
 
     // The hovered minute's ladder, at the pointer; none on a mark, whose
     // tooltip shows instead.
@@ -1111,7 +1114,7 @@ export default function FootprintCanvas({
     })
     return () => {
       chart.unsubscribeCrosshairMove(hover)
-      chart.unsubscribeClick(click)
+      unclick()
       orderFlow?.detach()
       ladder.set(undefined)
       header.hover(undefined)

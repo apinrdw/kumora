@@ -35,6 +35,7 @@ import { attachBookEventMarks } from "./book-event-marks"
 import type { BookEventStore } from "./book-event-store"
 import { attachBookHeatmap } from "./book-heatmap"
 import type { CandleChange, CandleStore } from "./candle-store"
+import { subscribeClicks } from "./chart-click"
 import type { ChartPair } from "./chart-pair"
 import { CHART_SCALE_WIDTH, crosshairTime, tickMark } from "./chart-time"
 import { watchZoom } from "./chart-zoom"
@@ -520,12 +521,13 @@ export default function ChartCanvas({
       if (cursor !== undefined && parameter.time !== undefined)
         cursor.pickMinute((parameter.time as UTCTimestamp) * 1000)
     }
-    chart.subscribeClick(click)
     // A double click counts as a click. Lightweight Charts 5.2.1
     // calls no click subscriber for a second click within 500 ms and 5 px
     // of the first (MouseEventHandler's mouseup handler), so a quick second
     // click on a bubble would select nothing.
-    chart.subscribeDblClick(click)
+    const unclick = Effect.runSync(
+      subscribeClicks({ chart, element, clicked: click, doubles: true })
+    )
 
     let reset = false
     // Each changed minute's candle, by its time.
@@ -593,6 +595,7 @@ export default function ChartCanvas({
     const stopProfiles = follow()
     return () => {
       stopProfiles()
+      unclick()
       unstrip()
       unpair()
       unzoom()
