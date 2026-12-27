@@ -6,8 +6,14 @@ import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
+import {
+  attachmentKey,
+  DisclosureKey,
+  publishDateOf,
+} from "@/server/disclosures/key"
 import { stockPage } from "@/server/holdings/stock-page"
 import type { above1ParseRuns } from "@/server/shareholding/above-1-parse"
+import { disclosureBucketOf } from "@/server/shareholding/above-5-disclosures"
 import { above5ParseRuns } from "@/server/shareholding/above-5-parse"
 import { archiveRun } from "@/server/shareholding/archive-run"
 import { investorTypeParseRuns } from "@/server/shareholding/investor-type-parse"
@@ -45,6 +51,8 @@ import {
 export interface World {
   readonly idx: FakeIdx
   readonly bucket: MemoryBucket
+  // The disclosure archive's, indexed in `bucket`'s ArchiveDb.
+  readonly disclosures: MemoryBucket
   readonly holdings: MemoryHoldingsDb
 }
 
@@ -61,6 +69,7 @@ export const world = ({
     ...(withAbove1 ? above1Items() : []),
   ]),
   bucket: memoryBucket(),
+  disclosures: memoryBucket(),
   holdings: memoryHoldingsDb(),
 })
 
@@ -74,7 +83,12 @@ export const disclaimerWorld = ({ withoutMyohListed = false } = {}): World => {
       etag: '"etag-with-myoh"',
       lastModified: "Fri, 13 Nov 2026 10:28:42 GMT",
     })
-  return { idx, bucket: memoryBucket(), holdings: memoryHoldingsDb() }
+  return {
+    idx,
+    bucket: memoryBucket(),
+    disclosures: memoryBucket(),
+    holdings: memoryHoldingsDb(),
+  }
 }
 
 // Each run an hour after the last, so a version archived later is fetched
@@ -102,7 +116,14 @@ export const runParse =
       | typeof above1ParseRuns
       | typeof investorTypeParseRuns
   ) =>
-  ({ bucket, holdings }: World, id: string) =>
+  (
+    {
+      bucket,
+      disclosures,
+      holdings,
+    }: Pick<World, "bucket" | "disclosures" | "holdings">,
+    id: string
+  ) =>
     TestClock.adjust("1 hour").pipe(
       Effect.andThen(
         runs.run(
@@ -110,7 +131,8 @@ export const runParse =
             Layer.mergeAll(
               bucket.layer,
               holdings.layer,
-              archiveDbOf(bucket).layer
+              archiveDbOf(bucket).layer,
+              disclosureBucketOf(disclosures.layer)
             )
           ),
           {
@@ -161,6 +183,43 @@ export const republishAbove1 = (
     lastModified: "Sat, 14 Nov 2026 09:00:00 GMT",
   })
 }
+
+// The holders-above-5% list as IDX titled its disclosures.
+const LIST_TITLE = "Pemegang Saham di atas 5% (KSEI)"
+
+// A disclosure of the list, published as `key` says, its KSEI letter the main
+// attachment and `bytes` the other's; with none, a stored attachment whose
+// file is gone.
+export const publishList = Effect.fnUntraced(function* (
+  { bucket, disclosures }: Pick<World, "bucket" | "disclosures">,
+  key: string,
+  bytes: Uint8Array | undefined,
+  title = LIST_TITLE
+) {
+  const { database } = archiveDbOf(bucket)
+  const disclosure = DisclosureKey.make(key)
+  const [letter, list] = [`/${key}/surat.pdf`, `/${key}/lampiran.pdf`]
+  database
+    .prepare(
+      "INSERT INTO disclosure_version (disclosure_key, language, day, " +
+        "object_key, stored_at, title, fields, category, category_rules, paths) " +
+        "VALUES (?, 'id', ?, 'x', 'y', ?, 'read', 'shareholder-structure', 1, ?)"
+    )
+    .run(key, publishDateOf(key), title, JSON.stringify([letter, list]))
+  const attachment = database.prepare(
+    "INSERT INTO disclosure_attachment (disclosure_key, path, day, " +
+      "object_key, stored_at, bytes, is_main) VALUES (?, ?, ?, 'x', 'y', 1, ?)"
+  )
+  attachment.run(key, letter, publishDateOf(key), 1)
+  attachment.run(key, list, publishDateOf(key), 0)
+  if (bytes !== undefined)
+    disclosures.objects.set(yield* attachmentKey(disclosure, list), {
+      body: "",
+      bytes,
+      contentType: "application/pdf",
+      customMetadata: {},
+    })
+})
 
 // A stock's page as the stock page reads it.
 export const pageOf = ({ holdings }: World, code: string) =>

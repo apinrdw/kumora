@@ -7,6 +7,7 @@ import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
+import { disclosureBucketOf } from "@/server/shareholding/above-5-disclosures"
 import { above5ParseRuns } from "@/server/shareholding/above-5-parse"
 import { archiveRun } from "@/server/shareholding/archive-run"
 import { classificationParseRuns } from "@/server/shareholding/classification-parse"
@@ -164,7 +165,8 @@ const parse = (
           Layer.mergeAll(
             bucket.layer,
             holdings.layer,
-            archiveDbOf(bucket).layer
+            archiveDbOf(bucket).layer,
+            disclosureBucketOf(memoryBucket().layer)
           )
         ),
         {

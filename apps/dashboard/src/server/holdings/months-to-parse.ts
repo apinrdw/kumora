@@ -9,6 +9,7 @@ import { Effect, Schema } from "effect"
 
 import { ArchiveBucket } from "../archive/bucket.ts"
 import { parseRecordName } from "../archive/record-key.ts"
+import type { NewestVersion } from "../archive/report-index.ts"
 import { RunId } from "../archive/run.ts"
 import { HoldingsDb } from "./db.ts"
 
@@ -260,17 +261,14 @@ const needsParse = Effect.fnUntraced(function* (
   )
 })
 
-// The months under `prefix` to parse, oldest first, each with the SHA-256 of
-// its newest version.
-export const newestUnparsed = Effect.fnUntraced(function* (
-  prefix: string,
+// Those of `newest`, each date's newest version, to parse, in its order.
+export const unparsedOf = Effect.fnUntraced(function* (
+  newest: ReadonlyArray<NewestVersion>,
   parsed: ReadonlyMap<string, ParsedVersion>,
   unparsed: ReadonlyMap<string, UnparsedMonth>,
   parserVersion: number
 ) {
-  return yield* Effect.filter(
-    yield* newestVersions(prefix),
-    ({ date, sha256 }) =>
-      needsParse(parsed.get(date), unparsed.get(date), sha256, parserVersion)
+  return yield* Effect.filter(newest, ({ date, sha256 }) =>
+    needsParse(parsed.get(date), unparsed.get(date), sha256, parserVersion)
   )
 })

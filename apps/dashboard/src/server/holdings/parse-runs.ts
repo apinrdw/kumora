@@ -53,6 +53,7 @@ import {
   type MonthSource,
   type Parses,
   parseMonths,
+  withOthers,
 } from "./parse-steps.ts"
 
 type ParseRun = Run<ParseTrigger>
@@ -76,7 +77,7 @@ type ParseWorkflow<Self> = Context.Key<
 // Effects, doing no work and never failing. As an Effect, each caller would
 // only Effect.runSync it at module load, the reason CODING_STANDARDS spares
 // a Layer's `make`.
-export const parseRunsOf = <Self>(kind: {
+export const parseRunsOf = <Self, R = never>(kind: {
   // How a log line names one of its runs, as "KSEI parse run".
   readonly runName: string
   readonly archive: RunArchive
@@ -84,7 +85,7 @@ export const parseRunsOf = <Self>(kind: {
   // Where its run records and latest pointer lived in its archive's bucket,
   // for the cutover import.
   readonly runsPrefix: string
-  readonly months: MonthSource
+  readonly months: MonthSource<R>
   // Each archived date, oldest first, with its newest version's SHA-256,
   // from the report index: what the parse coverage reads in place of a
   // listing of the months' prefix.
@@ -158,12 +159,17 @@ export const parseRunsOf = <Self>(kind: {
     // failed. A run in progress is passed over for the one before it.
     parseCoverageCells: mapRead(
       bothReads(kind.newestVersions, lastRecordedRead(source)),
-      ([newestVersions, lastRecorded]) =>
-        parseCoverageCells(kind.months, newestVersions, lastRecorded)
+      Effect.fnUntraced(function* ([newestVersions, lastRecorded]) {
+        return yield* parseCoverageCells(
+          kind.months,
+          yield* withOthers(newestVersions, kind.months.others),
+          lastRecorded
+        )
+      })
     ),
     // The run its Workflow runs.
     run: Effect.fn(kind.runName)(function* (
-      steps: WorkflowSteps<ArchiveBucket | ArchiveDb | HoldingsDb>,
+      steps: WorkflowSteps<ArchiveBucket | ArchiveDb | HoldingsDb | R>,
       run: ParseRun
     ): Effect.fn.Return<ParseRunResult, StepFailed> {
       const parses = yield* failingRun(
@@ -217,4 +223,4 @@ export const parseRunsOf = <Self>(kind: {
   }
 }
 
-export type ParseRuns<Self> = ReturnType<typeof parseRunsOf<Self>>
+export type ParseRuns<Self, R = never> = ReturnType<typeof parseRunsOf<Self, R>>

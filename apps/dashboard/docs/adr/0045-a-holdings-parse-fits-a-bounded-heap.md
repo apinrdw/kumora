@@ -6,6 +6,8 @@ An entry is inflated by `node:zlib` with `maxOutputLength`, not by `Decompressio
 
 A register report's PDF is read under the same bound by a reader of its own (`pdf.ts`), checked by `tests/server/holdings/register-report-heap.test.ts`: a file takes at most 2 MiB and 100 pages, and 20,000 objects; a stream inflates to at most 1 MiB and a file's to 8 MiB, each refused before more is held; a value nests 32 deep, has 5,000 values and a word of 256 characters; a page draws at most 10,000 runs of text, 20,000 lines and 200,000 characters; a file has 16 fonts of 4,096 codes; and a table has at most 500 rows (10× AADI's 49) of texts of 512 characters. PDF.js (unpdf 2.2.3) was the alternative. In workerd 1.20261026.1 it read the real reports with 8 MiB of old space, but it takes no cap on what a stream inflates to: a 25 KB file took it past 24 MiB and a 196 KB one past 128 MiB. This reader reads them with 5 MiB, and the largest table it takes with 8. It inflates with `node:zlib`'s `maxOutputLength`, as workerd's `DecompressionStream` inflates off the heap, uncounted, whatever it is handed: a 2 MB stream took the process to 2 GB.
 
+The daily above-5% list's PDFs (ADR 0202) are read by the same reader with caps of their own (`ABOVE_5_PDF` in `above-5-pdf.ts`), as they are larger: a file takes at most 4 MiB and 150,000 objects, and its streams inflate to at most 32 MiB in all, 1 MiB each. Its cross-reference streams, at most four, aren't counted in that: each inflates to at most 17 bytes an object, about 2.5 MiB, and is let go once read. Of a font's widths only those of the codes its map names are kept, since 3 KB could give 16 fonts 65,536 each. The largest of 697 has 2.5 MB, 104,403 objects, 40 pages and 3,103 rows. A page is read, its holders handed on and let go before the next, so what the parse holds is the day's rows, under the 8,000 the xlsx report has too. `tests/server/holdings/above-5-pdf-heap.test.ts` holds a list of 8,000 rows at the longest names, and files made to take the most memory, to the bound: on 27 Dec 2026 each fit 28 MiB, and not all 24. The 24 largest and slowest real files fit 32.
+
 An ownership change's attachment is read by the same reader under the same bound (`src/server/ownership-changes/attachment-text.ts`), checked by `tests/server/ownership-changes/attachment-text-heap.test.ts`: over all its pages a file draws at most 15,000 runs and 120,000 characters of text, ten times the largest of 150 real attachments (1,465 runs and 11,192 characters), and is unreadable past either. A page's caps alone don't bound a file, which can draw a page's worth 100 times: 100 pages sharing one stream of 2,500 runs, an 18 KB file, took the reader to ~151 MB of heap.
 
 Sites:
@@ -14,6 +16,7 @@ Sites:
 - `apps/dashboard/tests/server/holdings/zip.workerd.test.ts`
 - `apps/dashboard/src/server/holdings/above-1.ts`
 - `apps/dashboard/src/server/holdings/above-5.ts`
+- `apps/dashboard/src/server/holdings/above-5-pdf.ts`
 - `apps/dashboard/src/server/holdings/month-replace.ts`
 - `apps/dashboard/src/server/holdings/xlsx.ts`
 - `apps/dashboard/src/server/holdings/zip.ts`

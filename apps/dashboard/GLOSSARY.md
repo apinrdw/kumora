@@ -554,15 +554,15 @@ One pass that compares IDX's list of shareholding reports with the shareholding 
 _Avoid_: Sync, scrape; job, which is what runs
 
 **Expected report**:
-A shareholding report IDX should publish: a holders-above-5% report for each trading day, and each of the other three report kinds for each month-end, from the first its kind holds in the shareholding archive. A month-end kind has one a calendar month, whichever date in the month it bears.
+A shareholding report IDX should publish: a holders-above-5% report for each trading day, and each of the other three report kinds for each month-end, from the first its kind holds in the shareholding archive, or, for holders above 5%, from the first published as a disclosure. A month-end kind has one a calendar month, whichever date in the month it bears.
 _Avoid_: Scheduled report, due report
 
 **Missing report**:
-An expected report the shareholding archive lacks, dated between the first and newest dates it holds of that kind. A weekend or market holiday is never missing.
+An expected report the shareholding archive lacks, dated between the first and newest dates it holds of that kind. For holders above 5% the first is that of the first list published as a disclosure, and a day held as a disclosure's PDF isn't missing. A weekend or market holiday is never missing, nor a day before 2025, where IDX's trading schedule doesn't reach.
 _Avoid_: Gap, hole, not parsed yet (which the archive holds)
 
 **Late report**:
-An expected report the shareholding archive lacks after its deadline, whether or not a newer one is held. The deadline is the evening archive run on the second trading day after its date for holders above 5%, and on the seventh day of the next month for the other three kinds. A report is late only once an archive run started at its deadline or since could read IDX's list. Judged on Production only.
+An expected report the shareholding archive lacks after its deadline, whether or not a newer one is held. The deadline is the evening archive run on the second trading day after its date for holders above 5%, and on the seventh day of the next month for the other three kinds. A report is late only once an archive run started at its deadline or since could read IDX's list. A holders-above-5% report of a day before 29 May 2026, when IDX's list of them starts, is never late. Judged on Production only.
 _Avoid_: Overdue, delayed (a freshness state)
 
 **Missed run**:
@@ -774,7 +774,7 @@ The same pass for holders-above-1% reports, parsed into ≥1% holders, on its ow
 _Avoid_: Archive run; holder parse run
 
 **Above-5% parse run**:
-The same pass for holders-above-5% reports, parsed into above-5% holders, one trading day per report rather than one month, on its own schedule and in its own progress. It ends **complete**, **partial** or **failed** as a classification parse run does.
+The same pass for holders-above-5% reports, parsed into above-5% holders, one trading day per report rather than one month, on its own schedule and in its own progress. A trading day with no such report is parsed from the PDF IDX published its list in as a disclosure, from 6 December 2023 on. It ends **complete**, **partial** or **failed** as a classification parse run does.
 _Avoid_: Daily parse run; archive run
 
 **Register-report parse run**:
@@ -812,7 +812,7 @@ One pass that parses each month's Securities holdings report in the KSEI archive
 _Avoid_: KSEI archive run, which stores reports; import, sync
 
 **Parse coverage**:
-Each archived month a parse run reads (each archived trading day, for an above-5% parse run), of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last parse run that tried it had a parse failure on it), **empty** (a KSEI month whose held Securities holdings reports are all empty holdings reports), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings. A shareholding report kind's also marks its missing and late reports, which the archive doesn't hold, so they are in none of these states.
+Each archived month a parse run reads (each trading day archived as a report or as a disclosure's PDF, for an above-5% parse run), of a Report kind or a KSEI report kind, and how far it is parsed: **parsed** (from its newest version, by the current parser), **stale** (from an older version or by an older parser, so the next parse run parses it again), **failed** (the last parse run that tried it had a parse failure on it), **empty** (a KSEI month whose held Securities holdings reports are all empty holdings reports), or **not parsed yet** (never parsed). A failed month may still have its earlier parsed holdings. A shareholding report kind's also marks its missing and late reports, which the archive doesn't hold, so they are in none of these states.
 _Avoid_: KSEI coverage, which is whether the KSEI archive holds each month; parse status
 
 **Retail / institution**:

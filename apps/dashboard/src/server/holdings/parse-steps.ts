@@ -12,16 +12,19 @@ import {
 } from "@workspace/server"
 import { DateTime, Effect, Result, Schema } from "effect"
 
-import { ArchiveBucket } from "../archive/bucket.ts"
+import type { ArchiveDb } from "../archive/archive-db.ts"
+import { ArchiveBucket, type BucketError } from "../archive/bucket.ts"
+import type { NewestVersion } from "../archive/report-index.ts"
 import { ParseFailure, type RunId, runError } from "../archive/run.ts"
 import type { HoldingsDb, HoldingsDbError } from "./db.ts"
 import {
   type MonthTables,
-  newestUnparsed,
+  newestVersions,
   parsedVersions,
   recordUnparsed,
   UnparsedMonth,
   unparsedMonths,
+  unparsedOf,
 } from "./months-to-parse.ts"
 
 // A file the parser rejects, with why.
@@ -30,8 +33,49 @@ interface Unreadable {
   readonly message: string
 }
 
+// Reports kept outside the archive, for the dates it holds none of: the
+// holders-above-5% lists IDX published as disclosures
+// (../shareholding/above-5-disclosures.ts), read with the services `R`.
+export interface OtherReports<R> {
+  // Reads what is new there, in steps of its own before `reconcile`; what it
+  // couldn't. Fails only when it can't tell what is new.
+  readonly prepare: (
+    steps: WorkflowSteps<ArchiveDb | HoldingsDb | R>
+  ) => Effect.Effect<ReadonlyArray<typeof ParseFailure.Type>, StepFailed>
+  // Each date they hold, oldest first, with its newest version.
+  readonly newest: Effect.Effect<
+    ReadonlyArray<NewestVersion>,
+    HoldingsDbError,
+    HoldingsDb
+  >
+  // A version's bytes; undefined when there is none.
+  readonly bytes: (
+    date: string,
+    sha256: string
+  ) => Effect.Effect<
+    Uint8Array | undefined,
+    HoldingsDbError | BucketError | Unreadable,
+    HoldingsDb | R
+  >
+}
+
+// `held`, the archive's dates, and those only `others` holds, oldest first.
+// Decision: the above-5% list is read from its PDF before the xlsx reports
+// (apps/dashboard/docs/adr/0202-the-above-5-list-is-read-from-its-pdf-before-the-xlsx-reports.md)
+export const withOthers = Effect.fnUntraced(function* <R>(
+  held: ReadonlyArray<NewestVersion>,
+  others: OtherReports<R> | undefined
+) {
+  if (others === undefined) return held
+  const dates = new Set(held.map(({ date }) => date))
+  return [
+    ...held,
+    ...(yield* others.newest).filter(({ date }) => !dates.has(date)),
+  ].sort((a, b) => (a.date < b.date ? -1 : 1))
+})
+
 // One archive's months, as the steps read and parse them.
-export interface MonthSource {
+export interface MonthSource<R = never> {
   // Every archived version's record of the report kind sits under it.
   readonly prefix: Effect.Effect<string>
   // Where a month's version is archived.
@@ -48,6 +92,7 @@ export interface MonthSource {
     bytes: Uint8Array,
     parsedAt: string
   ) => Effect.Effect<number | "empty", HoldingsDbError | Unreadable, HoldingsDb>
+  readonly others?: OtherReports<R>
 }
 
 // What the steps parsed.
@@ -63,9 +108,12 @@ const MonthToParse = Schema.Struct({
 })
 type MonthToParse = typeof MonthToParse.Type
 
-const reconcile = Effect.fnUntraced(function* (source: MonthSource) {
-  const months = yield* newestUnparsed(
-    yield* source.prefix,
+const reconcile = Effect.fnUntraced(function* <R>(source: MonthSource<R>) {
+  const months = yield* unparsedOf(
+    yield* withOthers(
+      yield* newestVersions(yield* source.prefix),
+      source.others
+    ),
     yield* parsedVersions(source.tables),
     yield* unparsedMonths(source.tables),
     source.parserVersion
@@ -73,17 +121,28 @@ const reconcile = Effect.fnUntraced(function* (source: MonthSource) {
   return months.map((month) => MonthToParse.make(month))
 })
 
+const otherBytes = Effect.fnUntraced(function* <R>(
+  others: OtherReports<R> | undefined,
+  date: string,
+  sha256: string
+) {
+  if (others === undefined) return undefined
+  return yield* others.bytes(date, sha256)
+})
+
 // Parses one month's archived version for the run `run`. A file the parser
 // rejects fails without retries, with why as its message: its bytes won't
 // change. The rejection is recorded first, so later runs leave the month
 // until its report or the parser has a new version.
-const parseMonth = Effect.fnUntraced(function* (
-  source: MonthSource,
+const parseMonth = Effect.fnUntraced(function* <R>(
+  source: MonthSource<R>,
   run: RunId,
   { date, sha256 }: MonthToParse
 ) {
   const key = yield* source.reportKey(date, sha256)
-  const bytes = yield* (yield* ArchiveBucket).getBytes(key)
+  const bytes =
+    (yield* (yield* ArchiveBucket).getBytes(key)) ??
+    (yield* otherBytes(source.others, date, sha256))
   if (bytes === undefined)
     return yield* new NonRetryable({ message: `The archive has no ${key}` })
   const readAt = DateTime.formatIso(yield* DateTime.now)
@@ -120,17 +179,20 @@ const parseMonth = Effect.fnUntraced(function* (
   return parsed
 })
 
-// `reconcile`, then a `parse:` step per month it picked, for the run `run`.
-// Fails only when `reconcile` does.
+// The steps of the source's other reports, if it has any, then `reconcile`,
+// then a `parse:` step per month it picked, for the run `run`. Fails only when
+// one that picks what to read does.
 // A month that fails to parse doesn't stop the run; its parsed holdings stay
 // as they were and the run ends partial. The next run's reconcile picks the
 // month again, unless the parser rejected it: then only a new version of its
 // report or of the parser does.
-export const parseMonths = Effect.fnUntraced(function* (
-  steps: WorkflowSteps<ArchiveBucket | HoldingsDb>,
-  source: MonthSource,
+export const parseMonths = Effect.fnUntraced(function* <R>(
+  steps: WorkflowSteps<ArchiveBucket | ArchiveDb | HoldingsDb | R>,
+  source: MonthSource<R>,
   run: RunId
 ): Effect.fn.Return<Parses, StepFailed> {
+  const notRead =
+    source.others === undefined ? [] : yield* source.others.prepare(steps)
   const months = yield* steps.do("reconcile", reconcile(source))
   const parsed = yield* Effect.forEach(months, (month) =>
     steps.do(`parse:${month.date}`, parseMonth(source, run, month)).pipe(
@@ -142,13 +204,16 @@ export const parseMonths = Effect.fnUntraced(function* (
     monthsParsed: parsed.filter(
       (month) => Result.isSuccess(month) && month.success !== "empty"
     ).length,
-    parseFailures: yield* Effect.forEach(
-      parsed.filter(Result.isFailure),
-      ({ failure: { date, message } }) =>
-        Effect.map(runError(message), (reason) =>
-          ParseFailure.make({ date, message: reason })
-        )
-    ),
+    parseFailures: [
+      ...notRead,
+      ...(yield* Effect.forEach(
+        parsed.filter(Result.isFailure),
+        ({ failure: { date, message } }) =>
+          Effect.map(runError(message), (reason) =>
+            ParseFailure.make({ date, message: reason })
+          )
+      )),
+    ],
   }
 })
 
