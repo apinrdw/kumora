@@ -359,7 +359,7 @@ describe("a chart with a strip of columns", () => {
         clip() {},
       }
       let views: ReadonlyArray<IPrimitivePaneView> = []
-      strip.attach([
+      const detach = strip.attach([
         {
           priceToCoordinate: () => null,
           attachPrimitive: (primitive: ISeriesPrimitive<Time>) => {
@@ -378,6 +378,7 @@ describe("a chart with a strip of columns", () => {
               verticalPixelRatio: 1,
             }),
         } as unknown as Parameters<IPrimitivePaneRenderer["draw"]>[0])
+      detach()
       return written
     }
     expect(titlesAt(38)).toEqual(["Vol", "TPO"])

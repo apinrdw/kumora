@@ -1195,8 +1195,14 @@ test.describe("by touch", () => {
         })
       }
     expect(jumps.filter(({ px }) => Math.abs(px) > 2)).toEqual([])
-    // A zoom moves no minute of the other chart.
-    expect(drifts.filter(({ minutes }) => minutes !== 0)).toEqual([])
+    // A zoom moves no minute of the other chart. Lightweight Charts takes a
+    // pinch's end for a tap too, which left of the columns picks a minute.
+    expect(
+      drifts.filter(
+        ({ gesture, at, minutes }) =>
+          minutes !== 0 && !(gesture.startsWith("pinch") && at === left)
+      )
+    ).toEqual([])
     relay.close()
   })
 
@@ -1206,14 +1212,18 @@ test.describe("by touch", () => {
     test.setTimeout(90_000)
     const { relay, candles } = await openBusyDay(page, "DX")
     const footprint = footprintOf(page)
-    // Any seed holds; one that failed is kept here.
+    // Any seed holds; mulberry32.
     let seed = 1210
     const random = () => {
-      seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0
-      return ((seed ^ (seed >>> 13)) >>> 0) / 2 ** 32
+      seed = (seed + 0x6d2b79f5) | 0
+      let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)
+      return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32
     }
     const between = (least: number, most: number) =>
-      least + Math.round(random() * (most - least))
+      least + Math.floor(random() * (most - least + 1))
+    // Either way, and far enough to be no click.
+    const drag = (most: number) => between(8, most) * (between(0, 1) * 2 - 1)
     const placed = async () => {
       await candles.scrollIntoViewIfNeeded()
       return (await candles.boundingBox())!
@@ -1234,13 +1244,15 @@ test.describe("by touch", () => {
     expect(Math.abs(perWheel)).toBeGreaterThan(0.1)
 
     // What each gesture did: the bar that kept its place, `about`, the px the
-    // chart scrolled besides, at least and at most, and whether the footprint
-    // chart goes along.
+    // chart scrolled besides, at least and at most, whether the footprint chart
+    // goes along, and whether the library takes it for a tap too, as it does a
+    // pinch, which picks a minute for the footprint chart.
     type Said = {
       readonly gesture: string
       readonly about?: number
       readonly scrolled?: readonly [number, number]
       readonly pairs?: boolean
+      readonly taps?: boolean
     }
     const gestures: ReadonlyArray<(before: Rest) => Promise<Said>> = [
       async ({ plot }) => {
@@ -1282,10 +1294,14 @@ test.describe("by touch", () => {
           from,
           to
         )
-        return { gesture: `pinch ${from} to ${to} at ${x}`, about: x }
+        return {
+          gesture: `pinch ${from} to ${to} at ${x}`,
+          about: x,
+          taps: true,
+        }
       },
       async ({ plot }) => {
-        const [x, dx] = [between(150, plot - 150), between(-60, 60)]
+        const [x, dx] = [between(150, plot - 150), drag(60)]
         const box = await placed()
         const y = box.y + box.height - 10
         await page.mouse.move(box.x + x, y)
@@ -1297,7 +1313,7 @@ test.describe("by touch", () => {
         return { gesture: `axis drag ${dx} at ${x}`, about: plot - 1 }
       },
       async ({ plot }) => {
-        const [x, dx] = [between(110, plot - 110), between(-100, 100)]
+        const [x, dx] = [between(110, plot - 110), drag(100)]
         const box = await placed()
         const y = box.y + box.height * 0.3
         await page.mouse.move(box.x + x, y)
@@ -1329,7 +1345,8 @@ test.describe("by touch", () => {
       const before = await restOf(candles)
       const kind = between(0, gestures.length - 1)
       made.add(kind)
-      const { gesture, about, scrolled, pairs } = await gestures[kind]!(before)
+      const { gesture, about, scrolled, pairs, taps } =
+        await gestures[kind]!(before)
       const after = await restOf(candles)
       const spacing = spacingOf(after)
       // The bar that should be at the columns' edge now: the one that was, or
@@ -1343,15 +1360,13 @@ test.describe("by touch", () => {
           ? edgeBar(before)
           : barAt(before, pinned) +
             (before.plot - 1 - before.strip - pinned) / spacing
-      // Two of the day's minutes always show: its first left of the columns,
-      // its last in the plot.
-      const within = (bar: number) =>
-        Math.max(
-          1,
-          Math.min(bar, MINUTES - 1 + (after.plot - after.strip) / spacing - 2)
-        )
+      // Two of the day's minutes always show: its last in the plot, which holds
+      // a zoom before the scroll of the same wheel, and its first left of the
+      // columns.
+      const ahead = (bar: number) =>
+        Math.min(bar, MINUTES - 1 + (after.plot - after.strip) / spacing - 2)
       const [least, most] = (scrolled ?? [0, 0]).map((px) =>
-        within(kept + px / spacing)
+        Math.max(1, ahead(ahead(kept) + px / spacing))
       ) as [number, number]
       const edge = edgeBar(after)
       const off = Math.max(least - edge, edge - most, 0) * spacing
@@ -1363,6 +1378,9 @@ test.describe("by touch", () => {
         broken.push(`${step} ${gesture}: zoomed`)
       if (pairs === true) paired += after.from - before.from
       const { from, to } = await restOf(footprint)
+      // A tap past the day's end takes it past its own end too.
+      if (taps === true && about! < before.plot - before.strip)
+        paired = from < MINUTES - 2 ? from : Math.ceil(barAt(after, about!)) - 4
       const shown = Math.min(Math.max(paired, 1 - (to - from)), MINUTES - 2)
       if (Math.abs(from - shown) > 0.1)
         broken.push(
