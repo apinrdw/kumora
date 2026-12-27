@@ -688,7 +688,7 @@ describe("the rows across a tick size change", () => {
           ],
           3
         )
-      ).toEqual([496, 498])
+      ).toEqual([494, 496, 498])
       expect(
         yield* litOf(
           [

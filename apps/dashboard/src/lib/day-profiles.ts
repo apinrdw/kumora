@@ -189,16 +189,24 @@ export const pointedFigures = (
 // its neighbours.
 const ROW_LEAST_PX = 3
 
-// One drawn row: a price, or neighbouring ones merged, `price` the lowest it
-// can hold. It spans the prices `bottom` to `top`, half a tick past its ends. A
-// period any of its prices traded in is one of its periods.
-interface ProfileGroup extends Omit<ProfileRow, "buy" | "sell"> {
+// Where a drawn row is: the prices `price` to `highest` are the ones it can
+// hold, and it is drawn from `bottom` to `top`, halfway to the next price past
+// each.
+interface RowSpan {
+  readonly price: number
+  readonly highest: number
   readonly bottom: number
   readonly top: number
 }
 
+// One drawn row: a price, or neighbouring ones merged. A period any of its
+// prices traded in is one of its periods.
+interface ProfileGroup
+  extends RowSpan, Omit<ProfileRow, "price" | "buy" | "sell"> {}
+
 // How many ticks each price band's rows merge when a rupiah is `pxPerPrice` px
-// tall, in IDX_BANDS' order: the smallest group at least 3 px tall. Between two
+// tall, in IDX_BANDS' order: the smallest group at least 3 px tall, or 2.1 px
+// for a band's first row, which starts nearer its lowest price. Between two
 // zooms with the same, the rows drawn are the same.
 export const ticksPerRow = (pxPerPrice: number) =>
   Effect.succeed(
@@ -209,11 +217,13 @@ export const ticksPerRow = (pxPerPrice: number) =>
     )
   )
 
-// The drawn row `price` is in, traded or not, of `ticks` (`ticksPerRow`). Rows count from their
-// price band's lowest price, not from the day's, so a new low moves none; a
-// band's last group takes the ticks too few to fill one of their own.
+// The drawn row `price` is in, traded or not, of `ticks` (`ticksPerRow`). Rows
+// count from their price band's lowest price, not from the day's, so a new low
+// moves none; a band's last group takes the ticks too few to fill one of their
+// own. The price under a band's lowest is a tick of the band below away, so its
+// first row starts half of that one under it, where the row below ends.
 export const drawnRowAt = (price: number, ticks: ReadonlyArray<number>) =>
-  Effect.sync(() => {
+  Effect.sync((): RowSpan => {
     const above = IDX_BANDS.findIndex((each) => each.from > price)
     const band = (above === -1 ? IDX_BANDS.length : above) - 1
     const { from, tick } = IDX_BANDS[band]!
@@ -223,7 +233,13 @@ export const drawnRowAt = (price: number, ticks: ReadonlyArray<number>) =>
     const index = Math.min(last, Math.floor((price - from) / tick / size))
     const low = from + index * size * tick
     const next = index === last ? end : low + size * tick
-    return { price: low, bottom: low - tick / 2, top: next - tick / 2 }
+    const down = index === 0 ? (IDX_BANDS[band - 1]?.tick ?? tick) : tick
+    return {
+      price: low,
+      highest: next - tick,
+      bottom: low - down / 2,
+      top: next - tick / 2,
+    }
   })
 
 // The rows drawn with `ticks` (`ticksPerRow`) to a row, ascending, and the most
@@ -260,12 +276,12 @@ export const profileGroups = Effect.fnUntraced(function* (
 // Whether a drawn row holds a price of the value area: always, before the
 // day's first lot.
 export const inValueArea = (
-  row: Pick<ProfileGroup, "bottom" | "top">,
+  row: Pick<RowSpan, "price" | "highest">,
   figures: DayFigures | undefined
 ) =>
   Effect.succeed(
     figures === undefined ||
-      (row.top > figures.low && row.bottom < figures.high)
+      (row.highest >= figures.low && row.price <= figures.high)
   )
 
 // The columns, in their order beside the candles.

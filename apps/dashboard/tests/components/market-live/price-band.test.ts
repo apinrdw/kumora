@@ -91,8 +91,9 @@ describe("the band at the pointed price", () => {
     // 503.5 is nearest 505, whose row is 502.5 to 507.5.
     pane.point(193)
     expect(pane.paint()).toEqual([[0, 185, 300, 10]])
+    // 500's reaches down only to 499, halfway to 498.
     pane.point(201)
-    expect(pane.paint()).toEqual([[0, 195, 300, 10]])
+    expect(pane.paint()).toEqual([[0, 195, 300, 7]])
     pane.leave()
     expect(pane.paint()).toEqual([])
     expect(pane.told).toEqual([505, 500, undefined])
@@ -100,12 +101,12 @@ describe("the band at the pointed price", () => {
 
   it("covers the whole of a merged row, and still tells the exact price", () => {
     const pane = paneOf()
-    // Ticks of 1 px: rows of three from 500 up.
+    // Ticks of 1 px: rows of three from 500 up, the first from 499.
     Object.assign(pane.axis, { px: 0.2 })
     pane.point(19)
-    expect(pane.paint()).toEqual([[0, 18, 300, 3]])
+    expect(pane.paint()).toEqual([[0, 18, 300, 2]])
     pane.point(18)
-    expect(pane.paint()).toEqual([[0, 18, 300, 3]])
+    expect(pane.paint()).toEqual([[0, 18, 300, 2]])
     expect(pane.told).toEqual([505, 510])
   })
 

@@ -98,7 +98,8 @@ const barOf = (
   { top, bottom }: Row
 ) => {
   const above = Math.round(y(top))
-  // By the height before rounding, which is the same for every row.
+  // By the height before rounding, which is the same for every row but a price
+  // band's first and last.
   const gap = (top - bottom) * pxPerPrice > 4 ? Math.round(vertical) : 0
   return {
     above,
@@ -133,7 +134,7 @@ const volumeColumn = (
     const held =
       at === undefined
         ? undefined
-        : groups.find(({ bottom, top }) => bottom < at && at < top)
+        : groups.find(({ price, highest }) => price <= at && at <= highest)
     marks.dataset.profilePoc = String(held?.price ?? "")
     if (held === undefined) return
     // Round the bar, not on it, so a thin row's bar still shows.
