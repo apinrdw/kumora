@@ -42,6 +42,8 @@ export interface ColumnFrame {
 export interface StripColumn {
   // Its name, written at its top.
   readonly title: string
+  // Its name on a column too narrow for the whole of it.
+  readonly short?: string
   readonly draw: (frame: ColumnFrame) => void
 }
 
@@ -66,6 +68,11 @@ export interface ChartStrip {
   readonly beforeData: () => void
   // Its columns' figures changed.
   readonly redraw: () => void
+  // Its `layout` may answer otherwise: a column was turned on or off.
+  readonly relayout: () => void
+  // Hears each move it makes of the chart to give or take room for columns, in
+  // bars, before the chart paints it. Returns the stop.
+  readonly onRoom: (heard: (bars: number) => void) => () => void
   // Puts it over everything drawn so far in the panes of `series`, the first
   // of which has the prices. Returns the detach.
   readonly attach: (series: readonly [Series, ...Array<Series>]) => () => void
@@ -77,6 +84,10 @@ const NEAREST_RIGHT = 1
 
 // The strip of columns' names, above their rows.
 const TITLE_PX = 18
+
+// The room left of a column's name, and the least right of it.
+const TITLE_LEFT_PX = 6
+const TITLE_RIGHT_PX = 2
 
 // The band `draw` fills on the target, over all else on it.
 const topView = (
@@ -129,9 +140,12 @@ export const makeChartStrip = ({
     // The latest bar rests as far left of the strip as it would of the price
     // axis. The library's own `rightOffsetPixels` can't hold that: a time axis
     // drag then zooms about the latest bar, however far back the chart is.
+    const roomHeard = new Set<(bars: number) => void>()
     const makeRoom = (more: number) => {
-      if (more !== 0)
-        scrollTo(position() + more / timeScale.options().barSpacing)
+      if (more === 0) return
+      const by = more / timeScale.options().barSpacing
+      scrollTo(position() + by)
+      for (const listener of roomHeard) listener(by)
     }
     // `width` comes from the event: the time scale takes it up after.
     const resized = (width: number) => {
@@ -277,7 +291,16 @@ export const makeChartStrip = ({
             context.textBaseline = "middle"
             context.textAlign = "left"
             context.fillStyle = colors.text
-            context.fillText(column.title, left + 6 * h, (TITLE_PX / 2) * v)
+            const room = (shown.columnPx - TITLE_LEFT_PX - TITLE_RIGHT_PX) * h
+            const title =
+              context.measureText(column.title).width > room
+                ? (column.short ?? column.title)
+                : column.title
+            context.fillText(
+              title,
+              left + TITLE_LEFT_PX * h,
+              (TITLE_PX / 2) * v
+            )
             // No prices yet: the chart has no bar.
             if (zero !== null && far !== null) {
               context.beginPath()
@@ -352,6 +375,14 @@ export const makeChartStrip = ({
           timeScale.applyOptions({ shiftVisibleRangeOnNewBar: follows })
       },
       redraw: () => requestUpdate(),
+      relayout: () => {
+        resized(plot)
+        requestUpdate()
+      },
+      onRoom: (listener) => {
+        roomHeard.add(listener)
+        return () => void roomHeard.delete(listener)
+      },
       attach: (series) => {
         const [first, ...others] = series
         prices = first

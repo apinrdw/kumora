@@ -4,17 +4,17 @@
 import { Effect } from "effect"
 import { useSyncExternalStore } from "react"
 
-import type { DayFigures } from "@/lib/day-profiles"
+import type { DayFigures, ProfileColumn } from "@/lib/day-profiles"
 import { dayFiguresLine, dayFiguresSummary } from "@/lib/day-profiles-header"
 
 import type { ListenerStore } from "./listener-store"
 
 // What the canvas last worked out: the day's figures, none before its first
-// lot, and whether it shows a column. Undefined for a code with no day
+// lot, and the columns it shows. Undefined for a code with no day
 // profiles, an index, and until the canvas is drawn.
 export type DayProfilesRead =
   | {
-      readonly columns: boolean
+      readonly columns: ReadonlyArray<ProfileColumn>
       readonly figures: DayFigures | undefined
     }
   | undefined
@@ -31,7 +31,7 @@ export function DayProfilesHeader({
       <p className="sr-only">
         {Effect.runSync(dayFiguresSummary(read.figures))}
       </p>
-      {read.columns && (
+      {read.columns.length > 0 && (
         <div className="@container">
           {/* As tall as its longest text at any width, so the plots stay put
               whatever it reads. */}

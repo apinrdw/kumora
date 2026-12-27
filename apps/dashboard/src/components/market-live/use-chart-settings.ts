@@ -51,6 +51,13 @@ export const savedZoom = <K extends keyof ChartZooms>(chart: K) =>
 export const shownPoc = () => snapshot().poc
 export const onSettings = subscribe
 
+// The day profiles' columns the viewer turned on or off, and their TPO block's
+// length, for the canvas too.
+export const profileSettings = () => {
+  const { columns, block } = snapshot()
+  return { columns, block }
+}
+
 // Saves `change` into `chart`'s zoom; a field set to undefined goes back to
 // the default.
 export const saveZoom = <K extends keyof ChartZooms>(

@@ -15,6 +15,8 @@ describe("the remembered chart settings", () => {
         imbalance: 3,
         poc: true,
         vwap: true,
+        columns: {},
+        block: 30,
         zoom: { candles: {}, footprint: {} },
       })
       expect(CHART_SETTINGS_DEFAULT).toEqual(yield* parseChartSettings(null))
@@ -29,6 +31,8 @@ describe("the remembered chart settings", () => {
         imbalance: 0,
         poc: false,
         vwap: false,
+        columns: { volume: false, tpo: true },
+        block: 5,
         zoom: {
           candles: { barSpacing: 14.5, priceStretch: 2 },
           footprint: { minutes: 6.25, priceStretch: 0.5 },
@@ -61,6 +65,8 @@ describe("the remembered chart settings", () => {
           imbalance: 3,
           poc: true,
           vwap: false,
+          columns: {},
+          block: 30,
           zoom: { candles: {}, footprint: {} },
         })
         expect(yield* parseChartSettings("{not json")).toEqual(
@@ -69,6 +75,50 @@ describe("the remembered chart settings", () => {
         expect(yield* parseChartSettings("[1,2]")).toEqual(
           CHART_SETTINGS_DEFAULT
         )
+      })
+  )
+
+  it.effect(
+    "from before the day profiles had any still load, no column touched",
+    () =>
+      Effect.gen(function* () {
+        const before = {
+          topN: 10,
+          mode: "profile",
+          imbalance: 2,
+          poc: false,
+          vwap: false,
+          zoom: { candles: { barSpacing: 14.5 }, footprint: { minutes: 6 } },
+        }
+        expect(yield* parseChartSettings(JSON.stringify(before))).toEqual({
+          ...before,
+          columns: {},
+          block: 30,
+        })
+      })
+  )
+
+  it.effect(
+    "keep each column chosen on or off and a block length offered, and leave the rest untouched",
+    () =>
+      Effect.gen(function* () {
+        const read = (stored: object) =>
+          parseChartSettings(JSON.stringify({ topN: 10, ...stored }))
+        expect(
+          yield* read({
+            columns: { volume: "on", delta: false, tpo: null, other: true },
+            block: 10,
+          })
+        ).toEqual({
+          ...CHART_SETTINGS_DEFAULT,
+          topN: 10,
+          columns: { delta: false },
+        })
+        expect(yield* read({ columns: [true], block: 15 })).toEqual({
+          ...CHART_SETTINGS_DEFAULT,
+          topN: 10,
+          block: 15,
+        })
       })
   )
 

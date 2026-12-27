@@ -6,6 +6,7 @@ import type { Locator } from "@playwright/test"
  * other as the page does.
  *
  * - `plot`: the plot's width, and `strip`, how much of it the strip covers;
+ * - a column that is off has no bars, rows or blocks:
  * - `bars`: the Volume column's bars, bottom one first, `dim` for one drawn
  *   as outside the value area;
  * - `outline`: the box of the strip's POC outline, its lines included;
@@ -93,20 +94,30 @@ export const stripOf = (chart: Locator) =>
     }
     const full = inked("--chart-volume")
     const faint = inked("--chart-volume", 0.4)
-    const column = strip / 3
+    // Where each column starts, and its width: one that is off has none.
+    const names = (host.dataset.stripColumns ?? "")
+      .split(" ")
+      .filter((name) => name !== "")
+    const column = names.length === 0 ? 0 : strip / names.length
+    const boxOf = (name: string) => {
+      const at = names.indexOf(name)
+      const from = Math.round(start + Math.max(0, at) * column)
+      return { from, to: at === -1 ? from : Math.round(from + column) }
+    }
+    const [volume, delta, tpo] = [boxOf("Volume"), boxOf("Delta"), boxOf("TPO")]
     const bars: Array<{
       top: number
       bottom: number
       length: number
       dim: boolean
     }> = []
-    if (strip > 0)
+    if (volume.to > volume.from)
       for (let y = 18; y < height; y++) {
-        const from = start + 6
+        const from = volume.from + 6
         const dim = faint(from, y)
         const isBar = dim ? faint : full
         let x = from
-        while (x < start + column && isBar(x, y)) x++
+        while (x < volume.to && isBar(x, y)) x++
         const above = bars.at(-1)
         if (x === from) continue
         if (
@@ -143,23 +154,19 @@ export const stripOf = (chart: Locator) =>
     const inks = (token: string) => [inked(token), inked(token, 0.4)] as const
     const [ups, downs] = [inks("--semantic-up"), inks("--semantic-down")]
     const steps = inks("--text-secondary")
-    const [second, third] = [
-      Math.round(start + column),
-      Math.round(start + 2 * column),
-    ]
     // As day-profiles.ts lays the column out: 6 px in, 4 px short.
-    const middle = second + 6 + Math.floor((column - 11) / 2)
+    const middle = delta.from + 6 + Math.floor((column - 11) / 2)
     const deltas = rowsOf((y, ink) => {
       const lengthOf = (step: 1 | -1, isSide: ReturnType<typeof inked>) => {
         let x = middle + step
-        while (x > second && x < third && isSide(x, y)) x += step
+        while (x > delta.from && x < delta.to && isSide(x, y)) x += step
         return Math.abs(x - middle) - 1
       }
       return lengthOf(1, ups[ink]) - lengthOf(-1, downs[ink])
     })
     const blocks = rowsOf((y, ink) => {
       let runs = 0
-      for (let x = third + 2; x < end; x++)
+      for (let x = tpo.from + 2; x < tpo.to; x++)
         if (steps[ink](x, y) && !steps[ink](x - 1, y)) runs++
       return runs
     })
@@ -180,11 +187,12 @@ export const stripOf = (chart: Locator) =>
       plot,
       strip,
       bars: bars.reverse(),
-      barsAt: start + 6,
+      barsAt: volume.from + 6,
       outline,
       deltas: deltas.map(({ value, ...row }) => ({ ...row, length: value })),
       blocks: blocks.map(({ value, ...row }) => ({ ...row, count: value })),
-      showing: coloured(seen, start, second) + coloured(seen, third, end),
+      showing:
+        coloured(seen, start, delta.from) + coloured(seen, delta.to, end),
       under: coloured(lower, start, end),
       left: coloured(seen, 0, start),
     }

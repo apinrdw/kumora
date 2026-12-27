@@ -11,6 +11,7 @@ export function KSegmentedControl<T extends string | number>({
   value,
   onPick,
   disabled = false,
+  dense = false,
 }: {
   label: string
   options: ReadonlyArray<{ value: T; label: string }>
@@ -18,6 +19,8 @@ export function KSegmentedControl<T extends string | number>({
   onPick: (value: T) => void
   // Such as until the page hydrates, where a pick would be lost.
   disabled?: boolean
+  // As low as a chart's title row.
+  dense?: boolean
 }) {
   return (
     <SegmentedControl
@@ -35,7 +38,8 @@ export function KSegmentedControl<T extends string | number>({
           key={option.value}
           value={String(option.value)}
           className={cn(
-            "h-auto flex-initial rounded-none border-border px-2.5 py-1.5 [font-size:inherit] font-semibold whitespace-normal not-first:border-l",
+            dense ? "px-1.5 py-px" : "px-2.5 py-1.5",
+            "h-auto flex-initial rounded-none border-border [font-size:inherit] font-semibold whitespace-normal not-first:border-l",
             "data-unchecked:bg-surface data-unchecked:text-secondary-text data-unchecked:hover:bg-elevated",
             "data-checked:bg-primary data-checked:text-primary-foreground",
             // Inside the item, since the row clips what reaches past it.

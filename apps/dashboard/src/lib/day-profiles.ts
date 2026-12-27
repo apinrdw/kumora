@@ -22,7 +22,8 @@ export interface ProfileRow {
 }
 
 // How long one TPO block is, in minutes.
-export type BlockMinutes = 5 | 15 | 30
+export const BLOCK_MINUTES = [5, 15, 30] as const
+export type BlockMinutes = (typeof BLOCK_MINUTES)[number]
 
 // Which period of `block` minutes a minute (epoch ms) is in, on the trading day
 // of `first`: none outside sessions 1 and 2.
@@ -220,6 +221,25 @@ export const inValueArea = (
   Effect.succeed(
     figures === undefined ||
       (row.top > figures.low && row.bottom < figures.high)
+  )
+
+// The columns, in their order beside the candles.
+export const PROFILE_COLUMNS = ["volume", "delta", "tpo"] as const
+export type ProfileColumn = (typeof PROFILE_COLUMNS)[number]
+
+// The columns the viewer turned on or off. One not there was never touched.
+export type ChosenColumns = {
+  readonly [Column in ProfileColumn]?: boolean | undefined
+}
+
+// The narrowest plot, in px and before any column, that a column never touched
+// shows on: below it the candles need its whole width.
+const PLOT_LEAST_PX = 480
+
+// The columns a plot `plot` px wide shows.
+export const shownColumns = (chosen: ChosenColumns, plot: number) =>
+  Effect.succeed(
+    PROFILE_COLUMNS.filter((column) => chosen[column] ?? plot >= PLOT_LEAST_PX)
   )
 
 // A column's width on a plot `plot` px wide: three take 36% of it.
