@@ -77,6 +77,21 @@ describe("a daily kind's absent reports", () => {
     })
   )
 
+  it.effect("have no deadline before IDX's xlsx reports start", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        (yield* absentReports(DAILY_REPORTS, ["2026-05-25", "2026-06-03"])).map(
+          ({ date, deadline }) => [date, deadline !== null]
+        ),
+        [
+          ["2026-05-26", false],
+          ["2026-05-29", true],
+          ["2026-06-02", true],
+        ]
+      )
+    })
+  )
+
   it.effect("run on past the newest held date when asked to", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(
@@ -331,10 +346,10 @@ describe("a daily kind's late reports", () => {
     Effect.gen(function* () {
       assert.deepStrictEqual(
         yield* dayCells(
-          ["2026-01-05", "2026-01-07", "2026-11-30"],
+          ["2026-06-08", "2026-06-10", "2026-11-30"],
           judged("2026-12-01", "2026-12-01T13:00:00")
         ).pipe(Effect.map(([first]) => first)),
-        "2026-01-06 late"
+        "2026-06-09 late"
       )
     })
   )

@@ -174,7 +174,7 @@ describe("an empty tab says why", () => {
   test("no KSEI move either, unfiltered", async () => {
     for (const catchUp of [CATCHING_UP, { caughtUp: true } as const])
       expect((await show({ catchUp })).text).toContain(
-        "There is no KSEI move since 29 May 2026 either."
+        "There is no KSEI move since 6 December 2023 either."
       )
   })
 
@@ -538,7 +538,7 @@ describe("a KSEI move's row", () => {
   test("the tab says from when and for whom KSEI's record is, with rows and without", async () => {
     for (const rows of [[MOVE], []])
       expect((await show({ rows })).text).toContain(
-        "KSEI moves start on 29 May 2026 and cover only holders above 5%."
+        "KSEI moves start on 6 December 2023 and cover only holders above 5%."
       )
   })
 

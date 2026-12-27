@@ -182,7 +182,7 @@ describe("an above-5% parse run", () => {
         assert.deepInclude(result.parseFailures, {
           date: "2026-11-20",
           message:
-            "MAMIP ONGKO DARMAWAN (row 34)'s Saham Gabungan Per Investor (P) is ambiguous, and no parsed investor-type report on or before the day lists the stock's listed shares",
+            "MAMIP ONGKO DARMAWAN (row 34)'s Saham Gabungan Per Investor (P) is ambiguous, and no parsed investor-type report or KSEI month on or before the day lists the stock's listed shares",
         })
         assert.isEmpty(yield* heldOn(w, "2026-11-20", "BIKE"))
       })

@@ -26,7 +26,8 @@ export type RunOutcome = typeof RunOutcome.Type
 // A month a parse run couldn't parse, by its date (a classification
 // report's data date, a KSEI report's period end), and why, in at most
 // MAX_RUN_ERROR_LENGTH characters. It keeps its earlier parsed holdings, and
-// the next run tries it again.
+// the next run tries it again. An above-5% list with no date is named by its
+// disclosure's key.
 export const ParseFailure = Schema.Struct({
   date: Schema.String,
   message: Schema.String,

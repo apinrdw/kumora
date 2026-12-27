@@ -2,13 +2,13 @@
 // report generators write (iText's of JasperReports, and Skia's of a browser
 // print), and nothing else. Its cross-reference table is a classic one, its
 // streams are plain or deflated, its fonts are WinAnsi or carry a ToUnicode
-// map. Anything else is refused.
+// map. Anything else is refused. A `packed` kind also reads what the tools
+// that joined KSEI's letter to its list write: cross-reference streams,
+// object streams and a file saved over.
 // No dependency. unpdf (PDF.js) reads the real reports in 8 MiB of workerd's
 // heap but can't stop a stream as it inflates: a 196 KB file took it past
 // 128 MiB. See apinrdw/kumora#848.
-import { inflateSync } from "node:zlib"
-
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 
 import {
   type Dict,
@@ -16,116 +16,68 @@ import {
   isRef,
   isWord,
   lexer,
-  type Lexer,
   type Value,
 } from "./pdf-lexer.ts"
-import { interpret, type PdfPage, type TextDecode } from "./pdf-content.ts"
-
-class PdfUnreadable extends Schema.TaggedError<PdfUnreadable>()(
-  "PdfUnreadable",
-  { message: Schema.String }
-) {}
-
-const unreadable = (message: string) => new PdfUnreadable({ message })
+import {
+  codeGlyphs,
+  codeWidths,
+  decodeCodes,
+  decodeWinAnsi,
+  toUnicode,
+  winAnsiGlyphs,
+} from "./pdf-fonts.ts"
+import { interpret, type PdfFont, type PdfPage } from "./pdf-content.ts"
+import {
+  crossReferences,
+  inflate,
+  MALFORMED,
+  over,
+  type PdfUnreadable,
+  unknownFilter,
+  unreadable,
+} from "./pdf-xref.ts"
 
 // The largest file read. The largest of 22 real reports has 293 KB, 24
 // pages, 1,521 objects and 517 KB of streams inflated, 64 KB the largest.
 // Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_PDF_BYTES = 2 * 1024 * 1024
-// Why a file over MAX_PDF_BYTES isn't read, wherever it is refused.
-export const PDF_TOO_LARGE = `The PDF is over ${MAX_PDF_BYTES.toLocaleString("en-US")} bytes`
+// Why a file over `maxBytes` isn't read.
+export const tooLarge = (maxBytes: number) =>
+  Effect.succeed(`The PDF is over ${maxBytes.toLocaleString("en-US")} bytes`)
+// Why one over MAX_PDF_BYTES isn't, wherever it is refused.
+export const PDF_TOO_LARGE = Effect.runSync(tooLarge(MAX_PDF_BYTES))
 const MAX_OBJECTS = 20_000
 const MAX_PAGES = 100
 export const MAX_STREAM_BYTES = 1024 * 1024
 const MAX_INFLATED_BYTES = 8 * 1024 * 1024
-// The most fonts a file or a page has (real: 2), the most codes a font's
-// ToUnicode map names (~90), and the most characters a code stands for (a
-// ligature's 3).
+// The most fonts a file or a page has (real: 2; an above-5% list's 11).
 const MAX_FONTS = 16
-const MAX_CODES = 4_096
-const MAX_CODE_TEXT = 8
 
-const MALFORMED = "The PDF is malformed"
+// The files a caller reads, past what the two generators write.
+export interface PdfKind {
+  readonly maxBytes: number
+  readonly maxObjects: number
+  readonly maxStreamBytes: number
+  readonly maxInflatedBytes: number
+  // Whether a file may hold objects, and its cross-reference table, in
+  // compressed streams, and a ToUnicode map give a range's texts one by one.
+  readonly packed: boolean
+  // Whether a page is read word by word, each placed by its glyphs' widths,
+  // with the text its clipping hides left out and thin filled shapes taken as
+  // lines (pdf-content.ts).
+  readonly measured: boolean
+}
 
-// Characters of `bytes` as Latin-1, from `start` to `end`.
-const latin1 = new TextDecoder("latin1")
-
-const winAnsi = new TextDecoder("windows-1252")
-
-// Where the last `startxref` says the cross-reference table is.
-const xrefOffset = Effect.fnUntraced(function* (bytes: Uint8Array) {
-  const tail = latin1.decode(bytes.subarray(-1024))
-  const found = /startxref\s+(\d+)\s+%%EOF\s*$/.exec(tail)
-  if (!latin1.decode(bytes.subarray(0, 5)).startsWith("%PDF-") || !found)
-    return yield* unreadable("The file isn't a PDF")
-  return Number(found[1])
-})
-
-// One section of the table: the offsets of `count` objects from `start` on,
-// those in use.
-const section = Effect.fnUntraced(function* (
-  tokens: Lexer,
-  start: number,
-  count: number,
-  offsets: Map<number, number>
-) {
-  if (offsets.size + count > MAX_OBJECTS)
-    return yield* unreadable(
-      `The PDF has over ${MAX_OBJECTS.toLocaleString("en-US")} objects`
-    )
-  for (let index = 0; index < count; index++) {
-    const offset = tokens.next()
-    tokens.next()
-    const kind = tokens.next()
-    if (typeof offset !== "number" || !isWord(kind))
-      return yield* unreadable(MALFORMED)
-    if (kind.word === "n") offsets.set(start + index, offset)
-  }
-})
-
-const trailerOf = Effect.fnUntraced(function* (value: Value | undefined) {
-  if (!(value instanceof Map)) return yield* unreadable(MALFORMED)
-  if (value.has("Encrypt") || value.has("Prev"))
-    return yield* unreadable("The PDF is encrypted or was saved over")
-  return value as Dict
-})
-
-// Each object's offset by number, and the trailer.
-const crossReferences = Effect.fnUntraced(function* (bytes: Uint8Array) {
-  const tokens = lexer(bytes, yield* xrefOffset(bytes))
-  const first = tokens.next()
-  if (!isWord(first) || first.word !== "xref")
-    return yield* unreadable("The PDF has no classic cross-reference table")
-  const offsets = new Map<number, number>()
-  for (;;) {
-    const start = tokens.next()
-    if (isWord(start) && start.word === "trailer")
-      return { offsets, trailer: yield* trailerOf(tokens.next()) }
-    const count = tokens.next()
-    if (typeof start !== "number" || typeof count !== "number")
-      return yield* unreadable(MALFORMED)
-    yield* section(tokens, start, count, offsets)
-  }
-})
-
-const over = (max: number) =>
-  unreadable(`A stream of the PDF inflates past ${max} bytes`)
-
-// `raw` inflated, refused once it passes `max` bytes.
-// Node's inflater, not workerd's DecompressionStream, which inflates what it
-// is handed off the heap before any of it can be counted: a 2 MB stream took
-// the process to 2 GB, and to 1.1 GB when handed it 4 KB at a time
-// (workerd 1.20261026.1, 2026-12-01).
-const inflate = (raw: Uint8Array, max: number) =>
-  Effect.try({
-    try: () =>
-      new Uint8Array(inflateSync(raw, { maxOutputLength: Math.max(max, 1) })),
-    catch: (cause) =>
-      cause instanceof RangeError
-        ? over(max)
-        : unreadable("A stream of the PDF doesn't inflate"),
-  })
+// What a register report and an ownership change's attachment are read as.
+const GENERATED: PdfKind = {
+  maxBytes: MAX_PDF_BYTES,
+  maxObjects: MAX_OBJECTS,
+  maxStreamBytes: MAX_STREAM_BYTES,
+  maxInflatedBytes: MAX_INFLATED_BYTES,
+  packed: false,
+  measured: false,
+}
 
 // An object as read: its value, and where its stream's bytes start when it
 // has one.
@@ -134,105 +86,75 @@ interface PdfObject {
   readonly stream: number | undefined
 }
 
-// One font, as text in it decodes: undefined when the reader doesn't know
-// the font's encoding.
-type Font = TextDecode | undefined
-
-const utf16 = new TextDecoder("utf-16be")
-
-// A code of a ToUnicode map, of two bytes.
-const codeOf = (value: Value | undefined) =>
-  Effect.sync(() =>
-    value instanceof Uint8Array && value.length === 2
-      ? (value[0] ?? 0) * 256 + (value[1] ?? 0)
-      : undefined
-  )
-
-// A `bfchar` pair or `bfrange` triple: the codes `first` to `last` stand for
-// `text` and what follows it, its last character one up a code.
-const mapping = Effect.fnUntraced(function* (entry: ReadonlyArray<Value>) {
-  const first = yield* codeOf(entry[0])
-  const last = yield* codeOf(entry.at(-2))
-  const text = entry.at(-1)
-  if (first === undefined || last === undefined) return undefined
-  if (!(text instanceof Uint8Array) || text.length > 2 * MAX_CODE_TEXT)
-    return undefined
-  return last - first < MAX_CODES
-    ? { first, last, text: utf16.decode(text) }
-    : undefined
-})
-
-// The values an entry takes, by the operator that ends its section.
-const ENTRY_VALUES: ReadonlyMap<string, number> = new Map([
-  ["endbfchar", 2],
-  ["endbfrange", 3],
-])
-
-// Adds the section `values` of entries of `size` values to `codes`.
-const addCodes = Effect.fnUntraced(function* (
-  values: ReadonlyArray<Value>,
-  size: number,
-  codes: Map<number, string>
-) {
-  for (let index = 0; index + size <= values.length; index += size) {
-    const entry = yield* mapping(values.slice(index, index + size))
-    if (entry === undefined || codes.size >= MAX_CODES)
-      return yield* unreadable(
-        "A font of the PDF maps its codes in a way the reader doesn't know"
-      )
-    const { first, last, text } = entry
-    const lead = text.slice(0, -1)
-    const tail = text.charCodeAt(text.length - 1)
-    for (let code = first; code <= last; code++)
-      codes.set(code, lead + String.fromCharCode(tail + code - first))
-  }
-})
-
-// The characters a ToUnicode map gives codes of two bytes, by code.
-const toUnicode = Effect.fnUntraced(function* (bytes: Uint8Array) {
-  const codes = new Map<number, string>()
-  const tokens = lexer(bytes)
-  let values: Array<Value> = []
-  for (;;) {
-    const value = tokens.next()
-    if (value === undefined || values.length > 3 * MAX_CODES)
-      return yield* unreadable(MALFORMED)
-    if (!isWord(value)) {
-      values.push(value)
-      continue
-    }
-    if (value.word === "") return codes as ReadonlyMap<number, string>
-    const size = ENTRY_VALUES.get(value.word)
-    if (size !== undefined) yield* addCodes(values, size, codes)
-    values = []
-  }
-})
-
-// Text of a Type0 font, whose codes take two bytes.
-const decodeCodes =
-  (codes: ReadonlyMap<number, string>): TextDecode =>
-  (text) => {
-    let decoded = ""
-    for (let index = 0; index + 1 < text.length; index += 2)
-      decoded +=
-        codes.get((text[index] ?? 0) * 256 + (text[index + 1] ?? 0)) ?? "\uFFFD"
-    return decoded
-  }
-
-const decodeWinAnsi: TextDecode = (text) => winAnsi.decode(text)
-
 // Fonts whose strings are WinAnsi, when they say so.
 const SIMPLE_FONTS: ReadonlySet<string> = new Set(["Type1", "TrueType"])
 
 // A PDF's pages, each read when asked for.
-export const openPdf = Effect.fnUntraced(function* (bytes: Uint8Array) {
-  if (bytes.length > MAX_PDF_BYTES) return yield* unreadable(PDF_TOO_LARGE)
-  const { offsets, trailer } = yield* crossReferences(bytes)
+export const openPdf = Effect.fnUntraced(function* (
+  bytes: Uint8Array,
+  kind: PdfKind = GENERATED
+) {
+  if (bytes.length > kind.maxBytes)
+    return yield* unreadable(yield* tooLarge(kind.maxBytes))
+  const { offsets, packed, trailer } = yield* crossReferences(bytes, kind)
   let inflated = 0
 
-  const object = Effect.fnUntraced(function* (id: number) {
-    const offset = offsets.get(id)
-    const tokens = lexer(bytes, offset ?? bytes.length)
+  // The object stream last read, and where each of its objects is: a
+  // reader's next object is mostly in the same one.
+  let held:
+    | {
+        readonly id: number
+        readonly read: Uint8Array
+        readonly places: ReadonlyMap<number, number>
+      }
+    | undefined
+
+  // How many objects an object stream holds, and where the first starts.
+  const packing = Effect.fnUntraced(function* (dict: Dict) {
+    const count = dict.get("N")
+    const first = dict.get("First")
+    if (typeof count !== "number" || typeof first !== "number")
+      return yield* unreadable(MALFORMED)
+    if (count > kind.maxObjects) return yield* unreadable(MALFORMED)
+    return { count, first }
+  })
+
+  // The object stream `id`: pairs of an object's number and its place after
+  // `First`, then the objects.
+  const objectStream = Effect.fnUntraced(function* (id: number) {
+    if (held?.id === id) return held
+    // An object stream is an object of the file's own.
+    if (packed.has(id)) return yield* unreadable(MALFORMED)
+    const { dict, read } = yield* readStream({ _tag: "Ref", id })
+    const { count, first } = yield* packing(dict)
+    const tokens = lexer(read.subarray(0, first))
+    const places = new Map<number, number>()
+    for (let index = 0; index < count; index++) {
+      const number = tokens.next()
+      const place = tokens.next()
+      if (typeof number !== "number" || typeof place !== "number")
+        return yield* unreadable(MALFORMED)
+      places.set(number, first + place)
+    }
+    held = { id, read, places }
+    return held
+  })
+
+  // An object held in the object stream `within`: never a stream itself.
+  const packedObject = Effect.fnUntraced(function* (
+    id: number,
+    within: number
+  ) {
+    const { read, places } = yield* objectStream(within)
+    const value = lexer(read, places.get(id) ?? read.length).next()
+    if (value === undefined || isWord(value))
+      return yield* unreadable(MALFORMED)
+    return { value, stream: undefined } satisfies PdfObject
+  })
+
+  // An object of the file's own, at `offset`.
+  const objectAt = Effect.fnUntraced(function* (id: number, offset: number) {
+    const tokens = lexer(bytes, offset)
     const head = [tokens.next(), tokens.next(), tokens.next()]
     const [number, , obj] = head
     if (number !== id || !isWord(obj) || obj.word !== "obj")
@@ -246,6 +168,14 @@ export const openPdf = Effect.fnUntraced(function* (bytes: Uint8Array) {
     const end = tokens.at() + (bytes[tokens.at()] === 0x0d ? 1 : 0)
     return { value, stream: end + 1 } satisfies PdfObject
   })
+
+  const object: (id: number) => Effect.Effect<PdfObject, PdfUnreadable> =
+    Effect.fnUntraced(function* (id: number) {
+      const within = packed.get(id)
+      return within === undefined
+        ? yield* objectAt(id, offsets.get(id) ?? bytes.length)
+        : yield* packedObject(id, within)
+    })
 
   // `value`, or the value of the object it refers to.
   const resolve = Effect.fnUntraced(function* (value: Value | undefined) {
@@ -271,20 +201,21 @@ export const openPdf = Effect.fnUntraced(function* (bytes: Uint8Array) {
   })
 
   // A stream's bytes, inflated. What every stream inflates to is counted.
-  const streamBytes = Effect.fnUntraced(function* (value: Value | undefined) {
+  const readStream = Effect.fnUntraced(function* (value: Value | undefined) {
     const { dict, raw } = yield* rawStream(value)
     const filter = yield* resolve(dict.get("Filter"))
     const deflated = isName(filter) && filter.name === "FlateDecode"
     if ((filter !== undefined && !deflated) || dict.has("DecodeParms"))
-      return yield* unreadable(
-        "A stream of the PDF is compressed in a way the reader doesn't know"
-      )
-    const max = Math.min(MAX_STREAM_BYTES, MAX_INFLATED_BYTES - inflated)
+      return yield* unknownFilter()
+    const max = Math.min(kind.maxStreamBytes, kind.maxInflatedBytes - inflated)
     if (!deflated && raw.length > max) return yield* over(max)
     const read = deflated ? yield* inflate(raw, max) : raw
     inflated += read.length
-    return read
+    return { dict, read }
   })
+
+  const streamBytes = (value: Value | undefined) =>
+    Effect.map(readStream(value), ({ read }) => read)
 
   // Every page, in order, its resources and turn inherited.
   interface Node {
@@ -330,21 +261,65 @@ export const openPdf = Effect.fnUntraced(function* (bytes: Uint8Array) {
       return yield* unreadable(`The PDF has over ${MAX_PAGES} pages`)
   }
 
+  // The glyphs of the Type0 font `dict`, by its one descendant's widths.
+  const glyphsOf = Effect.fnUntraced(function* (
+    dict: Dict,
+    codes: ReadonlyMap<number, string>
+  ) {
+    const descendants = yield* resolve(dict.get("DescendantFonts"))
+    const descendant = yield* dictOf(
+      Array.isArray(descendants)
+        ? (descendants as ReadonlyArray<Value>)[0]
+        : undefined
+    )
+    const otherwise = yield* resolve(descendant.get("DW"))
+    return codeGlyphs(
+      codes,
+      yield* codeWidths((yield* resolve(descendant.get("W"))) ?? [], codes),
+      typeof otherwise === "number" ? otherwise / 1000 : 1
+    )
+  })
+
+  // The encoding a font names. Ghostscript leaves out that of a font it
+  // re-saves whole, taken as WinAnsi: were it another's, the table's header
+  // wouldn't read.
+  const encodingOf = Effect.fnUntraced(function* (dict: Dict) {
+    const encoding = yield* resolve(dict.get("Encoding"))
+    if (isName(encoding)) return encoding.name
+    return kind.packed && encoding === undefined ? "WinAnsiEncoding" : undefined
+  })
+
+  // A font whose codes take two bytes.
+  const codedFont = Effect.fnUntraced(function* (dict: Dict) {
+    const codes = yield* toUnicode(
+      yield* streamBytes(dict.get("ToUnicode")),
+      kind.packed
+    )
+    return {
+      decode: decodeCodes(codes),
+      glyphs: kind.measured ? yield* glyphsOf(dict, codes) : undefined,
+    } satisfies PdfFont
+  })
+
+  // Undefined when the reader doesn't know the font's encoding.
   const readFont = Effect.fnUntraced(function* (dict: Dict) {
     const subtype = yield* resolve(dict.get("Subtype"))
-    const encoding = yield* resolve(dict.get("Encoding"))
-    if (!isName(subtype) || !isName(encoding)) return undefined
-    if (subtype.name === "Type0" && encoding.name === "Identity-H")
-      return decodeCodes(
-        yield* toUnicode(yield* streamBytes(dict.get("ToUnicode")))
-      )
-    return SIMPLE_FONTS.has(subtype.name) && encoding.name === "WinAnsiEncoding"
-      ? decodeWinAnsi
-      : undefined
+    if (!isName(subtype)) return undefined
+    const encoding = yield* encodingOf(dict)
+    if (subtype.name === "Type0" && encoding === "Identity-H")
+      return yield* codedFont(dict)
+    if (!SIMPLE_FONTS.has(subtype.name) || encoding !== "WinAnsiEncoding")
+      return undefined
+    return {
+      decode: decodeWinAnsi,
+      glyphs: kind.measured
+        ? yield* winAnsiGlyphs(dict, yield* resolve(dict.get("Widths")))
+        : undefined,
+    } satisfies PdfFont
   })
 
   // Fonts read so far, by object: every page uses the same two or three.
-  const fonts = new Map<number, Font>()
+  const fonts = new Map<number, PdfFont | undefined>()
   const fontOf = Effect.fnUntraced(function* (value: Value) {
     if (!isRef(value)) return yield* readFont(yield* dictOf(value))
     if (!fonts.has(value.id))
@@ -353,7 +328,7 @@ export const openPdf = Effect.fnUntraced(function* (bytes: Uint8Array) {
   })
 
   const fontsOf = Effect.fnUntraced(function* (resources: Value) {
-    const named = new Map<string, TextDecode>()
+    const named = new Map<string, PdfFont>()
     const dict =
       resources === null ? undefined : (yield* dictOf(resources)).get("Font")
     if (dict === undefined) return named
@@ -378,7 +353,7 @@ export const openPdf = Effect.fnUntraced(function* (bytes: Uint8Array) {
     for (const stream of streams)
       read.push(yield* streamBytes(stream), Uint8Array.of(0x0a))
     const size = read.reduce((sum, { length }) => sum + length, 0)
-    if (size > 2 * MAX_STREAM_BYTES)
+    if (size > 2 * kind.maxStreamBytes)
       return yield* unreadable("A page of the PDF is too large to read")
     const content = new Uint8Array(size)
     let at = 0
@@ -395,13 +370,14 @@ export const openPdf = Effect.fnUntraced(function* (bytes: Uint8Array) {
     page: Effect.fnUntraced(function* (index: number) {
       const found = pages[index]
       if (found === undefined) return yield* unreadable(MALFORMED)
-      const decodes = yield* fontsOf(found.resources)
+      const named = yield* fontsOf(found.resources)
       const content = yield* contentOf(found.page)
       const rotate = yield* resolve(found.rotate)
       const page = interpret(
         content,
-        decodes,
-        typeof rotate === "number" ? ((rotate % 360) + 360) % 360 : 0
+        named,
+        typeof rotate === "number" ? ((rotate % 360) + 360) % 360 : 0,
+        kind.measured
       )
       if (typeof page === "string") return yield* unreadable(page)
       return page satisfies PdfPage

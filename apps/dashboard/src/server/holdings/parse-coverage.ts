@@ -64,7 +64,7 @@ export const AbsentReport = Schema.Struct({
   date: Schema.String,
   state: Schema.Literal("missing"),
   // The start of the archive run it should be held by, an ISO instant; null
-  // when no trading calendar reaches it.
+  // when no trading calendar reaches it, or IDX's list starts after it.
   deadline: Schema.NullOr(Schema.String),
   // Whether it is a late report (GLOSSARY.md): never where no schedule runs.
   late: Schema.Boolean,
@@ -120,7 +120,7 @@ const parseCoverageMonth = Effect.fnUntraced(function* (
 // rejection of a date's newest version by the current parser, which later
 // runs leave alone.
 export const parseCoverageCells = Effect.fnUntraced(function* (
-  source: MonthSource,
+  source: Pick<MonthSource, "tables" | "parserVersion">,
   newest: ReadonlyArray<NewestVersion>,
   lastFinished: ParseRunResult | undefined
 ) {
