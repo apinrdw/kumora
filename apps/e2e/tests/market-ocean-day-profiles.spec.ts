@@ -7,6 +7,7 @@
 import { WibDate, type StockCode } from "@workspace/relay"
 import type { Locator, Page } from "@playwright/test"
 
+import { DAY_PROFILES_LOOK } from "../../dashboard/src/lib/day-profiles-look.ts"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import {
   MERGE_WINDOW,
@@ -148,6 +149,13 @@ const rangeOf = async (chart: Locator) => ({
   to: Number(await chart.getAttribute("data-to")),
 })
 
+// The minute at the columns' left edge, as a place among the day's bars.
+const edgeOf = async (candles: Locator) => {
+  const { plot, strip } = await stripOf(candles)
+  const { from, to } = await rangeOf(candles)
+  return to - ((to - from + 1) * strip) / plot
+}
+
 // What `read` answers once two reads in a row agree: no redraw moves it on.
 const settled = async <A>(read: () => Promise<A>): Promise<A> => {
   let last: A | undefined
@@ -204,6 +212,8 @@ test("the columns grow with a live day, and stay level with the prices however t
   expect(rest.plot).toBeGreaterThanOrEqual(480)
   const column = Math.round(Math.min(150, Math.max(38, rest.plot * 0.12)))
   expect(rest.strip).toBe(3 * column)
+  const { barLeftPx, barRightPx } = DAY_PROFILES_LOOK
+  const full = column - barLeftPx - barRightPx
   const heights = await heightsOf(page)
   expect(heights[0]).toBe(heights[1])
 
@@ -214,7 +224,7 @@ test("the columns grow with a live day, and stay level with the prices however t
     const { y } = await ringOf(candles, one)
     const { bars } = await settled(() => stripOf(candles))
     const longest = bars.reduce((a, b) => (b.length > a.length ? b : a))
-    expect(longest.length).toBeGreaterThan(column - 14)
+    expect(longest.length).toBeGreaterThan(full - 4)
     expect(Math.abs((longest.top + longest.bottom) / 2 - y)).toBeLessThan(1.5)
     return bars
   }
@@ -254,7 +264,7 @@ test("the columns grow with a live day, and stay level with the prices however t
   // The day's largest fills its half.
   expect(
     Math.max(...seen.deltas.map(({ length }) => Math.abs(length)))
-  ).toBeGreaterThan((column - 10) / 2 - 3)
+  ).toBeGreaterThan(full / 2 - 3)
 
   await pan(page, candles, 60)
   const panned = await level()
@@ -401,14 +411,9 @@ test("panned back as far as it goes, the day's first two minutes still show left
   page,
 }) => {
   const { relay, candles } = await openBusyDay(page, "DB")
-  const { plot, strip } = await settled(() => stripOf(candles))
-  // The last bar left of the columns.
-  const edge = async () => {
-    const { from, to } = await rangeOf(candles)
-    return to - ((to - from + 1) * strip) / plot
-  }
+  await settled(() => stripOf(candles))
   for (let drag = 0; drag < 5; drag++) await pan(page, candles, 400)
-  expect(await settled(edge)).toBeCloseTo(1, 1)
+  expect(await settled(() => edgeOf(candles))).toBeCloseTo(1, 1)
   expect((await settled(() => stripOf(candles))).left).toBeGreaterThan(5)
   relay.close()
 })
@@ -441,10 +446,8 @@ test("a day with fewer minutes than the columns cover opens on its latest one, l
     // rest four minutes past it.
     await expect
       .poll(async () => {
-        const { plot, strip } = await stripOf(candles)
-        const { from, to } = await rangeOf(candles)
         const latest = (await rangeOf(footprintOf(page))).to
-        return Math.round(to - ((to - from + 1) * strip) / plot - latest)
+        return Math.round((await edgeOf(candles)) - latest)
       })
       .toBe(4)
   }
@@ -455,19 +458,14 @@ test("the time axis zooms about the columns' edge, and a double click on it brin
   page,
 }) => {
   const { relay, candles } = await openBusyDay(page, "DZ")
-  const { plot, strip } = await settled(() => stripOf(candles))
-  // The bar at the columns' left edge, among the day's.
-  const edgeOf = async () => {
-    const { from, to } = await rangeOf(candles)
-    return from + ((to - from + 1) * (plot - strip)) / plot
-  }
+  await settled(() => stripOf(candles))
   const widthOf = async () => {
     const { from, to } = await rangeOf(candles)
     return to - from
   }
   const opened = await widthOf()
   await pan(page, candles, 200)
-  const edge = await settled(edgeOf)
+  const edge = await settled(() => edgeOf(candles))
   const box = (await candles.boundingBox())!
   const axis = box.y + box.height - 10
   await page.mouse.move(box.x + 250, axis)
@@ -475,11 +473,11 @@ test("the time axis zooms about the columns' edge, and a double click on it brin
   await page.mouse.move(box.x + 330, axis, { steps: 8 })
   await page.mouse.up()
   expect(Math.abs((await settled(widthOf)) - opened)).toBeGreaterThan(5)
-  expect(Math.abs((await edgeOf()) - edge)).toBeLessThan(0.1)
+  expect(Math.abs((await edgeOf(candles)) - edge)).toBeLessThan(0.1)
 
   const middleOf = async () => {
     const { from } = await rangeOf(candles)
-    return (from + (await edgeOf())) / 2
+    return (from + (await edgeOf(candles))) / 2
   }
   const middle = await middleOf()
   await page.mouse.dblclick(box.x + 100, axis)
@@ -529,18 +527,12 @@ test("a column turned off gives its width to the candles, both charts staying on
 }) => {
   const { relay, candles, blocks } = await openBusyDay(page, "DT")
   const footprint = footprintOf(page)
-  // The minute at the columns' left edge.
-  const edgeOf = async () => {
-    const { plot, strip } = await stripOf(candles)
-    const { from, to } = await rangeOf(candles)
-    return to - ((to - from + 1) * strip) / plot
-  }
   for (const name of ["Volume", "Delta", "TPO"] as const)
     await expect(toggleOf(page, name)).toHaveAttribute("aria-pressed", "true")
 
   await pan(page, candles, 90)
   const whole = await settled(() => stripOf(candles))
-  const edge = await settled(edgeOf)
+  const edge = await settled(() => edgeOf(candles))
   const footprintAt = await rangeOf(footprint)
   await toggleOf(page, "Delta").click()
   await expect(toggleOf(page, "Delta")).toHaveAttribute("aria-pressed", "false")
@@ -552,7 +544,7 @@ test("a column turned off gives its width to the candles, both charts staying on
   expect(less.blocks.map(({ count }) => count)).toEqual(
     whole.blocks.map(({ count }) => count)
   )
-  expect(await settled(edgeOf)).toBeCloseTo(edge, 1)
+  expect(await settled(() => edgeOf(candles))).toBeCloseTo(edge, 1)
   expect(await rangeOf(footprint)).toEqual(footprintAt)
   const heights = await heightsOf(page)
   expect(heights[0]).toBe(heights[1])
@@ -612,12 +604,6 @@ test("a column toggled from the keyboard while the mouse drags the candles moves
 }) => {
   const { relay, candles } = await openBusyDay(page, "DJ")
   const footprint = footprintOf(page)
-  // The minute at the columns' left edge.
-  const edgeOf = async () => {
-    const { plot, strip } = await stripOf(candles)
-    const { from, to } = await rangeOf(candles)
-    return to - ((to - from + 1) * strip) / plot
-  }
   const box = (await candles.boundingBox())!
   const y = box.y + box.height * 0.3
   for (const pressed of ["false", "true"]) {
@@ -625,7 +611,7 @@ test("a column toggled from the keyboard while the mouse drags the candles moves
     await page.mouse.down()
     await page.mouse.move(box.x + 130, y, { steps: 30 })
     const [edge, footprintAt] = [
-      await settled(edgeOf),
+      await settled(() => edgeOf(candles)),
       await settled(() => rangeOf(footprint)),
     ]
     // The press took the focus from the toggle, so it comes back by itself.
@@ -633,16 +619,16 @@ test("a column toggled from the keyboard while the mouse drags the candles moves
     await delta.focus()
     await page.keyboard.press("Space")
     await expect(delta).toHaveAttribute("aria-pressed", pressed)
-    expect(await settled(edgeOf)).toBeCloseTo(edge, 1)
+    expect(await settled(() => edgeOf(candles))).toBeCloseTo(edge, 1)
     // The hand on the mouse is never quite still.
     await page.mouse.move(box.x + 131, y)
     await page.mouse.move(box.x + 130, y)
-    const after = await settled(edgeOf)
+    const after = await settled(() => edgeOf(candles))
     const footprintAfter = await settled(() => rangeOf(footprint))
     expect(after).toBeCloseTo(edge, 1)
     expect(footprintAfter).toEqual(footprintAt)
     await page.mouse.up()
-    expect(await settled(edgeOf)).toBeCloseTo(edge, 1)
+    expect(await settled(() => edgeOf(candles))).toBeCloseTo(edge, 1)
   }
   relay.close()
 })

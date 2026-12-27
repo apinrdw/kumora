@@ -2,10 +2,9 @@
 // on the axis, and its name at the plot's right end. Loaded only with
 // chart-canvas.tsx, in the browser.
 import type { StockCode } from "@workspace/relay"
+import { Effect } from "effect"
 import {
   LineStyle,
-  type IPrimitivePaneRenderer,
-  type IPrimitivePaneView,
   type ISeriesApi,
   type ISeriesPrimitive,
   type SeriesType,
@@ -14,6 +13,7 @@ import {
 import { useEffect } from "react"
 
 import { useAuctionIndicative } from "./market-conditions"
+import { topView } from "./pane-drawing"
 
 // The chart's candle series, and the share of its plot a strip of columns
 // covers.
@@ -27,36 +27,32 @@ const PAD_PX = 5
 
 // The line's name, left of the strip. The library would write a line's own
 // title over every primitive, the strip included.
-const nameTag = (
+const nameTag = Effect.fnUntraced(function* (
   { series, covered }: DrawnCandles,
   price: number,
   colors: { readonly line: string; readonly text: string }
-): ISeriesPrimitive<Time> => {
+) {
   const font = getComputedStyle(document.body).fontFamily
-  const renderer: IPrimitivePaneRenderer = {
-    draw: (target) =>
-      target.useBitmapCoordinateSpace((scope) => {
-        const y = series.priceToCoordinate(price)
-        if (y === null) return
-        const { context, verticalPixelRatio: v } = scope
-        context.font = `${FONT_PX * v}px ${font}`
-        const pad = PAD_PX * scope.horizontalPixelRatio
-        const width = context.measureText("Indicative").width + 2 * pad
-        const left = scope.bitmapSize.width * (1 - covered()) - width
-        const height = (FONT_PX + 6) * v
-        context.fillStyle = colors.line
-        context.fillRect(left, y * v - height / 2, width, height)
-        context.fillStyle = colors.text
-        context.textAlign = "left"
-        context.textBaseline = "middle"
-        context.fillText("Indicative", left + pad, y * v)
-      }),
-  }
-  const views: ReadonlyArray<IPrimitivePaneView> = [
-    { zOrder: () => "top", renderer: () => renderer },
-  ]
-  return { paneViews: () => views }
-}
+  const views = yield* topView((target) =>
+    target.useBitmapCoordinateSpace((scope) => {
+      const y = series.priceToCoordinate(price)
+      if (y === null) return
+      const { context, verticalPixelRatio: v } = scope
+      context.font = `${FONT_PX * v}px ${font}`
+      const pad = PAD_PX * scope.horizontalPixelRatio
+      const width = context.measureText("Indicative").width + 2 * pad
+      const left = scope.bitmapSize.width * (1 - covered()) - width
+      const height = (FONT_PX + 6) * v
+      context.fillStyle = colors.line
+      context.fillRect(left, y * v - height / 2, width, height)
+      context.fillStyle = colors.text
+      context.textAlign = "left"
+      context.textBaseline = "middle"
+      context.fillText("Indicative", left + pad, y * v)
+    })
+  )
+  return { paneViews: () => views } satisfies ISeriesPrimitive<Time>
+})
 
 // Draws `code`'s indicative price on `drawn` while an auction has one.
 export function useIndicativeLine(drawn: DrawnCandles | null, code: StockCode) {
@@ -74,7 +70,7 @@ export function useIndicativeLine(drawn: DrawnCandles | null, code: StockCode) {
       lineStyle: LineStyle.Dashed,
       lineWidth: 1,
     })
-    const name = nameTag(drawn, price, colors)
+    const name = Effect.runSync(nameTag(drawn, price, colors))
     drawn.series.attachPrimitive(name)
     return () => {
       drawn.series.removePriceLine(line)

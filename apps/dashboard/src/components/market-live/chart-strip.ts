@@ -11,7 +11,6 @@ import type {
   AutoscaleInfoProvider,
   IChartApi,
   IPrimitivePaneRenderer,
-  IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
   MouseEventParams,
@@ -21,6 +20,9 @@ import type {
 } from "lightweight-charts"
 
 import { leftOfStrip, type BarRange } from "@/lib/chart-nav"
+import { DAY_PROFILES_LOOK } from "@/lib/day-profiles-look"
+
+import { priceScaleOf, topView } from "./pane-drawing"
 
 type Series = ISeriesApi<SeriesType, Time>
 
@@ -82,8 +84,7 @@ export interface ChartStrip {
 // import can't give.
 const NEAREST_RIGHT = 1
 
-// The strip of columns' names, above their rows.
-const TITLE_PX = 18
+const { titlePx: TITLE_PX } = DAY_PROFILES_LOOK
 
 // The room left of a column's name, and the least right of it.
 const TITLE_LEFT_PX = 6
@@ -92,14 +93,6 @@ const TITLE_RIGHT_PX = 2
 // How far a pressed pointer goes, across and down together, before Lightweight
 // Charts 5.2.1 takes it for a drag.
 const DRAG_PX = 5
-
-// The band `draw` fills on the target, over all else on it.
-const topView = (
-  draw: IPrimitivePaneRenderer["draw"]
-): ReadonlyArray<IPrimitivePaneView> => {
-  const renderer = { draw }
-  return [{ zOrder: () => "top", renderer: () => renderer }]
-}
 
 export const makeChartStrip = ({
   chart,
@@ -293,79 +286,81 @@ export const makeChartStrip = ({
     }
     const edge = Math.max(1, Math.floor(window.devicePixelRatio))
     const drawColumns = (series: Series) =>
+      Effect.runSync(
+        topView((target) =>
+          target.useBitmapCoordinateSpace((scope) => {
+            element.dataset.stripColumns = shown.columns
+              .map(({ title }) => title)
+              .join(" ")
+            element.dataset.stripWidth = String(px())
+            if (px() === 0) return
+            const { context, bitmapSize } = scope
+            const { horizontalPixelRatio: h, verticalPixelRatio: v } = scope
+            const start = ground(scope)
+            const scale = Effect.runSync(priceScaleOf(series))
+            shown.columns.forEach((column, index) => {
+              const left = start + Math.round(index * shown.columnPx * h)
+              context.fillStyle = colors.edge
+              context.fillRect(left, 0, edge, bitmapSize.height)
+              context.save()
+              context.beginPath()
+              context.rect(left, 0, shown.columnPx * h, bitmapSize.height)
+              context.clip()
+              context.font = `600 ${11 * v}px ${font}`
+              context.textBaseline = "middle"
+              context.textAlign = "left"
+              context.fillStyle = colors.text
+              const room = (shown.columnPx - TITLE_LEFT_PX - TITLE_RIGHT_PX) * h
+              const title =
+                context.measureText(column.title).width > room
+                  ? (column.short ?? column.title)
+                  : column.title
+              context.fillText(
+                title,
+                left + TITLE_LEFT_PX * h,
+                (TITLE_PX / 2) * v
+              )
+              if (scale !== undefined) {
+                context.beginPath()
+                context.rect(
+                  left,
+                  TITLE_PX * v,
+                  shown.columnPx * h,
+                  bitmapSize.height
+                )
+                context.clip()
+                column.draw({
+                  context,
+                  left,
+                  width: shown.columnPx * h,
+                  horizontal: h,
+                  vertical: v,
+                  y: (price) => scale.y(price) * v,
+                  pxPerPrice: scale.pxPerPrice,
+                })
+              }
+              context.restore()
+            })
+          })
+        )
+      )
+    const cover = Effect.runSync(
       topView((target) =>
         target.useBitmapCoordinateSpace((scope) => {
-          element.dataset.stripColumns = shown.columns
-            .map(({ title }) => title)
-            .join(" ")
-          element.dataset.stripWidth = String(px())
           if (px() === 0) return
-          const { context, bitmapSize } = scope
-          const { horizontalPixelRatio: h, verticalPixelRatio: v } = scope
-          const start = ground(scope)
-          const at = (price: number) => series.priceToCoordinate(price)
-          // The price axis is linear, so two prices place every other.
-          const [zero, far] = [at(0), at(10_000)]
-          const pxPerPrice = ((zero ?? 0) - (far ?? 0)) / 10_000
-          shown.columns.forEach((column, index) => {
-            const left = start + Math.round(index * shown.columnPx * h)
-            context.fillStyle = colors.edge
-            context.fillRect(left, 0, edge, bitmapSize.height)
-            context.save()
-            context.beginPath()
-            context.rect(left, 0, shown.columnPx * h, bitmapSize.height)
-            context.clip()
-            context.font = `600 ${11 * v}px ${font}`
-            context.textBaseline = "middle"
-            context.textAlign = "left"
-            context.fillStyle = colors.text
-            const room = (shown.columnPx - TITLE_LEFT_PX - TITLE_RIGHT_PX) * h
-            const title =
-              context.measureText(column.title).width > room
-                ? (column.short ?? column.title)
-                : column.title
-            context.fillText(
-              title,
-              left + TITLE_LEFT_PX * h,
-              (TITLE_PX / 2) * v
-            )
-            // No prices yet: the chart has no bar.
-            if (zero !== null && far !== null) {
-              context.beginPath()
-              context.rect(
-                left,
-                TITLE_PX * v,
-                shown.columnPx * h,
-                bitmapSize.height
-              )
-              context.clip()
-              column.draw({
-                context,
-                left,
-                width: shown.columnPx * h,
-                horizontal: h,
-                vertical: v,
-                y: (price) => (zero - price * pxPerPrice) * v,
-                pxPerPrice,
-              })
-            }
-            context.restore()
-          })
+          const left = ground(scope)
+          scope.context.fillStyle = colors.edge
+          scope.context.fillRect(left, 0, edge, scope.bitmapSize.height)
         })
       )
-    const cover = topView((target) =>
-      target.useBitmapCoordinateSpace((scope) => {
-        if (px() === 0) return
-        const left = ground(scope)
-        scope.context.fillStyle = colors.edge
-        scope.context.fillRect(left, 0, edge, scope.bitmapSize.height)
-      })
     )
     // The times of bars under the strip, below the time axis' own top border.
-    const coverTimes = topView((target) =>
-      target.useBitmapCoordinateSpace((scope) => {
-        if (px() > 0) ground(scope, 1)
-      })
+    const coverTimes = Effect.runSync(
+      topView((target) =>
+        target.useBitmapCoordinateSpace((scope) => {
+          if (px() > 0) ground(scope, 1)
+        })
+      )
     )
     let requestUpdate = () => {}
 

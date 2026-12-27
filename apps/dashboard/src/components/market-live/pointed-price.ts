@@ -5,8 +5,6 @@
 import { Effect } from "effect"
 import type {
   IChartApi,
-  IPrimitivePaneRenderer,
-  IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
   MouseEventParams,
@@ -17,11 +15,13 @@ import type {
 import { drawnRowAt, ticksPerRow } from "@/lib/day-profiles"
 import { snapToTick } from "@/lib/price-axis"
 
+import { priceScaleOf, topView } from "./pane-drawing"
+
 // Draws the band on `series` while `shown` says so, and tells `pointed` the
 // price it is at, none once the pointer leaves the series' pane, until the
 // returned detach. Attach it after all it lies over. `marks` takes the price
 // as data-pointed-price, for the page e2e.
-export const attachPriceBand = ({
+export const attachPointedPrice = ({
   chart,
   series,
   shown,
@@ -59,8 +59,8 @@ export const attachPriceBand = ({
       return price > 0 ? price : undefined
     }
     let told: number | undefined
-    const renderer: IPrimitivePaneRenderer = {
-      draw: (target) => {
+    const views = Effect.runSync(
+      topView((target) => {
         // Read on each paint, not on each move: a new fit of the price axis
         // puts another price under a pointer that rests. A pointer's move
         // paints the library's top layer alone, and this with it.
@@ -70,21 +70,16 @@ export const attachPriceBand = ({
           marks.dataset.pointedPrice = String(price ?? "")
           pointed(price)
         }
-        const [zero, far] = [0, 10_000].map((at) =>
-          series.priceToCoordinate(at)
-        )
-        if (price === undefined || zero == null || far == null) return
-        // The price axis is linear, so two prices place every other.
-        const pxPerPrice = (zero - far) / 10_000
+        const scale = Effect.runSync(priceScaleOf(series))
+        if (price === undefined || scale === undefined) return
         const { bottom, top } = Effect.runSync(
-          Effect.flatMap(ticksPerRow(pxPerPrice), (ticks) =>
+          Effect.flatMap(ticksPerRow(scale.pxPerPrice), (ticks) =>
             drawnRowAt(price, ticks)
           )
         )
         target.useBitmapCoordinateSpace(
           ({ context, bitmapSize, verticalPixelRatio: v }) => {
-            const edge = (at: number) =>
-              Math.round((zero - at * pxPerPrice) * v)
+            const edge = (at: number) => Math.round(scale.y(at) * v)
             context.fillStyle = color
             context.fillRect(
               0,
@@ -94,11 +89,8 @@ export const attachPriceBand = ({
             )
           }
         )
-      },
-    }
-    const views: ReadonlyArray<IPrimitivePaneView> = [
-      { zOrder: () => "top", renderer: () => renderer },
-    ]
+      })
+    )
     const band: ISeriesPrimitive<Time> = { paneViews: () => views }
     series.attachPrimitive(band)
     return () => {

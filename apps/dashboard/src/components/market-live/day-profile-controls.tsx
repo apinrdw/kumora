@@ -7,21 +7,11 @@ import { useSyncExternalStore } from "react"
 
 import { KSegmentedControl } from "@/components/k/segmented-control"
 import { kFocus } from "@/components/k/styles"
-import {
-  BLOCK_MINUTES,
-  PROFILE_COLUMNS,
-  type ProfileColumn,
-} from "@/lib/day-profiles"
+import { BLOCK_MINUTES, COLUMN_NAME, PROFILE_COLUMNS } from "@/lib/day-profiles"
 
 import type { DayProfilesRead } from "./day-profiles-header"
 import type { ListenerStore } from "./listener-store"
 import { useChartSettings } from "./use-chart-settings"
-
-const COLUMN_LABEL: Record<ProfileColumn, string> = {
-  volume: "Volume",
-  delta: "Delta",
-  tpo: "TPO",
-}
 
 const BLOCK_OPTIONS = BLOCK_MINUTES.map((value) => ({
   value,
@@ -64,7 +54,7 @@ export function DayProfileControls({
               kFocus
             )}
           >
-            {COLUMN_LABEL[column]}
+            {COLUMN_NAME[column]}
           </Toggle>
         ))}
       </div>

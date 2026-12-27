@@ -13,6 +13,7 @@ import {
 } from "lightweight-charts"
 
 import {
+  COLUMN_NAME,
   columnPx,
   dayFigures,
   dayProfiles,
@@ -25,6 +26,7 @@ import {
   type ProfileColumn,
   type ProfileRow,
 } from "@/lib/day-profiles"
+import { DAY_PROFILES_LOOK } from "@/lib/day-profiles-look"
 
 import type { CandleStore } from "./candle-store"
 import {
@@ -34,12 +36,9 @@ import {
 } from "./chart-strip"
 import type { DayProfilesRead } from "./day-profiles-header"
 import type { ListenerStore } from "./listener-store"
-import { attachPriceBand } from "./price-band"
+import { attachPointedPrice } from "./pointed-price"
 import type { ReplayCursor } from "./replay-cursor"
 import { onSettings, profileSettings, shownPoc } from "./use-chart-settings"
-
-// The opacity of a row outside the value area, in every column.
-const DIMMED = 0.4
 
 type Groups = Effect.Success<ReturnType<typeof profileGroups>>
 type Row = Groups["groups"][number] & { readonly opacity: number }
@@ -57,42 +56,51 @@ const drawnRows = (
     readonly figures: DayFigures | undefined
   },
   marks: HTMLElement
-) => {
-  let from: ReadonlyArray<ProfileRow> | undefined
-  let zoom = ""
-  let drawn: Drawn = { groups: [], most: 0, mostDelta: 0, mostPeriods: 0 }
-  const mark = (figure: (row: Row) => number) =>
-    drawn.groups.map((row) => `${row.price}:${figure(row)}`).join(" ")
-  return (pxPerPrice: number) => {
-    const { rows, figures } = held()
-    const ticks = Effect.runSync(ticksPerRow(pxPerPrice))
-    if (from !== rows || zoom !== ticks.join()) {
-      from = rows
-      zoom = ticks.join()
-      const grouped = Effect.runSync(profileGroups(rows, ticks))
-      drawn = {
-        ...grouped,
-        groups: grouped.groups.map((group) => ({
-          ...group,
-          opacity: Effect.runSync(inValueArea(group, figures)) ? 1 : DIMMED,
-        })),
+) =>
+  Effect.sync(() => {
+    let from: ReadonlyArray<ProfileRow> | undefined
+    let zoom = ""
+    let drawn: Drawn = { groups: [], most: 0, mostDelta: 0, mostPeriods: 0 }
+    const mark = (figure: (row: Row) => number) =>
+      drawn.groups.map((row) => `${row.price}:${figure(row)}`).join(" ")
+    return (pxPerPrice: number) => {
+      const { rows, figures } = held()
+      const ticks = Effect.runSync(ticksPerRow(pxPerPrice))
+      if (from !== rows || zoom !== ticks.join()) {
+        from = rows
+        zoom = ticks.join()
+        const grouped = Effect.runSync(profileGroups(rows, ticks))
+        drawn = {
+          ...grouped,
+          groups: grouped.groups.map((group) => ({
+            ...group,
+            opacity: Effect.runSync(inValueArea(group, figures))
+              ? 1
+              : DAY_PROFILES_LOOK.dimmed,
+          })),
+        }
+        marks.dataset.volumeProfile = mark(({ lots }) => lots)
+        marks.dataset.deltaProfile = mark(({ delta }) => delta)
+        marks.dataset.tpoProfile = mark(({ periods }) => periods.size)
       }
-      marks.dataset.volumeProfile = mark(({ lots }) => lots)
-      marks.dataset.deltaProfile = mark(({ delta }) => delta)
-      marks.dataset.tpoProfile = mark(({ periods }) => periods.size)
+      return drawn
     }
-    return drawn
-  }
-}
+  })
 
 // Where a column's bars go, from its left edge, and how long a full one is.
-const barsOf = ({ left, width, horizontal }: ColumnFrame) => ({
-  start: left + Math.round(6 * horizontal),
-  full: width - Math.round(10 * horizontal),
-})
+const barsOf = ({ left, width, horizontal }: ColumnFrame) => {
+  const { barLeftPx, barRightPx } = DAY_PROFILES_LOOK
+  return Effect.succeed({
+    start: left + Math.round(barLeftPx * horizontal),
+    full: width - Math.round((barLeftPx + barRightPx) * horizontal),
+  })
+}
 
 // Where a row's bar goes, a pixel short of the next where its price band's
 // rows are tall enough to spare it.
+// A plain function, not an Effect: every paint of the chart places every row of
+// every column with it. Measured 2026-12-27 on the dev machine, three columns of
+// 101 rows: 2 µs a paint plain, 65 µs as Effects. What calls it stays in one.
 const barOf = (
   { y, vertical, pxPerPrice }: ColumnFrame,
   { top, bottom }: Row
@@ -114,42 +122,43 @@ const volumeColumn = (
   poc: () => number | undefined,
   colors: { readonly volume: string; readonly poc: string },
   marks: HTMLElement
-): StripColumn => ({
-  title: "Volume",
-  short: "Vol",
-  draw: (frame) => {
-    const { context, pxPerPrice, horizontal } = frame
-    const { groups, most } = drawnAt(pxPerPrice)
-    const { start, full } = barsOf(frame)
-    const lengthOf = (row: Row) =>
-      Math.max(1, Math.round((row.lots / most) * full))
-    context.fillStyle = colors.volume
-    for (const row of groups) {
-      const { above, height } = barOf(frame, row)
-      context.globalAlpha = row.opacity
-      context.fillRect(start, above, lengthOf(row), height)
-    }
-    context.globalAlpha = 1
-    const at = poc()
-    const held =
-      at === undefined
-        ? undefined
-        : groups.find(({ price, highest }) => price <= at && at <= highest)
-    marks.dataset.profilePoc = String(held?.price ?? "")
-    if (held === undefined) return
-    // Round the bar, not on it, so a thin row's bar still shows.
-    const { above, height } = barOf(frame, held)
-    const line = Math.max(1, Math.round(horizontal))
-    context.strokeStyle = colors.poc
-    context.lineWidth = line
-    context.strokeRect(
-      start - line / 2,
-      above - line / 2,
-      lengthOf(held) + line,
-      height + line
-    )
-  },
-})
+) =>
+  Effect.sync((): StripColumn => ({
+    title: COLUMN_NAME.volume,
+    short: "Vol",
+    draw: (frame) => {
+      const { context, pxPerPrice, horizontal } = frame
+      const { groups, most } = drawnAt(pxPerPrice)
+      const { start, full } = Effect.runSync(barsOf(frame))
+      const lengthOf = (row: Row) =>
+        Math.max(1, Math.round((row.lots / most) * full))
+      context.fillStyle = colors.volume
+      for (const row of groups) {
+        const { above, height } = barOf(frame, row)
+        context.globalAlpha = row.opacity
+        context.fillRect(start, above, lengthOf(row), height)
+      }
+      context.globalAlpha = 1
+      const at = poc()
+      const held =
+        at === undefined
+          ? undefined
+          : groups.find(({ price, highest }) => price <= at && at <= highest)
+      marks.dataset.profilePoc = String(held?.price ?? "")
+      if (held === undefined) return
+      // Round the bar, not on it, so a thin row's bar still shows.
+      const { above, height } = barOf(frame, held)
+      const line = Math.max(1, Math.round(horizontal))
+      context.strokeStyle = colors.poc
+      context.lineWidth = line
+      context.strokeRect(
+        start - line / 2,
+        above - line / 2,
+        lengthOf(held) + line,
+        height + line
+      )
+    },
+  }))
 
 // The Delta column: a bar per row right of a middle line where buyers were the
 // aggressor, left of it where sellers were, half the column for the day's
@@ -157,36 +166,37 @@ const volumeColumn = (
 const deltaColumn = (
   drawnAt: (pxPerPrice: number) => Drawn,
   colors: { readonly up: string; readonly down: string; readonly line: string }
-): StripColumn => ({
-  title: "Delta",
-  draw: (frame) => {
-    const { context, pxPerPrice, horizontal } = frame
-    const { groups, mostDelta } = drawnAt(pxPerPrice)
-    const { start, full } = barsOf(frame)
-    const line = Math.max(1, Math.floor(horizontal))
-    const half = Math.floor((full - line) / 2)
-    const middle = start + half
-    context.fillStyle = colors.line
-    context.fillRect(middle, 0, line, context.canvas.height)
-    for (const row of groups) {
-      if (row.delta === 0) continue
-      const { above, height } = barOf(frame, row)
-      const length = Math.max(
-        1,
-        Math.round((Math.abs(row.delta) / mostDelta) * half)
-      )
-      context.globalAlpha = row.opacity
-      context.fillStyle = row.delta > 0 ? colors.up : colors.down
-      context.fillRect(
-        row.delta > 0 ? middle + line : middle - length,
-        above,
-        length,
-        height
-      )
-    }
-    context.globalAlpha = 1
-  },
-})
+) =>
+  Effect.sync((): StripColumn => ({
+    title: COLUMN_NAME.delta,
+    draw: (frame) => {
+      const { context, pxPerPrice, horizontal } = frame
+      const { groups, mostDelta } = drawnAt(pxPerPrice)
+      const { start, full } = Effect.runSync(barsOf(frame))
+      const line = Math.max(1, Math.floor(horizontal))
+      const half = Math.floor((full - line) / 2)
+      const middle = start + half
+      context.fillStyle = colors.line
+      context.fillRect(middle, 0, line, context.canvas.height)
+      for (const row of groups) {
+        if (row.delta === 0) continue
+        const { above, height } = barOf(frame, row)
+        const length = Math.max(
+          1,
+          Math.round((Math.abs(row.delta) / mostDelta) * half)
+        )
+        context.globalAlpha = row.opacity
+        context.fillStyle = row.delta > 0 ? colors.up : colors.down
+        context.fillRect(
+          row.delta > 0 ? middle + line : middle - length,
+          above,
+          length,
+          height
+        )
+      }
+      context.globalAlpha = 1
+    },
+  }))
 
 // The least a TPO block's width, in CSS px, that spares a gap to the next.
 const BLOCK_APART_PX = 3
@@ -197,34 +207,35 @@ const BLOCK_APART_PX = 3
 const tpoColumn = (
   drawnAt: (pxPerPrice: number) => Drawn,
   colors: { readonly block: string; readonly ground: string }
-): StripColumn => ({
-  title: "TPO",
-  draw: (frame) => {
-    const { context, pxPerPrice, horizontal } = frame
-    const { groups, mostPeriods } = drawnAt(pxPerPrice)
-    const { start, full } = barsOf(frame)
-    const block = full / mostPeriods
-    context.fillStyle = colors.block
-    for (const row of groups) {
-      if (row.periods.size === 0) continue
-      const { above, height } = barOf(frame, row)
-      const length = Math.max(1, Math.round(row.periods.size * block))
-      context.globalAlpha = row.opacity
-      context.fillRect(start, above, length, height)
-    }
-    context.globalAlpha = 1
-    if (block < BLOCK_APART_PX * horizontal) return
-    const gap = Math.max(1, Math.floor(horizontal))
-    context.fillStyle = colors.ground
-    for (let count = 1; count <= mostPeriods; count++)
-      context.fillRect(
-        start + Math.round(count * block) - gap,
-        0,
-        gap,
-        context.canvas.height
-      )
-  },
-})
+) =>
+  Effect.sync((): StripColumn => ({
+    title: COLUMN_NAME.tpo,
+    draw: (frame) => {
+      const { context, pxPerPrice, horizontal } = frame
+      const { groups, mostPeriods } = drawnAt(pxPerPrice)
+      const { start, full } = Effect.runSync(barsOf(frame))
+      const block = full / mostPeriods
+      context.fillStyle = colors.block
+      for (const row of groups) {
+        if (row.periods.size === 0) continue
+        const { above, height } = barOf(frame, row)
+        const length = Math.max(1, Math.round(row.periods.size * block))
+        context.globalAlpha = row.opacity
+        context.fillRect(start, above, length, height)
+      }
+      context.globalAlpha = 1
+      if (block < BLOCK_APART_PX * horizontal) return
+      const gap = Math.max(1, Math.floor(horizontal))
+      context.fillStyle = colors.ground
+      for (let count = 1; count <= mostPeriods; count++)
+        context.fillRect(
+          start + Math.round(count * block) - gap,
+          0,
+          gap,
+          context.canvas.height
+        )
+    },
+  }))
 
 // The day profiles' strip on `chart`, and `follow`, which keeps its figures at
 // `store`'s and `cursor`'s until the returned stop, worked out at most once
@@ -266,20 +277,23 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
 }) {
   let rows: ReadonlyArray<ProfileRow> = []
   let figures: DayFigures | undefined
-  const drawnAt = drawnRows(() => ({ rows, figures }), element)
+  const drawnAt = yield* drawnRows(() => ({ rows, figures }), element)
   const columns: Record<ProfileColumn, StripColumn> = {
-    volume: volumeColumn(
+    volume: yield* volumeColumn(
       drawnAt,
-      () => (shownPoc() ? figures?.poc : undefined),
+      () => (Effect.runSync(shownPoc) ? figures?.poc : undefined),
       colors,
       element
     ),
-    delta: deltaColumn(drawnAt, {
+    delta: yield* deltaColumn(drawnAt, {
       up: colors.up,
       down: colors.down,
       line: colors.middle,
     }),
-    tpo: tpoColumn(drawnAt, { block: colors.tpo, ground: colors.ground }),
+    tpo: yield* tpoColumn(drawnAt, {
+      block: colors.tpo,
+      ground: colors.ground,
+    }),
   }
   let showing: ReadonlyArray<ProfileColumn> = []
   let pointed: number | undefined
@@ -301,7 +315,11 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     element,
     layout: (plot) => {
       const next = shown
-        ? Effect.runSync(shownColumns(profileSettings().columns, plot))
+        ? Effect.runSync(
+            Effect.flatMap(profileSettings, ({ columns: chosen }) =>
+              shownColumns(chosen, plot)
+            )
+          )
         : []
       if (next.join() !== showing.join()) {
         showing = next
@@ -329,7 +347,7 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
 
   const follow = () => {
     let minute = minuteNow()
-    let { block } = profileSettings()
+    let { block } = Effect.runSync(profileSettings)
     let frame = 0
     const work = () => {
       frame = 0
@@ -343,7 +361,7 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     }
     work()
     const stopBand = Effect.runSync(
-      attachPriceBand({
+      attachPointedPrice({
         chart,
         series,
         shown: () => showing.length > 0,
@@ -358,7 +376,7 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     const stopStore = store.subscribe(schedule)
     const stopSettings = onSettings(() => {
       strip.relayout()
-      const next = profileSettings().block
+      const next = Effect.runSync(profileSettings).block
       if (next === block) return
       block = next
       schedule()

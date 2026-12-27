@@ -22,7 +22,9 @@ const canvasOf = (plot: number) => {
   const store = Effect.runSync(makeListenerStore<DayProfilesRead>(undefined))
   const tell = () =>
     store.set({
-      columns: Effect.runSync(shownColumns(profileSettings().columns, plot)),
+      columns: Effect.runSync(
+        shownColumns(Effect.runSync(profileSettings).columns, plot)
+      ),
       figures: undefined,
       pointed: undefined,
     })
@@ -81,10 +83,10 @@ test("a toggle chooses its own column, and leaves the others to the width", asyn
   expect(pressed()).toEqual([])
   await click(toggles()[1])
   expect(pressed()).toEqual(["Delta"])
-  expect(profileSettings().columns).toEqual({ delta: true })
+  expect(Effect.runSync(profileSettings).columns).toEqual({ delta: true })
   await click(toggles()[1])
   expect(pressed()).toEqual([])
-  expect(profileSettings().columns).toEqual({ delta: false })
+  expect(Effect.runSync(profileSettings).columns).toEqual({ delta: false })
 })
 
 test("the block length shows only while TPO is on, and picks 5, 15 or 30 minutes", async () => {
@@ -105,7 +107,7 @@ test("the block length shows only while TPO is on, and picks 5, 15 or 30 minutes
   expect(picked()).toBe("30m")
   await click(blocks()[0])
   expect(picked()).toBe("5m")
-  expect(profileSettings().block).toBe(5)
+  expect(Effect.runSync(profileSettings).block).toBe(5)
   await click(toggles()[2])
   expect(blocks()).toEqual([])
 })

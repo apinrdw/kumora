@@ -28,6 +28,7 @@ import {
   leftOfStrip,
   windowAround,
 } from "@/lib/chart-nav"
+import { DAY_PROFILES_LOOK } from "@/lib/day-profiles-look"
 import { cursorLogical } from "@/lib/replay"
 
 import { attachBookEventMarks } from "./book-event-marks"
@@ -292,7 +293,7 @@ export default function ChartCanvas({
           down,
           middle: `${token("--text-muted")}80`,
           tpo: token("--text-secondary"),
-          band: `${token("--text-primary")}26`,
+          band: `${token("--text-primary")}${DAY_PROFILES_LOOK.bandAlpha}`,
           ground: token("--bg-canvas"),
           edge: token("--border-subtle"),
           text: token("--text-secondary"),

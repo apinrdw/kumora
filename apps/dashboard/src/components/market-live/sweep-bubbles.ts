@@ -294,7 +294,7 @@ export function attachSweepBubbles({
   marks: HTMLElement
   // The strip of columns over the chart's right edge: a point on it is on no
   // bubble.
-  strip?: ChartStrip | undefined
+  strip: ChartStrip
 }) {
   const bubbles = new SweepBubbles(colors, marks)
   series.attachPrimitive(bubbles)
@@ -327,7 +327,7 @@ export function attachSweepBubbles({
     const range = timeScale.getVisibleLogicalRange()
     if (index === null || range === null) return
     timeScale.setVisibleLogicalRange(
-      Effect.runSync(centredOn(index, range, strip?.share())) as LogicalRange
+      Effect.runSync(centredOn(index, range, strip.share())) as LogicalRange
     )
   }
   // The place of the pin this layer last placed: its sweep's id, time and
@@ -369,7 +369,7 @@ export function attachSweepBubbles({
   const tip = (parameter: MouseEventParams<Time>, pin = false) => {
     const point =
       parameter.paneIndex === series.getPane().paneIndex() &&
-      strip?.covers(parameter) !== true
+      !strip.covers(parameter)
         ? parameter.point
         : undefined
     const id = point && bubbles.topmost(point.x, point.y)?.id

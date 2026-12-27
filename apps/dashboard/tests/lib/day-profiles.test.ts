@@ -34,6 +34,9 @@ const footprint = (
 })
 
 const WHOLE_DAY = Number.POSITIVE_INFINITY
+// The day's rows with half-hour blocks.
+const halfHourly = (footprints: ReadonlyArray<Footprint>, lastMinute: number) =>
+  dayProfiles(footprints, lastMinute, 30)
 const MORNING = [
   // The opening match: no aggressor side.
   footprint("08:58", [[505, 0, 0, 54]]),
@@ -52,7 +55,7 @@ describe("the day's volume profile", () => {
     "adds up each price's lots over the day, auction matches included, ascending",
     () =>
       Effect.gen(function* () {
-        const rows = yield* dayProfiles(MORNING, WHOLE_DAY)
+        const rows = yield* halfHourly(MORNING, WHOLE_DAY)
         expect(lotsOf(rows)).toEqual([
           [500, 5],
           [505, 64],
@@ -67,29 +70,27 @@ describe("the day's volume profile", () => {
 
   it.effect("stops at the last minute given, that minute whole", () =>
     Effect.gen(function* () {
-      expect(lotsOf(yield* dayProfiles(MORNING, at("09:00")))).toEqual([
+      expect(lotsOf(yield* halfHourly(MORNING, at("09:00")))).toEqual([
         [500, 5],
         [505, 54],
         [510, 2],
       ])
-      expect(yield* dayProfiles(MORNING, at("08:57"))).toEqual([])
+      expect(yield* halfHourly(MORNING, at("08:57"))).toEqual([])
     })
   )
 
   it.effect("drops a price once a late trade empties its only minute", () =>
     Effect.gen(function* () {
       const emptied = [MORNING[0]!, footprint("09:00", []), MORNING[2]!]
-      expect(lotsOf(yield* dayProfiles(emptied, WHOLE_DAY))).toEqual([
-        [505, 64],
-      ])
+      expect(lotsOf(yield* halfHourly(emptied, WHOLE_DAY))).toEqual([[505, 64]])
       const zeroed = [footprint("09:00", [[500, 0, 0, 0]])]
-      expect(yield* dayProfiles(zeroed, WHOLE_DAY)).toEqual([])
+      expect(yield* halfHourly(zeroed, WHOLE_DAY)).toEqual([])
     })
   )
 
   it.effect("has no rows before the day's first trade", () =>
     Effect.gen(function* () {
-      expect(yield* dayProfiles([], WHOLE_DAY)).toEqual([])
+      expect(yield* halfHourly([], WHOLE_DAY)).toEqual([])
     })
   )
 })
@@ -100,7 +101,7 @@ describe("the day's delta profile", () => {
     () =>
       Effect.gen(function* () {
         const deltas = Effect.fnUntraced(function* (last: number) {
-          const rows = yield* dayProfiles(MORNING, last)
+          const rows = yield* halfHourly(MORNING, last)
           return rows.map(({ price, delta }) => [price, delta])
         })
         // 505's 55 lots with no aggressor side count for neither.
@@ -148,21 +149,9 @@ describe("the day's TPO", () => {
       })
   )
 
-  it.effect("is 30-minute blocks unless told otherwise", () =>
-    Effect.gen(function* () {
-      const [row] = yield* dayProfiles(
-        ["09:00", "09:29", "09:30"].map((wib) =>
-          footprint(wib, [[500, 0, 1, 0]])
-        ),
-        WHOLE_DAY
-      )
-      expect(row!.periods.size).toBe(2)
-    })
-  )
-
   it.effect("has none for a period whose moves skipped the price", () =>
     Effect.gen(function* () {
-      const rows = yield* dayProfiles(
+      const rows = yield* halfHourly(
         [
           footprint("09:00", [
             [500, 0, 1, 0],
@@ -205,7 +194,7 @@ describe("the day's TPO", () => {
     "has none for a price that traded only in an auction or post-trading, which keeps its lots",
     () =>
       Effect.gen(function* () {
-        const rows = yield* dayProfiles(
+        const rows = yield* halfHourly(
           [
             footprint("08:58", [[505, 0, 0, 54]]),
             footprint("09:00", [[500, 0, 1, 0]]),
@@ -234,9 +223,9 @@ describe("the day's TPO", () => {
         footprint("09:30", [[500, 0, 1, 0]]),
         footprint("10:00", [[500, 0, 0, 0]]),
       ]
-      const [early] = yield* dayProfiles(day, at("09:29"))
+      const [early] = yield* halfHourly(day, at("09:29"))
       expect(early!.periods.size).toBe(1)
-      const [late] = yield* dayProfiles(day, WHOLE_DAY)
+      const [late] = yield* halfHourly(day, WHOLE_DAY)
       expect(late!.periods.size).toBe(2)
     })
   )
@@ -257,7 +246,7 @@ describe("the day's POC and value area", () => {
   ) {
     const cells = lots.map(([price, each]) => [price, 0, each, 0] as const)
     return yield* dayFigures(
-      yield* dayProfiles([footprint("09:00", cells)], WHOLE_DAY)
+      yield* halfHourly([footprint("09:00", cells)], WHOLE_DAY)
     )
   })
 
@@ -419,7 +408,7 @@ describe("the day's POC and value area", () => {
         footprint("13:30", [[510, 0, 60, 0]]),
       ]
       const upTo = (wib: string) =>
-        Effect.flatMap(dayProfiles(day, at(wib)), dayFigures)
+        Effect.flatMap(halfHourly(day, at(wib)), dayFigures)
       expect(yield* upTo("08:59")).toBeUndefined()
       expect(yield* upTo("09:59")).toEqual({
         lots: 10,
@@ -462,7 +451,7 @@ describe("the day's POC and value area", () => {
         // Traded in an auction alone: lots, and no block.
         const auction = [footprint("08:58", [[505, 0, 0, 90]])]
         expect(
-          yield* dayFigures(yield* dayProfiles(auction, WHOLE_DAY))
+          yield* dayFigures(yield* halfHourly(auction, WHOLE_DAY))
         ).toMatchObject({ lots: 90, mostTpos: 0 })
       })
   )
@@ -471,7 +460,7 @@ describe("the day's POC and value area", () => {
     "stay per price when thin rows merge: a row holding one of its prices is in the value area",
     () =>
       Effect.gen(function* () {
-        const rows = yield* dayProfiles(
+        const rows = yield* halfHourly(
           [
             footprint("09:00", [
               [500, 0, 10, 0],
@@ -508,7 +497,7 @@ describe("a pointed price's figures", () => {
     "are its own lots, both sides, Delta and blocks, and none where nothing traded",
     () =>
       Effect.gen(function* () {
-        const rows = yield* dayProfiles(
+        const rows = yield* halfHourly(
           [...MORNING, footprint("09:30", [[505, 0, 2, 0]])],
           WHOLE_DAY
         )
@@ -551,7 +540,7 @@ describe("the rows a column draws", () => {
     prices: ReadonlyArray<number>,
     pxPerPrice: number
   ) {
-    const rows = yield* dayProfiles(
+    const rows = yield* halfHourly(
       [
         footprint(
           "09:00",
@@ -645,15 +634,14 @@ describe("the rows across a tick size change", () => {
     lots: ReadonlyArray<readonly [price: number, lots: number]>,
     pxPerPrice: number
   ) {
-    const rows = yield* dayProfiles(
+    const rows = yield* halfHourly(
       [
         footprint(
           "09:00",
           lots.map(([price, each]) => [price, 0, each, 0] as const)
         ),
       ],
-      WHOLE_DAY,
-      30
+      WHOLE_DAY
     )
     const figures = yield* dayFigures(rows)
     const { groups } = yield* profileGroups(
@@ -752,7 +740,7 @@ describe("the rows across a tick size change", () => {
       }
     }
 
-    const rows = yield* dayProfiles([footprint("09:00", cells)], WHOLE_DAY, 30)
+    const rows = yield* halfHourly([footprint("09:00", cells)], WHOLE_DAY)
     const figures = yield* dayFigures(rows)
     const { groups } = yield* profileGroups(rows, ticks)
     let dimmed = 0
@@ -813,7 +801,7 @@ describe("a merged row", () => {
   ]
   const drawnAt = Effect.fnUntraced(function* (pxPerPrice: number) {
     const drawn = yield* profileGroups(
-      yield* dayProfiles(DAY, WHOLE_DAY),
+      yield* halfHourly(DAY, WHOLE_DAY),
       yield* ticksPerRow(pxPerPrice)
     )
     return {

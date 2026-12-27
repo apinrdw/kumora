@@ -11,7 +11,7 @@ import type {
   Time,
 } from "lightweight-charts"
 
-import { attachPriceBand } from "@/components/market-live/price-band"
+import { attachPointedPrice } from "@/components/market-live/pointed-price"
 
 type Move = Partial<MouseEventParams<Time>>
 
@@ -25,7 +25,7 @@ const paneOf = () => {
   const element = document.createElement("div")
   const told: Array<number | undefined> = []
   const detach = Effect.runSync(
-    attachPriceBand({
+    attachPointedPrice({
       chart: {
         subscribeCrosshairMove: (handler: typeof heard) => {
           heard = handler

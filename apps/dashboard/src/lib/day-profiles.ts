@@ -63,7 +63,7 @@ const periodOn = Effect.fnUntraced(function* (
 export const dayProfiles = Effect.fnUntraced(function* (
   footprints: ReadonlyArray<Footprint>,
   lastMinute: number,
-  block: BlockMinutes = 30
+  block: BlockMinutes
 ) {
   const [first] = footprints
   if (first === undefined) return []
@@ -287,6 +287,13 @@ export const inValueArea = (
 // The columns, in their order beside the candles.
 export const PROFILE_COLUMNS = ["volume", "delta", "tpo"] as const
 export type ProfileColumn = (typeof PROFILE_COLUMNS)[number]
+
+// Each one's name, over the column and on its toggle.
+export const COLUMN_NAME: Record<ProfileColumn, string> = {
+  volume: "Volume",
+  delta: "Delta",
+  tpo: "TPO",
+}
 
 // The columns the viewer turned on or off. One not there was never touched.
 export type ChosenColumns = {
