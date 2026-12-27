@@ -607,6 +607,46 @@ test("a column turned off gives its width to the candles, both charts staying on
   relay.close()
 })
 
+test("a column toggled from the keyboard while the mouse drags the candles moves no minute of either chart", async ({
+  page,
+}) => {
+  const { relay, candles } = await openBusyDay(page, "DJ")
+  const footprint = footprintOf(page)
+  // The minute at the columns' left edge.
+  const edgeOf = async () => {
+    const { plot, strip } = await stripOf(candles)
+    const { from, to } = await rangeOf(candles)
+    return to - ((to - from + 1) * strip) / plot
+  }
+  const box = (await candles.boundingBox())!
+  const y = box.y + box.height * 0.3
+  for (const pressed of ["false", "true"]) {
+    await page.mouse.move(box.x + 40, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 130, y, { steps: 30 })
+    const [edge, footprintAt] = [
+      await settled(edgeOf),
+      await settled(() => rangeOf(footprint)),
+    ]
+    // The press took the focus from the toggle, so it comes back by itself.
+    const delta = toggleOf(page, "Delta")
+    await delta.focus()
+    await page.keyboard.press("Space")
+    await expect(delta).toHaveAttribute("aria-pressed", pressed)
+    expect(await settled(edgeOf)).toBeCloseTo(edge, 1)
+    // The hand on the mouse is never quite still.
+    await page.mouse.move(box.x + 131, y)
+    await page.mouse.move(box.x + 130, y)
+    const after = await settled(edgeOf)
+    const footprintAfter = await settled(() => rangeOf(footprint))
+    expect(after).toBeCloseTo(edge, 1)
+    expect(footprintAfter).toEqual(footprintAt)
+    await page.mouse.up()
+    expect(await settled(edgeOf)).toBeCloseTo(edge, 1)
+  }
+  relay.close()
+})
+
 test("a phone starts with no column, turns one on in its width, and keeps it", async ({
   page,
 }) => {

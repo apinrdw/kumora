@@ -109,7 +109,39 @@ const chartOf = (offset = 4) => {
       state.spacing = spacing
       report()
     },
-    release: () => fire("pointerup", 300, 0),
+    release: () => {
+      fire("pointerup", 300, 0)
+      own.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))
+    },
+    // A drag's steps. From 5 px on the library pans from where the chart was
+    // as the drag began, whatever has moved it since.
+    grab: (x: number) => {
+      fire("pointerdown", x, 100)
+      let from: { readonly x: number; readonly offset: number } | undefined
+      const dragged = (event: MouseEvent) => {
+        if (from === undefined && Math.abs(event.clientX - x) < 5) return
+        from ??= { x: event.clientX, offset: state.offset }
+        state.offset = from.offset + (from.x - event.clientX) / state.spacing
+        report()
+      }
+      const root = document.documentElement
+      root.addEventListener("mousemove", dragged)
+      root.addEventListener(
+        "mouseup",
+        () => root.removeEventListener("mousemove", dragged),
+        { once: true }
+      )
+    },
+    dragTo: (x: number) => {
+      fire("pointermove", x, 100)
+      own.dispatchEvent(
+        new MouseEvent("mousemove", {
+          clientX: x,
+          clientY: 100,
+          bubbles: true,
+        })
+      )
+    },
     // happy-dom's WheelEvent has no pointer position.
     wheel: (x: number) =>
       own.dispatchEvent(
@@ -201,6 +233,50 @@ describe("a chart with a strip of columns", () => {
       strip.relayout()
       expect(moves).toHaveLength(2)
     }
+  })
+
+  it("keeps the bar at its edge there when a column is turned on or off during a drag, and through the rest of it", () => {
+    const fake = chartOf(-30)
+    const columns = [{ title: "Volume", draw() {} }]
+    const strip = Effect.runSync(
+      makeChartStrip({
+        chart: fake.chart,
+        element: fake.element,
+        layout: () => ({ columns: [...columns], columnPx: 60 }),
+        colors: { ground: "#000", edge: "#111", text: "#fff" },
+      })
+    )
+    fake.paint()
+    const dragTo = (x: number) => {
+      fake.dragTo(x)
+      fake.paint()
+    }
+    fake.grab(200)
+    dragTo(210)
+    dragTo(240)
+    const edge = fake.barAt(540)
+    columns.push({ title: "Delta", draw() {} })
+    strip.relayout()
+    fake.paint()
+    for (const x of [241, 260, 300]) {
+      dragTo(x)
+      expect(fake.barAt(480)).toBeCloseTo(edge, 6)
+    }
+    fake.release()
+    expect(fake.barAt(480)).toBeCloseTo(edge, 6)
+
+    // The next drag moves it: 60 px is 10 bars. A column turned off before it
+    // has begun leaves it to pan.
+    fake.grab(200)
+    dragTo(203)
+    columns.pop()
+    strip.relayout()
+    fake.paint()
+    dragTo(210)
+    expect(fake.barAt(540)).toBeCloseTo(edge, 6)
+    dragTo(270)
+    expect(fake.barAt(540)).toBeCloseTo(edge - 10, 6)
+    fake.release()
   })
 
   it("writes a column's short title where its title doesn't fit", () => {
