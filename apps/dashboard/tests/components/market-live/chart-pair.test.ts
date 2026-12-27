@@ -416,7 +416,8 @@ describe("a zoom", () => {
       frame()
       pinched.pinch()
       pinched.lift(1)
-      // A chart with a strip keeps the zoom's place a paint late.
+      // The chart reports the pinch's last move as it paints it, a finger up by
+      // then.
       pinched.shift(-1)
       frame()
       frame()

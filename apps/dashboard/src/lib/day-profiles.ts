@@ -185,8 +185,9 @@ export const pointedFigures = (
     return { price, traded: { lots, buy, sell, delta, tpos: periods.size } }
   })
 
-// The least a drawn row's height, in px: a thinner tick shares its row with
-// its neighbours.
+// The least height, in px, of the ticks a drawn row merges: thinner ones share
+// a row with their neighbours. A price band's first row can be drawn less tall
+// (`ticksPerRow`).
 const ROW_LEAST_PX = 3
 
 // Where a drawn row is: the prices `price` to `highest` are the ones it can
