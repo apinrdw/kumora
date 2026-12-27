@@ -720,10 +720,15 @@ describe("the rows across a tick size change", () => {
       (yield* Random.nextBetween(0.3, 5)) / IDX_BANDS[index - 1]!.tick
     const ticks = yield* ticksPerRow(pxPerPrice)
     const share = yield* Random.nextBetween(0.1, 1)
+    // Most lots trade at a price or two about the change, so the value area
+    // often ends at it.
+    const busiest = yield* Random.nextIntBetween(18, 21)
     const cells: Array<readonly [number, number, number, number]> = []
-    for (const price of ladder)
-      if ((yield* Random.next) < share)
-        cells.push([price, 0, yield* Random.nextIntBetween(1, 200), 0])
+    for (const [step, price] of ladder.entries())
+      if (step === busiest || (yield* Random.next) < share) {
+        const lots = yield* Random.nextIntBetween(1, 200)
+        cells.push([price, 0, step === busiest ? 8_000 : lots, 0])
+      }
     const breaks = new Set<string>()
 
     // The row each price is in, traded or not.
