@@ -170,6 +170,39 @@ describe("a chart with a strip of columns", () => {
     }
   })
 
+  it("keeps the first two minutes left of the strip however far back it is panned", () => {
+    // The day's candles, and the last minute kept: a relay gap's empty minutes
+    // before the first count, as they do for the library's own limit.
+    for (const [bars, least] of [
+      [[0, 1, 2], 1],
+      [[30, 31], 1],
+      [[0], 0],
+    ] as const) {
+      const fake = chartOf(4)
+      const strip = stripOn(fake)
+      const detach = strip.attach([
+        {
+          dataByIndex: (at: number) => {
+            const bar = bars.find((each) => each >= at)
+            return bar === undefined ? null : { time: bar }
+          },
+          attachPrimitive() {},
+          detachPrimitive() {},
+        } as unknown as ISeriesApi<SeriesType, Time>,
+      ])
+      const panTo = (edge: number) => {
+        fake.state.offset = edge + 20 - 99
+        fake.paint()
+        fake.paint()
+        return fake.barAt(480)
+      }
+      expect(panTo(least + 5)).toBeCloseTo(least + 5, 6)
+      expect(panTo(least - 1)).toBeCloseTo(least, 6)
+      expect(panTo(least - 15)).toBeCloseTo(least, 6)
+      detach()
+    }
+  })
+
   it("zooms about the strip's edge under a wheel on the strip, and about the pointer left of it", () => {
     const fake = chartOf(-30)
     stripOn(fake)

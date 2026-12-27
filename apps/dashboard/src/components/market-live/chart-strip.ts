@@ -20,7 +20,7 @@ import type {
   Time,
 } from "lightweight-charts"
 
-import { leftOfStrip } from "@/lib/chart-nav"
+import { leftOfStrip, type BarRange } from "@/lib/chart-nav"
 
 type Series = ISeriesApi<SeriesType, Time>
 
@@ -70,6 +70,10 @@ export interface ChartStrip {
   // of which has the prices. Returns the detach.
   readonly attach: (series: readonly [Series, ...Array<Series>]) => () => void
 }
+
+// Lightweight Charts' MismatchDirection.NearestRight, a value its types-only
+// import can't give.
+const NEAREST_RIGHT = 1
 
 // The strip of columns' names, above their rows.
 const TITLE_PX = 18
@@ -140,15 +144,26 @@ export const makeChartStrip = ({
       cancelAnimationFrame(letGo)
       held = undefined
     }
+    // The library keeps the first two minutes in its plot however far back a
+    // pan goes, a relay gap's empty ones too, so the strip keeps them left of
+    // it: how many bars short `seen` is.
+    let prices: Series | undefined
+    const short = (seen: BarRange) => {
+      const second = prices?.dataByIndex(1, NEAREST_RIGHT)
+      return Math.max(0, (second ? 1 : 0) - seen.to)
+    }
     // Set during the library's own handling of the gesture, it is applied in
     // the same paint.
-    const zoomed = () => {
-      if (held === undefined) return
-      const to = held + bars()
-      if (Math.abs(to - timeScale.scrollPosition()) > 1e-6)
-        timeScale.scrollToPosition(to, false)
+    const moved = (range: BarRange | null) => {
+      if (range === null || px() === 0) return
+      const at = timeScale.scrollPosition()
+      const to =
+        held === undefined
+          ? at + short(Effect.runSync(leftOfStrip(range, share())))
+          : held + bars()
+      if (Math.abs(to - at) > 1e-6) timeScale.scrollToPosition(to, false)
     }
-    timeScale.subscribeVisibleLogicalRangeChange(zoomed)
+    timeScale.subscribeVisibleLogicalRangeChange(moved)
     const place = (event: MouseEvent) => {
       const box = element.getBoundingClientRect()
       return { x: event.clientX - box.left, y: event.clientY - box.top }
@@ -234,7 +249,9 @@ export const makeChartStrip = ({
           const { horizontalPixelRatio: h, verticalPixelRatio: v } = scope
           const start = ground(scope)
           const at = (price: number) => series.priceToCoordinate(price)
+          // The price axis is linear, so two prices place every other.
           const [zero, far] = [at(0), at(10_000)]
+          const pxPerPrice = ((zero ?? 0) - (far ?? 0)) / 10_000
           shown.columns.forEach((column, index) => {
             const left = start + Math.round(index * shown.columnPx * h)
             context.fillStyle = colors.edge
@@ -264,8 +281,8 @@ export const makeChartStrip = ({
                 width: shown.columnPx * h,
                 horizontal: h,
                 vertical: v,
-                y: (price) => (at(price) ?? 0) * v,
-                pxPerPrice: (zero - far) / 10_000,
+                y: (price) => (zero - price * pxPerPrice) * v,
+                pxPerPrice,
               })
             }
             context.restore()
@@ -323,8 +340,9 @@ export const makeChartStrip = ({
       },
       redraw: () => requestUpdate(),
       attach: (series) => {
-        const [prices, ...others] = series
-        const columns = drawColumns(prices)
+        const [first, ...others] = series
+        prices = first
+        const columns = drawColumns(first)
         // Its hits beat every other drawing's, so the pointer over it is on no
         // bubble.
         const hitTest = (x: number): PrimitiveHoveredItem | null =>
@@ -346,15 +364,15 @@ export const makeChartStrip = ({
           paneViews: () => cover,
           hitTest,
         }
-        prices.attachPrimitive(strip)
+        first.attachPrimitive(strip)
         for (const other of others) other.attachPrimitive(covering)
         return () => {
           heard.abort()
           release()
-          timeScale.unsubscribeVisibleLogicalRangeChange(zoomed)
+          timeScale.unsubscribeVisibleLogicalRangeChange(moved)
           timeScale.unsubscribeSizeChange(resized)
           chart.unsubscribeCrosshairMove(pointed)
-          prices.detachPrimitive(strip)
+          first.detachPrimitive(strip)
           for (const other of others) other.detachPrimitive(covering)
         }
       },

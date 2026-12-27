@@ -2,7 +2,7 @@
 
 The day profiles stand between the candles and the price axis (spec apinrdw/kumora#1210, the owner's choice). Lightweight Charts 5.2.1 has no place there: its price axis is part of the chart and its plot runs up to it. So the columns are a series primitive over the plot's right edge, with an opaque ground, and the library goes on treating the bars under it as visible and clickable.
 
-Everything that reads the chart's width, its visible range or a pointer's place therefore counts the plot as ending at the strip's left edge (`chart-strip.ts`): the price and volume fits, centring on a picked event or sweep, the time axis' reset and drag, following a new minute, and every click and hover. New code on a chart with a strip takes the range through `leftOfStrip` and asks `covers` about a point.
+Everything that reads the chart's width, its visible range or a pointer's place therefore counts the plot as ending at the strip's left edge (`chart-strip.ts`): the price and volume fits, centring on a picked event or sweep, the time axis' reset and drag, how far back a pan goes, following a new minute, and every click and hover. New code on a chart with a strip takes the range through `leftOfStrip` and asks `covers` about a point.
 
 The room for the strip is a right offset in bars that `chart-strip.ts` moves by the strip's width in pixels, not the library's `rightOffsetPixels`. With that option on, every bar spacing change keeps the latest bar's pixels, so a time axis drag on a chart panned back zooms about a bar off the screen and the minutes in view fly away.
 
