@@ -3,10 +3,9 @@ import type { Locator } from "@playwright/test"
 /**
  * The candle chart's strip of day profile columns as a viewer sees it, in CSS
  * px from the chart's top left: every canvas of the chart, laid over each
- * other as the page does.
+ * other as the page does. A column that is off has no bars, rows or blocks.
  *
  * - `plot`: the plot's width, and `strip`, how much of it the strip covers;
- * - a column that is off has no bars, rows or blocks:
  * - `bars`: the Volume column's bars, bottom one first, `dim` for one drawn
  *   as outside the value area;
  * - `outline`: the box of the strip's POC outline, its lines included;

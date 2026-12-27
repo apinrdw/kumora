@@ -171,7 +171,7 @@ function MarksLegend({ shown }: { shown: boolean }) {
   )
 }
 
-// The candle chart's title, its top-N filter and its day profiles' controls, for
+// The candle chart's title, its day profiles' controls and its top-N filter, for
 // a stock code: an index has none of them, so no title.
 function CandlesTitle({
   sweeps,
@@ -186,11 +186,13 @@ function CandlesTitle({
   return (
     <div className="flex flex-wrap items-center gap-3">
       <h3 className="text-[15px] font-bold">Candles</h3>
+      {/* Before the filter: it fits beside the title at every width, and the
+          filter doesn't. */}
+      <DayProfileControls store={profiles} />
       {/* Under the title on a phone. */}
       <div className="max-lg:basis-full">
         <TopNControl store={sweeps} cursor={cursor} />
       </div>
-      <DayProfileControls store={profiles} />
     </div>
   )
 }
