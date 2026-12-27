@@ -282,6 +282,10 @@ export default function ChartCanvas({
         shown: !anIndex,
         colors: {
           volume: token("--chart-volume"),
+          up,
+          down,
+          middle: `${token("--text-muted")}80`,
+          tpo: token("--text-secondary"),
           ground: token("--bg-canvas"),
           edge: token("--border-subtle"),
           text: token("--text-secondary"),

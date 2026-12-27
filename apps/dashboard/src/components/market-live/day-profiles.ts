@@ -10,62 +10,163 @@ import {
   columnPx,
   dayProfiles,
   profileGroups,
+  ticksPerRow,
   type ProfileRow,
 } from "@/lib/day-profiles"
 
 import type { CandleStore } from "./candle-store"
-import { makeChartStrip, type StripColumn } from "./chart-strip"
+import {
+  makeChartStrip,
+  type ColumnFrame,
+  type StripColumn,
+} from "./chart-strip"
 import type { ReplayCursor } from "./replay-cursor"
 
 // The narrowest plot the columns show on: below it the candles need its whole
 // width.
 const PLOT_LEAST_PX = 480
 
-// The Volume column: a gray bar per row, its length the row's share of the
-// day's largest. What it last drew goes on `marks` for the page e2e, each
-// row as `price:lots`.
-const volumeColumn = (
+type Drawn = Effect.Success<ReturnType<typeof profileGroups>>
+type Row = Drawn["groups"][number]
+
+// The rows every column draws at the frame's zoom, worked out once for all of
+// them and kept while the figures hold and a zoom merges as many ticks: a pan
+// changes the price fit on almost every frame. What they are goes on
+// `marks` for the page e2e, each row of a column as `price:figure`.
+const drawnRows = (
   rows: () => ReadonlyArray<ProfileRow>,
-  color: string,
   marks: HTMLElement
-) =>
-  Effect.sync((): StripColumn => {
-    // The last draw's groups, kept while the rows and the zoom hold.
-    let from: ReadonlyArray<ProfileRow> | undefined
-    let zoom = 0
-    let drawn: Effect.Success<ReturnType<typeof profileGroups>> = {
-      groups: [],
-      most: 0,
+) => {
+  let from: ReadonlyArray<ProfileRow> | undefined
+  let zoom = ""
+  let drawn: Drawn = { groups: [], most: 0, mostDelta: 0, mostPeriods: 0 }
+  const mark = (figure: (row: Row) => number) =>
+    drawn.groups.map((row) => `${row.price}:${figure(row)}`).join(" ")
+  return (pxPerPrice: number) => {
+    const ticks = Effect.runSync(ticksPerRow(pxPerPrice))
+    if (from !== rows() || zoom !== ticks.join()) {
+      from = rows()
+      zoom = ticks.join()
+      drawn = Effect.runSync(profileGroups(from, ticks))
+      marks.dataset.volumeProfile = mark(({ lots }) => lots)
+      marks.dataset.deltaProfile = mark(({ delta }) => delta)
+      marks.dataset.tpoProfile = mark(({ periods }) => periods.size)
     }
-    return {
-      title: "Volume",
-      draw: ({ context, left, width, horizontal, vertical, y, pxPerPrice }) => {
-        if (from !== rows() || zoom !== pxPerPrice) {
-          from = rows()
-          zoom = pxPerPrice
-          drawn = Effect.runSync(profileGroups(from, pxPerPrice))
-          marks.dataset.volumeProfile = drawn.groups
-            .map(({ price, lots }) => `${price}:${lots}`)
-            .join(" ")
-        }
-        const start = left + Math.round(6 * horizontal)
-        const full = width - Math.round(10 * horizontal)
-        context.fillStyle = color
-        for (const { bottom, top, lots } of drawn.groups) {
-          const above = Math.round(y(top))
-          // A pixel between rows, once they are tall enough to spare it.
-          const height = Math.max(1, Math.round(y(bottom)) - above)
-          const gap = height > 4 * vertical ? Math.round(vertical) : 0
-          context.fillRect(
-            start,
-            above,
-            Math.max(1, Math.round((lots / drawn.most) * full)),
-            height - gap
-          )
-        }
-      },
+    return drawn
+  }
+}
+
+// Where a column's bars go, from its left edge, and how long a full one is.
+const barsOf = ({ left, width, horizontal }: ColumnFrame) => ({
+  start: left + Math.round(6 * horizontal),
+  full: width - Math.round(10 * horizontal),
+})
+
+// Where a row's bar goes, a pixel short of the next where its price band's
+// rows are tall enough to spare it.
+const barOf = (
+  { y, vertical, pxPerPrice }: ColumnFrame,
+  { top, bottom }: Row
+) => {
+  const above = Math.round(y(top))
+  // By the height before rounding, which is the same for every row.
+  const gap = (top - bottom) * pxPerPrice > 4 ? Math.round(vertical) : 0
+  return {
+    above,
+    height: Math.max(1, Math.round(y(bottom)) - above - gap),
+  }
+}
+
+// The Volume column: a gray bar per row, its length the row's share of the
+// day's largest.
+const volumeColumn = (
+  drawnAt: (pxPerPrice: number) => Drawn,
+  color: string
+): StripColumn => ({
+  title: "Volume",
+  draw: (frame) => {
+    const { context, pxPerPrice } = frame
+    const { groups, most } = drawnAt(pxPerPrice)
+    const { start, full } = barsOf(frame)
+    context.fillStyle = color
+    for (const row of groups) {
+      const { above, height } = barOf(frame, row)
+      const length = Math.max(1, Math.round((row.lots / most) * full))
+      context.fillRect(start, above, length, height)
     }
-  })
+  },
+})
+
+// The Delta column: a bar per row right of a middle line where buyers were the
+// aggressor, left of it where sellers were, half the column for the day's
+// largest either way. A row whose sides are even has none.
+const deltaColumn = (
+  drawnAt: (pxPerPrice: number) => Drawn,
+  colors: { readonly up: string; readonly down: string; readonly line: string }
+): StripColumn => ({
+  title: "Delta",
+  draw: (frame) => {
+    const { context, pxPerPrice, horizontal } = frame
+    const { groups, mostDelta } = drawnAt(pxPerPrice)
+    const { start, full } = barsOf(frame)
+    const line = Math.max(1, Math.floor(horizontal))
+    const half = Math.floor((full - line) / 2)
+    const middle = start + half
+    context.fillStyle = colors.line
+    context.fillRect(middle, 0, line, context.canvas.height)
+    for (const row of groups) {
+      if (row.delta === 0) continue
+      const { above, height } = barOf(frame, row)
+      const length = Math.max(
+        1,
+        Math.round((Math.abs(row.delta) / mostDelta) * half)
+      )
+      context.fillStyle = row.delta > 0 ? colors.up : colors.down
+      context.fillRect(
+        row.delta > 0 ? middle + line : middle - length,
+        above,
+        length,
+        height
+      )
+    }
+  },
+})
+
+// The least a TPO block's width, in CSS px, that spares a gap to the next.
+const BLOCK_APART_PX = 3
+
+// The TPO column: a block per period, the row with the most filling the
+// column. A row is one bar, and the gaps between blocks, at the same places in
+// every row, are cut down the whole column.
+const tpoColumn = (
+  drawnAt: (pxPerPrice: number) => Drawn,
+  colors: { readonly block: string; readonly ground: string }
+): StripColumn => ({
+  title: "TPO",
+  draw: (frame) => {
+    const { context, pxPerPrice, horizontal } = frame
+    const { groups, mostPeriods } = drawnAt(pxPerPrice)
+    const { start, full } = barsOf(frame)
+    const block = full / mostPeriods
+    context.fillStyle = colors.block
+    for (const row of groups) {
+      if (row.periods.size === 0) continue
+      const { above, height } = barOf(frame, row)
+      const length = Math.max(1, Math.round(row.periods.size * block))
+      context.fillRect(start, above, length, height)
+    }
+    if (block < BLOCK_APART_PX * horizontal) return
+    const gap = Math.max(1, Math.floor(horizontal))
+    context.fillStyle = colors.ground
+    for (let count = 1; count <= mostPeriods; count++)
+      context.fillRect(
+        start + Math.round(count * block) - gap,
+        0,
+        gap,
+        context.canvas.height
+      )
+  },
+})
 
 // The day profiles' strip on `chart`, and `follow`, which keeps its figures at
 // `store`'s and `cursor`'s until the returned stop, worked out at most once
@@ -87,13 +188,26 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
   readonly shown: boolean
   readonly colors: {
     readonly volume: string
+    readonly up: string
+    readonly down: string
+    readonly middle: string
+    readonly tpo: string
     readonly ground: string
     readonly edge: string
     readonly text: string
   }
 }) {
   let rows: ReadonlyArray<ProfileRow> = []
-  const columns = [yield* volumeColumn(() => rows, colors.volume, element)]
+  const drawnAt = drawnRows(() => rows, element)
+  const columns = [
+    volumeColumn(drawnAt, colors.volume),
+    deltaColumn(drawnAt, {
+      up: colors.up,
+      down: colors.down,
+      line: colors.middle,
+    }),
+    tpoColumn(drawnAt, { block: colors.tpo, ground: colors.ground }),
+  ]
   const strip = yield* makeChartStrip({
     chart,
     element,

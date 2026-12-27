@@ -2,19 +2,28 @@ import { StockCode, type Footprint } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 
-import { columnPx, dayProfiles, profileGroups } from "@/lib/day-profiles"
+import {
+  columnPx,
+  dayProfiles,
+  profileGroups,
+  ticksPerRow,
+  type BlockMinutes,
+} from "@/lib/day-profiles"
 import { minuteTotals } from "@/lib/footprint"
 
-const at = (wib: string) =>
-  DateTime.toEpochMillis(DateTime.makeUnsafe(`2026-11-09T${wib}:00+07:00`))
+const MONDAY = "2026-11-09"
+const FRIDAY = "2026-11-13"
+const at = (wib: string, date = MONDAY) =>
+  DateTime.toEpochMillis(DateTime.makeUnsafe(`${date}T${wib}:00+07:00`))
 
 // Cells as [price, sell, buy, none].
 const footprint = (
   wib: string,
-  cells: ReadonlyArray<readonly [number, number, number, number]>
+  cells: ReadonlyArray<readonly [number, number, number, number]>,
+  date?: string
 ): Footprint => ({
   code: StockCode.make("SINI"),
-  minute: DateTime.makeUnsafe(at(wib)),
+  minute: DateTime.makeUnsafe(at(wib, date)),
   cells: cells.map(([price, sell, buy, none]) => ({ price, sell, buy, none })),
 })
 
@@ -79,6 +88,162 @@ describe("the day's volume profile", () => {
   )
 })
 
+describe("the day's delta profile", () => {
+  it.effect(
+    "is each price's buy lots less its sell lots, and adds up to the CVD at the same minute",
+    () =>
+      Effect.gen(function* () {
+        const deltas = Effect.fnUntraced(function* (last: number) {
+          const rows = yield* dayProfiles(MORNING, last)
+          return rows.map(({ price, delta }) => [price, delta])
+        })
+        // 505's 55 lots with no aggressor side count for neither.
+        expect(yield* deltas(WHOLE_DAY)).toEqual([
+          [500, 3],
+          [505, -9],
+          [510, 2],
+        ])
+        expect(yield* deltas(at("09:00"))).toEqual([
+          [500, 3],
+          [505, 0],
+          [510, 2],
+        ])
+        for (const { minute, cvd } of yield* minuteTotals(MORNING))
+          expect(
+            (yield* deltas(minute)).reduce((sum, [, delta]) => sum + delta!, 0)
+          ).toBe(cvd)
+      })
+  )
+})
+
+describe("the day's TPO", () => {
+  // How many blocks of `block` minutes 500 has, traded in `minutes`.
+  const blocks = Effect.fnUntraced(function* (
+    minutes: ReadonlyArray<string>,
+    block: BlockMinutes,
+    date = MONDAY
+  ) {
+    const rows = yield* dayProfiles(
+      minutes.map((wib) => footprint(wib, [[500, 0, 1, 0]], date)),
+      WHOLE_DAY,
+      block
+    )
+    return rows[0]!.periods.size
+  })
+
+  it.effect(
+    "is one block for each period a price traded in, however often, on the clock",
+    () =>
+      Effect.gen(function* () {
+        const minutes = ["09:00", "09:04", "09:05", "09:29", "09:30", "10:59"]
+        expect(yield* blocks(minutes, 5)).toBe(5)
+        expect(yield* blocks(minutes, 15)).toBe(4)
+        expect(yield* blocks(minutes, 30)).toBe(3)
+      })
+  )
+
+  it.effect("is 30-minute blocks unless told otherwise", () =>
+    Effect.gen(function* () {
+      const [row] = yield* dayProfiles(
+        ["09:00", "09:29", "09:30"].map((wib) =>
+          footprint(wib, [[500, 0, 1, 0]])
+        ),
+        WHOLE_DAY
+      )
+      expect(row!.periods.size).toBe(2)
+    })
+  )
+
+  it.effect("has none for a period whose moves skipped the price", () =>
+    Effect.gen(function* () {
+      const rows = yield* dayProfiles(
+        [
+          footprint("09:00", [
+            [500, 0, 1, 0],
+            [510, 0, 1, 0],
+          ]),
+          footprint("10:00", [[505, 0, 1, 0]]),
+        ],
+        WHOLE_DAY
+      )
+      // The 09:00 period's range holds 505 too.
+      expect(rows.map(({ price, periods }) => [price, periods.size])).toEqual([
+        [500, 1],
+        [505, 1],
+        [510, 1],
+      ])
+    })
+  )
+
+  it.effect(
+    "puts the minute a session closes in into that session's last block, Monday and Friday",
+    () =>
+      Effect.gen(function* () {
+        for (const [date, before, close, reopen] of [
+          [MONDAY, "11:59", "12:00", "13:30"],
+          [FRIDAY, "11:29", "11:30", "14:00"],
+        ] as const)
+          for (const block of [5, 15, 30] as const) {
+            expect(yield* blocks([close], block, date)).toBe(1)
+            expect(yield* blocks([before, close], block, date)).toBe(1)
+            expect(yield* blocks([before, close, reopen], block, date)).toBe(2)
+          }
+        // Friday's 11:30 is a minute of Monday's session 1 like any other.
+        expect(yield* blocks(["11:29", "11:30"], 30, MONDAY)).toBe(2)
+        // Session 2's last whole minute, 15:49, is in the block of 15:45.
+        expect(yield* blocks(["15:45", "15:49"], 5)).toBe(1)
+      })
+  )
+
+  it.effect(
+    "has none for a price that traded only in an auction or post-trading, which keeps its lots",
+    () =>
+      Effect.gen(function* () {
+        const rows = yield* dayProfiles(
+          [
+            footprint("08:58", [[505, 0, 0, 54]]),
+            footprint("09:00", [[500, 0, 1, 0]]),
+            footprint("16:00", [[510, 0, 0, 70]]),
+            footprint("16:05", [
+              [500, 0, 0, 3],
+              [510, 0, 0, 2],
+            ]),
+          ],
+          WHOLE_DAY
+        )
+        expect(
+          rows.map(({ price, lots, periods }) => [price, lots, periods.size])
+        ).toEqual([
+          [500, 4, 1],
+          [505, 54, 0],
+          [510, 72, 0],
+        ])
+      })
+  )
+
+  it.effect("stops at the last minute given, and drops an emptied one", () =>
+    Effect.gen(function* () {
+      const day = [
+        footprint("09:00", [[500, 0, 1, 0]]),
+        footprint("09:30", [[500, 0, 1, 0]]),
+        footprint("10:00", [[500, 0, 0, 0]]),
+      ]
+      const [early] = yield* dayProfiles(day, at("09:29"))
+      expect(early!.periods.size).toBe(1)
+      const [late] = yield* dayProfiles(day, WHOLE_DAY)
+      expect(late!.periods.size).toBe(2)
+    })
+  )
+
+  it.effect("adds none on a day the exchange doesn't trade", () =>
+    Effect.gen(function* () {
+      // A Sunday, and a year with no baked schedule.
+      expect(yield* blocks(["09:00"], 30, "2026-11-08")).toBe(0)
+      expect(yield* blocks(["09:00"], 30, "2099-11-09")).toBe(0)
+    })
+  )
+})
+
 describe("the rows a column draws", () => {
   const groupsOf = Effect.fnUntraced(function* (
     prices: ReadonlyArray<number>,
@@ -93,7 +258,19 @@ describe("the rows a column draws", () => {
       ],
       WHOLE_DAY
     )
-    return yield* profileGroups(rows, pxPerPrice)
+    const { groups, most } = yield* profileGroups(
+      rows,
+      yield* ticksPerRow(pxPerPrice)
+    )
+    return {
+      groups: groups.map(({ price, bottom, top, lots }) => ({
+        price,
+        bottom,
+        top,
+        lots,
+      })),
+      most,
+    }
   })
 
   it.effect(
@@ -156,6 +333,68 @@ describe("the rows a column draws", () => {
         expect(rest.groups).toEqual([
           { price: 480, bottom: 479, top: 499, lots: 2 },
         ])
+      })
+  )
+})
+
+describe("a merged row", () => {
+  const DAY = [
+    footprint("09:00", [
+      [500, 0, 4, 0],
+      [505, 9, 0, 0],
+      [515, 0, 6, 1],
+    ]),
+    footprint("09:30", [[505, 1, 0, 0]]),
+    footprint("10:00", [[500, 0, 1, 0]]),
+  ]
+  const drawnAt = Effect.fnUntraced(function* (pxPerPrice: number) {
+    const drawn = yield* profileGroups(
+      yield* dayProfiles(DAY, WHOLE_DAY),
+      yield* ticksPerRow(pxPerPrice)
+    )
+    return {
+      ...drawn,
+      groups: drawn.groups.map(({ price, delta, periods }) => [
+        price,
+        delta,
+        periods.size,
+      ]),
+    }
+  })
+
+  it.effect(
+    "nets its prices' Delta, and counts each period any of them traded in once",
+    () =>
+      Effect.gen(function* () {
+        const apart = yield* drawnAt(0.6)
+        expect(apart.groups).toEqual([
+          [500, 5, 2],
+          [505, -10, 2],
+          [515, 6, 1],
+        ])
+        // Pairs: 500 with 505, 510 with 515. 09:00, 09:30 and 10:00 are three.
+        const pairs = yield* drawnAt(0.58)
+        expect(pairs.groups).toEqual([
+          [500, -5, 3],
+          [510, 6, 1],
+        ])
+      })
+  )
+
+  it.effect(
+    "is as long as its share of the largest drawn, either side of zero",
+    () =>
+      Effect.gen(function* () {
+        const apart = yield* drawnAt(0.6)
+        expect([apart.most, apart.mostDelta, apart.mostPeriods]).toEqual([
+          10, 10, 2,
+        ])
+        const pairs = yield* drawnAt(0.58)
+        expect([pairs.most, pairs.mostDelta, pairs.mostPeriods]).toEqual([
+          15, 6, 3,
+        ])
+        const none = yield* profileGroups([], [])
+        expect([none.most, none.mostDelta, none.mostPeriods]).toEqual([0, 0, 0])
       })
   )
 })

@@ -1,89 +1,165 @@
 // The day profiles' arithmetic (spec apinrdw/kumora#1210, "Figures" and
 // "Columns"), apart from Lightweight Charts: the trading day so far added up by
 // price, and the rows a column of the candle chart draws of it.
-import type { Footprint } from "@workspace/relay"
+import {
+  MINUTE_MS,
+  marketPhases,
+  wibDateAt,
+  type Footprint,
+} from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
-import { IDX_BANDS, idxTick } from "./footprint"
+import { IDX_BANDS } from "./footprint"
 
 // One price of the trading day so far: every lot it traded, auction matches
-// included, as the footprint's Vol counts them.
+// included, as the footprint's Vol counts them; its Delta, only of the lots
+// with an aggressor side; and the periods it traded in, whose count is its TPO.
 export interface ProfileRow {
   readonly price: number
   readonly lots: number
+  readonly delta: number
+  readonly periods: ReadonlySet<number>
 }
 
+// How long one TPO block is, in minutes.
+export type BlockMinutes = 5 | 15 | 30
+
+// Which period of `block` minutes a minute (epoch ms) is in, on the trading day
+// of `first`: none outside sessions 1 and 2.
+const periodOn = Effect.fnUntraced(function* (
+  first: DateTime.Utc,
+  block: BlockMinutes
+) {
+  const phases = yield* marketPhases(yield* wibDateAt(first)).pipe(
+    Effect.catchTag("ScheduleYearMissing", () => Effect.succeed([]))
+  )
+  const sessions = phases
+    .filter(({ phase }) => phase === "session-1" || phase === "session-2")
+    .map(({ from, to }) => ({
+      from: DateTime.toEpochMillis(from),
+      to: DateTime.toEpochMillis(to),
+      // Session 1 closes on its last minute's first second, too short to open
+      // a period: that minute counts with the whole one before it.
+      lastWhole:
+        (Math.floor(DateTime.toEpochMillis(to) / MINUTE_MS) - 1) * MINUTE_MS,
+    }))
+  return (minute: number) => {
+    const session = sessions.find(
+      ({ from, to }) => minute >= from && minute < to
+    )
+    // WIB is whole hours from UTC, so these periods start on its clock.
+    return session === undefined
+      ? undefined
+      : Math.floor(Math.min(minute, session.lastWhole) / (block * MINUTE_MS))
+  }
+})
+
 // The day's rows up to and including `lastMinute` (epoch ms), ascending by
-// price: a price with no lots has none.
-export const dayProfiles = (
+// price, with TPO blocks of `block` minutes: a price with no lots has none.
+export const dayProfiles = Effect.fnUntraced(function* (
   footprints: ReadonlyArray<Footprint>,
-  lastMinute: number
-) =>
-  Effect.sync((): ReadonlyArray<ProfileRow> => {
-    const byPrice = new Map<number, number>()
-    for (const { minute, cells } of footprints) {
-      if (DateTime.toEpochMillis(minute) > lastMinute) continue
-      for (const { price, sell, buy, none } of cells) {
-        const lots = sell + buy + none
-        if (lots > 0) byPrice.set(price, (byPrice.get(price) ?? 0) + lots)
+  lastMinute: number,
+  block: BlockMinutes = 30
+) {
+  const [first] = footprints
+  if (first === undefined) return []
+  const periodOf = yield* periodOn(first.minute, block)
+  const byPrice = new Map<
+    number,
+    { price: number; lots: number; delta: number; periods: Set<number> }
+  >()
+  for (const footprint of footprints) {
+    const minute = DateTime.toEpochMillis(footprint.minute)
+    if (minute > lastMinute) continue
+    const period = periodOf(minute)
+    for (const { price, sell, buy, none } of footprint.cells) {
+      const lots = sell + buy + none
+      if (lots === 0) continue
+      const row = byPrice.get(price) ?? {
+        price,
+        lots: 0,
+        delta: 0,
+        periods: new Set(),
       }
+      row.lots += lots
+      row.delta += buy - sell
+      if (period !== undefined) row.periods.add(period)
+      byPrice.set(price, row)
     }
-    return [...byPrice]
-      .map(([price, lots]) => ({ price, lots }))
-      .sort((a, b) => a.price - b.price)
-  })
+  }
+  const rows: ReadonlyArray<ProfileRow> = [...byPrice.values()].sort(
+    (a, b) => a.price - b.price
+  )
+  return rows
+})
 
 // The least a drawn row's height, in px: a thinner tick shares its row with
 // its neighbours.
 const ROW_LEAST_PX = 3
 
 // One drawn row: a price, or neighbouring ones merged, `price` the lowest it
-// can hold. It spans the prices `bottom` to `top`, half a tick past its ends.
-interface ProfileGroup {
-  readonly price: number
+// can hold. It spans the prices `bottom` to `top`, half a tick past its ends. A
+// period any of its prices traded in is one of its periods.
+interface ProfileGroup extends ProfileRow {
   readonly bottom: number
   readonly top: number
-  readonly lots: number
 }
 
-// The group of `price` when a rupiah is `pxPerPrice` px tall. Groups count
-// from their price band's lowest price, not from the day's, so a new low moves
-// none; a band's last group takes the ticks too few to fill one of their own.
-const groupOf = Effect.fnUntraced(function* (
-  price: number,
-  pxPerPrice: number
-) {
-  const tick = yield* idxTick(price)
-  // The tolerance keeps a tick of exactly 3 px, give or take a rounding error,
-  // a row of its own.
-  const size = Math.max(1, Math.ceil(ROW_LEAST_PX / (tick * pxPerPrice) - 1e-6))
-  const from = IDX_BANDS.filter((band) => price >= band.from).at(-1)?.from ?? 0
-  const end =
-    IDX_BANDS.find((band) => band.from > price)?.from ??
-    Number.POSITIVE_INFINITY
-  const last = Math.max(0, Math.floor((end - from) / tick / size) - 1)
-  const index = Math.min(last, Math.floor((price - from) / tick / size))
-  const low = from + index * size * tick
-  const next = index === last ? end : low + size * tick
-  return { price: low, bottom: low - tick / 2, top: next - tick / 2 }
-})
+// How many ticks each price band's rows merge when a rupiah is `pxPerPrice` px
+// tall, in IDX_BANDS' order: the smallest group at least 3 px tall. Between two
+// zooms with the same, the rows drawn are the same.
+export const ticksPerRow = (pxPerPrice: number) =>
+  Effect.succeed(
+    IDX_BANDS.map(({ tick }) =>
+      // The tolerance keeps a tick of exactly 3 px, give or take a rounding
+      // error, a row of its own.
+      Math.max(1, Math.ceil(ROW_LEAST_PX / (tick * pxPerPrice) - 1e-6))
+    )
+  )
 
-// The rows drawn when a rupiah is `pxPerPrice` px tall, ascending, each the
-// smallest group of ticks at least 3 px tall, and the most lots one holds
-// over the whole day, the length of a full bar.
+// The group `price` is in, of `ticks` (`ticksPerRow`). Groups count from their
+// price band's lowest price, not from the day's, so a new low moves none; a
+// band's last group takes the ticks too few to fill one of their own.
+const groupOf = (price: number, ticks: ReadonlyArray<number>) =>
+  Effect.sync(() => {
+    const above = IDX_BANDS.findIndex((each) => each.from > price)
+    const band = (above === -1 ? IDX_BANDS.length : above) - 1
+    const { from, tick } = IDX_BANDS[band]!
+    const size = ticks[band]!
+    const end = IDX_BANDS[band + 1]?.from ?? Number.POSITIVE_INFINITY
+    const last = Math.max(0, Math.floor((end - from) / tick / size) - 1)
+    const index = Math.min(last, Math.floor((price - from) / tick / size))
+    const low = from + index * size * tick
+    const next = index === last ? end : low + size * tick
+    return { price: low, bottom: low - tick / 2, top: next - tick / 2 }
+  })
+
+// The rows drawn with `ticks` (`ticksPerRow`) to a row, ascending, and the most
+// lots, Delta either way and periods one holds over the whole day, the length
+// of a full bar.
 export const profileGroups = Effect.fnUntraced(function* (
   rows: ReadonlyArray<ProfileRow>,
-  pxPerPrice: number
+  ticks: ReadonlyArray<number>
 ) {
   const groups: Array<ProfileGroup> = []
-  for (const { price, lots } of rows) {
-    const group = yield* groupOf(price, pxPerPrice)
+  for (const row of rows) {
+    const group = yield* groupOf(row.price, ticks)
     const held = groups.at(-1)
     if (held?.price === group.price)
-      groups[groups.length - 1] = { ...held, lots: held.lots + lots }
-    else groups.push({ ...group, lots })
+      groups[groups.length - 1] = {
+        ...group,
+        lots: held.lots + row.lots,
+        delta: held.delta + row.delta,
+        periods: new Set([...held.periods, ...row.periods]),
+      }
+    else groups.push({ ...row, ...group })
   }
-  return { groups, most: Math.max(0, ...groups.map((group) => group.lots)) }
+  return {
+    groups,
+    most: Math.max(0, ...groups.map(({ lots }) => lots)),
+    mostDelta: Math.max(0, ...groups.map(({ delta }) => Math.abs(delta))),
+    mostPeriods: Math.max(0, ...groups.map(({ periods }) => periods.size)),
+  }
 })
 
 // A column's width on a plot `plot` px wide: three take 36% of it.
