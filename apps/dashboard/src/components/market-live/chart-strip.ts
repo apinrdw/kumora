@@ -259,9 +259,8 @@ export const makeChartStrip = ({
       target instanceof Node && element.contains(target)
     const stop = new AbortController()
     const { signal } = stop
-    // Before the library's own handlers, which are on its canvases below the
-    // element or, for a drag, the mouse's and a finger's, on the page's root;
-    // and after them.
+    // Before the library's own handlers, which are below the element or, for a
+    // drag, the mouse's and a finger's, on the page's root; and after them.
     const before = { passive: true, capture: true, signal }
     const after = { passive: true, signal }
     element.addEventListener(

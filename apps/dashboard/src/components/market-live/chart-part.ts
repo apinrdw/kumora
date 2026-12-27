@@ -14,8 +14,8 @@ type ChartPart =
   | { readonly _tag: "TimeAxis" }
 
 // The part of `chart` that `target`, an event's or a finger's, is in. Undefined
-// off the chart and where it answers no gesture: the corner under the price
-// axis and the line between two panes.
+// off the chart and on the parts no module treats apart: the corner under the
+// price axis and the line between two panes.
 // The library's chart is a table: a row for each pane, one for a line between
 // two, and the time axis' last; in a row a cell for the left axis, the plot and
 // the right axis.

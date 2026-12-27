@@ -117,6 +117,8 @@ export const watchZoom = ({
   }
 
   // A double click on an axis: pane 0's price axis, or the time axis.
+  // Decision: a strip's chart is only as wide as the plot left of it
+  // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
   const doubleClick = ({ target }: MouseEvent) => {
     const part = Effect.runSync(chartPartOf(chart, target))
     if (part?._tag === "PriceAxis" && part.pane === 0) {
