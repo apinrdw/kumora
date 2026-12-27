@@ -190,6 +190,86 @@ export const stripOf = (chart: Locator) =>
     }
   })
 
+/**
+ * The band at the pointed price, over each of `xs`, CSS px from the chart's
+ * left edge: its top and bottom there, wherever nothing else is drawn, or
+ * undefined for none.
+ */
+export const bandOf = (chart: Locator, xs: ReadonlyArray<number>) =>
+  chart.evaluate((host, across) => {
+    const box = host.getBoundingClientRect()
+    const css = getComputedStyle(host)
+    const sheet = document.createElement("canvas")
+    sheet.width = Math.ceil(box.width)
+    sheet.height = Math.ceil(box.height)
+    const context = sheet.getContext("2d", { willReadFrequently: true })!
+    context.fillStyle = css.getPropertyValue("--bg-canvas")
+    context.fillRect(0, 0, sheet.width, sheet.height)
+    // The band's colour over `ground`: 0x26 of the primary text's.
+    const swatch = document.createElement("canvas").getContext("2d")!
+    const inkOver = (ground: string) => {
+      swatch.globalAlpha = 1
+      swatch.fillStyle = `rgb(${ground})`
+      swatch.fillRect(0, 0, 1, 1)
+      swatch.globalAlpha = 0x26 / 255
+      swatch.fillStyle = css.getPropertyValue("--text-primary")
+      swatch.fillRect(0, 0, 1, 1)
+      return swatch.getImageData(0, 0, 1, 1).data
+    }
+    for (const canvas of host.querySelectorAll("canvas")) {
+      const { left, top, width, height } = canvas.getBoundingClientRect()
+      if (canvas.width > 0 && canvas.height > 0)
+        context.drawImage(canvas, left - box.left, top - box.top, width, height)
+    }
+    return across.map((x) => {
+      const { data } = context.getImageData(Math.round(x), 0, 1, sheet.height)
+      const colours = Array.from({ length: sheet.height }, (_, y) =>
+        data.slice(y * 4, y * 4 + 3).join()
+      )
+      // Most of the line has nothing on it but its ground: the canvas, or the
+      // shade over the footprint chart's minutes.
+      const counts = new Map<string, number>()
+      for (const colour of colours)
+        counts.set(colour, (counts.get(colour) ?? 0) + 1)
+      const [ground] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a))
+      const ink = inkOver(ground)
+      let band: { top: number; bottom: number } | undefined
+      colours.forEach((colour, y) => {
+        const channels = colour.split(",").map(Number)
+        if (channels.every((each, at) => Math.abs(each - ink[at]!) < 4))
+          band = { top: band?.top ?? y, bottom: y + 1 }
+      })
+      return band
+    })
+  }, xs)
+
+/**
+ * How far down the price pane the crosshair's dashed line across it is, in CSS
+ * px; undefined for none.
+ */
+export const crosshairOf = (chart: Locator) =>
+  chart.evaluate((host) => {
+    // The library draws a pane on two canvases, the crosshair on the upper.
+    const [upper] = [...host.querySelectorAll("canvas")].filter(
+      (canvas) =>
+        canvas.previousElementSibling !== null &&
+        canvas.getBoundingClientRect().width > host.clientWidth / 2
+    )
+    if (upper === undefined || upper.width === 0) return undefined
+    const { width, height } = upper
+    const { data } = upper.getContext("2d")!.getImageData(0, 0, width, height)
+    for (let y = 0; y < height; y++) {
+      let dashes = 0
+      for (let x = 0; x < width; x++)
+        if (data[(y * width + x) * 4 + 3]! > 200) dashes++
+      // Left of the columns, which are opaque all the way down.
+      const columns = Number(host.dataset.stripWidth) * devicePixelRatio
+      if (dashes - columns > (width - columns) * 0.3)
+        return y / devicePixelRatio
+    }
+    return undefined
+  })
+
 /** What a column last drew: each row's lowest price and its figure. */
 export const profileOf = async (
   chart: Locator,

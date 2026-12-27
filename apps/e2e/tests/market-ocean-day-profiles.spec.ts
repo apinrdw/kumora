@@ -2,7 +2,7 @@
 // the Volume, Delta and TPO columns on a live day and at a recorded day's cursor, level with
 // the prices however the chart is moved, and where it isn't drawn: an index,
 // a phone, a plot under 480 px. With it, the day's POC and value area, on the
-// column and in the header line.
+// column and in the header line, and a pointed price's band and figures.
 import { WibDate, type StockCode } from "@workspace/relay"
 import type { Locator, Page } from "@playwright/test"
 
@@ -13,7 +13,12 @@ import {
   untilMarketTime,
   wibTime,
 } from "../support/clock"
-import { profileOf, stripOf } from "../support/day-profiles"
+import {
+  bandOf,
+  crosshairOf,
+  profileOf,
+  stripOf,
+} from "../support/day-profiles"
 import {
   ajaibTradeToday,
   freshCode,
@@ -159,7 +164,8 @@ const pick = (page: Page, id: string) =>
     .locator(`[data-sweep-id="${id}"]`)
     .click()
 
-// A mouse drag on the candles by `dx` px.
+// A mouse drag on the candles by `dx` px. The pointer then leaves the chart: a
+// price it rests at has a band over its row, which `stripOf` would misread.
 const pan = async (page: Page, chart: Locator, dx: number) => {
   const box = (await chart.boundingBox())!
   const x = box.x + (dx > 0 ? 40 : 40 - dx)
@@ -169,6 +175,7 @@ const pan = async (page: Page, chart: Locator, dx: number) => {
   // Short steps: the library starts its drag two steps late.
   await page.mouse.move(x + dx, y, { steps: 30 })
   await page.mouse.up()
+  await page.mouse.move(0, 0)
 }
 
 test("the columns grow with a live day, and stay level with the prices however the chart is moved", async ({
@@ -257,6 +264,7 @@ test("the columns grow with a live day, and stay level with the prices however t
       return to - from
     })
     .toBeLessThan(before.to - before.from - 1)
+  await page.mouse.move(0, 0)
   await level()
 
   // The price axis stretched: taller rows, still level.
@@ -541,10 +549,12 @@ test("the header line gives the live day's POC and value area, the column shows 
   const candles = candlesOf(page)
   const footprint = footprintOf(page)
   const header = headerOf(page)
-  await expect(header).toHaveText("Day 100 lotsPOC 510Value area 500–520")
+  await expect(header).toHaveText(
+    "Day 100 lotsPOC 510Value area 500–520Most TPOs 1"
+  )
   const summary = page.getByText(/^Day so far/)
   await expect(summary).toHaveText(
-    "Day so far: 100 lots, POC 510, value area 500 to 520"
+    "Day so far: 100 lots, POC 510, value area 500 to 520, most TPOs 1"
   )
   const [candlesTall, footprintTall] = await heightsOf(page)
   expect(candlesTall).toBe(footprintTall)
@@ -587,7 +597,9 @@ test("the header line gives the live day's POC and value area, the column shows 
       lot: 100,
     }),
   ])
-  await expect(header).toHaveText("Day 200 lotsPOC 530Value area 510–530")
+  await expect(header).toHaveText(
+    "Day 200 lotsPOC 530Value area 510–530Most TPOs 1"
+  )
   await expect(candles).toHaveAttribute("data-profile-poc", "530")
   expect(await dims()).toEqual(
     [490, 495, 500, 505, 510, 515, 520, 525, 530].map((price) => price < 510)
@@ -598,7 +610,7 @@ test("the header line gives the live day's POC and value area, the column shows 
   await expect(candles).toHaveAttribute("data-strip-columns", "")
   await expect(header).toHaveCount(0)
   await expect(summary).toHaveText(
-    "Day so far: 200 lots, POC 530, value area 510 to 530"
+    "Day so far: 200 lots, POC 530, value area 510 to 530, most TPOs 1"
   )
   relay.close()
 })
@@ -628,7 +640,9 @@ test("the header line takes its height from the plots, not from the page", async
   const foot = window.height - 16
   await page.setViewportSize(window)
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
-  await expect(headerOf(page)).toHaveText("Day 3 lotsPOC 500Value area 500")
+  await expect(headerOf(page)).toHaveText(
+    "Day 3 lotsPOC 500Value area 500Most TPOs 1"
+  )
   expect(await settled(footOf)).toBe(foot)
   const tall = await heightsOf(page)
   expect(tall[0]).toBe(tall[1])
@@ -642,6 +656,251 @@ test("the header line takes its height from the plots, not from the page", async
   await expect.poll(() => settled(footOf)).toBe(foot)
   expect(await heightsOf(page)).toEqual(tall)
   relay.close()
+})
+
+// 500 to 530, but nothing at 515; `price`, buy and sell lots.
+const POINTED = [
+  [500, 8, 0],
+  [505, 0, 12],
+  [510, 1_030_000, 1_010_000],
+  [520, 25, 0],
+  [525, 0, 1],
+  [530, 2, 0],
+] as const
+
+const openPointedDay = async (page: Page, prefix: string) => {
+  const relay = await openIngest()
+  const code = freshCode(prefix)
+  const base = freshTradeNumbers()
+  let seq = base
+  const trade = (price: number, lot: number, type: "BUY" | "SELL") =>
+    ajaibTradeToday({
+      seq: ++seq,
+      time: wibTime(marketNow()),
+      ticker: code,
+      price,
+      lot,
+      type,
+    })
+  await relay.sendAjaib(
+    POINTED.flatMap(([price, buy, sell]) => [
+      ...(buy > 0 ? [trade(price, buy, "BUY")] : []),
+      ...(sell > 0 ? [trade(price, sell, "SELL")] : []),
+    ])
+  )
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+  const candles = candlesOf(page)
+  await expect(candles).toHaveAttribute("data-strip-columns", COLUMNS)
+  await expect(headerOf(page)).toContainText("POC 510")
+  await candles.scrollIntoViewIfNeeded()
+  const { plot, strip, bars } = await settled(() => stripOf(candles))
+  expect(bars).toHaveLength(POINTED.length)
+  // A traded price's row, in px from the chart's top.
+  const rowOf = (price: number) =>
+    bars[POINTED.findIndex(([each]) => each === price)]!
+  // 530's row can reach under the columns' titles.
+  const tick = (rowOf(500).top - rowOf(525).top) / 5
+  const box = (await candles.boundingBox())!
+  return {
+    relay,
+    trade,
+    candles,
+    plot,
+    strip,
+    rowOf,
+    tick,
+    yOf: (price: number) =>
+      rowOf(500).top + tick / 2 - ((price - 500) / 5) * tick,
+    point: (x: number, y: number) => page.mouse.move(box.x + x, box.y + y),
+  }
+}
+const DAY_LINE = "Day 2,040,048 lotsPOC 510Value area 510Most TPOs 1"
+const LINE_510 = "At 510Vol 2,040,000Buy 1,030,000Sell 1,010,000Δ +20,000TPO 1"
+
+test("pointing at a price on the candles or a column puts a band across both and its exact figures in the header line", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const day = await openPointedDay(page, "DQ")
+  const { candles, plot, strip } = day
+  const header = headerOf(page)
+  await expect(header).toHaveText(DAY_LINE)
+  const rest = await stripOf(candles)
+  const tall = async () => (await header.boundingBox())!.height
+  const [headerTall, heights] = [await tall(), await heightsOf(page)]
+
+  // Left of the candles, and in each column's margin, left of its bars.
+  const column = strip / 3
+  const start = plot - strip
+  const xs = [30, ...[0, 1, 2].map((index) => start + index * column + 3)]
+  const spans = () => settled(() => bandOf(candles, xs))
+  const covers = async (price: number) => {
+    const bands = await spans()
+    const middle = day.yOf(price)
+    expect(bands).not.toContain(undefined)
+    for (const band of bands) {
+      expect(Math.abs(band!.top - (middle - day.tick / 2))).toBeLessThan(1.6)
+      expect(Math.abs(band!.bottom - (middle + day.tick / 2))).toBeLessThan(1.6)
+    }
+  }
+  expect(await spans()).toEqual(xs.map(() => undefined))
+
+  // On the candles, then on each column.
+  for (const x of [120, ...[0, 1, 2].map((i) => start + (i + 0.5) * column)]) {
+    await day.point(x, day.yOf(510))
+    await expect(header).toHaveText(LINE_510)
+    await covers(510)
+    await day.point(x, day.yOf(505))
+    await expect(header).toHaveText("At 505Vol 12Buy 0Sell 12Δ −12TPO 1")
+    await covers(505)
+    await day.point(x, day.yOf(515))
+    await expect(header).toHaveText("At 515No trades at this price")
+    await covers(515)
+  }
+  expect(await tall()).toBe(headerTall)
+  expect(await heightsOf(page)).toEqual(heights)
+
+  // The figures grow under a pointer that rests.
+  await day.point(120, day.yOf(505))
+  await expect(header).toContainText("Vol 12")
+  await day.relay.sendAjaib([day.trade(505, 88, "BUY")])
+  await expect(header).toHaveText("At 505Vol 100Buy 88Sell 12Δ +76TPO 1")
+
+  // Off the prices, over the volume, and off the chart: the day's line again.
+  const box = (await candles.boundingBox())!
+  await day.point(120, box.height - 50)
+  await expect(header).toContainText("Day 2,040,136 lots")
+  await day.point(120, day.yOf(505))
+  await expect(header).toContainText("At 505")
+  await day.point(120, -30)
+  await expect(header).toContainText("Day 2,040,136 lots")
+  expect(await spans()).toEqual(xs.map(() => undefined))
+  expect((await stripOf(candles)).bars).toHaveLength(rest.bars.length)
+
+  // The footprint chart's pointer sets this chart's crosshair, and points at
+  // no price here, also when a trade redraws both.
+  const footprint = footprintOf(page)
+  await footprint.hover({ position: { x: 200, y: 100 } })
+  await day.relay.sendAjaib([day.trade(505, 100, "BUY")])
+  await expect(header).toContainText("Day 2,040,236 lots")
+  await expect(candles).toHaveAttribute("data-pointed-price", "")
+  day.relay.close()
+})
+
+test("the header line is as tall for the day as for a pointed price, on a phone's width too", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const day = await openPointedDay(page, "DN")
+  const header = headerOf(page)
+  const tall = async () => (await header.boundingBox())!.height
+  // The charts of a 390 px page are 358 px wide.
+  for (const [width, lines] of [
+    [358, 34],
+    [600, 17],
+  ] as const) {
+    await header.evaluate((line, px) => {
+      line.parentElement!.style.width = `${px}px`
+    }, width)
+    await day.point(120, -30)
+    await expect(header).toHaveText(DAY_LINE)
+    expect(await tall()).toBe(lines)
+    await day.point(120, day.yOf(510))
+    await expect(header).toHaveText(LINE_510)
+    expect(await tall()).toBe(lines)
+    await day.point(120, day.yOf(515))
+    await expect(header).toHaveText("At 515No trades at this price")
+    expect(await tall()).toBe(lines)
+  }
+  day.relay.close()
+})
+
+test("a price in a merged row gives its own figures, and the band covers the row", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const { relay, candles } = await openBusyDay(page, "DG")
+  // The crosshair, which the axis labels with its price, is at the pointer,
+  // not on the minute's close.
+  const at = (await candles.boundingBox())!
+  for (const y of [100, 160, 220]) {
+    await page.mouse.move(at.x + 60, at.y + y)
+    await expect
+      .poll(async () => Math.abs(((await crosshairOf(candles)) ?? 0) - y))
+      .toBeLessThan(2)
+  }
+
+  // The price axis squeezed until 500 and 505 share a row.
+  const axis = (await candles.boundingBox())!
+  await page.mouse.move(axis.x + axis.width - 20, axis.y + 100)
+  await page.mouse.down()
+  await page.mouse.move(axis.x + axis.width - 20, axis.y + 200, { steps: 10 })
+  await page.mouse.up()
+  await page.mouse.move(0, 0)
+  expect((await profileOf(candles, "volume")).length).toBeLessThan(13)
+  const { bars, plot, strip } = await settled(() => stripOf(candles))
+  const bottom = bars[0]!
+  const box = (await candles.boundingBox())!
+  const header = headerOf(page)
+  const read = new Map<string, unknown>()
+  const lines = new Set<string | null>()
+  for (let y = bottom.top - 4; y < bottom.bottom + 1; y += 0.5) {
+    await page.mouse.move(box.x + 60, box.y + y)
+    const price = (await settled(() =>
+      candles.getAttribute("data-pointed-price")
+    ))!
+    if (read.has(price)) continue
+    await expect(header).toContainText(`At ${price}`)
+    const [band] = await settled(() => bandOf(candles, [plot - strip + 3]))
+    read.set(price, band)
+    lines.add(await header.textContent())
+  }
+  // 500 and 505 share the lowest row, each with its own lots.
+  expect([...read.keys()]).toEqual(expect.arrayContaining(["500", "505"]))
+  expect(lines.size).toBe(read.size)
+  expect(read.get("505")).toEqual(read.get("500"))
+  const band = read.get("500") as { top: number; bottom: number }
+  expect(band.top).toBe(bottom.top)
+  expect(band.bottom - band.top).toBeGreaterThanOrEqual(3)
+  relay.close()
+})
+
+test.describe("by touch", () => {
+  test.use({ hasTouch: true })
+
+  test("a tap or a drag leaves no price pointed at", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 })
+    const day = await openPointedDay(page, "DT")
+    const { candles } = day
+    const box = (await candles.boundingBox())!
+    const header = headerOf(page)
+    const none = async () => {
+      // Past the mouse events a browser makes up after a touch.
+      await page.waitForTimeout(700)
+      await expect(header).toHaveText(DAY_LINE)
+      expect(await bandOf(candles, [30])).toEqual([undefined])
+    }
+    const [x, y] = [box.x + 150, box.y + day.yOf(510)]
+    await page.touchscreen.tap(x, y)
+    await none()
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", dx = 0) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x: x + dx, y }],
+      })
+    await touch("touchStart")
+    for (let step = 1; step <= 10; step++) await touch("touchMove", step * 8)
+    await touch("touchEnd")
+    await none()
+    // A finger held still points, and the next tap lets go.
+    await touch("touchStart")
+    await expect(header).toHaveText(LINE_510)
+    await touch("touchEnd")
+    await page.touchscreen.tap(x, y)
+    await none()
+    day.relay.close()
+  })
 })
 
 test("on a recorded day the columns follow the replay cursor", async ({
@@ -692,14 +951,16 @@ test("on a recorded day the columns follow the replay cursor", async ({
   ).toContainText("RECORDED")
   await shows(...whole)
   const header = headerOf(page)
-  await expect(header).toHaveText("Day 50 lotsPOC 500Value area 500–505")
+  await expect(header).toHaveText(
+    "Day 50 lotsPOC 500Value area 500–505Most TPOs 1"
+  )
   const scrubber = page.getByRole("slider", { name: "Replay cursor" })
   await scrubber.fill(String(late - MINUTE))
   await shows("500:30", "500:-30", "500:1")
-  await expect(header).toHaveText("Day 30 lotsPOC 500Value area 500")
+  await expect(header).toHaveText("Day 30 lotsPOC 500Value area 500Most TPOs 1")
   await scrubber.fill(String(early - MINUTE))
   await shows("", "", "")
-  await expect(header).toHaveText("Day 0 lotsPOC —Value area —")
+  await expect(header).toHaveText("Day 0 lotsPOC —Value area —Most TPOs —")
   await scrubber.fill(String(late + 1_000))
   await shows(...whole)
 })

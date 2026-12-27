@@ -4,11 +4,12 @@
 // with chart-canvas.tsx, in the browser.
 import { MINUTE_MS } from "@workspace/relay"
 import { Effect } from "effect"
-import type {
-  IChartApi,
-  ISeriesApi,
-  SeriesType,
-  Time,
+import {
+  CrosshairMode,
+  type IChartApi,
+  type ISeriesApi,
+  type SeriesType,
+  type Time,
 } from "lightweight-charts"
 
 import {
@@ -302,6 +303,13 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
       const fitted = shown && plot >= PLOT_LEAST_PX
       if (fitted !== fits) {
         fits = fitted
+        // The library's own crosshair sits on the bar's close: beside the band
+        // it would name another price than the header line.
+        chart.applyOptions({
+          crosshair: {
+            mode: fitted ? CrosshairMode.Normal : CrosshairMode.Magnet,
+          },
+        })
         tell()
       }
       return {

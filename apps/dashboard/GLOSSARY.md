@@ -186,7 +186,7 @@ Market Ocean's upper chart: the selected stock code's footprint for each minute,
 _Avoid_: Chart 2
 
 **Candle chart**:
-Market Ocean's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap, and its day profiles in columns beside them where there is room, with the day's POC and value area.
+Market Ocean's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap, and its day profiles in columns beside them where there is room, with the day's POC, value area and most TPOs, or the figures of the price pointed at.
 _Avoid_: Chart 1, bubble chart
 
 **Delta**:
@@ -346,7 +346,7 @@ A stock code's average regular-board volume up to each minute of the day across 
 _Avoid_: Average volume, ADV
 
 **Market Ocean**:
-The page that puts the map, the Sonar's scanner and the charts, sweeps and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, Watchlist sweeps and All codes, in that order). The selected code's readout sits right under its order book at every width; below 1280 px a Watchlist · Book bar is added. Until Dec 2026 a Running trades tab showed the whole market's tape.
+The page that puts the map, the Sonar's scanner and the charts, sweeps and book on one screen, every part of it showing the one selected stock code that a click in any of them picks. Its charts give that code's footprint by the minute, and its day profiles beside the candles. It plays recorded days, but its map and scanner show only today. In Dec 2026 it replaced Market Live Waves (`/market-live`), Market Ocean Bubbles (`/market-bubbles`) and the Order Book Sonar (`/order-book-radar`), each its own page until then; their paths redirect to it. It owns the alerts, sweep alert sounds included, while it is open. Its panes sit in two tab groups that hold the same panes at every width: Market (the map, the Sonar and its events) and Code (the selected code's sweeps, Watchlist sweeps and All codes, in that order). The selected code's readout sits right under its order book at every width; below 1280 px a Watchlist · Book bar is added. Until Dec 2026 a Running trades tab showed the whole market's tape.
 _Avoid_: Merged page, combined page, Market Live Waves
 
 **Map**:
