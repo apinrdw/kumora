@@ -120,7 +120,7 @@ const parseCoverageMonth = Effect.fnUntraced(function* (
 // rejection of a date's newest version by the current parser, which later
 // runs leave alone.
 export const parseCoverageCells = Effect.fnUntraced(function* (
-  source: MonthSource,
+  source: Pick<MonthSource, "tables" | "parserVersion">,
   newest: ReadonlyArray<NewestVersion>,
   lastFinished: ParseRunResult | undefined
 ) {

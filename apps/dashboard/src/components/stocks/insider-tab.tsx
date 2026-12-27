@@ -97,7 +97,7 @@ const AS_FILED =
   "Lots and prices as filed, a KSEI move's lots as KSEI lists them, never adjusted for corporate actions."
 
 // The first day of KSEI's record the dashboard keeps.
-const FIRST_KSEI_DAY = WibDate.make("2026-05-29")
+const FIRST_KSEI_DAY = WibDate.make("2023-12-06")
 const KSEI_COVERS = `KSEI moves start on ${Effect.runSync(disclosureDayName(FIRST_KSEI_DAY))} and cover only holders above ${THRESHOLDS.daily}.`
 
 // What the list's rows are, as its parts are named to a screen reader.

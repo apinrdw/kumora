@@ -685,6 +685,31 @@ export const ownershipChanges = Effect.fnUntraced(function* (
   )
 })
 
+// A stored attachment of a holders-above-5% list's disclosure, other than its
+// main one, KSEI's letter.
+const Above5ListRow = Schema.Struct({
+  disclosure: DisclosureKey,
+  day: WibDate,
+  path: Schema.String,
+})
+export type Above5List = typeof Above5ListRow.Type
+
+// The holders-above-5% lists IDX published as disclosures before its xlsx
+// reports, in publish order: ~710 of ~3,900 rows read. A corrected one's
+// title goes on past the words, as one's of two lists does. No other
+// disclosure has them: the companies' own reports of a holder say `diatas`.
+export const above5Lists = queryRows(Above5ListRow, {
+  sql:
+    "SELECT v.disclosure_key AS disclosure, v.day AS day, a.path AS path " +
+    "FROM disclosure_version AS v JOIN disclosure_attachment AS a " +
+    "ON a.disclosure_key = v.disclosure_key " +
+    "WHERE v.language = 'id' AND v.category = 'shareholder-structure' " +
+    "AND v.title LIKE '%Pemegang Saham di atas 5\\% (KSEI)%' ESCAPE '\\' " +
+    "AND a.is_main IS NOT 1 AND a.stored_at IS NOT NULL " +
+    `AND ${CURRENT_ATTACHMENT} ORDER BY v.disclosure_key, a.path`,
+  params: [],
+})
+
 // A stored attachment of a disclosure.
 const AttachmentRow = Schema.Struct({
   disclosure: DisclosureKey,

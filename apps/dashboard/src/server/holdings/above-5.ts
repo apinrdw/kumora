@@ -4,9 +4,32 @@
 // Spec apinrdw/kumora#673, "Parser" and "Storage"; the report's facts are in
 // apinrdw/kumora#670.
 import { isTradingDay, STOCK_CODE_MAX_LENGTH, WibDate } from "@workspace/relay"
-import { DateTime, Effect, Schema } from "effect"
+import { Context, DateTime, Effect, Schema } from "effect"
 
 import type { SqlValue } from "../d1.ts"
+import {
+  ACCOUNT,
+  CHANGE,
+  CODE,
+  COMBINED_LABEL,
+  CURRENT,
+  CUSTODIAN,
+  DOMICILE,
+  headerRows,
+  HOLDER,
+  INVESTOR_COLUMNS,
+  ISSUER,
+  LEGEND,
+  NATIONALITY,
+  NO,
+  PERCENTAGE_LABEL,
+  PREVIOUS,
+  SHARES_LABEL,
+  STATUS,
+  TITLE,
+  titleDate,
+} from "./above-5-layout.ts"
+import { openAbove5Pdf } from "./above-5-pdf.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
 import { excerpt } from "./excerpt.ts"
 import { holderKey } from "./holder-key.ts"
@@ -37,6 +60,19 @@ class Above5Unreadable extends Schema.TaggedError<Above5Unreadable>()(
 
 const unreadable = (message: string) => new Above5Unreadable({ message })
 
+// How a failure quotes a cell: cut short; not at all when read from a PDF,
+// where text read wrongly could be from a holder's home address.
+// Decision: the above-5% list is read from its PDF before the xlsx reports
+// (apps/dashboard/docs/adr/0202-the-above-5-list-is-read-from-its-pdf-before-the-xlsx-reports.md)
+const Quoting = Context.Reference<(text: string) => Effect.Effect<string>>(
+  "dashboard/holdings/Above5Quoting",
+  { defaultValue: () => excerpt }
+)
+const quote = Effect.fnUntraced(function* (text: string) {
+  return yield* (yield* Quoting)(text)
+})
+const UNQUOTED = "…"
+
 // Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_ROWS = 8_000
@@ -45,54 +81,6 @@ const MAX_TEXT_LENGTH = 128
 // The integer cells one side of a block may leave ambiguous: each doubles
 // the readings tried. The real reports leave at most 3.
 const MAX_AMBIGUOUS = 8
-
-const TITLE = "KEPEMILIKAN EFEK DIATAS 5% BERDASARKAN SID (PUBLIK) per tanggal"
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const
-
-// The columns, 0-based from A.
-const NO = 0
-const CODE = 1
-const ISSUER = 2
-const CUSTODIAN = 3
-const HOLDER = 4
-const ACCOUNT = 5
-const NATIONALITY = 8
-const DOMICILE = 9
-const STATUS = 10
-const PREVIOUS = { shares: 11, combined: 12, percentage: 13 } as const
-const CURRENT = { shares: 14, combined: 15, percentage: 16 } as const
-const CHANGE = 17
-
-type Side = typeof PREVIOUS | typeof CURRENT
-
-// The investor-level columns, filled on a block's first row only.
-const INVESTOR_COLUMNS = [
-  NO,
-  ISSUER,
-  HOLDER,
-  PREVIOUS.combined,
-  PREVIOUS.percentage,
-  CURRENT.combined,
-  CURRENT.percentage,
-]
-
-const SHARES_LABEL = "Jumlah Saham"
-const COMBINED_LABEL = "Saham Gabungan Per Investor"
-const PERCENTAGE_LABEL = "Persentase Kepemilikan Per Investor (%)"
 
 // What a header cell names, for a failure: its label and column.
 const COLUMN_NAMES: ReadonlyMap<number, string> = new Map([
@@ -114,53 +102,28 @@ const COLUMN_NAMES: ReadonlyMap<number, string> = new Map([
   [CHANGE, "Perubahan"],
 ])
 
-// The rows after the data, in order, each a text in A alone.
-const LEGEND = [
-  "Keterangan",
-  "* Font:",
-  "Hitam = tidak ada perubahan kepemilikan",
-  "Biru = Ada perubahan persentase kepemilikan tetapi masih tetap diatas 5% dibandingkan hari sebelumnya",
-]
+type Side = typeof PREVIOUS | typeof CURRENT
 
 const ORIGINS: ReadonlyMap<string, "local" | "foreign"> = new Map([
   ["L", "local"],
   ["A", "foreign"],
 ])
 
-// 2026-11-20 as the title writes it, `20 Nov 2026`, and as the header does,
-// `20-NOV-2026`.
-const titleDate = (date: string) =>
-  Effect.sync(
-    () =>
-      `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`
-  )
-const headerDate = (date: string) =>
-  Effect.sync(
-    () =>
-      `${date.slice(8, 10)}-${(MONTHS[Number(date.slice(5, 7)) - 1] ?? "").toUpperCase()}-${date.slice(0, 4)}`
-  )
+// How many days before `date` its previous trading day is looked for.
+const LOOK_BACK_DAYS = 31
 
 // The trading day before `date`, by IDX's schedule.
 const tradingDayBefore = Effect.fnUntraced(function* (date: string) {
   const day = DateTime.makeUnsafe(date)
-  for (let days = 1; days <= 31; days++) {
+  for (let days = 1; days <= LOOK_BACK_DAYS; days++) {
     const before = WibDate.make(
       DateTime.formatIsoDate(DateTime.add(day, { days: -days }))
     )
-    if (
-      yield* isTradingDay(before).pipe(
-        Effect.catchTag("ScheduleYearMissing", ({ year }) =>
-          Effect.fail(
-            unreadable(
-              `IDX's trading schedule has no ${year}, so ${date}'s previous trading day is unknown`
-            )
-          )
-        )
-      )
-    )
-      return before
+    if (yield* isTradingDay(before)) return before
   }
-  return yield* unreadable(`No trading day falls in the 31 days before ${date}`)
+  return yield* unreadable(
+    `No trading day falls in the ${LOOK_BACK_DAYS} days before ${date}`
+  )
 })
 
 // A header row holding `labels`, from A.
@@ -185,7 +148,7 @@ const checkLone = Effect.fnUntraced(function* (
   const found = yield* cellText(cells.get(NO))
   if (cells.size !== 1 || found !== text)
     return yield* unreadable(
-      `Row ${rowNumber} isn't ${what}: ${yield* excerpt(found)}`
+      `Row ${rowNumber} isn't ${what}: ${yield* quote(found)}`
     )
 })
 
@@ -250,7 +213,7 @@ const readingsAt = Effect.fnUntraced(function* (
     return yield* failAt(
       at,
       column,
-      `holds the error ${yield* excerpt(cell.text)}`
+      `holds the error ${yield* quote(cell.text)}`
     )
   const readings =
     typeof cell === "string"
@@ -262,7 +225,7 @@ const readingsAt = Effect.fnUntraced(function* (
   return yield* failAt(
     at,
     column,
-    `isn't a share count: ${yield* excerpt(yield* cellText(cell))}`
+    `isn't a share count: ${yield* quote(yield* cellText(cell))}`
   )
 })
 
@@ -275,7 +238,7 @@ const percentageAt = Effect.fnUntraced(function* (at: At, column: number) {
     return yield* failAt(
       at,
       column,
-      `isn't a 2-decimal percentage: ${yield* excerpt(yield* cellText(cell))}`
+      `isn't a 2-decimal percentage: ${yield* quote(yield* cellText(cell))}`
     )
   const hundredths = Number(text.replace(".", ""))
   if (hundredths < 500) return yield* failAt(at, column, `is below 5%: ${text}`)
@@ -294,7 +257,7 @@ const textAt = Effect.fnUntraced(function* (
     return yield* failAt(
       at,
       column,
-      `isn't text: ${yield* excerpt(yield* cellText(cell))}`
+      `isn't text: ${yield* quote(yield* cellText(cell))}`
     )
   const text = cell.trim()
   if (text.length > max)
@@ -352,7 +315,7 @@ const accountRow = Effect.fnUntraced(function* (at: At) {
     return yield* failAt(
       at,
       STATUS,
-      `is neither L nor A: ${yield* excerpt(status)}`
+      `is neither L nor A: ${yield* quote(status)}`
     )
   return {
     at,
@@ -413,7 +376,8 @@ const hundredthsOf = (shares: number, listed: number) =>
   )
 
 // The stock's listed shares in force on a day, from the latest parsed
-// investor-type report on or before it; undefined when none lists it.
+// investor-type report on or before it, or, before the first of them, the
+// latest KSEI month's; undefined when neither lists it.
 type ListedOn = (
   stock: string
 ) => Effect.Effect<number | undefined, HoldingsDbError>
@@ -447,7 +411,7 @@ const byListedShares = Effect.fnUntraced(function* (
     return yield* failAt(
       block.at,
       side.combined,
-      "is ambiguous, and no parsed investor-type report on or before the day lists the stock's listed shares"
+      "is ambiguous, and no parsed investor-type report or KSEI month on or before the day lists the stock's listed shares"
     )
   const matching: Array<Fit> = []
   for (const each of found)
@@ -662,12 +626,12 @@ const rowStock = Effect.fnUntraced(function* (
   const code = cells.get(CODE)
   if (typeof code !== "string")
     return yield* unreadable(
-      `Row ${rowNumber}'s Kode Efek (B) isn't text: ${yield* excerpt(yield* cellText(code))}`
+      `Row ${rowNumber}'s Kode Efek (B) isn't text: ${yield* quote(yield* cellText(code))}`
     )
   const stock = code.trim()
   if (stock === "" || stock.length > STOCK_CODE_MAX_LENGTH)
     return yield* unreadable(
-      `Row ${rowNumber}'s Kode Efek (B) isn't a stock code: ${yield* excerpt(stock)}`
+      `Row ${rowNumber}'s Kode Efek (B) isn't a stock code: ${yield* quote(stock)}`
     )
   return stock
 })
@@ -682,11 +646,11 @@ const blockStart = Effect.fnUntraced(function* (
   const no = cells.get(NO)
   if (no !== expectedNo)
     return yield* unreadable(
-      `${stock} (row ${rowNumber})'s No (A) isn't ${expectedNo}: ${yield* excerpt(yield* cellText(no))}`
+      `${stock} (row ${rowNumber})'s No (A) isn't ${expectedNo}: ${yield* quote(yield* cellText(no))}`
     )
   const first: At = { cells, where: `${stock} (row ${rowNumber})` }
   const holder = yield* requiredTextAt(first, HOLDER, MAX_NAME_LENGTH)
-  const name = `${stock} ${yield* excerpt(holder)}`
+  const name = `${stock} ${yield* quote(holder)}`
   const at: At = { cells, where: `${name} (row ${rowNumber})` }
   const current = yield* readingsAt(at, CURRENT.combined, false)
   const percentage = yield* percentageAt(at, CURRENT.percentage)
@@ -722,67 +686,30 @@ const listedSharesOn = Effect.fnUntraced(function* (date: string) {
     const [rows = []] = yield* db.batch([
       {
         sql:
-          "SELECT shares_outstanding FROM investor_type_stock_month " +
-          "WHERE stock_code = ? AND data_date <= ? ORDER BY data_date DESC LIMIT 1",
+          "SELECT coalesce(" +
+          "(SELECT shares_outstanding FROM investor_type_stock_month " +
+          "WHERE stock_code = ?1 AND data_date <= ?2 ORDER BY data_date DESC LIMIT 1), " +
+          "(SELECT listed_shares FROM ksei_stock_month " +
+          "WHERE stock_code = ?1 AND period_end <= ?2 ORDER BY period_end DESC LIMIT 1)" +
+          ") AS listed",
         params: [stock, date],
       },
     ])
     const [row] = Schema.decodeUnknownSync(
-      Schema.Array(Schema.Struct({ shares_outstanding: Schema.Number }))
+      Schema.Array(Schema.Struct({ listed: Schema.NullOr(Schema.Number) }))
     )(rows)
-    known.set(stock, row?.shares_outstanding)
-    return row?.shares_outstanding
+    const listed = row?.listed ?? undefined
+    known.set(stock, listed)
+    return listed
   })
 })
 
-// Where the sheet's reader is: the title, the two header rows, the data, then
-// the legend's rows. From 30 Nov 2026 a disclaimer sits above the header.
-type Place =
-  | { readonly at: "title" | "header" | "subheader" | "data" }
-  | { readonly at: "legend"; readonly next: number }
-
-// One day's rows, read a row at a time and checked against `date`.
-const parseSheet = Effect.fnUntraced(function* (
-  date: string,
-  bytes: Uint8Array
-) {
-  const previousDay = yield* tradingDayBefore(date)
+// Gathers a day's rows into the tables, each block checked as it ends.
+const dayOf = Effect.fnUntraced(function* (date: string, previousDay: string) {
   const listedShares: ListedShares = {
     current: yield* listedSharesOn(date),
     previous: yield* listedSharesOn(previousDay),
   }
-  const title = `${TITLE} ${yield* titleDate(date)}`
-  const header = [
-    "No",
-    "Kode Efek",
-    "Nama Emiten",
-    "Nama Pemegang Rekening Efek",
-    "Nama Pemegang Saham",
-    "Nama Rekening Efek",
-    "Alamat",
-    "Alamat (Lanjutan)",
-    "Kebangsaan",
-    "Domisili",
-    "Status (Lokal/Asing)",
-    `Kepemilikan Per ${yield* headerDate(previousDay)}`,
-    "",
-    "",
-    `Kepemilikan Per ${yield* headerDate(date)}`,
-    "",
-    "",
-    "Perubahan",
-  ]
-  const subheader = [
-    ...Array.from({ length: PREVIOUS.shares }, () => ""),
-    SHARES_LABEL,
-    COMBINED_LABEL,
-    PERCENTAGE_LABEL,
-    SHARES_LABEL,
-    COMBINED_LABEL,
-    PERCENTAGE_LABEL,
-  ]
-  // Widened, or TypeScript keeps the start it sees for after the rows.
-  let place = { at: "title" } as Place
   let block: Block | undefined
   let rowCount = 0
   const stocks = new Set<string>()
@@ -794,29 +721,6 @@ const parseSheet = Effect.fnUntraced(function* (
     yield* holders.add(HOLDER_COLUMNS.map((column) => rows.holder[column]))
     for (const account of rows.accounts)
       yield* accounts.add(ACCOUNT_COLUMNS.map((column) => account[column]))
-  })
-  // The title row, checked against the day.
-  const onTitle = Effect.fnUntraced(function* (
-    rowNumber: number,
-    cells: ReadRow
-  ) {
-    const dated = yield* cellText(cells.get(NO))
-    if (cells.size === 1 && dated.startsWith(`${TITLE} `) && dated !== title)
-      return yield* unreadable(
-        `The title is dated ${yield* excerpt(dated.slice(TITLE.length + 1))}, not ${yield* titleDate(date)}`
-      )
-    yield* checkLone(rowNumber, cells, title, `the title, ${title}`)
-  })
-  // The legend's next row.
-  const onLegend = Effect.fnUntraced(function* (
-    rowNumber: number,
-    cells: ReadRow,
-    next: number
-  ) {
-    const text = LEGEND[next]
-    if (text === undefined)
-      return yield* unreadable(`Row ${rowNumber} follows the legend`)
-    yield* checkLone(rowNumber, cells, text, `the legend's ${text}`)
   })
   // A block's first row: the block before it ends.
   const onBlockStart = Effect.fnUntraced(function* (
@@ -877,6 +781,69 @@ const parseSheet = Effect.fnUntraced(function* (
     if (cells.has(NO)) yield* onBlockStart(rowNumber, cells, stock)
     else yield* onAccount(rowNumber, cells, stock)
   })
+  return {
+    onData,
+    // The day's tables, once every row is in.
+    finish: Effect.fnUntraced(function* () {
+      yield* close()
+      if (stocks.size === 0)
+        return yield* unreadable("The report has no holders")
+      return {
+        stockCount: stocks.size,
+        tables: [yield* holders.gathered, yield* accounts.gathered],
+      }
+    }),
+  }
+})
+
+// Where the sheet's reader is: the title, the two header rows, the data, then
+// the legend's rows. From 30 Nov 2026 a disclaimer sits above the header.
+type Place =
+  | { readonly at: "title" | "header" | "subheader" | "data" }
+  | { readonly at: "legend"; readonly next: number }
+
+// One day's rows, read a row at a time and checked against `date`.
+const parseSheet = Effect.fnUntraced(function* (
+  date: string,
+  bytes: Uint8Array
+) {
+  const previousDay = yield* tradingDayBefore(date).pipe(
+    Effect.catchTag("ScheduleYearMissing", ({ year }) =>
+      Effect.fail(
+        unreadable(
+          `IDX's trading schedule has no ${year}, so ${date}'s previous trading day is unknown`
+        )
+      )
+    )
+  )
+  const day = yield* dayOf(date, previousDay)
+  const title = `${TITLE} ${yield* titleDate(date)}`
+  const { header, subheader } = yield* headerRows(previousDay, date)
+  // Widened, or TypeScript keeps the start it sees for after the rows.
+  let place = { at: "title" } as Place
+  // The title row, checked against the day.
+  const onTitle = Effect.fnUntraced(function* (
+    rowNumber: number,
+    cells: ReadRow
+  ) {
+    const dated = yield* cellText(cells.get(NO))
+    if (cells.size === 1 && dated.startsWith(`${TITLE} `) && dated !== title)
+      return yield* unreadable(
+        `The title is dated ${yield* quote(dated.slice(TITLE.length + 1))}, not ${yield* titleDate(date)}`
+      )
+    yield* checkLone(rowNumber, cells, title, `the title, ${title}`)
+  })
+  // The legend's next row.
+  const onLegend = Effect.fnUntraced(function* (
+    rowNumber: number,
+    cells: ReadRow,
+    next: number
+  ) {
+    const text = LEGEND[next]
+    if (text === undefined)
+      return yield* unreadable(`Row ${rowNumber} follows the legend`)
+    yield* checkLone(rowNumber, cells, text, `the legend's ${text}`)
+  })
   yield* forEachRow(bytes, (rowNumber, cells) =>
     Effect.gen(function* () {
       switch (place.at) {
@@ -895,9 +862,7 @@ const parseSheet = Effect.fnUntraced(function* (
           place = { at: "data" }
           return
         case "data":
-          if (cells.has(CODE)) return yield* onData(rowNumber, cells)
-          yield* close()
-          block = undefined
+          if (cells.has(CODE)) return yield* day.onData(rowNumber, cells)
           yield* onLegend(rowNumber, cells, 0)
           place = { at: "legend", next: 1 }
           return
@@ -916,12 +881,49 @@ const parseSheet = Effect.fnUntraced(function* (
   const missing = LEGEND[place.next]
   if (missing !== undefined)
     return yield* unreadable(`The report's legend has no ${missing}`)
-  if (stocks.size === 0) return yield* unreadable("The report has no holders")
-  return {
-    stockCount: stocks.size,
-    tables: [yield* holders.gathered, yield* accounts.gathered],
-  }
+  return yield* day.finish()
 })
+
+// The trading day before `date` as its list names it, held to IDX's schedule
+// where that reaches: the lists start in 2023, the schedule in 2025.
+const checkPreviousDay = Effect.fnUntraced(function* (
+  date: string,
+  said: string
+) {
+  const scheduled = yield* tradingDayBefore(date).pipe(
+    Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(undefined))
+  )
+  const earliest = DateTime.formatIsoDate(
+    DateTime.add(DateTime.makeUnsafe(date), { days: -LOOK_BACK_DAYS })
+  )
+  if (
+    scheduled === undefined
+      ? said >= date || said < earliest
+      : said !== scheduled
+  )
+    return yield* unreadable(
+      `The header names ${said} as the trading day before ${date}`
+    )
+})
+
+// One day's rows, read from the PDF IDX published it in before the xlsx
+// reports.
+const parsePdf = Effect.fnUntraced(
+  function* (date: string, bytes: Uint8Array) {
+    const list = yield* openAbove5Pdf(bytes)
+    if (list.date !== date)
+      return yield* unreadable(`The title is dated ${list.date}, not ${date}`)
+    yield* checkPreviousDay(date, list.previousDay)
+    const day = yield* dayOf(date, list.previousDay)
+    yield* list.forEachRow(day.onData)
+    return yield* day.finish()
+  },
+  Effect.provideService(Quoting, () => Effect.succeed(UNQUOTED))
+)
+
+const PDF_HEAD = new TextEncoder().encode("%PDF-")
+const isPdf = (bytes: Uint8Array) =>
+  PDF_HEAD.every((byte, at) => bytes[at] === byte)
 
 // Parses one archived report and replaces its data date's above-5% holders
 // with it, recording the version it came from. The number of stocks parsed.
@@ -931,7 +933,10 @@ export const parseAbove5Day = Effect.fnUntraced(function* (
   bytes: Uint8Array,
   parsedAt: string
 ) {
-  const { stockCount, tables } = yield* parseSheet(dataDate, bytes)
+  const { stockCount, tables } = yield* (isPdf(bytes) ? parsePdf : parseSheet)(
+    dataDate,
+    bytes
+  )
   yield* replaceMonth({
     dateColumn: "data_date",
     date: dataDate,

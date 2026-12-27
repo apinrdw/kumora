@@ -1649,6 +1649,7 @@ describe("Investor Harbor, as of a day", () => {
           above1Item("2026-10-30"),
         ]),
         bucket: memoryBucket(),
+        disclosures: memoryBucket(),
         holdings: memoryHoldingsDb(),
       }
       yield* archiveAndParse(w, "cron-2026-11-25")

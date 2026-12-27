@@ -5538,7 +5538,7 @@ test.describe("the Insider tab's KSEI moves", () => {
     )
     await expect(
       page.getByText(
-        "KSEI moves start on 29 May 2026 and cover only holders above 5%."
+        "KSEI moves start on 6 December 2023 and cover only holders above 5%."
       )
     ).toBeVisible()
 

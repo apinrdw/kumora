@@ -4,7 +4,9 @@
 // them, took 1.35 ms, its tokens included, and 2.22 ms with an Effect an
 // operator (median of 60, Node 26, 2 Dec 2026). The Effect around a page is
 // pdf.ts's.
+import type { TextDecode } from "./pdf-fonts.ts"
 import { isName, isWord, lexer, type Value } from "./pdf-lexer.ts"
+import { type Clip, type Glyphs, wordCollector } from "./pdf-words.ts"
 
 // Text drawn at a point, in the page's units as the page is shown: x to the
 // right, y up, from one of its corners. One run is one line of one piece of
@@ -32,8 +34,12 @@ export interface PdfPage {
   readonly vertical: ReadonlyArray<Rule>
 }
 
-// A string of a font, as text.
-export type TextDecode = (text: Uint8Array) => string
+// A font, as its strings are read: as text, and as glyphs where a page is
+// read word by word.
+export interface PdfFont {
+  readonly decode: TextDecode
+  readonly glyphs: Glyphs | undefined
+}
 
 // The most one page draws. A real report's has ~450 runs, ~600 lines and
 // ~9,000 characters.
@@ -110,20 +116,52 @@ interface GraphicsState {
   readonly current: Matrix
   readonly leading: number
   readonly size: number
-  readonly decode: TextDecode | undefined
+  readonly font: PdfFont | undefined
   readonly spacing: Spacing
+  readonly clip: Clip | undefined
 }
 
 const TOO_MUCH = "A page of the PDF draws more than the reader takes"
 const UNKNOWN_TEXT =
   "A page of the PDF sets text in a way the reader doesn't know"
 
-// What `content` draws on a page turned by `rotate` degrees, its fonts'
-// strings decoded by `decodes`, or why it can't be read.
+// The box around `points`, none when there are none.
+const boxOf = (points: ReadonlyArray<Point>): Clip => {
+  const box = {
+    left: Infinity,
+    right: -Infinity,
+    bottom: Infinity,
+    top: -Infinity,
+  }
+  for (const { x, y } of points) {
+    box.left = Math.min(box.left, x)
+    box.right = Math.max(box.right, x)
+    box.bottom = Math.min(box.bottom, y)
+    box.top = Math.max(box.top, y)
+  }
+  return box
+}
+
+// What two clipping paths leave, each taken as the box around it.
+const bothClips = (first: Clip | undefined, second: Clip): Clip =>
+  first === undefined
+    ? second
+    : {
+        left: Math.max(first.left, second.left),
+        right: Math.min(first.right, second.right),
+        bottom: Math.max(first.bottom, second.bottom),
+        top: Math.min(first.top, second.top),
+      }
+
+// What `content` draws on a page turned by `rotate` degrees, its text in
+// `fonts`, or why it can't be read. Where `measured`, its runs are its words
+// (pdf-words.ts), those its clipping paths hide left out, and a thin filled
+// path is a line as a thin box is.
 export const interpret = (
   content: Uint8Array,
-  decodes: ReadonlyMap<string, TextDecode>,
-  rotate: number
+  fonts: ReadonlyMap<string, PdfFont>,
+  rotate: number,
+  measured = false
 ): PdfPage | string => {
   const runs: Array<{
     x: number
@@ -141,8 +179,9 @@ export const interpret = (
     current: TURNS.get(rotate) ?? IDENTITY,
     leading: 0,
     size: 0,
-    decode: undefined,
+    font: undefined,
     spacing: UNSPACED,
+    clip: undefined,
   }
   const states: Array<GraphicsState> = []
   let textMatrix: Matrix = IDENTITY
@@ -157,6 +196,9 @@ export const interpret = (
   let segments: Array<readonly [Point, Point]> = []
   let boxes: Array<readonly [Point, Point]> = []
   let pen: Point | undefined
+  // Whether `W` made the path a clipping one, which it is once painted.
+  let clips = false
+  const collector = measured ? wordCollector(MAX_RUNS) : undefined
 
   const line = (from: Point, to: Point) => {
     const [dx, dy] = [Math.abs(to.x - from.x), Math.abs(to.y - from.y)]
@@ -174,7 +216,28 @@ export const interpret = (
       })
   }
 
+  const clipToPath = () => {
+    if (!clips) return
+    clips = false
+    if (!measured) return
+    const points = [...segments, ...boxes].flat()
+    state = { ...state, clip: bothClips(state.clip, boxOf(points)) }
+  }
+
+  // A filled path's parts, each its own run of joined segments, as boxes.
+  const filledParts = () => {
+    let part: Array<Point> = []
+    for (const [index, [from, to]] of segments.entries()) {
+      part.push(from, to)
+      if (segments[index + 1]?.[0] === to) continue
+      const { left, right, bottom, top } = boxOf(part)
+      line({ x: left, y: bottom }, { x: right, y: top })
+      part = []
+    }
+  }
+
   const dropPath = () => {
+    clipToPath()
     segments = []
     boxes = []
     pen = undefined
@@ -182,6 +245,7 @@ export const interpret = (
 
   const paint = (stroked: boolean) => {
     if (stroked) for (const [from, to] of segments) line(from, to)
+    else if (measured) filledParts()
     for (const [from, to] of boxes) line(from, to)
     dropPath()
   }
@@ -200,11 +264,33 @@ export const interpret = (
     moveText(dx, dy)
   }
 
+  // Shows the strings of `parts` word by word, with the gaps between them.
+  const showWords = (parts: ReadonlyArray<Value>): string | undefined => {
+    const { font, current, size, spacing, clip } = state
+    const map = then(textMatrix, current)
+    // Only upright text is placed by its widths.
+    if (font?.glyphs === undefined || Math.abs(map[1]) > 1e-6)
+      return UNKNOWN_TEXT
+    const shown = collector?.show(parts, font.glyphs, {
+      ...place(map, 0, 0),
+      scale: map[0],
+      size,
+      character: spacing.character,
+      word: spacing.word,
+      stretch: 1 + spacing.stretch / 100,
+      clip,
+    })
+    if (shown === undefined) return TOO_MUCH
+    characters += shown.characters
+    textMatrix = then([1, 0, 0, 1, shown.moved, 0], textMatrix)
+    return characters > MAX_PAGE_TEXT ? TOO_MUCH : undefined
+  }
+
   // Shows `text`, `gapped` when its array's gaps add up; why not, if it can't.
   const show = (text: Uint8Array, gapped = false): string | undefined => {
-    const { decode, current, size } = state
-    if (decode === undefined) return UNKNOWN_TEXT
-    const decoded = decode(text)
+    const { font, current, size } = state
+    if (font === undefined) return UNKNOWN_TEXT
+    const decoded = font.decode(text)
     characters += decoded.length
     if (characters > MAX_PAGE_TEXT) return TOO_MUCH
     const map = then(textMatrix, current)
@@ -224,6 +310,7 @@ export const interpret = (
 
   const showArray = (parts: Value | undefined) => {
     if (!Array.isArray(parts)) return UNKNOWN_TEXT
+    if (measured) return showWords(parts)
     let gaps = 0
     for (const part of parts as ReadonlyArray<Value>) {
       if (typeof part === "number" && Math.abs(part) <= MAX_GAP)
@@ -266,7 +353,8 @@ export const interpret = (
 
   const showLast = (operands: ReadonlyArray<Value>) => {
     const last = operands.at(-1)
-    return last instanceof Uint8Array ? show(last) : UNKNOWN_TEXT
+    if (!(last instanceof Uint8Array)) return UNKNOWN_TEXT
+    return measured ? showWords([last]) : show(last)
   }
 
   const numberAt = (operands: ReadonlyArray<Value>) => {
@@ -289,6 +377,9 @@ export const interpret = (
   // A curve moves the pen somewhere no line of a table starts.
   const curve = () => {
     pen = undefined
+  }
+  const clip = () => {
+    clips = true
   }
   const OPERATORS: ReadonlyMap<
     string,
@@ -325,7 +416,7 @@ export const interpret = (
         const font = operands.at(-2)
         state = {
           ...state,
-          decode: isName(font) ? decodes.get(font.name) : undefined,
+          font: isName(font) ? fonts.get(font.name) : undefined,
           size: Math.abs(numberAt(operands)),
         }
       },
@@ -403,6 +494,8 @@ export const interpret = (
     ["F", fill],
     ["f*", fill],
     ["n", dropPath],
+    ["W", clip],
+    ["W*", clip],
     // An inline image's bytes aren't tokens.
     ["BI", () => "A page of the PDF holds an inline image"],
   ])
@@ -425,7 +518,8 @@ export const interpret = (
       if (operands.push(value) > MAX_OPERANDS) return TOO_MUCH
       continue
     }
-    if (value.word === "") return { runs, horizontal, vertical }
+    if (value.word === "")
+      return { runs: collector?.words ?? runs, horizontal, vertical }
     const refused = operate(value.word, operands)
     if (refused !== undefined) return refused
     operands = []

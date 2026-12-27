@@ -47,6 +47,12 @@ const tradingDayAfter = Effect.fnUntraced(function* (date: string) {
   return day
 })
 
+// The first trading day IDX's list of xlsx reports has a holders-above-5%
+// report of. A day before it is held only as a disclosure
+// (above-5-disclosures.ts), and no archive run can bring one IDX never
+// published, so a missing one is never late.
+const FIRST_LISTED_DAY = "2026-05-29"
+
 /**
  * Holders above 5%: a report each trading day. A year IDX hasn't published
  * has no calendar, so nothing is expected of it.
@@ -59,11 +65,13 @@ export const DAILY_REPORTS: Expectation = {
       Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(false))
     ),
   deadline: (day) =>
-    tradingDayAfter(day).pipe(
-      Effect.flatMap(tradingDayAfter),
-      Effect.flatMap(deadlineOn),
-      Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(null))
-    ),
+    day < FIRST_LISTED_DAY
+      ? Effect.succeed(null)
+      : tradingDayAfter(day).pipe(
+          Effect.flatMap(tradingDayAfter),
+          Effect.flatMap(deadlineOn),
+          Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(null))
+        ),
 }
 
 /**

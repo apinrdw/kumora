@@ -12,9 +12,11 @@ import { holdingsDbD1 } from "./db.ts"
 import type { ParseParams } from "./parse-run-result.ts"
 import type { ParseRuns } from "./parse-runs.ts"
 
-export const parseWorkflowOf = <Self>(
-  runs: ParseRuns<Self>,
-  bucket: Layer.Layer<ArchiveBucket, never, WorkerEnv>
+// `bucket` is its archive's bucket, with whatever else its other reports are
+// read with.
+export const parseWorkflowOf = <Self, R = never>(
+  runs: ParseRuns<Self, R>,
+  bucket: Layer.Layer<ArchiveBucket | R, never, WorkerEnv>
 ) =>
   makeWorkflow(
     Layer.mergeAll(bucket, archiveDbD1, holdingsDbD1),
