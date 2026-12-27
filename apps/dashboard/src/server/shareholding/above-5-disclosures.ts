@@ -51,10 +51,11 @@ export const disclosureBucketOf = <R>(
 // ABOVE_5_PDF.maxBytes, and ~0.1 s of CPU against a step's 30.
 const FILES_PER_STEP = 10
 
-type ListFile = Pick<Above5List, "disclosure" | "path">
-
 // The bytes of a list's file; undefined when the bucket doesn't hold it.
-const readList = Effect.fnUntraced(function* ({ disclosure, path }: ListFile) {
+const readList = Effect.fnUntraced(function* ({
+  disclosure,
+  path,
+}: Above5List) {
   const message = yield* tooLarge(ABOVE_5_PDF.maxBytes)
   return yield* readFile(
     yield* attachmentKey(disclosure, path),
@@ -76,7 +77,9 @@ const FORGET =
 
 // The stored lists whose day this version of the reader hasn't read, in
 // publish order. A file read before that is no list any more, as when a
-// revision of its disclosure replaced it, stands for no day from now on.
+// revision of its disclosure replaced it, is forgotten; a day parsed from it
+// alone keeps its holders. None of the 576 disclosures of the list had been
+// revised by 27 Dec 2026.
 const unread = Effect.gen(function* () {
   const db = yield* HoldingsDb
   const [rows = []] = yield* db.batch([
@@ -146,9 +149,9 @@ const dayOf = Effect.fnUntraced(
 )
 
 // Reads the day each of `lists` names and records it, or why it has none; one
-// whose file isn't there is left to the next run. The lists with no day, each
-// by its publish day: no parse coverage cell can show them, so the run that
-// read them says so.
+// whose file isn't there is left to the next run. The lists with no day are
+// failures by their disclosure's key, not a date: no parse coverage cell can
+// show them, and the day they were published may be another list's.
 const readDays = Effect.fnUntraced(function* (
   lists: ReadonlyArray<Above5List>
 ) {
@@ -171,10 +174,8 @@ const readDays = Effect.fnUntraced(function* (
     if (reason !== null)
       failures.push(
         ParseFailure.make({
-          date: list.day,
-          message: yield* runError(
-            `The list published this day names no trading day: ${reason}`
-          ),
+          date: list.disclosure,
+          message: yield* runError(`The list names no trading day: ${reason}`),
         })
       )
   }
@@ -203,7 +204,10 @@ const prepare = Effect.fnUntraced(function* (
         .pipe(
           Effect.catch(({ message }) =>
             Effect.map(runError(message), (reason) => [
-              ParseFailure.make({ date: some[0]?.day ?? "", message: reason }),
+              ParseFailure.make({
+                date: some[0]?.disclosure ?? "",
+                message: `The days of this list and the ${some.length - 1} after it weren't read: ${reason}`,
+              }),
             ])
           )
         ))

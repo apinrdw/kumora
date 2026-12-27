@@ -110,7 +110,8 @@ export const toUnicode = Effect.fnUntraced(function* (
   }
 })
 
-const NO_CHARACTER = "\uFFFD"
+// What a code its font's map doesn't name is read as.
+export const NO_CHARACTER = "\uFFFD"
 
 // Text of a Type0 font, whose codes take two bytes.
 export const decodeCodes =
@@ -145,22 +146,31 @@ const rangeWidths = Effect.fnUntraced(function* (
   return Array.from({ length: Math.max(0, last - first + 1) }, () => width)
 })
 
-// The widths in ems of a Type0 font's codes: `/W` lists them as a code and
-// an array, one width a code from it on, or as two codes and their width.
-export const codeWidths = Effect.fnUntraced(function* (value: Value) {
+// The widths in ems of the codes `codes` names of a Type0 font: `/W` lists
+// them as a code and an array, one width a code from it on, or as two codes
+// and their width. Only the named are kept: a few bytes can give every code of
+// every font a width, which took a 3 KB file past 64 MiB.
+export const codeWidths = Effect.fnUntraced(function* (
+  value: Value,
+  codes: ReadonlyMap<number, string>
+) {
   if (!Array.isArray(value)) return yield* unreadable(NO_WIDTHS)
   const list = value as ReadonlyArray<Value>
   const widths = new Map<number, number>()
   let index = 0
+  let listed = 0
   while (index < list.length) {
     const [first, second, third] = list.slice(index, index + 3)
     if (typeof first !== "number") return yield* unreadable(NO_WIDTHS)
     const each = Array.isArray(second)
       ? yield* Effect.forEach(second as ReadonlyArray<Value>, widthOf)
       : yield* rangeWidths(first, second, third)
-    each.forEach((width, code) => widths.set(first + code, width))
+    each.forEach((width, code) => {
+      if (codes.has(first + code)) widths.set(first + code, width)
+    })
     index += Array.isArray(second) ? 2 : 3
-    if (widths.size > 16 * MAX_CODES) return yield* unreadable(NO_WIDTHS)
+    listed += each.length
+    if (listed > 16 * MAX_CODES) return yield* unreadable(NO_WIDTHS)
   }
   return widths as ReadonlyMap<number, number>
 })

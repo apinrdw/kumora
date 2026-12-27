@@ -16,6 +16,7 @@ import {
 } from "./above-5-pdf-of.ts"
 import { memoryHoldingsDb } from "./memory-holdings-db.ts"
 import {
+  editPdf,
   packedPdfOfObjects,
   pdfOfObjects,
   savedOver,
@@ -116,6 +117,74 @@ const HOLDERS = [
   ["CCCC", 3, "SITI CONTOH", 5_000_000, 500],
 ]
 
+// A list's page content with every border a thin filled shape, not a line.
+const filledBorders = (content: string) =>
+  content.replaceAll(
+    /(\S+) (\S+) m (\S+) (\S+) l S/g,
+    (_, x1: string, y1: string, x2: string, y2: string) => {
+      const [dx, dy] = y1 === y2 ? [0, 0.5] : [0.5, 0]
+      const far = (x: string, y: string) =>
+        `${Number(x) + dx} ${Number(y) + dy}`
+      return `${x1} ${y1} m ${x2} ${y2} l ${far(x2, y2)} l ${far(x1, y1)} l h f`
+    }
+  )
+
+// A list's page content with each line of its text drawn as one string.
+const oneString = (content: string) => {
+  const lines = new Map<string, Array<readonly [x: number, text: string]>>()
+  const SHOWN = /BT 1 0 0 1 (\S+) (\S+) Tm \/F1 2 Tf \((.*?)\) Tj ET\n/g
+  const borders = content.replaceAll(
+    SHOWN,
+    (_, x: string, y: string, text: string) => {
+      lines.set(y, [...(lines.get(y) ?? []), [Number(x), text]])
+      return ""
+    }
+  )
+  const drawn = [...lines].map(([y, texts]) => {
+    const sorted = texts.sort(([a], [b]) => a - b)
+    let at = sorted[0]?.[0] ?? 0
+    const parts = sorted.map(([x, text]) => {
+      const gap = ((at - x) / 2) * 1000
+      // A character is 1 wide.
+      at = x + text.replaceAll("\\", "").length
+      return `${gap}(${text})`
+    })
+    return `BT 1 0 0 1 ${sorted[0]?.[0]} ${y} Tm /F1 2 Tf [${parts.join("")}] TJ ET\n`
+  })
+  return borders + drawn.join("")
+}
+
+const hex = (code: number) => `<${code.toString(16).padStart(4, "0")}>`
+
+// LIST in a font whose codes take two bytes, its ToUnicode map naming those
+// of `named` in an array.
+const codedList = Effect.fnUntraced(function* (
+  named: (code: number) => boolean
+) {
+  const count = (yield* listObjects(LIST)).length
+  const font =
+    `<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode ${count + 1} 0 R` +
+    "/DescendantFonts[<</Subtype/CIDFontType2/W[0 255 500]>>]>>"
+  const codes = Array.from({ length: 95 }, (_, index) => 0x20 + index)
+  const map = codes
+    .filter(named)
+    .map(
+      (code) =>
+        `1 beginbfrange ${hex(code)} ${hex(code)} [${hex(code)}] endbfrange`
+    )
+  const bytes = pdfOfObjects([
+    ...(yield* listObjects({ ...LIST, font })),
+    streamObject(map.join("\n")),
+  ])
+  return yield* editPdf(bytes, (content) =>
+    content.replaceAll(
+      /\(((?:\\.|[^\\)])*)\) Tj/g,
+      (_, text: string) =>
+        `<${text.replaceAll(/\\?(.)/g, (_escaped, each: string) => hex(each.charCodeAt(0)).slice(1, -1))}> Tj`
+    )
+  )
+})
+
 describe("a holders-above-5% list's PDF", () => {
   it.effect("parses into the holders and accounts it lists", () =>
     Effect.gen(function* () {
@@ -185,6 +254,42 @@ describe("a holders-above-5% list's PDF", () => {
     })
   )
 
+  const drawnOtherwise: ReadonlyArray<
+    readonly [how: string, edit: (content: string) => string]
+  > = [
+    ["with its borders as thin filled shapes", filledBorders],
+    ["with each line of a page as one string", oneString],
+    [
+      "without the text its clipping hides",
+      (content) =>
+        `${content}q 0 0 5 5 re W n BT 1 0 0 1 420 4970 Tm /F1 2 Tf (TERSEMBUNYI) Tj ET Q\n`,
+    ],
+  ]
+  for (const [how, edit] of drawnOtherwise)
+    it.effect(`reads one ${how}`, () =>
+      Effect.gen(function* () {
+        const plain = yield* listPdf(LIST)
+        const bytes = yield* editPdf(plain, edit)
+        assert.notDeepEqual(bytes, plain)
+        assert.deepStrictEqual(holdersOf(yield* parseWith(bytes)), HOLDERS)
+      })
+    )
+
+  it.effect("reads a font that maps its codes in arrays, if it maps all", () =>
+    Effect.gen(function* () {
+      const whole = yield* codedList(() => true)
+      assert.deepStrictEqual(holdersOf(yield* parseWith(whole)), HOLDERS)
+      const lacking = yield* codedList((code) => code !== "Z".charCodeAt(0))
+      assert.deepStrictEqual(holdersOf(yield* parseWith(lacking)), HOLDERS)
+      // `Jumlah Saham` has a J.
+      const wrong = yield* codedList((code) => code !== "J".charCodeAt(0))
+      assert.strictEqual(
+        (yield* Effect.flip(parseWith(wrong))).message,
+        "Page 2's text has a character its font doesn't name in column 12"
+      )
+    })
+  )
+
   it.effect(
     "reads a lone count of thousands against KSEI's listed shares",
     () =>
@@ -225,6 +330,68 @@ describe("a holders-above-5% list's PDF", () => {
         ? []
         : [{ ...SINGLE, accounts: [{ ...account, ...change }] }],
   })
+
+  const at = (x: number, y: number, text: string) =>
+    `BT 1 0 0 1 ${x} ${y} Tm /F1 1 Tf (${text}) Tj ET\n`
+  // Each edits a page with text of size 1, whose characters are 0.5 wide in
+  // columns of 100. The table is from y 5000 down, its first data row at 4976.
+  const misdrawn: ReadonlyArray<{
+    readonly what: string
+    readonly edit: (content: string) => string
+    readonly reason: string
+  }> = [
+    {
+      what: "an address over the border into the nationality",
+      edit: (content) =>
+        content.replaceAll(
+          `711 4974 Tm /F1 1 Tf (${ADDRESS}`,
+          `$&${"X".repeat(200)}`
+        ),
+      reason: "Page 2's text crosses its border in column 8",
+    },
+    {
+      what: "an address whose next word is in the nationality's cell",
+      edit: (content) =>
+        content.replaceAll(
+          `711 4974 Tm /F1 1 Tf (${ADDRESS}`,
+          `$&${"X".repeat(198 - ADDRESS.length)} JAKARTA`
+        ),
+      reason: "Page 2 has an address that runs on into column 9",
+    },
+    {
+      what: "an account's name over the border into its address",
+      edit: (content) => content + at(590, 4970, "X".repeat(50)),
+      reason: "Page 2's text crosses its border in column 6",
+    },
+    {
+      what: "text over its table",
+      edit: (content) => content + at(411, 5010, "CATATAN"),
+      reason: "Page 2 has text outside its table",
+    },
+    {
+      what: "text under its table",
+      edit: (content) => content + at(411, 4910, "CATATAN"),
+      reason: "Page 2 has text outside its table",
+    },
+    {
+      what: "a curve, which may clip its text",
+      edit: (content) => `${content}0 0 m 0 9 9 9 9 0 c h W n\n`,
+      reason: "A page of the PDF draws a curve",
+    },
+  ]
+  for (const { what, edit, reason } of misdrawn)
+    it.effect(`refuses a list with ${what}`, () =>
+      Effect.gen(function* () {
+        const bytes = yield* editPdf(
+          yield* listPdf({ ...LIST, size: 1 }),
+          (content) => (content.includes("Surat") ? content : edit(content))
+        )
+        assert.strictEqual(
+          (yield* Effect.flip(parseWith(bytes))).message,
+          reason
+        )
+      })
+    )
 
   const refused: ReadonlyArray<{
     readonly what: string

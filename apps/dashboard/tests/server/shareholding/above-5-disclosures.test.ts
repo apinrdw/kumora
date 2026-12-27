@@ -243,22 +243,26 @@ describe("an above-5% parse run over the list's PDFs", () => {
       })
   )
 
-  it.effect("reports a file with no day once, by when it was published", () =>
+  it.effect("reports a file with no day once, by its disclosure", () =>
     Effect.gen(function* () {
       const w = world()
       yield* twoDays(w)
-      yield* publishList(w, "20250318090000-S-3/KSEI", new Uint8Array(10))
+      // Published on a day another list is of.
+      yield* publishList(w, "20250314100000-S-3/KSEI", new Uint8Array(10))
       assert.deepInclude(yield* parse(w, "cron-2026-11-25"), {
         outcome: "partial",
         monthsParsed: 2,
         parseFailures: [
           {
-            date: "2025-03-18",
-            message:
-              "The list published this day names no trading day: The file isn't a PDF",
+            date: "20250314100000-S-3/KSEI",
+            message: "The list names no trading day: The file isn't a PDF",
           },
         ],
       })
+      assert.deepStrictEqual(yield* coverage(w), [
+        ["2025-03-13", "parsed"],
+        ["2025-03-14", "parsed"],
+      ])
       assert.deepInclude(yield* parse(w, "cron-2026-11-26"), {
         outcome: "complete",
         parseFailures: [],
@@ -276,9 +280,9 @@ describe("an above-5% parse run over the list's PDFs", () => {
           outcome: "partial",
           parseFailures: [
             {
-              date: "2025-03-18",
+              date: "20250318090000-S-3/KSEI",
               message:
-                "The list published this day names no trading day: the disclosure archive has no such file",
+                "The list names no trading day: the disclosure archive has no such file",
             },
           ],
         })
@@ -296,6 +300,7 @@ describe("an above-5% parse run over the list's PDFs", () => {
         const failed = yield* parse(w, "cron-2026-11-25")
         assert.deepInclude(failed, { outcome: "partial", monthsParsed: 0 })
         assert.lengthOf(failed.parseFailures, 1)
+        assert.include(failed.parseFailures[0], { date: THURSDAY })
         w.disclosures.failGet = undefined
         assert.deepInclude(yield* parse(w, "cron-2026-11-26"), {
           outcome: "complete",

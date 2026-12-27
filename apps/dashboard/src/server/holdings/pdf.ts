@@ -42,9 +42,10 @@ import {
 // Decision: a report's parse is bounded to fit 40 MiB of the Worker's heap
 // (apps/dashboard/docs/adr/0045-a-holdings-parse-fits-a-bounded-heap.md)
 export const MAX_PDF_BYTES = 2 * 1024 * 1024
-// Why a file over MAX_PDF_BYTES isn't read, wherever it is refused.
+// Why a file over `maxBytes` isn't read.
 export const tooLarge = (maxBytes: number) =>
   Effect.succeed(`The PDF is over ${maxBytes.toLocaleString("en-US")} bytes`)
+// Why one over MAX_PDF_BYTES isn't, wherever it is refused.
 export const PDF_TOO_LARGE = Effect.runSync(tooLarge(MAX_PDF_BYTES))
 const MAX_OBJECTS = 20_000
 const MAX_PAGES = 100
@@ -274,7 +275,7 @@ export const openPdf = Effect.fnUntraced(function* (
     const otherwise = yield* resolve(descendant.get("DW"))
     return codeGlyphs(
       codes,
-      yield* codeWidths((yield* resolve(descendant.get("W"))) ?? []),
+      yield* codeWidths((yield* resolve(descendant.get("W"))) ?? [], codes),
       typeof otherwise === "number" ? otherwise / 1000 : 1
     )
   })

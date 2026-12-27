@@ -21,12 +21,14 @@ import {
   INVESTOR_COLUMNS,
   LEGEND,
   MONTHS,
+  NATIONALITY,
   NO,
   PREVIOUS,
   TITLE,
 } from "./above-5-layout.ts"
 import { openPdf, type PdfKind } from "./pdf.ts"
 import type { PdfPage, Rule, TextRun } from "./pdf-content.ts"
+import { NO_CHARACTER } from "./pdf-fonts.ts"
 import type { ReadRow } from "./xlsx.ts"
 
 export class Above5PdfUnreadable extends Schema.TaggedError<Above5PdfUnreadable>()(
@@ -56,7 +58,7 @@ export const ABOVE_5_PDF_VERSION = 1
 
 const COLUMNS = 18
 // The holder's address, `Alamat` and `Alamat (Lanjutan)`: never read past
-// their labels.
+// their labels, and a page where one runs on into the next column is refused.
 const ADDRESS: ReadonlySet<number> = new Set([6, 7])
 // The columns read whose cell is a row's own, not its investor's.
 const ROW_COLUMNS = Array.from(
@@ -73,6 +75,15 @@ const NEAR = 1.2
 
 // Words on one line are this close, in points.
 const LINE = 0.5
+
+// Text goes on across a border into the next column when it starts this near
+// the text before it, in points. In the 697 files published an address and
+// the nationality beside it are never nearer than 1.02.
+const RUNS_ON = 0.9
+
+// The most a holder's text is past the table's end where a page splits its
+// cell, in points (1 in the files published).
+const PAST = 2
 
 // The words of the print title some lists have at their pages' left edge,
 // over the table's first column or beside it.
@@ -105,11 +116,16 @@ interface Cell {
 // and under it.
 interface Table {
   readonly grid: ReadonlyArray<ReadonlyArray<Cell>>
-
   readonly edges: ReadonlyArray<number>
+  readonly top: number
+  readonly bottom: number
   readonly above: ReadonlyArray<TextRun>
   readonly below: ReadonlyArray<TextRun>
 }
+
+// Where `word` is, for the cell it is in: its line is a little over the
+// cell's lower border.
+const lineOf = ({ y }: TextRun) => y + 1
 
 // The column `word` starts in.
 const columnOf = (edges: ReadonlyArray<number>, word: TextRun) =>
@@ -141,6 +157,54 @@ const gridOf = (page: PdfPage, edges: ReadonlyArray<number>) => {
   return { grid, top, bottom }
 }
 
+const HEADER_DATE = /^(\d{2})-([A-Z]{3})-(\d{4})$/
+
+// Whether `text` may cross its column's right border: the header's two dates,
+// whose merged cells hide it, and the legend's first word, under `No`.
+const mayCross = (text: string) => HEADER_DATE.test(text) || text === LEGEND[0]
+
+// Why `word`, in a cell of `column`, can't be taken for that cell's text.
+const misread = (
+  edges: ReadonlyArray<number>,
+  column: number,
+  word: TextRun
+) => {
+  if (word.reach > (edges[column + 1] ?? 0) + NEAR && !mayCross(word.text))
+    return "crosses its border"
+  return !ADDRESS.has(column) && word.text.includes(NO_CHARACTER)
+    ? "has a character its font doesn't name"
+    : undefined
+}
+
+// Why `word`, in `cell` of `column`, can't be; or, in no cell, why it isn't
+// text over or under the table.
+const misplaced = (
+  { edges, top, bottom }: Pick<Table, "edges" | "top" | "bottom">,
+  column: number,
+  cell: Cell | undefined,
+  word: TextRun
+) => {
+  if (column < 0 || column >= COLUMNS) return "is beside its table"
+  const inside = lineOf(word) <= top && lineOf(word) > bottom
+  const wrong =
+    cell === undefined
+      ? inside && "is in no cell"
+      : misread(edges, column, word)
+  return wrong ? `${wrong} in column ${column + 1}` : undefined
+}
+
+// Whether an address runs on into the nationality beside it.
+const addressRunsOn = (grid: Table["grid"]) => {
+  const wordsIn = (column: number) =>
+    (grid[column] ?? []).flatMap(({ words }) => words)
+  const addresses = [...ADDRESS].flatMap(wordsIn)
+  return wordsIn(NATIONALITY).some((word) =>
+    addresses.some(
+      ({ y, reach }) => Math.abs(y - word.y) <= LINE && word.x - reach < RUNS_ON
+    )
+  )
+}
+
 const tableOf = Effect.fnUntraced(function* (page: PdfPage, number: number) {
   const edges = placesOf(page.vertical)
   if (edges.length !== COLUMNS + 1)
@@ -155,16 +219,20 @@ const tableOf = Effect.fnUntraced(function* (page: PdfPage, number: number) {
   )
   for (const word of drawn) {
     const column = columnOf(edges, word)
-    // A word's line is a little over its cell's lower border.
-    const y = word.y + 1
+    const y = lineOf(word)
+    // The legend's rows can have borders under the table's end.
     const cell = grid[column]?.find((each) => y <= each.top && y > each.bottom)
-    if (cell !== undefined) cell.words.push(word)
-    else if (column < 0 || column >= COLUMNS)
-      return yield* unreadable(`Page ${number} has text beside its table`)
-    else if (y > top) above.push(word)
-    else if (y <= bottom) below.push(word)
+    const wrong = misplaced({ edges, top, bottom }, column, cell, word)
+    if (wrong !== undefined)
+      return yield* unreadable(`Page ${number}'s text ${wrong}`)
+    const words = cell?.words ?? (y > top ? above : below)
+    words.push(word)
   }
-  return { grid, edges, above, below } satisfies Table
+  if (addressRunsOn(grid))
+    return yield* unreadable(
+      `Page ${number} has an address that runs on into column ${NATIONALITY + 1}`
+    )
+  return { grid, edges, top, bottom, above, below } satisfies Table
 })
 
 // `words` a line at a time, from the top down.
@@ -182,7 +250,6 @@ const linesOf = (words: ReadonlyArray<TextRun>) => {
 const textLines = (words: ReadonlyArray<TextRun>) => linesOf(words).map(textOf)
 
 const TITLE_DATE = /^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})$/
-const HEADER_DATE = /^(\d{2})-([A-Z]{3})-(\d{4})$/
 
 // The day `text` names, as `pattern` splits it; undefined when it is none.
 const dayOf = (pattern: RegExp, text: string) => {
@@ -404,18 +471,25 @@ const partsOf = Effect.fnUntraced(function* (table: Table, number: number) {
 })
 
 // Adds the words just past a page's table, over or under it, to the holder
-// its end split.
+// its end split. Any further from it are no holder's.
 const addPast = Effect.fnUntraced(function* (
   part: Part | undefined,
   words: ReadonlyArray<TextRun>,
   side: "before" | "after",
-  { edges }: Table,
+  { edges, top, bottom }: Table,
   number: number
 ) {
+  const outside = `Page ${number} has text outside its table`
+  if (
+    words.some(
+      (word) => lineOf(word) > top + PAST || lineOf(word) <= bottom - PAST
+    )
+  )
+    return yield* unreadable(outside)
   for (const column of new Set(words.map((word) => columnOf(edges, word)))) {
     if (ADDRESS.has(column)) continue
     if (part === undefined || !INVESTOR_COLUMNS.includes(column))
-      return yield* unreadable(`Page ${number} has text outside its table`)
+      return yield* unreadable(outside)
     const said = words.filter((word) => columnOf(edges, word) === column)
     join(part.holder, column, textLines(said), side)
   }

@@ -689,7 +689,6 @@ export const ownershipChanges = Effect.fnUntraced(function* (
 // main one, KSEI's letter.
 const Above5ListRow = Schema.Struct({
   disclosure: DisclosureKey,
-  day: WibDate,
   path: Schema.String,
 })
 export type Above5List = typeof Above5ListRow.Type
@@ -700,7 +699,7 @@ export type Above5List = typeof Above5ListRow.Type
 // disclosure has them: the companies' own reports of a holder say `diatas`.
 export const above5Lists = queryRows(Above5ListRow, {
   sql:
-    "SELECT v.disclosure_key AS disclosure, v.day AS day, a.path AS path " +
+    "SELECT v.disclosure_key AS disclosure, a.path AS path " +
     "FROM disclosure_version AS v JOIN disclosure_attachment AS a " +
     "ON a.disclosure_key = v.disclosure_key " +
     "WHERE v.language = 'id' AND v.category = 'shareholder-structure' " +

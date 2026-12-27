@@ -374,9 +374,12 @@ export const interpret = (
   // What each operator does; why the page can't be read, if it can't.
   const stroke = () => paint(true)
   const fill = () => paint(false)
-  // A curve moves the pen somewhere no line of a table starts.
+  // A curve moves the pen somewhere no line of a table starts. Where
+  // `measured` it is refused: what a path clips or fills is found by its
+  // corners, and a curve reaches past them.
   const curve = () => {
     pen = undefined
+    return measured ? "A page of the PDF draws a curve" : undefined
   }
   const clip = () => {
     clips = true

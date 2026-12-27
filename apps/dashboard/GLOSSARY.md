@@ -558,7 +558,7 @@ A shareholding report IDX should publish: a holders-above-5% report for each tra
 _Avoid_: Scheduled report, due report
 
 **Missing report**:
-An expected report the shareholding archive lacks, dated between the first and newest dates it holds of that kind. A holders-above-5% report held as a disclosure's PDF isn't missing. A weekend or market holiday is never missing, nor a day before 2025, where IDX's trading schedule doesn't reach.
+An expected report the shareholding archive lacks, dated between the first and newest dates it holds of that kind. For holders above 5% the first is that of the first list published as a disclosure, and a day held as a disclosure's PDF isn't missing. A weekend or market holiday is never missing, nor a day before 2025, where IDX's trading schedule doesn't reach.
 _Avoid_: Gap, hole, not parsed yet (which the archive holds)
 
 **Late report**:
@@ -774,7 +774,7 @@ The same pass for holders-above-1% reports, parsed into ≥1% holders, on its ow
 _Avoid_: Archive run; holder parse run
 
 **Above-5% parse run**:
-The same pass for holders-above-5% reports, parsed into above-5% holders, one trading day per report rather than one month, on its own schedule and in its own progress. A trading day with no such report is parsed from the PDF IDX published its list in as a disclosure, from 6 December 2023 on; of several of one day, the last published. It ends **complete**, **partial** or **failed** as a classification parse run does.
+The same pass for holders-above-5% reports, parsed into above-5% holders, one trading day per report rather than one month, on its own schedule and in its own progress. A trading day with no such report is parsed from the PDF IDX published its list in as a disclosure, from 6 December 2023 on. It ends **complete**, **partial** or **failed** as a classification parse run does.
 _Avoid_: Daily parse run; archive run
 
 **Register-report parse run**:

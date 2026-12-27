@@ -376,8 +376,8 @@ const hundredthsOf = (shares: number, listed: number) =>
   )
 
 // The stock's listed shares in force on a day, from the latest parsed
-// investor-type report on or before it, or, before the first of them, the
-// latest KSEI month's; undefined when neither lists it.
+// investor-type report on or before it that lists it, or, where none does,
+// the latest KSEI month's; undefined when neither lists it.
 type ListedOn = (
   stock: string
 ) => Effect.Effect<number | undefined, HoldingsDbError>

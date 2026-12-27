@@ -23,7 +23,8 @@ interface Expectation {
   // Whether IDX should publish a report of the period.
   readonly expects: (period: string) => Effect.Effect<boolean>
   // The start of the archive run the period's report should be held by, an
-  // ISO instant; null when no trading calendar reaches it.
+  // ISO instant; null when no trading calendar reaches it, or IDX's list
+  // starts after it (FIRST_LISTED_DAY).
   readonly deadline: (period: string) => Effect.Effect<string | null>
 }
 
@@ -51,6 +52,8 @@ const tradingDayAfter = Effect.fnUntraced(function* (date: string) {
 // report of. A day before it is held only as a disclosure
 // (above-5-disclosures.ts), and no archive run can bring one IDX never
 // published, so a missing one is never late.
+// Decision: the above-5% list is read from its PDF before the xlsx reports
+// (apps/dashboard/docs/adr/0202-the-above-5-list-is-read-from-its-pdf-before-the-xlsx-reports.md)
 const FIRST_LISTED_DAY = "2026-05-29"
 
 /**
@@ -135,7 +138,7 @@ const isLate = Effect.fnUntraced(function* (
 })
 
 // The deadline of the first report after `newest` that isn't late: null when
-// no trading calendar reaches it.
+// the next period has none.
 const nextDeadlineOf = Effect.fnUntraced(function* (
   { nextPeriod, expects, deadline }: Expectation,
   newest: string,

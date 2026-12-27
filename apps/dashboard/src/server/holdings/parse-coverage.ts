@@ -64,7 +64,7 @@ export const AbsentReport = Schema.Struct({
   date: Schema.String,
   state: Schema.Literal("missing"),
   // The start of the archive run it should be held by, an ISO instant; null
-  // when no trading calendar reaches it.
+  // when no trading calendar reaches it, or IDX's list starts after it.
   deadline: Schema.NullOr(Schema.String),
   // Whether it is a late report (GLOSSARY.md): never where no schedule runs.
   late: Schema.Boolean,

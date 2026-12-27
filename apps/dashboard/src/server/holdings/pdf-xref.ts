@@ -1,7 +1,8 @@
 // Where a PDF's objects are, as its cross-reference table says: the classic
 // one, or, where a reader takes it (pdf.ts's PdfKind), the newer form that
 // is itself a compressed stream and can put objects inside other streams, in
-// as many parts as the file was written in. Anything else is refused.
+// the parts the file was written in (at most MAX_PARTS). Anything else is
+// refused.
 import { inflateSync } from "node:zlib"
 
 import { Effect, Schema } from "effect"
@@ -66,7 +67,8 @@ const xrefOffset = Effect.fnUntraced(function* (bytes: Uint8Array) {
 const MAX_PARTS = 4
 
 // A table as it is gathered, its newest part first: a newer part's entry
-// hides an older one's.
+// hides an older one's. An entry that frees an object is passed over, so an
+// older one of it stays.
 interface Gathered {
   readonly offsets: Map<number, number>
   readonly packed: Map<number, number>
@@ -170,8 +172,9 @@ const rowsOf = Effect.fnUntraced(function* (
   return rows.subarray(width)
 })
 
-// The most an entry's field and a file's cross-reference stream take, for
-// one of the most objects: 4 bytes of offset, 2 of the rest.
+// The most bytes an entry of a cross-reference stream has (real: at
+// most 7). The stream inflates to at most one more a row, which isn't
+// counted with the file's other streams.
 const MAX_ENTRY_BYTES = 16
 
 // The dictionary of the cross-reference stream at the lexer, and how many
@@ -296,8 +299,9 @@ export const crossReferences = Effect.fnUntraced(function* (
     const trailer: Dict = yield* partAt(bytes, at, packed, table)
     newest ??= trailer
     at = trailer.get("Prev")
-    // `XRefStm` names objects only a stream lists, beside a classic table.
-    if ((at !== undefined && !packed) || trailer.has("XRefStm"))
+    // Beside a classic table `XRefStm` names objects only a stream lists,
+    // which a packed file may need; one that isn't fails at any it misses.
+    if (packed ? trailer.has("XRefStm") : at !== undefined)
       return yield* unreadable("The PDF was saved over")
   }
   if (newest === undefined) return yield* unreadable(MALFORMED)
