@@ -186,7 +186,7 @@ Market Ocean's upper chart: the selected stock code's footprint for each minute,
 _Avoid_: Chart 2
 
 **Candle chart**:
-Market Ocean's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap, and its day profiles in columns beside them where there is room, with the day's POC, value area and most TPOs, or the figures of the price pointed at.
+Market Ocean's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap, and its day profiles in columns beside them, each on where there is room unless the viewer turned it on or off, with the day's POC, value area and most TPOs, or the figures of the price pointed at.
 _Avoid_: Chart 1, bubble chart
 
 **Delta**:

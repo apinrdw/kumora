@@ -19,6 +19,7 @@ import { lastCloseAt } from "@/lib/recorded-day"
 
 import type { CandleStore } from "./candle-store"
 import type { ChartPair } from "./chart-pair"
+import { DayProfileControls } from "./day-profile-controls"
 import { DayProfilesHeader, type DayProfilesRead } from "./day-profiles-header"
 import { useDayState, type DayStateStore } from "./day-state-store"
 import { candlesClass, chartColumnClass } from "./chart-stack"
@@ -170,19 +171,24 @@ function MarksLegend({ shown }: { shown: boolean }) {
   )
 }
 
-// The candle chart's title and its top-N filter, for a stock code: an index
-// has no sweeps, so no filter and no title.
+// The candle chart's title, its day profiles' controls and its top-N filter, for
+// a stock code: an index has none of them, so no title.
 function CandlesTitle({
   sweeps,
   cursor,
+  profiles,
 }: {
   sweeps: SweepStore | undefined
   cursor: ReplayCursor | undefined
+  profiles: ListenerStore<DayProfilesRead>
 }) {
   if (sweeps === undefined) return null
   return (
     <div className="flex flex-wrap items-center gap-3">
       <h3 className="text-[15px] font-bold">Candles</h3>
+      {/* Before the filter: it fits beside the title at every width, and the
+          filter doesn't. */}
+      <DayProfileControls store={profiles} />
       {/* Under the title on a phone. */}
       <div className="max-lg:basis-full">
         <TopNControl store={sweeps} cursor={cursor} />
@@ -206,7 +212,7 @@ function CandlesHeader({
 }) {
   return (
     <div className="flex flex-col gap-2 empty:hidden">
-      <CandlesTitle sweeps={sweeps} cursor={cursor} />
+      <CandlesTitle sweeps={sweeps} cursor={cursor} profiles={profiles} />
       <DayProfilesHeader store={profiles} />
       {heatmap !== undefined && <HeatmapNotRecorded heatmap={heatmap} />}
     </div>

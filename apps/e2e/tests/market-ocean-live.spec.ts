@@ -287,9 +287,13 @@ test.describe("signed in", () => {
 
     // A click on the candle chart jumps the footprint chart there, at the
     // minutes the wheel zoomed it to. Left of the day profiles' columns, which
-    // take no click.
+    // take no click, and as high as the drags above: the chart's lower half is
+    // out of the window.
     const zoomed = await range(footprintChart)
-    await page.mouse.click(box1.x + box1.width * 0.4, box1.y + box1.height / 2)
+    await page.mouse.click(
+      box1.x + box1.width * 0.4,
+      box1.y + box1.height * 0.4
+    )
     await expect
       .poll(async () => (await range(footprintChart)).from)
       .not.toBeCloseTo(zoomed.from, 0)

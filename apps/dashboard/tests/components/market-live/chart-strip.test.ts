@@ -4,7 +4,10 @@ import { Effect } from "effect"
 import type {
   AutoscaleInfo,
   IChartApi,
+  IPrimitivePaneRenderer,
+  IPrimitivePaneView,
   ISeriesApi,
+  ISeriesPrimitive,
   SeriesType,
   Time,
 } from "lightweight-charts"
@@ -158,6 +161,101 @@ describe("a chart with a strip of columns", () => {
     fake.resize(600)
     fake.paint()
     expect(fake.state.offset).toBe(24)
+  })
+
+  it("keeps the bar at its edge there when a column is turned on or off, panned back or not, and says how far it moved the chart", () => {
+    for (const offset of [4, -30]) {
+      const fake = chartOf(offset)
+      const columns = [{ title: "Volume", draw() {} }]
+      const strip = Effect.runSync(
+        makeChartStrip({
+          chart: fake.chart,
+          element: fake.element,
+          layout: () => ({ columns: [...columns], columnPx: 60 }),
+          colors: { ground: "#000", edge: "#111", text: "#fff" },
+        })
+      )
+      fake.paint()
+      const moves: Array<number> = []
+      const stop = strip.onRoom((bars) => moves.push(bars))
+      const edge = fake.barAt(540)
+
+      columns.push({ title: "Delta", draw() {} })
+      strip.relayout()
+      fake.paint()
+      expect(strip.share()).toBe(0.2)
+      expect(fake.barAt(480)).toBeCloseTo(edge, 6)
+
+      columns.length = 0
+      strip.relayout()
+      fake.paint()
+      expect(strip.share()).toBe(0)
+      expect(fake.barAt(600)).toBeCloseTo(edge, 6)
+
+      // Laid out again the same: the chart stays.
+      strip.relayout()
+      // 60 px is 10 bars.
+      expect(moves).toEqual([10, -20])
+      stop()
+      columns.push({ title: "TPO", draw() {} })
+      strip.relayout()
+      expect(moves).toHaveLength(2)
+    }
+  })
+
+  it("writes a column's short title where its title doesn't fit", () => {
+    // Every letter 7 px wide, from 6 px in.
+    const titlesAt = (columnPx: number) => {
+      const fake = chartOf()
+      const strip = Effect.runSync(
+        makeChartStrip({
+          chart: fake.chart,
+          element: fake.element,
+          layout: () => ({
+            columns: [
+              { title: "Volume", short: "Vol", draw() {} },
+              { title: "TPO", draw() {} },
+            ],
+            columnPx,
+          }),
+          colors: { ground: "#000", edge: "#111", text: "#fff" },
+        })
+      )
+      const written: Array<string> = []
+      const context = {
+        measureText: (text: string) => ({ width: text.length * 7 }),
+        fillText: (text: string) => written.push(text),
+        fillRect() {},
+        save() {},
+        restore() {},
+        beginPath() {},
+        rect() {},
+        clip() {},
+      }
+      let views: ReadonlyArray<IPrimitivePaneView> = []
+      strip.attach([
+        {
+          priceToCoordinate: () => null,
+          attachPrimitive: (primitive: ISeriesPrimitive<Time>) => {
+            views = primitive.paneViews?.() ?? []
+          },
+          detachPrimitive() {},
+        } as unknown as ISeriesApi<SeriesType, Time>,
+      ])
+      for (const view of views)
+        view.renderer()?.draw({
+          useBitmapCoordinateSpace: (draw: (scope: object) => void) =>
+            draw({
+              context,
+              bitmapSize: { width: 600, height: 400 },
+              horizontalPixelRatio: 1,
+              verticalPixelRatio: 1,
+            }),
+        } as unknown as Parameters<IPrimitivePaneRenderer["draw"]>[0])
+      return written
+    }
+    expect(titlesAt(38)).toEqual(["Vol", "TPO"])
+    expect(titlesAt(61)).toEqual(["Volume", "TPO"])
   })
 
   it("zooms about the strip's edge on a time axis drag, panned back or not", () => {

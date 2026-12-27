@@ -2,7 +2,7 @@
 // candle chart's header line, and the same for a screen reader.
 import { Effect } from "effect"
 
-import type { DayFigures, PointedFigures } from "./day-profiles"
+import type { DayFigures, PointedFigures, ProfileColumn } from "./day-profiles"
 import type { HeaderLine } from "./footprint-header"
 import { direction, lots, NONE, price, signed } from "./format"
 
@@ -27,11 +27,12 @@ export const dayFiguresLine = Effect.fnUntraced(function* (
   ]
 })
 
-// The same line's parts while the viewer points at a price.
-export const pointedLine = Effect.fnUntraced(function* ({
-  price: at,
-  traded,
-}: PointedFigures) {
+// The same line's parts while the viewer points at a price: its figures in
+// each of `columns`, those that show.
+export const pointedLine = Effect.fnUntraced(function* (
+  { price: at, traded }: PointedFigures,
+  columns: ReadonlyArray<ProfileColumn>
+) {
   const named: HeaderLine = [{ text: `At ${yield* price(at)}`, tone: "flat" }]
   if (traded === undefined)
     return [
@@ -39,15 +40,16 @@ export const pointedLine = Effect.fnUntraced(function* ({
       { text: "No trades at this price", tone: "flat" as const },
     ]
   const { delta } = traded
-  const line: HeaderLine = [
-    ...named,
-    { text: `Vol ${yield* lots(traded.lots)}`, tone: "flat" },
-    { text: `Buy ${yield* lots(traded.buy)}`, tone: "up" },
-    { text: `Sell ${yield* lots(traded.sell)}`, tone: "down" },
-    { text: `Δ ${yield* signed(delta)}`, tone: yield* direction(delta) },
-    { text: `TPO ${traded.tpos}`, tone: "flat" },
-  ]
-  return line
+  const parts: Record<ProfileColumn, HeaderLine> = {
+    volume: [{ text: `Vol ${yield* lots(traded.lots)}`, tone: "flat" }],
+    delta: [
+      { text: `Buy ${yield* lots(traded.buy)}`, tone: "up" },
+      { text: `Sell ${yield* lots(traded.sell)}`, tone: "down" },
+      { text: `Δ ${yield* signed(delta)}`, tone: yield* direction(delta) },
+    ],
+    tpo: [{ text: `TPO ${traded.tpos}`, tone: "flat" }],
+  }
+  return [...named, ...columns.flatMap((column) => parts[column])]
 })
 
 export const dayFiguresSummary = Effect.fnUntraced(function* (

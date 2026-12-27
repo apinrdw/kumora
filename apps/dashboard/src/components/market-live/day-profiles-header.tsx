@@ -1,10 +1,14 @@
 // The day profiles' line over the candle chart (spec apinrdw/kumora#1210,
-// "Header"), the day's or the pointed price's, and the day's for a screen reader. The canvas, which works
-// them out, tells both.
+// "Header"), the day's or the pointed price's, and the day's for a screen
+// reader. The canvas, which works them out, tells both.
 import { Effect } from "effect"
 import { useSyncExternalStore } from "react"
 
-import type { DayFigures, PointedFigures } from "@/lib/day-profiles"
+import type {
+  DayFigures,
+  PointedFigures,
+  ProfileColumn,
+} from "@/lib/day-profiles"
 import {
   dayFiguresLine,
   dayFiguresSummary,
@@ -15,12 +19,12 @@ import { TONE } from "./footprint-header"
 import type { ListenerStore } from "./listener-store"
 
 // What the canvas last worked out: the day's figures, none before its first
-// lot, whether it shows a column, and the figures of the price the viewer points
+// lot, the columns it shows, and the figures of the price the viewer points
 // at. Undefined for a code with no day
 // profiles, an index, and until the canvas is drawn.
 export type DayProfilesRead =
   | {
-      readonly columns: boolean
+      readonly columns: ReadonlyArray<ProfileColumn>
       readonly figures: DayFigures | undefined
       readonly pointed: PointedFigures | undefined
     }
@@ -38,7 +42,7 @@ export function DayProfilesHeader({
       <p className="sr-only">
         {Effect.runSync(dayFiguresSummary(read.figures))}
       </p>
-      {read.columns && (
+      {read.columns.length > 0 && (
         <div className="@container">
           {/* As tall as its longest text at any width, so the plots stay put
               whatever it reads. */}
@@ -51,11 +55,13 @@ export function DayProfilesHeader({
               ? Effect.runSync(dayFiguresLine(read.figures)).map((part) => (
                   <span key={part}>{part}</span>
                 ))
-              : Effect.runSync(pointedLine(read.pointed)).map((part) => (
-                  <span key={part.text} className={TONE[part.tone]}>
-                    {part.text}
-                  </span>
-                ))}
+              : Effect.runSync(pointedLine(read.pointed, read.columns)).map(
+                  (part) => (
+                    <span key={part.text} className={TONE[part.tone]}>
+                      {part.text}
+                    </span>
+                  )
+                )}
           </div>
         </div>
       )}

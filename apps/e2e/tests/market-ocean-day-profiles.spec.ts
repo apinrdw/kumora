@@ -1,8 +1,9 @@
 // The day profiles beside Market Ocean's candles (spec apinrdw/kumora#1210):
 // the Volume, Delta and TPO columns on a live day and at a recorded day's cursor, level with
 // the prices however the chart is moved, and where it isn't drawn: an index,
-// a phone, a plot under 480 px. With it, the day's POC and value area, on the
-// column and in the header line, and a pointed price's band and figures.
+// a phone, a plot under 480 px, unless the viewer turns a column on. With it,
+// the day's POC and value area, on the column and in the header line, and a
+// pointed price's band and figures.
 import { WibDate, type StockCode } from "@workspace/relay"
 import type { Locator, Page } from "@playwright/test"
 
@@ -39,6 +40,12 @@ const candlesOf = (page: Page) => page.locator('[data-chart="candles"]')
 const footprintOf = (page: Page) => page.locator('[data-chart="footprint"]')
 const headerOf = (page: Page) =>
   page.getByRole("group", { name: "Day profiles" })
+const togglesOf = (page: Page) =>
+  page.getByRole("group", { name: "Day profile columns" })
+const toggleOf = (page: Page, name: "Volume" | "Delta" | "TPO") =>
+  togglesOf(page).getByRole("button", { name })
+const blocksOf = (page: Page) =>
+  page.getByRole("radiogroup", { name: "TPO block length" })
 const heightsOf = (page: Page) =>
   Promise.all(
     [candlesOf(page), footprintOf(page)].map(async (chart) =>
@@ -129,6 +136,8 @@ const openBusyDay = async (page: Page, prefix: string) => {
     .getByRole("button", { name: "1%", exact: true })
     .click()
   await candles.scrollIntoViewIfNeeded()
+  // The scroll can bring the candles under the pointer, which points at a price.
+  await page.mouse.move(0, 0)
   await expect(candles).toHaveAttribute("data-strip-columns", COLUMNS)
   return { ...day, relay, code, base, candles }
 }
@@ -510,7 +519,133 @@ test("the columns show from a 480 px plot, not on a phone, and never on an index
   ).toBeVisible()
   await expect(candles).toHaveAttribute("data-strip-columns", "")
   await expect(headerOf(page)).toHaveCount(0)
+  await expect(togglesOf(page)).toHaveCount(0)
   await expect(page.getByText(/^Day so far/)).toHaveCount(0)
+  relay.close()
+})
+
+test("a column turned off gives its width to the candles, both charts staying on their minutes, and the choice and the block length survive a reload", async ({
+  page,
+}) => {
+  const { relay, candles, blocks } = await openBusyDay(page, "DT")
+  const footprint = footprintOf(page)
+  // The minute at the columns' left edge.
+  const edgeOf = async () => {
+    const { plot, strip } = await stripOf(candles)
+    const { from, to } = await rangeOf(candles)
+    return to - ((to - from + 1) * strip) / plot
+  }
+  for (const name of ["Volume", "Delta", "TPO"] as const)
+    await expect(toggleOf(page, name)).toHaveAttribute("aria-pressed", "true")
+
+  await pan(page, candles, 90)
+  const whole = await settled(() => stripOf(candles))
+  const edge = await settled(edgeOf)
+  const footprintAt = await rangeOf(footprint)
+  await toggleOf(page, "Delta").click()
+  await expect(toggleOf(page, "Delta")).toHaveAttribute("aria-pressed", "false")
+  await expect(candles).toHaveAttribute("data-strip-columns", "Volume TPO")
+  const less = await settled(() => stripOf(candles))
+  expect(less.strip).toBeCloseTo((whole.strip * 2) / 3, 6)
+  expect(less.deltas).toEqual([])
+  expect(less.bars.length).toBeGreaterThan(0)
+  expect(less.blocks.map(({ count }) => count)).toEqual(
+    whole.blocks.map(({ count }) => count)
+  )
+  expect(await settled(edgeOf)).toBeCloseTo(edge, 1)
+  expect(await rangeOf(footprint)).toEqual(footprintAt)
+  const heights = await heightsOf(page)
+  expect(heights[0]).toBe(heights[1])
+
+  // A pan still moves both by the same minutes.
+  await candles.scrollIntoViewIfNeeded()
+  const candlesAt = await rangeOf(candles)
+  await pan(page, candles, 60)
+  const by = async (chart: Locator, from: { from: number }) =>
+    (await rangeOf(chart)).from - from.from
+  expect(await by(candles, candlesAt)).toBeLessThan(-5)
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await by(footprint, footprintAt)) - (await by(candles, candlesAt))
+      )
+    )
+    .toBeLessThan(0.05)
+
+  // The keyboard works them too: shorter blocks, so as many or more of them.
+  const total = async () =>
+    (await profileOf(candles, "tpo")).reduce((sum, [, each]) => sum + each, 0)
+  const halfHours = blocks.reduce((sum, [, each]) => sum + each, 0)
+  expect(await total()).toBe(halfHours)
+  await blocksOf(page).getByRole("radio", { checked: true }).focus()
+  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("ArrowLeft")
+  await expect(
+    blocksOf(page).getByRole("radio", { name: "5m", exact: true })
+  ).toBeChecked()
+  await expect.poll(total).toBeGreaterThan(halfHours)
+  const fives = await total()
+  await toggleOf(page, "Volume").focus()
+  await page.keyboard.press("Space")
+  await expect(candles).toHaveAttribute("data-strip-columns", "TPO")
+
+  await page.reload()
+  await expect(candles).toHaveAttribute("data-strip-columns", "TPO")
+  await expect(toggleOf(page, "TPO")).toHaveAttribute("aria-pressed", "true")
+  await expect(toggleOf(page, "Delta")).toHaveAttribute("aria-pressed", "false")
+  await expect(
+    blocksOf(page).getByRole("radio", { name: "5m", exact: true })
+  ).toBeChecked()
+  await expect.poll(total).toBe(fives)
+
+  // TPO, never touched, goes with the width; Delta, turned on, stays.
+  await toggleOf(page, "Delta").click()
+  await expect(candles).toHaveAttribute("data-strip-columns", "Delta TPO")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(candles).toHaveAttribute("data-strip-columns", "Delta")
+  await expect(blocksOf(page)).toHaveCount(0)
+  relay.close()
+})
+
+test("a phone starts with no column, turns one on in its width, and keeps it", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const code = freshCode("DM")
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: freshTradeNumbers() + 1,
+      time: wibTime(marketNow()),
+      ticker: code,
+      price: 500,
+      lot: 3,
+    }),
+  ])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+  const candles = candlesOf(page)
+  for (const name of ["Volume", "Delta", "TPO"] as const) {
+    await expect(toggleOf(page, name)).toBeEnabled()
+    await expect(toggleOf(page, name)).toHaveAttribute("aria-pressed", "false")
+  }
+  await expect(blocksOf(page)).toHaveCount(0)
+  await expect(headerOf(page)).toHaveCount(0)
+  expect((await settled(() => stripOf(candles))).strip).toBe(0)
+
+  await toggleOf(page, "TPO").click()
+  await expect(candles).toHaveAttribute("data-strip-columns", "TPO")
+  await expect(candles).toHaveAttribute("data-strip-width", "38")
+  await expect(headerOf(page)).toBeVisible()
+  // The whole row stands inside the page.
+  const controls = await blocksOf(page).boundingBox()
+  expect(controls!.x + controls!.width).toBeLessThan(390)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(390)
+
+  await page.reload()
+  await expect(candles).toHaveAttribute("data-strip-columns", "TPO")
+  await expect(toggleOf(page, "TPO")).toHaveAttribute("aria-pressed", "true")
   relay.close()
 })
 
@@ -787,32 +922,89 @@ test("pointing at a price on the candles or a column puts a band across both and
   day.relay.close()
 })
 
-test("the header line is as tall for the day as for a pointed price, on a phone's width too", async ({
+test("on a phone the header line keeps its two lines' height while a price is pointed at", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
   const day = await openPointedDay(page, "DN")
-  const header = headerOf(page)
-  const tall = async () => (await header.boundingBox())!.height
-  // The charts of a 390 px page are 358 px wide.
-  for (const [width, lines] of [
-    [358, 34],
-    [600, 17],
-  ] as const) {
-    await header.evaluate((line, px) => {
-      line.parentElement!.style.width = `${px}px`
-    }, width)
-    await day.point(120, -30)
-    await expect(header).toHaveText(DAY_LINE)
-    expect(await tall()).toBe(lines)
-    await day.point(120, day.yOf(510))
-    await expect(header).toHaveText(LINE_510)
-    expect(await tall()).toBe(lines)
-    await day.point(120, day.yOf(515))
-    await expect(header).toHaveText("At 515No trades at this price")
-    expect(await tall()).toBe(lines)
+  const { candles } = day
+  // Turned off and on again, a column is chosen: it stays at any width.
+  for (const name of ["Volume", "Delta", "TPO"] as const) {
+    await toggleOf(page, name).click()
+    await expect(toggleOf(page, name)).toHaveAttribute("aria-pressed", "false")
+    await toggleOf(page, name).click()
+    await expect(toggleOf(page, name)).toHaveAttribute("aria-pressed", "true")
   }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(candles).toHaveAttribute("data-strip-width", "114")
+  await candles.scrollIntoViewIfNeeded()
+  const header = headerOf(page)
+  const { bars } = await settled(() => stripOf(candles))
+  const poc = bars.reduce((a, b) => (b.length > a.length ? b : a))
+  const box = await settled(async () => (await candles.boundingBox())!)
+  const sizes = async () => [
+    (await header.boundingBox())!.height,
+    ...(await heightsOf(page)),
+    (await candles.boundingBox())!.y,
+  ]
+  await expect(header).toHaveText(DAY_LINE)
+  const rest = await sizes()
+  expect(rest[0]).toBe(34)
+  const middle = (poc.top + poc.bottom) / 2
+  await page.mouse.move(box.x + 60, box.y + middle)
+  await expect(header).toHaveText(LINE_510)
+  expect(await sizes()).toEqual(rest)
+  // 515, a row up, has no trades.
+  await page.mouse.move(box.x + 60, box.y + middle - (poc.bottom - poc.top))
+  await expect(header).toHaveText("At 515No trades at this price")
+  expect(await sizes()).toEqual(rest)
   day.relay.close()
+})
+
+test("a pointed price gives the figures of the columns that show, its TPO by the block length, and none with every column off", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const { relay, candles, blocks, lots } = await openBusyDay(page, "DK")
+  const header = headerOf(page)
+  await expect(header).toContainText(`Day ${lots.toLocaleString("en-US")} lots`)
+  // The candles' prices move with the columns' room, so find 525, the POC,
+  // each time.
+  const pointAtPoc = async () => {
+    await page.mouse.move(0, 0)
+    const { bars } = await settled(() => stripOf(candles))
+    const poc = bars.reduce((a, b) => (b.length > a.length ? b : a))
+    const box = (await candles.boundingBox())!
+    await page.mouse.move(box.x + 60, box.y + (poc.top + poc.bottom) / 2)
+  }
+  const halfHours = blocks.find(([price]) => price === 525)![1]
+  await toggleOf(page, "Delta").click()
+  await expect(candles).toHaveAttribute("data-strip-columns", "Volume TPO")
+  await pointAtPoc()
+  await expect(header).toHaveText(
+    new RegExp(`^At 525Vol [\\d,]+TPO ${halfHours}$`)
+  )
+
+  // Five-minute blocks: more of them, as the TPO column draws.
+  await blocksOf(page).getByRole("radio", { name: "5m", exact: true }).click()
+  const fives = async () =>
+    (await profileOf(candles, "tpo")).find(([price]) => price === 525)![1]
+  await expect.poll(fives).toBeGreaterThan(halfHours)
+  await pointAtPoc()
+  await expect(header).toHaveText(
+    new RegExp(`^At 525Vol [\\d,]+TPO ${await fives()}$`)
+  )
+
+  await toggleOf(page, "Volume").click()
+  await toggleOf(page, "TPO").click()
+  await expect(candles).toHaveAttribute("data-strip-columns", "")
+  const box = (await candles.boundingBox())!
+  await page.mouse.move(box.x + 60, box.y + 120)
+  // Past the paint the move asks for.
+  await page.waitForTimeout(300)
+  await expect(header).toHaveCount(0)
+  await expect(candles).toHaveAttribute("data-pointed-price", "")
+  relay.close()
 })
 
 test("a price in a merged row gives its own figures, and the band covers the row", async ({

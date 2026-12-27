@@ -10,6 +10,7 @@ import {
   inValueArea,
   pointedFigures,
   profileGroups,
+  shownColumns,
   ticksPerRow,
   type BlockMinutes,
 } from "@/lib/day-profiles"
@@ -695,6 +696,20 @@ describe("a merged row", () => {
         ])
         const none = yield* profileGroups([], [])
         expect([none.most, none.mostDelta, none.mostPeriods]).toEqual([0, 0, 0])
+      })
+  )
+})
+
+describe("which columns show", () => {
+  it.effect(
+    "one never touched, from a plot of 480 px; one chosen, as chosen at every width",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* shownColumns({}, 480)).toEqual(["volume", "delta", "tpo"])
+        expect(yield* shownColumns({}, 479)).toEqual([])
+        const chosen = { volume: false, tpo: true }
+        expect(yield* shownColumns(chosen, 1247)).toEqual(["delta", "tpo"])
+        expect(yield* shownColumns(chosen, 288)).toEqual(["tpo"])
       })
   )
 })

@@ -346,6 +346,19 @@ export const makeChartPair = () =>
       // first step of its first pan would not move the other chart.
       moved(chart.timeScale().getVisibleLogicalRange())
       chart.timeScale().subscribeVisibleLogicalRangeChange(moved)
+      // The strip moves the chart as its columns come and go, which is no pan:
+      // every range the pair holds for the chart moves with it, so the other
+      // chart stays, and stays as far apart.
+      const shiftBy = (held: Map<IChartApi, BarRange>, bars: number) => {
+        const range = held.get(chart)
+        if (range !== undefined)
+          held.set(chart, { from: range.from + bars, to: range.to + bars })
+      }
+      const unroom = side.strip?.onRoom((bars) => {
+        for (const held of [reported, sentTo, echoes]) shiftBy(held, bars)
+        if (apart !== undefined && panning !== undefined)
+          apart += panning === chart ? -bars : bars
+      })
       // The crosshair at the pointer's time and price on the other chart.
       const crosshair = (parameter: MouseEventParams<Time>) => {
         const target = other()
@@ -378,6 +391,7 @@ export const makeChartPair = () =>
       chart.subscribeCrosshairMove(crosshair)
       return () => {
         heard.abort()
+        unroom?.()
         chart.timeScale().unsubscribeVisibleLogicalRangeChange(moved)
         chart.unsubscribeCrosshairMove(crosshair)
         reported.delete(chart)

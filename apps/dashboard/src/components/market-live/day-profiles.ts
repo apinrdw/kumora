@@ -19,8 +19,10 @@ import {
   inValueArea,
   pointedFigures,
   profileGroups,
+  shownColumns,
   ticksPerRow,
   type DayFigures,
+  type ProfileColumn,
   type ProfileRow,
 } from "@/lib/day-profiles"
 
@@ -34,11 +36,7 @@ import type { DayProfilesRead } from "./day-profiles-header"
 import type { ListenerStore } from "./listener-store"
 import { attachPriceBand } from "./price-band"
 import type { ReplayCursor } from "./replay-cursor"
-import { onSettings, shownPoc } from "./use-chart-settings"
-
-// The narrowest plot the columns show on: below it the candles need its whole
-// width.
-const PLOT_LEAST_PX = 480
+import { onSettings, profileSettings, shownPoc } from "./use-chart-settings"
 
 // The opacity of a row outside the value area, in every column.
 const DIMMED = 0.4
@@ -117,6 +115,7 @@ const volumeColumn = (
   marks: HTMLElement
 ): StripColumn => ({
   title: "Volume",
+  short: "Vol",
   draw: (frame) => {
     const { context, pxPerPrice, horizontal } = frame
     const { groups, most } = drawnAt(pxPerPrice)
@@ -267,27 +266,27 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
   let rows: ReadonlyArray<ProfileRow> = []
   let figures: DayFigures | undefined
   const drawnAt = drawnRows(() => ({ rows, figures }), element)
-  const columns = [
-    volumeColumn(
+  const columns: Record<ProfileColumn, StripColumn> = {
+    volume: volumeColumn(
       drawnAt,
       () => (shownPoc() ? figures?.poc : undefined),
       colors,
       element
     ),
-    deltaColumn(drawnAt, {
+    delta: deltaColumn(drawnAt, {
       up: colors.up,
       down: colors.down,
       line: colors.middle,
     }),
-    tpoColumn(drawnAt, { block: colors.tpo, ground: colors.ground }),
-  ]
-  let fits = false
+    tpo: tpoColumn(drawnAt, { block: colors.tpo, ground: colors.ground }),
+  }
+  let showing: ReadonlyArray<ProfileColumn> = []
   let pointed: number | undefined
   const tell = () =>
     read.set(
       shown
         ? {
-            columns: fits,
+            columns: showing,
             figures,
             pointed:
               pointed === undefined
@@ -300,20 +299,23 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     chart,
     element,
     layout: (plot) => {
-      const fitted = shown && plot >= PLOT_LEAST_PX
-      if (fitted !== fits) {
-        fits = fitted
+      const next = shown
+        ? Effect.runSync(shownColumns(profileSettings().columns, plot))
+        : []
+      if (next.join() !== showing.join()) {
+        showing = next
         // The library's own crosshair sits on the bar's close: beside the band
         // it would name another price than the header line.
         chart.applyOptions({
           crosshair: {
-            mode: fitted ? CrosshairMode.Normal : CrosshairMode.Magnet,
+            mode:
+              showing.length > 0 ? CrosshairMode.Normal : CrosshairMode.Magnet,
           },
         })
         tell()
       }
       return {
-        columns: fitted ? columns : [],
+        columns: showing.map((column) => columns[column]),
         columnPx: Effect.runSync(columnPx(plot)),
       }
     },
@@ -326,10 +328,11 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
 
   const follow = () => {
     let minute = minuteNow()
+    let { block } = profileSettings()
     let frame = 0
     const work = () => {
       frame = 0
-      rows = Effect.runSync(dayProfiles(store.footprints(), minute))
+      rows = Effect.runSync(dayProfiles(store.footprints(), minute, block))
       figures = Effect.runSync(dayFigures(rows))
       tell()
       strip.redraw()
@@ -342,7 +345,7 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
       attachPriceBand({
         chart,
         series,
-        shown: () => fits,
+        shown: () => showing.length > 0,
         pointed: (price) => {
           pointed = price
           tell()
@@ -352,7 +355,13 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
       })
     )
     const stopStore = store.subscribe(schedule)
-    const stopSettings = onSettings(strip.redraw)
+    const stopSettings = onSettings(() => {
+      strip.relayout()
+      const next = profileSettings().block
+      if (next === block) return
+      block = next
+      schedule()
+    })
     const stopCursor = cursor?.subscribe(() => {
       const next = minuteNow()
       if (next === minute) return

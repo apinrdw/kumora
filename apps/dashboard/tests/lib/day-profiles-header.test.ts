@@ -6,6 +6,7 @@ import {
   dayFiguresSummary,
   pointedLine,
 } from "@/lib/day-profiles-header"
+import { PROFILE_COLUMNS, type ProfileColumn } from "@/lib/day-profiles"
 
 const BUSY = {
   lots: 1_234_567,
@@ -50,10 +51,13 @@ describe("a pointed price's figures over the candles", () => {
   it.effect("give its lots, both sides, Delta and TPO, in their colours", () =>
     Effect.gen(function* () {
       const lineOf = (buy: number, sell: number, lots = buy + sell) =>
-        pointedLine({
-          price: 5_025,
-          traded: { lots, buy, sell, delta: buy - sell, tpos: 3 },
-        })
+        pointedLine(
+          {
+            price: 5_025,
+            traded: { lots, buy, sell, delta: buy - sell, tpos: 3 },
+          },
+          PROFILE_COLUMNS
+        )
       expect(yield* lineOf(1_200, 34_000, 36_000)).toEqual([
         { text: "At 5,025", tone: "flat" },
         { text: "Vol 36,000", tone: "flat" },
@@ -67,9 +71,41 @@ describe("a pointed price's figures over the candles", () => {
     })
   )
 
+  it.effect("give only what the columns that show do", () =>
+    Effect.gen(function* () {
+      const textOf = Effect.fnUntraced(function* (
+        ...columns: ReadonlyArray<ProfileColumn>
+      ) {
+        const line = yield* pointedLine(
+          {
+            price: 505,
+            traded: { lots: 9, buy: 5, sell: 2, delta: 3, tpos: 4 },
+          },
+          columns
+        )
+        return line.map(({ text }) => text)
+      })
+      expect(yield* textOf("volume")).toEqual(["At 505", "Vol 9"])
+      expect(yield* textOf("delta")).toEqual([
+        "At 505",
+        "Buy 5",
+        "Sell 2",
+        "Δ +3",
+      ])
+      expect(yield* textOf("tpo")).toEqual(["At 505", "TPO 4"])
+      expect(yield* textOf("volume", "tpo")).toEqual([
+        "At 505",
+        "Vol 9",
+        "TPO 4",
+      ])
+    })
+  )
+
   it.effect("say so where nothing traded", () =>
     Effect.gen(function* () {
-      expect(yield* pointedLine({ price: 505, traded: undefined })).toEqual([
+      expect(
+        yield* pointedLine({ price: 505, traded: undefined }, ["tpo"])
+      ).toEqual([
         { text: "At 505", tone: "flat" },
         { text: "No trades at this price", tone: "flat" },
       ])

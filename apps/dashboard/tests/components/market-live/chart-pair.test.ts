@@ -738,6 +738,7 @@ describe("a candle chart with a strip", () => {
     const candles = chartShowing(opening)
     const strip = {
       share: () => 0.25,
+      onRoom: () => () => {},
       covers: ({ point }) => point !== undefined && point.x >= 500,
     } satisfies Partial<ChartStrip>
     Object.assign(candles.side, { strip })
@@ -767,6 +768,54 @@ describe("a candle chart with a strip", () => {
     expect(candles.crosshair()).toBe(20 * 60)
     footprint.hover(55)
     expect(candles.crosshair()).toBeUndefined()
+  })
+
+  it("keeps the charts paired when a column turned on or off moves the candle chart, in a drag's coast too", () => {
+    const heard = new Set<(bars: number) => void>()
+    const candles = chartShowing({ from: 0, to: 39 })
+    const strip = {
+      onRoom: (listener) => {
+        heard.add(listener)
+        return () => heard.delete(listener)
+      },
+      covers: () => false,
+    } satisfies Partial<ChartStrip>
+    Object.assign(candles.side, { strip })
+    const { footprint, frame, drag } = paired(candles)
+    // As the strip does: it tells, and the chart moves at its next paint.
+    const makeRoom = (bars: number) => {
+      for (const listener of heard) listener(bars)
+      candles.shift(bars)
+      frame()
+    }
+    makeRoom(10)
+    expect(footprint.range()).toEqual({ from: 52, to: 61 })
+
+    // The finger is off the chart and on the toggle, the coast not yet over.
+    candles.touch()
+    candles.shift(-5)
+    frame()
+    candles.lift()
+    frame()
+    expect(footprint.range()).toEqual({ from: 47, to: 56 })
+    makeRoom(-10)
+    frame()
+    expect(footprint.range()).toEqual({ from: 47, to: 56 })
+
+    // The next drag of either moves the other by its own bars alone.
+    drag(candles, -3)
+    expect(footprint.range()).toEqual({ from: 44, to: 53 })
+    drag(footprint, 2)
+    expect(candles.range()).toEqual({ from: -6, to: 33 })
+
+    // Room made before the candle chart painted the footprint chart's move.
+    footprint.press()
+    footprint.shift(4)
+    footprint.release()
+    for (const listener of heard) listener(10)
+    candles.show({ from: 8, to: 47 })
+    drag(footprint, 1)
+    expect(candles.range()!.from).toBeCloseTo(9, 6)
   })
 
   it("moves the footprint chart on a click left of the strip, not on it", () => {
