@@ -96,8 +96,9 @@ const barsOf = ({ left, width, horizontal }: ColumnFrame) => {
   })
 }
 
-// Where a row's bar goes, a pixel short of the next where its price band's
-// rows are tall enough to spare it.
+// Where a row's bar goes, a pixel short of the next where the row itself is tall
+// enough to spare it: a price band's shorter first row can go without the pixel
+// its other rows have.
 // A plain function, not an Effect: every paint of the chart places every row of
 // every column with it. Measured 2026-12-27 on the dev machine, three columns of
 // 101 rows: 2 µs a paint plain, 65 µs as Effects. What calls it stays in one.
@@ -106,8 +107,8 @@ const barOf = (
   { top, bottom }: Row
 ) => {
   const above = Math.round(y(top))
-  // By the height before rounding, which is the same for every row but a price
-  // band's first and last.
+  // By the height before rounding, which is the same for every row of a price
+  // band but its first and last.
   const gap = (top - bottom) * pxPerPrice > 4 ? Math.round(vertical) : 0
   return {
     above,

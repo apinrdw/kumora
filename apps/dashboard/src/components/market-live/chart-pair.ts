@@ -203,6 +203,8 @@ export const makeChartPair = () =>
           sentTo.get(side.chart) ?? timeScale.getVisibleLogicalRange()
         if (index === null || shown === null) return
         centring = undefined
+        // Decision: a strip's chart is only as wide as the plot left of it
+        // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
         move(
           side.chart,
           Effect.runSync(centredOn(index, shown, side.strip?.share()))
@@ -393,11 +395,15 @@ export const makeChartPair = () =>
             ? null
             : side.series.coordinateToPrice(parameter.point.y)
         // The time's minute is under the other chart's own strip.
+        // Decision: a strip's chart is only as wide as the plot left of it
+        // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
         const covered = (time: Time) => {
           if (target.strip === undefined) return false
           const x = target.chart.timeScale().timeToCoordinate(time)
           return x !== null && target.strip.covers({ point: { x } })
         }
+        // Decision: a strip's chart is only as wide as the plot left of it
+        // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
         if (
           parameter.time === undefined ||
           side.strip?.covers(parameter) === true ||
@@ -446,6 +452,8 @@ export const makeChartPair = () =>
         // A click on a minute moves the footprint chart there. A click on a
         // drawn object, a sweep bubble, is the object's: selecting the sweep
         // moves the footprint chart.
+        // Decision: a strip's chart is only as wide as the plot left of it
+        // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
         const click = (parameter: MouseEventParams<Time>) => {
           if (
             parameter.logical !== undefined &&

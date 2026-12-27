@@ -565,7 +565,7 @@ describe("the rows a column draws", () => {
   })
 
   it.effect(
-    "are one IDX tick tall, each at its own price, from 3 px a tick",
+    "are one IDX tick each, at its own price, from 3 px a tick, a price band's first starting nearer its price",
     () =>
       Effect.gen(function* () {
         // Rp5 ticks at 0.6 px a rupiah: exactly 3 px.

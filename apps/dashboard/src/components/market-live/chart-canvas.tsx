@@ -313,6 +313,8 @@ export default function ChartCanvas({
           case "TimeReset": {
             const timeScale = chart.timeScale()
             const shown = timeScale.getVisibleLogicalRange()
+            // Decision: a strip's chart is only as wide as the plot left of it
+            // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
             const share = strip.share()
             if (shown !== null)
               timeScale.setVisibleLogicalRange(
@@ -470,6 +472,8 @@ export default function ChartCanvas({
       ).runs.map((run) => run.map((minute) => (minute / 1000) as UTCTimestamp))
       const blank = runs.flat()
       latest = Math.max(newest, blank.at(-1) ?? 0)
+      // Decision: a strip's chart is only as wide as the plot left of it
+      // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
       strip.beforeData()
       candles.setData(
         [
@@ -538,6 +542,8 @@ export default function ChartCanvas({
         return
       }
       let starts = false
+      // Decision: a strip's chart is only as wide as the plot left of it
+      // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
       strip.beforeData()
       for (const [time, candle] of changed) {
         const historical = time < latest

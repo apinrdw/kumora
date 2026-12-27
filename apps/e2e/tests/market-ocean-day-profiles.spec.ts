@@ -1,9 +1,9 @@
 // The day profiles beside Market Ocean's candles (spec apinrdw/kumora#1210):
-// the Volume, Delta and TPO columns on a live day and at a recorded day's cursor, level with
-// the prices however the chart is moved, and where it isn't drawn: an index,
-// a phone, a plot under 480 px, unless the viewer turns a column on. With it,
-// the day's POC and value area, on the column and in the header line, and a
-// pointed price's band and figures.
+// the Volume, Delta and TPO columns on a live day and at a recorded day's
+// cursor, level with the prices however the chart is moved. An index never has
+// them; a phone or a plot under 480 px has only those the viewer turns on. With
+// them, the day's POC and value area, on the columns and in the header line,
+// and a pointed price's band and figures.
 import { WibDate, type StockCode } from "@workspace/relay"
 import type { Locator, Page } from "@playwright/test"
 

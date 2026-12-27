@@ -797,7 +797,7 @@ describe("a drag on the candle chart's time axis", () => {
   })
 })
 
-// The strip takes the plot from minute 50 on: 200 of its 700 px.
+// The strip covers a quarter of the plot, and a point from minute 50 on is on it.
 describe("a candle chart with a strip", () => {
   const stripped = (opening: BarRange) => {
     const candles = chartShowing(opening)

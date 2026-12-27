@@ -3,7 +3,9 @@
 // slowdown, each chart's full repaint stays within a 60 Hz frame at p95
 // over a 120-frame pan at the default zoom. So does the candle chart's on a day
 // of 300 traded prices, its day profiles in all three columns and a pointed
-// price's band over them (apinrdw/kumora#1215).
+// price's band over them (apinrdw/kumora#1215), while the pointer moves over it
+// and through a drag begun on the columns. A drag over that day's candles isn't
+// held to it.
 import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"

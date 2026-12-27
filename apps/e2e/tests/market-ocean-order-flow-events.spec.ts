@@ -188,8 +188,8 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
   await page.mouse.move(morning.x, morning.y)
   await expect(tip).toContainText("Selling exhaustion at the day's low")
 
-  // On a screen wide enough for the day's Volume column, a picked event lands
-  // in the middle of the plot left of it.
+  // On a screen wide enough for the day profiles' three columns, a picked event
+  // lands in the middle of the plot left of them.
   await page.setViewportSize({ width: 1920, height: 1080 })
   await expect(candles).toHaveAttribute(
     "data-strip-columns",
