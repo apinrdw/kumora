@@ -6,7 +6,10 @@ import type { Locator } from "@playwright/test"
  * other as the page does.
  *
  * - `plot`: the plot's width, and `strip`, how much of it the strip covers;
- * - `bars`: the Volume column's bars, bottom one first;
+ * - `bars`: the Volume column's bars, bottom one first, `dim` for one drawn
+ *   as outside the value area;
+ * - `outline`: the box of the strip's POC outline, its lines included;
+ * - `barsAt`: the bars' left edge;
  * - `showing`: the green and red pixels that show on the strip, over the
  *   candles, the volume pane and the time axis, and `left`, those left of it;
  * - `under`: those on the strip before what covers them is drawn.
@@ -68,30 +71,66 @@ export const stripOf = (chart: Locator) =>
     const start = Math.round(plot - strip)
     const end = Math.floor(plot)
 
-    const swatch = document.createElement("canvas").getContext("2d")!
-    swatch.fillStyle = getComputedStyle(host).getPropertyValue("--chart-volume")
-    swatch.fillRect(0, 0, 1, 1)
-    const gray = swatch.getImageData(0, 0, 1, 1).data
-    const isBar = (x: number, y: number) =>
-      seen(x, y)
-        .slice(0, 3)
-        .every((channel, index) => Math.abs(channel - gray[index]!) < 12)
-    const bars: Array<{ top: number; bottom: number; length: number }> = []
+    // A token's colour at `alpha` over the canvas ground, matched closely: the
+    // line between the panes is nearly a dimmed bar's gray.
+    const inked = (token: string, alpha = 1) => {
+      const swatch = document.createElement("canvas").getContext("2d")!
+      const css = getComputedStyle(host)
+      swatch.fillStyle = css.getPropertyValue("--bg-canvas")
+      swatch.fillRect(0, 0, 1, 1)
+      swatch.globalAlpha = alpha
+      swatch.fillStyle = css.getPropertyValue(token)
+      swatch.fillRect(0, 0, 1, 1)
+      const ink = swatch.getImageData(0, 0, 1, 1).data
+      return (x: number, y: number) =>
+        seen(x, y)
+          .slice(0, 3)
+          .every((channel, index) => Math.abs(channel - ink[index]!) < 4)
+    }
+    const full = inked("--chart-volume")
+    const faint = inked("--chart-volume", 0.4)
+    const bars: Array<{
+      top: number
+      bottom: number
+      length: number
+      dim: boolean
+    }> = []
     if (strip > 0)
       for (let y = 18; y < height; y++) {
         const from = start + 6
+        const dim = faint(from, y)
+        const isBar = dim ? faint : full
         let x = from
         while (x < end && isBar(x, y)) x++
         const above = bars.at(-1)
         if (x === from) continue
-        if (above?.bottom === y && above.length === x - from)
+        if (
+          above?.bottom === y &&
+          above.length === x - from &&
+          above.dim === dim
+        )
           above.bottom = y + 1
-        else bars.push({ top: y, bottom: y + 1, length: x - from })
+        else bars.push({ top: y, bottom: y + 1, length: x - from, dim })
       }
+    const warned = inked("--semantic-warning")
+    let outline:
+      | { left: number; right: number; top: number; bottom: number }
+      | undefined
+    for (let y = 18; y < height; y++)
+      for (let x = start; x < end; x++)
+        if (warned(x, y))
+          outline = {
+            left: Math.min(outline?.left ?? x, x),
+            right: Math.max(outline?.right ?? 0, x + 1),
+            top: outline?.top ?? y,
+            bottom: y + 1,
+          }
     return {
       plot,
       strip,
       bars: bars.reverse(),
+      barsAt: start + 6,
+      outline,
       showing: coloured(seen, start, end),
       under: coloured(lower, start, end),
       left: coloured(seen, 0, start),
