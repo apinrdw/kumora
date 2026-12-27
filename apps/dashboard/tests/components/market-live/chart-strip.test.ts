@@ -22,7 +22,7 @@ type Range = { readonly from: number; readonly to: number }
 // plot's right edge; a zoom reports its range at once, and an offset set on it
 // applies at the next paint.
 const chartOf = (offset = 4) => {
-  const state = { width: 600, spacing: 6, offset, shift: true }
+  const state = { width: 600, spacing: 6, offset, shift: true, stays: false }
   let queued: number | undefined
   let reported = ""
   const sizes = new Set<(width: number) => void>()
@@ -49,13 +49,38 @@ const chartOf = (offset = 4) => {
   const element = document.body.appendChild(document.createElement("div"))
   Object.defineProperty(element, "clientHeight", { value: 400 })
   const own = element.appendChild(document.createElement("div"))
-  // The library's wheel zoom, about the pointer.
-  own.addEventListener("wheel", (event) => {
-    const past = () => (state.width - event.clientX) / state.spacing
+  // The library's zoom about `x`: the spacing first, then, unless
+  // `rightBarStaysOnScroll`, the shift that puts the bar at `x` back there.
+  const zoomAbout = (x: number, times: number) => {
+    const past = () => (state.width - 1 - x) / state.spacing
     const at = state.offset - past()
-    state.spacing *= 1.1
+    state.spacing *= times
+    report()
+    if (state.stays) return
     state.offset = at + past()
     report()
+  }
+  // Its wheel: down or up zooms about the pointer, sideways scrolls.
+  own.addEventListener("wheel", (event) => {
+    if (event.deltaY !== 0) zoomAbout(event.clientX, 1.1)
+    state.offset += (event.deltaX * 0.8) / state.spacing
+    report()
+  })
+  // Its pinch, about the middle of where the two fingers came down.
+  let pinched: { readonly x: number; readonly gap: number } | undefined
+  const gapOf = ([one, two]: TouchList) =>
+    Math.hypot(one!.clientX - two!.clientX, one!.clientY - two!.clientY)
+  own.addEventListener("touchstart", ({ touches }) => {
+    if (touches.length === 2)
+      pinched = {
+        x: (touches[0]!.clientX + touches[1]!.clientX) / 2,
+        gap: gapOf(touches),
+      }
+  })
+  own.addEventListener("touchmove", ({ touches }) => {
+    if (pinched === undefined || touches.length !== 2) return
+    zoomAbout(pinched.x, gapOf(touches) / pinched.gap)
+    pinched = { ...pinched, gap: gapOf(touches) }
   })
   const chart = {
     timeScale: () => ({
@@ -65,14 +90,21 @@ const chartOf = (offset = 4) => {
         barSpacing: state.spacing,
         shiftVisibleRangeOnNewBar: state.shift,
       }),
-      applyOptions: (options: { shiftVisibleRangeOnNewBar: boolean }) => {
-        state.shift = options.shiftVisibleRangeOnNewBar
+      applyOptions: (options: {
+        shiftVisibleRangeOnNewBar?: boolean
+        rightBarStaysOnScroll?: boolean
+      }) => {
+        state.shift = options.shiftVisibleRangeOnNewBar ?? state.shift
+        state.stays = options.rightBarStaysOnScroll ?? state.stays
       },
       scrollPosition: () => state.offset,
       scrollToPosition: (position: number) => {
         queued = position
       },
-      getVisibleLogicalRange: range,
+      getVisibleLogicalRange: () => {
+        report()
+        return range()
+      },
       subscribeSizeChange: (heard: (width: number) => void) => sizes.add(heard),
       unsubscribeSizeChange() {},
       subscribeVisibleLogicalRangeChange: (heard: (range: Range) => void) =>
@@ -83,9 +115,30 @@ const chartOf = (offset = 4) => {
     unsubscribeCrosshairMove() {},
     applyOptions() {},
   }
-  const fire = (type: string, x: number, y: number) =>
+  // A mouse's event, as a browser sends it: the pointer's, then its own.
+  const fire = (type: "down" | "move" | "up", x: number, y: number) => {
+    const at = { clientX: x, clientY: y, bubbles: true }
+    own.dispatchEvent(new PointerEvent(`pointer${type}`, at))
+    own.dispatchEvent(new MouseEvent(`mouse${type}`, at))
+  }
+  const root = document.documentElement
+  // Hears a held mouse's steps where the library does, until it is let go.
+  const whileHeld = (step: (event: MouseEvent) => void) => {
+    root.addEventListener("mousemove", step)
+    root.addEventListener(
+      "mouseup",
+      () => root.removeEventListener("mousemove", step),
+      { once: true }
+    )
+  }
+  const touch = (
+    type: "touchstart" | "touchmove" | "touchend",
+    ...at: ReadonlyArray<readonly [x: number, y: number]>
+  ) =>
     own.dispatchEvent(
-      new PointerEvent(type, { clientX: x, clientY: y, bubbles: true })
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        touches: at.map(([clientX, clientY]) => ({ clientX, clientY })),
+      })
     )
   return {
     chart: chart as unknown as IChartApi,
@@ -103,55 +156,52 @@ const chartOf = (offset = 4) => {
       for (const heard of sizes) heard(width)
       state.width = width
     },
-    // A time axis drag's step: the library zooms about the plot's right edge.
-    press: (y: number) => fire("pointerdown", 300, y),
     zoomTo: (spacing: number) => {
       state.spacing = spacing
       report()
     },
-    release: () => {
-      fire("pointerup", 300, 0)
-      own.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))
+    // The time axis pressed, and a step of its drag to a spacing of `y - 1000`:
+    // the library zooms about the plot's right edge.
+    pressAxis: () => {
+      fire("down", 300, 390)
+      whileHeld(({ clientY }) => {
+        state.spacing = clientY - 1_000
+        report()
+      })
     },
+    stretchTo: (spacing: number) => fire("move", 300, 1_000 + spacing),
+    release: () => fire("up", 300, 0),
     // A drag's steps. From 5 px on the library pans from where the chart was
     // as the drag began, whatever has moved it since.
     grab: (x: number) => {
-      fire("pointerdown", x, 100)
+      fire("down", x, 100)
       let from: { readonly x: number; readonly offset: number } | undefined
-      const dragged = (event: MouseEvent) => {
+      whileHeld((event) => {
         if (from === undefined && Math.abs(event.clientX - x) < 5) return
         from ??= { x: event.clientX, offset: state.offset }
         state.offset = from.offset + (from.x - event.clientX) / state.spacing
         report()
-      }
-      const root = document.documentElement
-      root.addEventListener("mousemove", dragged)
-      root.addEventListener(
-        "mouseup",
-        () => root.removeEventListener("mousemove", dragged),
-        { once: true }
-      )
+      })
     },
-    dragTo: (x: number) => {
-      fire("pointermove", x, 100)
-      own.dispatchEvent(
-        new MouseEvent("mousemove", {
-          clientX: x,
-          clientY: 100,
-          bubbles: true,
-        })
-      )
+    dragTo: (x: number) => fire("move", x, 100),
+    // Two fingers come down 20 px either side of `x` and spread to 30.
+    pinch: (x: number) => {
+      touch("touchstart", [x - 20, 100])
+      touch("touchstart", [x - 20, 100], [x + 20, 100])
+      touch("touchmove", [x - 25, 100], [x + 25, 100])
+      touch("touchmove", [x - 30, 100], [x + 30, 100])
+      touch("touchend")
     },
     // happy-dom's WheelEvent has no pointer position.
-    wheel: (x: number) =>
+    wheel: (x: number, deltaX = 0) =>
       own.dispatchEvent(
         Object.assign(new MouseEvent("wheel", { clientX: x, bubbles: true }), {
-          deltaX: 0,
+          deltaX,
           deltaY: -100,
         })
       ),
     // The bar at `x`, as a position among the bars.
-    barAt: (x: number) => range().to - (state.width - x) / state.spacing,
+    barAt: (x: number) => range().to - (state.width - 1 - x) / state.spacing,
   }
 }
 
@@ -210,19 +260,19 @@ describe("a chart with a strip of columns", () => {
       fake.paint()
       const moves: Array<number> = []
       const stop = strip.onRoom((bars) => moves.push(bars))
-      const edge = fake.barAt(540)
+      const edge = fake.barAt(539)
 
       columns.push({ title: "Delta", draw() {} })
       strip.relayout()
       fake.paint()
       expect(strip.share()).toBe(0.2)
-      expect(fake.barAt(480)).toBeCloseTo(edge, 6)
+      expect(fake.barAt(479)).toBeCloseTo(edge, 6)
 
       columns.length = 0
       strip.relayout()
       fake.paint()
       expect(strip.share()).toBe(0)
-      expect(fake.barAt(600)).toBeCloseTo(edge, 6)
+      expect(fake.barAt(599)).toBeCloseTo(edge, 6)
 
       // Laid out again the same: the chart stays.
       strip.relayout()
@@ -254,16 +304,16 @@ describe("a chart with a strip of columns", () => {
     fake.grab(200)
     dragTo(210)
     dragTo(240)
-    const edge = fake.barAt(540)
+    const edge = fake.barAt(539)
     columns.push({ title: "Delta", draw() {} })
     strip.relayout()
     fake.paint()
     for (const x of [241, 260, 300]) {
       dragTo(x)
-      expect(fake.barAt(480)).toBeCloseTo(edge, 6)
+      expect(fake.barAt(479)).toBeCloseTo(edge, 6)
     }
     fake.release()
-    expect(fake.barAt(480)).toBeCloseTo(edge, 6)
+    expect(fake.barAt(479)).toBeCloseTo(edge, 6)
 
     // The next drag moves it: 60 px is 10 bars. A column turned off before it
     // has begun leaves it to pan.
@@ -273,9 +323,9 @@ describe("a chart with a strip of columns", () => {
     strip.relayout()
     fake.paint()
     dragTo(210)
-    expect(fake.barAt(540)).toBeCloseTo(edge, 6)
+    expect(fake.barAt(539)).toBeCloseTo(edge, 6)
     dragTo(270)
-    expect(fake.barAt(540)).toBeCloseTo(edge - 10, 6)
+    expect(fake.barAt(539)).toBeCloseTo(edge - 10, 6)
     fake.release()
   })
 
@@ -338,16 +388,16 @@ describe("a chart with a strip of columns", () => {
     for (const offset of [4, -30]) {
       const fake = chartOf(offset)
       stripOn(fake)
-      const edge = fake.barAt(480)
-      fake.press(390)
+      const edge = fake.barAt(479)
+      fake.pressAxis()
       // Two steps in one paint, then another.
-      fake.zoomTo(8)
-      fake.zoomTo(10)
+      fake.stretchTo(8)
+      fake.stretchTo(10)
       fake.paint()
-      expect(fake.barAt(480)).toBeCloseTo(edge, 6)
-      fake.zoomTo(3)
+      expect(fake.barAt(479)).toBeCloseTo(edge, 6)
+      fake.stretchTo(3)
       fake.paint()
-      expect(fake.barAt(480)).toBeCloseTo(edge, 6)
+      expect(fake.barAt(479)).toBeCloseTo(edge, 6)
       fake.release()
       // The next zoom, in no gesture of the time axis, is left alone.
       const { offset: rested } = fake.state
@@ -407,7 +457,7 @@ describe("a chart with a strip of columns", () => {
         fake.state.offset = edge + 20 - 99
         fake.paint()
         fake.paint()
-        return fake.barAt(480)
+        return fake.barAt(479)
       }
       expect(panTo(least + 5)).toBeCloseTo(least + 5, 6)
       expect(panTo(least - 1)).toBeCloseTo(least, 6)
@@ -416,19 +466,43 @@ describe("a chart with a strip of columns", () => {
     }
   })
 
-  it("zooms about the strip's edge under a wheel on the strip, and about the pointer left of it", () => {
-    const fake = chartOf(-30)
-    stripOn(fake)
-    const edge = fake.barAt(480)
-    fake.wheel(560)
-    fake.wheel(560)
-    fake.paint()
-    expect(fake.barAt(480)).toBeCloseTo(edge, 6)
+  it("zooms about the strip's edge wherever on the strip a gesture zooms, and about the gesture's place left of it", () => {
+    for (const zoom of ["wheel", "pinch"] as const)
+      for (const [x, kept] of [
+        [560, 479],
+        [480, 479],
+        [200, 200],
+      ] as const) {
+        const fake = chartOf(-30)
+        stripOn(fake)
+        // Another gesture's place doesn't stay with the next.
+        fake.pinch(550)
+        fake.paint()
+        const bar = fake.barAt(kept)
+        const { spacing } = fake.state
+        // Twice in one paint.
+        fake[zoom](x)
+        fake[zoom](x)
+        fake.paint()
+        expect(fake.state.spacing).toBeGreaterThan(spacing)
+        expect(fake.barAt(kept)).toBeCloseTo(bar, 6)
+      }
+  })
 
-    const pointed = fake.barAt(200)
-    fake.wheel(200)
-    fake.paint()
-    expect(fake.barAt(200)).toBeCloseTo(pointed, 6)
+  it("scrolls by a slanted wheel's sideways part, besides its zoom", () => {
+    for (const [x, kept] of [
+      [560, 479],
+      [200, 200],
+    ] as const) {
+      const fake = chartOf(-30)
+      stripOn(fake)
+      const bar = fake.barAt(kept)
+      fake.wheel(x, 50)
+      fake.wheel(x, 50)
+      fake.paint()
+      // 40 px each, the first at 6.6 px a bar and the second at 7.26.
+      expect(fake.barAt(kept)).toBeCloseTo(bar + 40 / 6.6 + 40 / 7.26, 6)
+    }
   })
 
   it("scrolls on to a new minute only while the latest bar shows left of the strip", () => {

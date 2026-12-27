@@ -72,6 +72,11 @@ const chartShowing = (
   })
   const fire = (target: EventTarget, event: Event) =>
     void target.dispatchEvent(event)
+  // happy-dom's TouchEvent takes no plain touches.
+  const touching = (type: string, fingers: number) =>
+    Object.assign(new Event(type, { bubbles: true }), {
+      touches: Array.from({ length: fingers }, () => ({ clientY: 0 })),
+    })
   const chart = {
     timeScale: () => ({
       // The time axis, along the chart's bottom.
@@ -195,15 +200,25 @@ const chartShowing = (
           bubbles: true,
         })
       ),
-    touch: () => {
+    // A finger comes down, `fingers` with those already there.
+    touch: (fingers = 1) => {
       fire(
         own,
         new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true })
       )
-      fire(own, new TouchEvent("touchstart", { bubbles: true }))
+      fire(own, touching("touchstart", fingers))
     },
-    lift: () => {
-      fire(own, new TouchEvent("touchend", { touches: [], bubbles: true }))
+    // A step of a pinch, as Lightweight Charts reports it: the width changes,
+    // then the range shifts to keep the bar between the fingers.
+    pinch: () => {
+      if (shown === null) return
+      shown = { from: shown.from + 2, to: shown.to }
+      report()
+      shift(-0.5)
+    },
+    // A finger lifts, and `fingers` stay.
+    lift: (fingers = 0) => {
+      fire(own, touching("touchend", fingers))
       fire(
         document.body,
         new PointerEvent("pointerup", { pointerType: "touch", bubbles: true })
@@ -374,6 +389,56 @@ describe("a zoom", () => {
 
     expect(footprint.range()).toEqual({ from: 53.5, to: 60.5 })
     expect(candles.range()).toEqual({ from: -65, to: 65 })
+  })
+
+  it("by a pinch on either chart leaves the other where it was, and the finger left on it pans both", () => {
+    for (const by of ["candles", "footprint"] as const) {
+      const charts = paired()
+      const { frame } = charts
+      const pinched = charts[by]
+      const other = charts[by === "candles" ? "footprint" : "candles"]
+      const { from } = other.range()!
+      pinched.touch()
+      pinched.touch(2)
+      pinched.pinch()
+      pinched.pinch()
+      frame()
+      pinched.pinch()
+      pinched.lift(1)
+      // A chart with a strip keeps the zoom's place a paint late.
+      pinched.shift(-1)
+      frame()
+      frame()
+      expect(other.range()!.from).toBe(from)
+
+      pinched.shift(-3)
+      frame()
+      frame()
+      expect(other.range()!.from).toBe(from - 3)
+      pinched.lift()
+
+      // Both fingers up at once: it neither pans nor coasts.
+      pinched.touch()
+      pinched.touch(2)
+      pinched.pinch()
+      pinched.lift()
+      pinched.shift(-1)
+      frame()
+      frame()
+      expect(other.range()!.from).toBe(from - 3)
+    }
+  })
+
+  it("isn't what a second finger down during a drag makes of it", () => {
+    const { candles, footprint, frame } = paired()
+    candles.touch()
+    candles.shift(-2)
+    frame()
+    candles.touch(2)
+    candles.shift(-3)
+    frame()
+    frame()
+    expect(footprint.range()).toEqual({ from: 47, to: 56 })
   })
 })
 

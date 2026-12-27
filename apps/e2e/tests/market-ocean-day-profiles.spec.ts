@@ -1083,8 +1083,339 @@ test("a price in a merged row gives its own figures, and the band covers the row
   relay.close()
 })
 
+// Where a chart is once it rests: its visible range and, in CSS px, its plot and
+// the columns over that plot's right edge.
+const restOf = (chart: Locator) =>
+  chart.evaluate(async (host) => {
+    const read = () => ({
+      from: Number(host.dataset.from),
+      to: Number(host.dataset.to),
+      strip: Number(host.dataset.stripWidth ?? 0),
+      plot: Math.max(
+        ...[...host.querySelectorAll("canvas")].map(
+          (canvas) => canvas.getBoundingClientRect().width
+        )
+      ),
+    })
+    let last = read()
+    for (let still = 0; still < 4;) {
+      await new Promise(requestAnimationFrame)
+      const next = read()
+      still = JSON.stringify(next) === JSON.stringify(last) ? still + 1 : 0
+      last = next
+    }
+    return last
+  })
+type Rest = Awaited<ReturnType<typeof restOf>>
+const spacingOf = ({ from, to, plot }: Rest) => plot / (to - from + 1)
+// The bar `x` px into the plot, as a place among the day's bars, by Lightweight
+// Charts' own count: its plot ends a px short of its width.
+const barAt = (rest: Rest, x: number) =>
+  rest.to - (rest.plot - 1 - x) / spacingOf(rest)
+// The bar at the columns' left edge, or at the plot's with none.
+const edgeBar = (rest: Rest) => barAt(rest, rest.plot - 1 - rest.strip)
+
+// The fingers of a touch screen, each at a place on the page.
+const fingersOn = async (page: Page) => {
+  const cdp = await page.context().newCDPSession(page)
+  return (
+    type: "touchStart" | "touchMove" | "touchEnd",
+    ...touchPoints: ReadonlyArray<{ x: number; y: number }>
+  ) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: touchPoints.map((at, id) => ({ ...at, id })),
+    })
+}
+// Two fingers, one above the other about a place, `from` px from it to `to`.
+const pinch = async (
+  page: Page,
+  { x, y }: { x: number; y: number },
+  from: number,
+  to: number
+) => {
+  const touch = await fingersOn(page)
+  const both = (gap: number) =>
+    [
+      { x, y: y - gap },
+      { x, y: y + gap },
+    ] as const
+  await touch("touchStart", both(from)[0])
+  await touch("touchStart", ...both(from))
+  for (let step = 1; step <= 5; step++)
+    await touch("touchMove", ...both(from + ((to - from) * step) / 5))
+  await touch("touchEnd")
+}
+
 test.describe("by touch", () => {
   test.use({ hasTouch: true })
+
+  test("a pinch or a slanted wheel on the columns zooms about their edge, and one left of them about its own place", async ({
+    page,
+  }) => {
+    const { relay, candles } = await openBusyDay(page, "DG")
+    const footprint = footprintOf(page)
+    await pan(page, candles, 150)
+    const box = (await candles.boundingBox())!
+    const y = box.y + box.height * 0.3
+    const first = await restOf(candles)
+    const [on, left] = [first.plot - first.strip / 2, 120]
+    const gestures = {
+      pinch: (x: number) => pinch(page, { x: box.x + x, y }, 30, 60),
+      "pinch in": (x: number) => pinch(page, { x: box.x + x, y }, 60, 30),
+      wheel: async (x: number, dx = 0) => {
+        await page.mouse.move(box.x + x, y)
+        await page.mouse.wheel(dx, -100)
+        await page.mouse.move(0, 0)
+      },
+      // So little sideways that all it does is zoom.
+      "slanted wheel": (x: number) => gestures.wheel(x, 1),
+    }
+    const jumps: Array<{ gesture: string; at: number; px: number }> = []
+    const drifts: Array<{ gesture: string; at: number; minutes: number }> = []
+    for (const [gesture, make] of Object.entries(gestures))
+      for (const at of [on, left]) {
+        const before = await restOf(candles)
+        const footprintAt = await restOf(footprint)
+        await make(at)
+        const after = await restOf(candles)
+        expect(
+          Math.abs(spacingOf(after) / spacingOf(before) - 1)
+        ).toBeGreaterThan(0.05)
+        const about = Math.min(at, before.plot - 1 - before.strip)
+        jumps.push({
+          gesture,
+          at,
+          px: (barAt(before, about) - barAt(after, about)) * spacingOf(after),
+        })
+        drifts.push({
+          gesture,
+          at,
+          minutes: (await restOf(footprint)).from - footprintAt.from,
+        })
+      }
+    expect(jumps.filter(({ px }) => Math.abs(px) > 2)).toEqual([])
+    // A zoom moves no minute of the other chart.
+    expect(drifts.filter(({ minutes }) => minutes !== 0)).toEqual([])
+    relay.close()
+  })
+
+  test("through any mix of zooms, pans and toggles, a zoom keeps the minute at its place, or at the columns' edge for one on them, and a pan is a pan", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    const { relay, candles } = await openBusyDay(page, "DX")
+    const footprint = footprintOf(page)
+    // Any seed holds; one that failed is kept here.
+    let seed = 1210
+    const random = () => {
+      seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0
+      return ((seed ^ (seed >>> 13)) >>> 0) / 2 ** 32
+    }
+    const between = (least: number, most: number) =>
+      least + Math.round(random() * (most - least))
+    const placed = async () => {
+      await candles.scrollIntoViewIfNeeded()
+      return (await candles.boundingBox())!
+    }
+    const wheel = async (x: number, dx: number, dy: number) => {
+      const box = await placed()
+      await page.mouse.move(box.x + x, box.y + box.height * 0.3)
+      await page.mouse.wheel(dx, dy)
+      await page.mouse.move(0, 0)
+    }
+    // How far a sideways wheel scrolls the chart, px for each of its own.
+    await pan(page, candles, 100)
+    const unscrolled = await restOf(candles)
+    await wheel(200, 100, 0)
+    const wheeled = await restOf(candles)
+    const perWheel =
+      ((wheeled.from - unscrolled.from) * spacingOf(wheeled)) / 100
+    expect(Math.abs(perWheel)).toBeGreaterThan(0.1)
+
+    // What each gesture did: the bar that kept its place, `about`, the px the
+    // chart scrolled besides, at least and at most, and whether the footprint
+    // chart goes along.
+    type Said = {
+      readonly gesture: string
+      readonly about?: number
+      readonly scrolled?: readonly [number, number]
+      readonly pairs?: boolean
+    }
+    const gestures: ReadonlyArray<(before: Rest) => Promise<Said>> = [
+      async ({ plot }) => {
+        const [x, dy] = [between(20, plot - 2), between(0, 1) * 200 - 100]
+        await wheel(x, 0, dy)
+        return { gesture: `wheel ${dy} at ${x}`, about: x }
+      },
+      async ({ plot }) => {
+        const [x, dy] = [between(20, plot - 2), between(0, 1) * 200 - 100]
+        const dx = between(-80, 80)
+        await wheel(x, dx, dy)
+        const by = dx * perWheel
+        return {
+          gesture: `wheel ${dx}, ${dy} at ${x}`,
+          about: x,
+          scrolled: [by, by],
+        }
+      },
+      async ({ plot }) => {
+        const [x, dx] = [between(20, plot - 2), between(20, 100)]
+        await wheel(x, dx, 0)
+        const by = dx * perWheel
+        return {
+          gesture: `sideways wheel ${dx} at ${x}`,
+          scrolled: [by, by],
+          pairs: true,
+        }
+      },
+      async ({ plot }) => {
+        const [x, from, to] = [
+          between(20, plot - 2),
+          between(30, 60),
+          between(30, 60),
+        ]
+        const box = await placed()
+        await pinch(
+          page,
+          { x: box.x + x, y: box.y + box.height * 0.3 },
+          from,
+          to
+        )
+        return { gesture: `pinch ${from} to ${to} at ${x}`, about: x }
+      },
+      async ({ plot }) => {
+        const [x, dx] = [between(150, plot - 150), between(-60, 60)]
+        const box = await placed()
+        const y = box.y + box.height - 10
+        await page.mouse.move(box.x + x, y)
+        await page.mouse.down()
+        await page.mouse.move(box.x + x + dx, y, { steps: 10 })
+        await page.mouse.up()
+        await page.mouse.move(0, 0)
+        // The library stretches the axis from the plot's right edge.
+        return { gesture: `axis drag ${dx} at ${x}`, about: plot - 1 }
+      },
+      async ({ plot }) => {
+        const [x, dx] = [between(110, plot - 110), between(-100, 100)]
+        const box = await placed()
+        const y = box.y + box.height * 0.3
+        await page.mouse.move(box.x + x, y)
+        await page.mouse.down()
+        await page.mouse.move(box.x + x + dx, y, { steps: 30 })
+        await page.mouse.up()
+        await page.mouse.move(0, 0)
+        // The library takes up a drag some 5 to 12 px late.
+        const late = Math.max(0, Math.abs(dx) - 12) * Math.sign(dx)
+        return {
+          gesture: `pan ${dx} from ${x}`,
+          scrolled: [Math.min(-dx, -late), Math.max(-dx, -late)],
+          pairs: true,
+        }
+      },
+      async () => {
+        const name = (["Volume", "Delta", "TPO"] as const)[between(0, 2)]!
+        await toggleOf(page, name).click()
+        await page.mouse.move(0, 0)
+        return { gesture: `toggle ${name}` }
+      },
+    ]
+    const broken: Array<string> = []
+    const made = new Set<number>()
+    // Where the pans take the footprint chart. It stops short of that at the
+    // day's ends, two of its minutes showing, and goes on from there.
+    let paired = (await restOf(footprint)).from
+    for (let step = 0; step < 60; step++) {
+      const before = await restOf(candles)
+      const kind = between(0, gestures.length - 1)
+      made.add(kind)
+      const { gesture, about, scrolled, pairs } = await gestures[kind]!(before)
+      const after = await restOf(candles)
+      const spacing = spacingOf(after)
+      // The bar that should be at the columns' edge now: the one that was, or
+      // for a zoom the one that keeps its place there, then the scroll.
+      const pinned = Math.min(
+        about ?? before.plot,
+        before.plot - 1 - before.strip
+      )
+      const kept =
+        about === undefined
+          ? edgeBar(before)
+          : barAt(before, pinned) +
+            (before.plot - 1 - before.strip - pinned) / spacing
+      // Two of the day's minutes always show: its first left of the columns,
+      // its last in the plot.
+      const within = (bar: number) =>
+        Math.max(
+          1,
+          Math.min(bar, MINUTES - 1 + (after.plot - after.strip) / spacing - 2)
+        )
+      const [least, most] = (scrolled ?? [0, 0]).map((px) =>
+        within(kept + px / spacing)
+      ) as [number, number]
+      const edge = edgeBar(after)
+      const off = Math.max(least - edge, edge - most, 0) * spacing
+      if (off > 1.5)
+        broken.push(
+          `${step} ${gesture}: ${off.toFixed(1)} px off, of ${JSON.stringify(before)}`
+        )
+      if (about === undefined && Math.abs(spacing - spacingOf(before)) > 0.05)
+        broken.push(`${step} ${gesture}: zoomed`)
+      if (pairs === true) paired += after.from - before.from
+      const { from, to } = await restOf(footprint)
+      const shown = Math.min(Math.max(paired, 1 - (to - from)), MINUTES - 2)
+      if (Math.abs(from - shown) > 0.1)
+        broken.push(
+          `${step} ${gesture}: the footprint chart is at ${from}, not ${shown.toFixed(2)}`
+        )
+    }
+    expect(made.size).toBe(gestures.length)
+    expect(broken).toEqual([])
+    relay.close()
+  })
+
+  test("a column toggled while a finger drags the candles moves no minute of either chart, a second finger's touch or not", async ({
+    page,
+  }) => {
+    const { relay, candles } = await openBusyDay(page, "DK")
+    const footprint = footprintOf(page)
+    const box = (await candles.boundingBox())!
+    const y = box.y + box.height * 0.3
+    const touch = await fingersOn(page)
+    const at = (dx: number, dy = 0) => ({ x: box.x + 40 + dx, y: y + dy })
+    const second = { x: box.x + 250, y: y + 40 }
+    for (const pressed of ["false", "true"]) {
+      const start = await restOf(candles)
+      await touch("touchStart", at(0))
+      // Steps long enough that the finger isn't taken for one held still.
+      for (let dx = 10; dx <= 90; dx += 10) await touch("touchMove", at(dx))
+      const edge = edgeBar(await restOf(candles))
+      expect(edgeBar(start) - edge).toBeGreaterThan(5)
+      const footprintAt = await restOf(footprint)
+      const delta = toggleOf(page, "Delta")
+      await delta.focus()
+      await page.keyboard.press("Space")
+      await expect(delta).toHaveAttribute("aria-pressed", pressed)
+      const moved = async () => [
+        Math.round(Math.abs(edgeBar(await restOf(candles)) - edge) * 10) / 10,
+        Math.abs((await restOf(footprint)).from - footprintAt.from),
+      ]
+      expect(await moved()).toEqual([0, 0])
+      await touch("touchMove", at(92))
+      await touch("touchMove", at(120))
+      expect(await moved()).toEqual([0, 0])
+      await touch("touchStart", at(120), second)
+      await touch("touchMove", at(130), second)
+      expect(await moved()).toEqual([0, 0])
+      // Down the page too, where the browser could take the finger over.
+      for (let dy = 10; dy <= 60; dy += 10)
+        await touch("touchMove", at(130, dy), second)
+      expect(await moved()).toEqual([0, 0])
+      await touch("touchEnd")
+      expect(await moved()).toEqual([0, 0])
+    }
+    relay.close()
+  })
 
   test("a tap or a drag leaves no price pointed at", async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
