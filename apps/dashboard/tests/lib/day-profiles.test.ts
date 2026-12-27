@@ -6,7 +6,9 @@ import {
   columnPx,
   dayFigures,
   dayProfiles,
+  drawnRowAt,
   inValueArea,
+  pointedFigures,
   profileGroups,
   ticksPerRow,
   type BlockMinutes,
@@ -275,7 +277,7 @@ describe("the day's POC and value area", () => {
             [525, 1],
             [530, 2],
           ])
-        ).toEqual({ lots: 100, poc: 510, low: 500, high: 520 })
+        ).toEqual({ lots: 100, poc: 510, low: 500, high: 520, mostTpos: 1 })
       })
   )
 
@@ -401,6 +403,7 @@ describe("the day's POC and value area", () => {
           poc: 505,
           low: 505,
           high: 505,
+          mostTpos: 1,
         })
         expect(yield* dayFigures([])).toBeUndefined()
       })
@@ -421,6 +424,7 @@ describe("the day's POC and value area", () => {
         poc: 500,
         low: 500,
         high: 500,
+        mostTpos: 1,
       })
       expect(yield* upTo("10:00")).toMatchObject({ lots: 40, poc: 505 })
       expect(yield* upTo("13:30")).toEqual({
@@ -428,8 +432,37 @@ describe("the day's POC and value area", () => {
         poc: 510,
         low: 500,
         high: 510,
+        mostTpos: 1,
       })
     })
+  )
+
+  it.effect(
+    "have the most blocks one price holds, not those of a merged row",
+    () =>
+      Effect.gen(function* () {
+        const mostOf = Effect.fnUntraced(function* (block: BlockMinutes) {
+          const rows = yield* dayProfiles(
+            [
+              footprint("08:58", [[505, 0, 0, 90]]),
+              footprint("09:00", [[500, 0, 1, 0]]),
+              footprint("09:20", [[500, 0, 1, 0]]),
+              footprint("09:40", [[505, 0, 1, 0]]),
+              footprint("10:00", [[505, 0, 1, 0]]),
+            ],
+            WHOLE_DAY,
+            block
+          )
+          return (yield* dayFigures(rows))?.mostTpos
+        })
+        expect(yield* mostOf(30)).toBe(2)
+        expect(yield* mostOf(15)).toBe(2)
+        // Traded in an auction alone: lots, and no block.
+        const auction = [footprint("08:58", [[505, 0, 0, 90]])]
+        expect(
+          yield* dayFigures(yield* dayProfiles(auction, WHOLE_DAY))
+        ).toMatchObject({ lots: 90, mostTpos: 0 })
+      })
   )
 
   it.effect(
@@ -464,6 +497,49 @@ describe("the day's POC and value area", () => {
         expect(yield* insideAt(0.58)).toEqual([510])
         // Threes: 510 is the last of the first.
         expect(yield* insideAt(0.25)).toEqual([500])
+      })
+  )
+})
+
+describe("a pointed price's figures", () => {
+  it.effect(
+    "are its own lots, both sides, Delta and blocks, and none where nothing traded",
+    () =>
+      Effect.gen(function* () {
+        const rows = yield* dayProfiles(
+          [...MORNING, footprint("09:30", [[505, 0, 2, 0]])],
+          WHOLE_DAY
+        )
+        expect(yield* pointedFigures(rows, 505)).toEqual({
+          price: 505,
+          traded: { lots: 66, buy: 2, sell: 9, delta: -7, tpos: 2 },
+        })
+        expect(yield* pointedFigures(rows, 515)).toEqual({
+          price: 515,
+          traded: undefined,
+        })
+        expect(yield* pointedFigures([], 505)).toEqual({
+          price: 505,
+          traded: undefined,
+        })
+      })
+  )
+
+  it.effect(
+    "are at the row its bars are in, merged or not, traded or not",
+    () =>
+      Effect.gen(function* () {
+        const spanAt = Effect.fnUntraced(function* (
+          price: number,
+          pxPerPrice: number
+        ) {
+          const row = yield* drawnRowAt(price, yield* ticksPerRow(pxPerPrice))
+          return [row.bottom, row.top]
+        })
+        expect(yield* spanAt(505, 1)).toEqual([502.5, 507.5])
+        // Pairs from 500 up: 510 and 515.
+        expect(yield* spanAt(510, 0.58)).toEqual([507.5, 517.5])
+        expect(yield* spanAt(515, 0.58)).toEqual([507.5, 517.5])
       })
   )
 })

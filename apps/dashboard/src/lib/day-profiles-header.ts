@@ -2,8 +2,9 @@
 // candle chart's header line, and the same for a screen reader.
 import { Effect } from "effect"
 
-import type { DayFigures } from "./day-profiles"
-import { lots, NONE, price } from "./format"
+import type { DayFigures, PointedFigures } from "./day-profiles"
+import type { HeaderLine } from "./footprint-header"
+import { direction, lots, NONE, price, signed } from "./format"
 
 // The value area's two prices, or its only one.
 const areaText = Effect.fnUntraced(function* (
@@ -22,12 +23,36 @@ export const dayFiguresLine = Effect.fnUntraced(function* (
     `Day ${yield* lots(figures?.lots ?? 0)} lots`,
     `POC ${figures === undefined ? NONE : yield* price(figures.poc)}`,
     `Value area ${figures === undefined ? NONE : yield* areaText(figures, "–")}`,
+    `Most TPOs ${figures?.mostTpos ?? NONE}`,
   ]
+})
+
+// The same line's parts while the viewer points at a price.
+export const pointedLine = Effect.fnUntraced(function* ({
+  price: at,
+  traded,
+}: PointedFigures) {
+  const named: HeaderLine = [{ text: `At ${yield* price(at)}`, tone: "flat" }]
+  if (traded === undefined)
+    return [
+      ...named,
+      { text: "No trades at this price", tone: "flat" as const },
+    ]
+  const { delta } = traded
+  const line: HeaderLine = [
+    ...named,
+    { text: `Vol ${yield* lots(traded.lots)}`, tone: "flat" },
+    { text: `Buy ${yield* lots(traded.buy)}`, tone: "up" },
+    { text: `Sell ${yield* lots(traded.sell)}`, tone: "down" },
+    { text: `Δ ${yield* signed(delta)}`, tone: yield* direction(delta) },
+    { text: `TPO ${traded.tpos}`, tone: "flat" },
+  ]
+  return line
 })
 
 export const dayFiguresSummary = Effect.fnUntraced(function* (
   figures: DayFigures | undefined
 ) {
   if (figures === undefined) return "Day so far: no lots"
-  return `Day so far: ${yield* lots(figures.lots)} lots, POC ${yield* price(figures.poc)}, value area ${yield* areaText(figures, " to ")}`
+  return `Day so far: ${yield* lots(figures.lots)} lots, POC ${yield* price(figures.poc)}, value area ${yield* areaText(figures, " to ")}, most TPOs ${figures.mostTpos}`
 })

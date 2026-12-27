@@ -12,11 +12,14 @@ import { DateTime, Effect } from "effect"
 import { IDX_BANDS } from "./footprint"
 
 // One price of the trading day so far: every lot it traded, auction matches
-// included, as the footprint's Vol counts them; its Delta, only of the lots
-// with an aggressor side; and the periods it traded in, whose count is its TPO.
+// included, as the footprint's Vol counts them; its buy and sell lots and its
+// Delta, only of the lots with an aggressor side; and the periods it traded in,
+// whose count is its TPO.
 export interface ProfileRow {
   readonly price: number
   readonly lots: number
+  readonly buy: number
+  readonly sell: number
   readonly delta: number
   readonly periods: ReadonlySet<number>
 }
@@ -66,7 +69,14 @@ export const dayProfiles = Effect.fnUntraced(function* (
   const periodOf = yield* periodOn(first.minute, block)
   const byPrice = new Map<
     number,
-    { price: number; lots: number; delta: number; periods: Set<number> }
+    {
+      price: number
+      lots: number
+      buy: number
+      sell: number
+      delta: number
+      periods: Set<number>
+    }
   >()
   for (const footprint of footprints) {
     const minute = DateTime.toEpochMillis(footprint.minute)
@@ -78,10 +88,14 @@ export const dayProfiles = Effect.fnUntraced(function* (
       const row = byPrice.get(price) ?? {
         price,
         lots: 0,
+        buy: 0,
+        sell: 0,
         delta: 0,
         periods: new Set(),
       }
       row.lots += lots
+      row.buy += buy
+      row.sell += sell
       row.delta += buy - sell
       if (period !== undefined) row.periods.add(period)
       byPrice.set(price, row)
@@ -96,13 +110,14 @@ export const dayProfiles = Effect.fnUntraced(function* (
 // How much of the day's lots the value area holds, in tenths.
 const VALUE_AREA_TENTHS = 7
 
-// The day's figures: its lots, its POC, and its value area's two prices, `low`
-// to `high`.
+// The day's figures: its lots, its POC, its value area's two prices, `low` to
+// `high`, and the most blocks one price has.
 export interface DayFigures {
   readonly lots: number
   readonly poc: number
   readonly low: number
   readonly high: number
+  readonly mostTpos: number
 }
 
 // The figures of `rows`, ascending by price; none before the first lot. The
@@ -139,7 +154,34 @@ export const dayFigures = (rows: ReadonlyArray<ProfileRow>) =>
       poc: rows[poc]!.price,
       low: rows[low]!.price,
       high: rows[high]!.price,
+      mostTpos: Math.max(...rows.map(({ periods }) => periods.size)),
     }
+  })
+
+// The price a viewer points at, and what it traded over the day so far: none
+// for a price nothing traded at.
+export interface PointedFigures {
+  readonly price: number
+  readonly traded:
+    | {
+        readonly lots: number
+        readonly buy: number
+        readonly sell: number
+        readonly delta: number
+        readonly tpos: number
+      }
+    | undefined
+}
+
+export const pointedFigures = (
+  rows: ReadonlyArray<ProfileRow>,
+  price: number
+) =>
+  Effect.sync((): PointedFigures => {
+    const row = rows.find((each) => each.price === price)
+    if (row === undefined) return { price, traded: undefined }
+    const { lots, buy, sell, delta, periods } = row
+    return { price, traded: { lots, buy, sell, delta, tpos: periods.size } }
   })
 
 // The least a drawn row's height, in px: a thinner tick shares its row with
@@ -149,7 +191,7 @@ const ROW_LEAST_PX = 3
 // One drawn row: a price, or neighbouring ones merged, `price` the lowest it
 // can hold. It spans the prices `bottom` to `top`, half a tick past its ends. A
 // period any of its prices traded in is one of its periods.
-interface ProfileGroup extends ProfileRow {
+interface ProfileGroup extends Omit<ProfileRow, "buy" | "sell"> {
   readonly bottom: number
   readonly top: number
 }
@@ -166,10 +208,10 @@ export const ticksPerRow = (pxPerPrice: number) =>
     )
   )
 
-// The group `price` is in, of `ticks` (`ticksPerRow`). Groups count from their
+// The drawn row `price` is in, traded or not, of `ticks` (`ticksPerRow`). Rows count from their
 // price band's lowest price, not from the day's, so a new low moves none; a
 // band's last group takes the ticks too few to fill one of their own.
-const groupOf = (price: number, ticks: ReadonlyArray<number>) =>
+export const drawnRowAt = (price: number, ticks: ReadonlyArray<number>) =>
   Effect.sync(() => {
     const above = IDX_BANDS.findIndex((each) => each.from > price)
     const band = (above === -1 ? IDX_BANDS.length : above) - 1
@@ -192,7 +234,7 @@ export const profileGroups = Effect.fnUntraced(function* (
 ) {
   const groups: Array<ProfileGroup> = []
   for (const row of rows) {
-    const group = yield* groupOf(row.price, ticks)
+    const group = yield* drawnRowAt(row.price, ticks)
     const held = groups.at(-1)
     if (held?.price === group.price)
       groups[groups.length - 1] = {
@@ -201,7 +243,10 @@ export const profileGroups = Effect.fnUntraced(function* (
         delta: held.delta + row.delta,
         periods: new Set([...held.periods, ...row.periods]),
       }
-    else groups.push({ ...row, ...group })
+    else {
+      const { lots, delta, periods } = row
+      groups.push({ ...group, lots, delta, periods })
+    }
   }
   return {
     groups,

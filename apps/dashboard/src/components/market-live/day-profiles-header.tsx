@@ -1,21 +1,28 @@
 // The day profiles' line over the candle chart (spec apinrdw/kumora#1210,
-// "Header") and the same figures for a screen reader. The canvas, which works
+// "Header"), the day's or the pointed price's, and the day's for a screen reader. The canvas, which works
 // them out, tells both.
 import { Effect } from "effect"
 import { useSyncExternalStore } from "react"
 
-import type { DayFigures } from "@/lib/day-profiles"
-import { dayFiguresLine, dayFiguresSummary } from "@/lib/day-profiles-header"
+import type { DayFigures, PointedFigures } from "@/lib/day-profiles"
+import {
+  dayFiguresLine,
+  dayFiguresSummary,
+  pointedLine,
+} from "@/lib/day-profiles-header"
 
+import { TONE } from "./footprint-header"
 import type { ListenerStore } from "./listener-store"
 
 // What the canvas last worked out: the day's figures, none before its first
-// lot, and whether it shows a column. Undefined for a code with no day
+// lot, whether it shows a column, and the figures of the price the viewer points
+// at. Undefined for a code with no day
 // profiles, an index, and until the canvas is drawn.
 export type DayProfilesRead =
   | {
       readonly columns: boolean
       readonly figures: DayFigures | undefined
+      readonly pointed: PointedFigures | undefined
     }
   | undefined
 
@@ -40,9 +47,15 @@ export function DayProfilesHeader({
             aria-label="Day profiles"
             className="flex min-h-[34px] flex-wrap content-start gap-x-3 text-[11px] leading-[17px] text-muted-foreground tabular-nums @min-[34rem]:min-h-[17px]"
           >
-            {Effect.runSync(dayFiguresLine(read.figures)).map((part) => (
-              <span key={part}>{part}</span>
-            ))}
+            {read.pointed === undefined
+              ? Effect.runSync(dayFiguresLine(read.figures)).map((part) => (
+                  <span key={part}>{part}</span>
+                ))
+              : Effect.runSync(pointedLine(read.pointed)).map((part) => (
+                  <span key={part.text} className={TONE[part.tone]}>
+                    {part.text}
+                  </span>
+                ))}
           </div>
         </div>
       )}

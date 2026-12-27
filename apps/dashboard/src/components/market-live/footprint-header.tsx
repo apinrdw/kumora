@@ -37,7 +37,7 @@ export const makeHeaderStore = Effect.gen(function* () {
   } satisfies HeaderStore
 })
 
-const TONE: Record<HeaderTone, string> = {
+export const TONE: Record<HeaderTone, string> = {
   up: "text-up",
   down: "text-down",
   flat: "",

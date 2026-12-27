@@ -184,7 +184,7 @@ class GapShades implements ISeriesPrimitive<Time> {
 // candle picks its minute. Each relay gap in `gaps` is shaded; a gap with no
 // end yet is shaded once it ends, or on a recorded day up to the close. A
 // stock's day profiles stand in columns over its right edge, and `profiles`
-// hears their figures. It moves with the footprint chart through `pair`.
+// hears their figures and those of the price pointed at. It moves with the footprint chart through `pair`.
 export default function ChartCanvas({
   store,
   heatmap,
@@ -279,6 +279,7 @@ export default function ChartCanvas({
     const { strip, follow } = Effect.runSync(
       makeDayProfiles({
         chart,
+        series: candles,
         element,
         store,
         cursor,
@@ -291,6 +292,7 @@ export default function ChartCanvas({
           down,
           middle: `${token("--text-muted")}80`,
           tpo: token("--text-secondary"),
+          band: `${token("--text-primary")}26`,
           ground: token("--bg-canvas"),
           edge: token("--border-subtle"),
           text: token("--text-secondary"),

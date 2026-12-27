@@ -4,13 +4,19 @@
 // with chart-canvas.tsx, in the browser.
 import { MINUTE_MS } from "@workspace/relay"
 import { Effect } from "effect"
-import type { IChartApi } from "lightweight-charts"
+import type {
+  IChartApi,
+  ISeriesApi,
+  SeriesType,
+  Time,
+} from "lightweight-charts"
 
 import {
   columnPx,
   dayFigures,
   dayProfiles,
   inValueArea,
+  pointedFigures,
   profileGroups,
   ticksPerRow,
   type DayFigures,
@@ -25,6 +31,7 @@ import {
 } from "./chart-strip"
 import type { DayProfilesRead } from "./day-profiles-header"
 import type { ListenerStore } from "./listener-store"
+import { attachPriceBand } from "./price-band"
 import type { ReplayCursor } from "./replay-cursor"
 import { onSettings, shownPoc } from "./use-chart-settings"
 
@@ -220,9 +227,11 @@ const tpoColumn = (
 
 // The day profiles' strip on `chart`, and `follow`, which keeps its figures at
 // `store`'s and `cursor`'s until the returned stop, worked out at most once
-// an animation frame.
+// an animation frame. It also puts the pointed price's band over `series` and
+// the strip, so call it after the strip is attached.
 export const makeDayProfiles = Effect.fnUntraced(function* ({
   chart,
+  series,
   element,
   store,
   cursor,
@@ -231,6 +240,8 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
   colors,
 }: {
   readonly chart: IChartApi
+  // The series with the prices.
+  readonly series: ISeriesApi<SeriesType, Time>
   readonly element: HTMLElement
   readonly store: CandleStore
   readonly cursor: ReplayCursor | undefined
@@ -246,6 +257,7 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     readonly down: string
     readonly middle: string
     readonly tpo: string
+    readonly band: string
     readonly ground: string
     readonly edge: string
     readonly text: string
@@ -269,7 +281,20 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     tpoColumn(drawnAt, { block: colors.tpo, ground: colors.ground }),
   ]
   let fits = false
-  const tell = () => read.set(shown ? { columns: fits, figures } : undefined)
+  let pointed: number | undefined
+  const tell = () =>
+    read.set(
+      shown
+        ? {
+            columns: fits,
+            figures,
+            pointed:
+              pointed === undefined
+                ? undefined
+                : Effect.runSync(pointedFigures(rows, pointed)),
+          }
+        : undefined
+    )
   const strip = yield* makeChartStrip({
     chart,
     element,
@@ -305,6 +330,19 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
       if (frame === 0) frame = requestAnimationFrame(work)
     }
     work()
+    const stopBand = Effect.runSync(
+      attachPriceBand({
+        chart,
+        series,
+        shown: () => fits,
+        pointed: (price) => {
+          pointed = price
+          tell()
+        },
+        color: colors.band,
+        marks: element,
+      })
+    )
     const stopStore = store.subscribe(schedule)
     const stopSettings = onSettings(strip.redraw)
     const stopCursor = cursor?.subscribe(() => {
@@ -314,6 +352,7 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
       schedule()
     })
     return () => {
+      stopBand()
       stopStore()
       stopSettings()
       stopCursor?.()
