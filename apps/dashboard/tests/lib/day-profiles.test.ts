@@ -1,5 +1,5 @@
 import { StockCode, type Footprint } from "@workspace/relay"
-import { DateTime, Effect } from "effect"
+import { DateTime, Effect, Random } from "effect"
 import { describe, expect, it } from "@effect/vitest"
 
 import {
@@ -14,7 +14,8 @@ import {
   ticksPerRow,
   type BlockMinutes,
 } from "@/lib/day-profiles"
-import { minuteTotals } from "@/lib/footprint"
+import { IDX_BANDS, minuteTotals } from "@/lib/footprint"
+import { snapToTick } from "@/lib/price-axis"
 
 const MONDAY = "2026-11-09"
 const FRIDAY = "2026-11-13"
@@ -581,7 +582,7 @@ describe("the rows a column draws", () => {
         // Rp5 ticks at 0.6 px a rupiah: exactly 3 px.
         const drawn = yield* groupsOf([500, 505, 515], 0.6)
         expect(drawn.groups).toEqual([
-          { price: 500, bottom: 497.5, top: 502.5, lots: 1 },
+          { price: 500, bottom: 499, top: 502.5, lots: 1 },
           { price: 505, bottom: 502.5, top: 507.5, lots: 1 },
           { price: 515, bottom: 512.5, top: 517.5, lots: 1 },
         ])
@@ -597,12 +598,12 @@ describe("the rows a column draws", () => {
       Effect.gen(function* () {
         // 2.9 px a tick: pairs. 1.25 px a tick: threes, 3.75 px.
         expect((yield* groupsOf([500, 505, 510], 0.58)).groups).toEqual([
-          { price: 500, bottom: 497.5, top: 507.5, lots: 2 },
+          { price: 500, bottom: 499, top: 507.5, lots: 2 },
           { price: 510, bottom: 507.5, top: 517.5, lots: 1 },
         ])
         const threes = yield* groupsOf([500, 505, 510, 515], 0.25)
         expect(threes.groups).toEqual([
-          { price: 500, bottom: 497.5, top: 512.5, lots: 3 },
+          { price: 500, bottom: 499, top: 512.5, lots: 3 },
           { price: 515, bottom: 512.5, top: 527.5, lots: 1 },
         ])
         expect(threes.most).toBe(3)
@@ -627,7 +628,7 @@ describe("the rows a column draws", () => {
         expect(drawn.groups).toEqual([
           { price: 476, bottom: 475, top: 487, lots: 1 },
           { price: 488, bottom: 487, top: 499, lots: 1 },
-          { price: 500, bottom: 497.5, top: 512.5, lots: 2 },
+          { price: 500, bottom: 499, top: 512.5, lots: 2 },
         ])
         // Sevens leave a rest of 3 ticks under 500, which the last group takes.
         const rest = yield* groupsOf([480, 498], 0.22)
@@ -635,6 +636,163 @@ describe("the rows a column draws", () => {
           { price: 480, bottom: 479, top: 499, lots: 2 },
         ])
       })
+  )
+})
+
+describe("the rows across a tick size change", () => {
+  // The lots at each price, and the prices of the rows not dimmed.
+  const litOf = Effect.fnUntraced(function* (
+    lots: ReadonlyArray<readonly [price: number, lots: number]>,
+    pxPerPrice: number
+  ) {
+    const rows = yield* dayProfiles(
+      [
+        footprint(
+          "09:00",
+          lots.map(([price, each]) => [price, 0, each, 0] as const)
+        ),
+      ],
+      WHOLE_DAY,
+      30
+    )
+    const figures = yield* dayFigures(rows)
+    const { groups } = yield* profileGroups(
+      rows,
+      yield* ticksPerRow(pxPerPrice)
+    )
+    const lit = yield* Effect.filter(groups, (group) =>
+      inValueArea(group, figures)
+    )
+    return lit.map(({ price }) => price)
+  })
+
+  it.effect("dim the first price over it that the value area leaves out", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* litOf(
+          [
+            [498, 90],
+            [500, 10],
+          ],
+          3
+        )
+      ).toEqual([498])
+      expect(
+        yield* litOf(
+          [
+            [494, 10],
+            [496, 20],
+            [498, 50],
+            [500, 15],
+            [505, 5],
+          ],
+          3
+        )
+      ).toEqual([496, 498])
+      expect(
+        yield* litOf(
+          [
+            [4_980, 10],
+            [4_990, 80],
+            [5_000, 10],
+            [5_025, 5],
+          ],
+          3
+        )
+      ).toEqual([4_990])
+    })
+  )
+
+  // Every valid price from 20 ticks under a change to 20 over it.
+  const ladderAt = (index: number) => {
+    const { from, tick } = IDX_BANDS[index]!
+    const under = IDX_BANDS[index - 1]!.tick
+    return Array.from({ length: 41 }, (_, step) =>
+      step < 20 ? from - (20 - step) * under : from + (step - 20) * tick
+    )
+  }
+
+  // A day of lots at some of the prices about change `index`, drawn at a zoom
+  // from many ticks a row to one: what of it breaks the rule.
+  const breaksOf = Effect.fnUntraced(function* (index: number) {
+    const ladder = ladderAt(index)
+    const pxPerPrice =
+      (yield* Random.nextBetween(0.3, 5)) / IDX_BANDS[index - 1]!.tick
+    const ticks = yield* ticksPerRow(pxPerPrice)
+    const share = yield* Random.nextBetween(0.1, 1)
+    const cells: Array<readonly [number, number, number, number]> = []
+    for (const price of ladder)
+      if ((yield* Random.next) < share)
+        cells.push([price, 0, yield* Random.nextIntBetween(1, 200), 0])
+    const breaks = new Set<string>()
+
+    // The row each price is in, traded or not.
+    const rowOf = new Map(
+      yield* Effect.forEach(ladder, (price) =>
+        Effect.map(drawnRowAt(price, ticks), (row) => [price, row] as const)
+      )
+    )
+    let below = rowOf.get(ladder[0]!)!
+    for (const [price, row] of rowOf) {
+      if (row.bottom >= price || row.top <= price) breaks.add("holds its price")
+      if (row.price === below.price) {
+        if (row.bottom !== below.bottom || row.top !== below.top)
+          breaks.add("one row for its prices")
+      } else if (row.bottom !== below.top) breaks.add("rows meet")
+      below = row
+      // Pointing anywhere on the row is pointing at one of its prices.
+      for (const place of [row.bottom, row.top - 1e-6]) {
+        const pointed = yield* drawnRowAt(yield* snapToTick(place), ticks)
+        if (pointed.price !== row.price) breaks.add("pointed at on it")
+      }
+    }
+
+    const rows = yield* dayProfiles([footprint("09:00", cells)], WHOLE_DAY, 30)
+    const figures = yield* dayFigures(rows)
+    const { groups } = yield* profileGroups(rows, ticks)
+    let dimmed = 0
+    for (const [order, group] of groups.entries()) {
+      if (order > 0 && group.bottom < groups[order - 1]!.top)
+        breaks.add("bars never overlap")
+      const holdsOne = ladder.some(
+        (price) =>
+          rowOf.get(price)!.price === group.price &&
+          price >= figures!.low &&
+          price <= figures!.high
+      )
+      if ((yield* inValueArea(group, figures)) !== holdsOne)
+        breaks.add("dimmed by its prices")
+      if (!holdsOne) dimmed++
+    }
+    return {
+      about: `${IDX_BANDS[index]!.from}: ${[...breaks].join(", ")}`,
+      broken: breaks.size > 0,
+      merged: Math.max(ticks[index - 1]!, ticks[index]!) > 1,
+      dimmed,
+    }
+  })
+
+  it.effect(
+    "meet without a gap or an overlap, and are dimmed exactly when none of their prices is in the value area",
+    () =>
+      Effect.gen(function* () {
+        const days = yield* Effect.forEach(
+          IDX_BANDS.slice(1).flatMap((_, below) =>
+            Array.from({ length: 60 }, () => below + 1)
+          ),
+          breaksOf
+        )
+        expect(
+          days.filter(({ broken }) => broken).map(({ about }) => about)
+        ).toEqual([])
+        // Enough of each kind to mean something.
+        const merged = days.filter((day) => day.merged).length
+        expect(merged).toBeGreaterThan(60)
+        expect(days.length - merged).toBeGreaterThan(60)
+        expect(
+          days.reduce((sum, { dimmed }) => sum + dimmed, 0)
+        ).toBeGreaterThan(300)
+      }).pipe(Random.withSeed("kumora#1210"))
   )
 })
 
