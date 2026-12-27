@@ -191,7 +191,10 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
   // On a screen wide enough for the day's Volume column, a picked event lands
   // in the middle of the plot left of it.
   await page.setViewportSize({ width: 1920, height: 1080 })
-  await expect(candles).toHaveAttribute("data-strip-columns", "Volume")
+  await expect(candles).toHaveAttribute(
+    "data-strip-columns",
+    "Volume Delta TPO"
+  )
   await picked.click()
   await expect(picked).toHaveAttribute("aria-pressed", "true")
   await expect

@@ -1,5 +1,5 @@
 // The day profiles beside Market Ocean's candles (spec apinrdw/kumora#1210):
-// the Volume column on a live day and at a recorded day's cursor, level with
+// the Volume, Delta and TPO columns on a live day and at a recorded day's cursor, level with
 // the prices however the chart is moved, and where it isn't drawn: an index,
 // a phone, a plot under 480 px.
 import { WibDate, type StockCode } from "@workspace/relay"
@@ -12,7 +12,7 @@ import {
   untilMarketTime,
   wibTime,
 } from "../support/clock"
-import { stripOf, volumeProfile } from "../support/day-profiles"
+import { profileOf, stripOf } from "../support/day-profiles"
 import {
   ajaibTradeToday,
   freshCode,
@@ -25,6 +25,7 @@ import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
 const MINUTE = 60_000
+const COLUMNS = "Volume Delta TPO"
 
 test.use({ storageState: MEMBER.storageState })
 
@@ -32,8 +33,8 @@ const candlesOf = (page: Page) => page.locator('[data-chart="candles"]')
 const footprintOf = (page: Page) => page.locator('[data-chart="footprint"]')
 
 // 150 minutes, two trades each, over 500 to 555, but for the last three, up at
-// 800. The two trades `one` and `two`, some 50 minutes back, past the opening auction,, are the day's
-// largest by far.
+// 800. The two trades `one` and `two`, some 50 minutes back, past the opening
+// auction, are the day's largest by far.
 const MINUTES = 150
 const busyDay = (code: StockCode, base: number) => {
   const last = Math.floor(marketNow() / MINUTE) * MINUTE - MINUTE
@@ -61,7 +62,34 @@ const busyDay = (code: StockCode, base: number) => {
   }).flat()
   const sweepOf = (price: number, lots: number) =>
     String(trades.find((t) => t.price === price && t.lot === lots)!.seq)
+  // Each price's figures, as the columns should count them: a trade of the
+  // opening auction has no side, one before 09:00 is in no period, and the
+  // market clock is in session 1, so every later one is in a half hour of it.
+  const sided = trades.filter(({ time }) => time < "08:45" || time >= "09:00")
+  const inSession = trades.filter(({ time }) => time >= "09:00")
+  const halfHour = (time: string) =>
+    `${time.slice(0, 2)}:${time.slice(3, 5) < "30" ? "00" : "30"}`
+  const byPrice = (
+    counted: typeof trades,
+    figure: (at: typeof trades) => number
+  ) =>
+    [...new Set(trades.map(({ price }) => price))]
+      .sort((a, b) => a - b)
+      .map(
+        (price) =>
+          [
+            price,
+            figure(counted.filter((trade) => trade.price === price)),
+          ] as const
+      )
   return {
+    deltas: byPrice(sided, (at) =>
+      at.reduce((sum, { lot, type }) => sum + (type === "BUY" ? lot : -lot), 0)
+    ),
+    blocks: byPrice(
+      inSession,
+      (at) => new Set(at.map(({ time }) => halfHour(time))).size
+    ),
     frames: trades.map((trade) => ajaibTradeToday(trade)),
     lots: trades.reduce((sum, trade) => sum + trade.lot, 0),
     one: sweepOf(525, 9_000),
@@ -87,7 +115,7 @@ const openBusyDay = async (page: Page, prefix: string) => {
     .getByRole("button", { name: "1%", exact: true })
     .click()
   await candles.scrollIntoViewIfNeeded()
-  await expect(candles).toHaveAttribute("data-strip-columns", "Volume")
+  await expect(candles).toHaveAttribute("data-strip-columns", COLUMNS)
   return { ...day, relay, code, base, candles }
 }
 
@@ -134,23 +162,23 @@ const pan = async (page: Page, chart: Locator, dx: number) => {
   await page.mouse.up()
 }
 
-test("the Volume column grows with a live day, and stays level with the prices however the chart is moved", async ({
+test("the columns grow with a live day, and stay level with the prices however the chart is moved", async ({
   page,
 }) => {
-  const { relay, code, base, candles, lots, one } = await openBusyDay(
-    page,
-    "DV"
-  )
+  const { relay, code, base, candles, lots, deltas, blocks, one } =
+    await openBusyDay(page, "DV")
   const summed = async () =>
-    (await volumeProfile(candles)).reduce((sum, [, each]) => sum + each, 0)
+    (await profileOf(candles, "volume")).reduce(
+      (sum, [, each]) => sum + each,
+      0
+    )
 
   // At rest: the whole day, off-screen minutes and all.
   await expect.poll(summed).toBe(lots)
   const rest = await settled(() => stripOf(candles))
   expect(rest.plot).toBeGreaterThanOrEqual(480)
-  expect(rest.strip).toBe(
-    Math.round(Math.min(150, Math.max(38, rest.plot * 0.12)))
-  )
+  const column = Math.round(Math.min(150, Math.max(38, rest.plot * 0.12)))
+  expect(rest.strip).toBe(3 * column)
   const heights = await Promise.all(
     [candles, footprintOf(page)].map(async (chart) =>
       Math.round((await chart.boundingBox())!.height)
@@ -163,15 +191,42 @@ test("the Volume column grows with a live day, and stays level with the prices h
   await pick(page, one)
   const level = async () => {
     const { y } = await ringOf(candles, one)
-    const { bars, strip } = await settled(() => stripOf(candles))
+    const { bars } = await settled(() => stripOf(candles))
     const longest = bars.reduce((a, b) => (b.length > a.length ? b : a))
-    expect(longest.length).toBeGreaterThan(strip - 14)
+    expect(longest.length).toBeGreaterThan(column - 14)
     expect(Math.abs((longest.top + longest.bottom) / 2 - y)).toBeLessThan(1.5)
     return bars
   }
   const picked = await level()
   // 500 to 555, a row each: 800 traded in no minute in sight.
   expect(picked).toHaveLength(12)
+
+  // Delta and TPO have the same rows, each as its figure says: to the side of
+  // the day's stronger aggressor, and a block for each half hour.
+  expect(await profileOf(candles, "delta")).toEqual(deltas)
+  expect(await profileOf(candles, "tpo")).toEqual(blocks)
+  const seen = await settled(() => stripOf(candles))
+  const near = ({ top, bottom }: { top: number; bottom: number }) =>
+    Math.round((top + bottom) / 2)
+  expect(seen.blocks.map(near)).toEqual(picked.map(near))
+  expect(seen.blocks.map(({ count }) => count)).toEqual(
+    blocks.slice(0, 12).map(([, count]) => count)
+  )
+  // A price whose sides are even has no Delta bar.
+  const uneven = deltas.slice(0, 12).map(([, delta]) => delta !== 0)
+  expect(seen.deltas.map(near)).toEqual(
+    picked.filter((_, index) => uneven[index]).map(near)
+  )
+  expect(seen.deltas.map(({ length }) => Math.sign(length))).toEqual(
+    deltas
+      .slice(0, 12)
+      .filter((_, index) => uneven[index])
+      .map(([, delta]) => Math.sign(delta))
+  )
+  // The day's largest fills its half.
+  expect(
+    Math.max(...seen.deltas.map(({ length }) => Math.abs(length)))
+  ).toBeGreaterThan((column - 10) / 2 - 3)
 
   await pan(page, candles, 60)
   const panned = await level()
@@ -202,10 +257,10 @@ test("the Volume column grows with a live day, and stays level with the prices h
     Math.max(...bars.map(({ top, bottom }) => bottom - top))
   expect(tallest(stretched)).toBeGreaterThan(tallest(picked))
 
-  // Another trade: its price's row grows.
-  const row = async () =>
-    (await volumeProfile(candles)).find(([price]) => price === 510)?.[1] ?? 0
-  const had = await row()
+  // Another trade: its price's rows grow.
+  const row = async (of: "volume" | "delta") =>
+    (await profileOf(candles, of)).find(([price]) => price === 510)![1]
+  const [had, net] = [await row("volume"), await row("delta")]
   await relay.sendAjaib([
     ajaibTradeToday({
       seq: base + MINUTES * 2 + 1,
@@ -213,13 +268,15 @@ test("the Volume column grows with a live day, and stays level with the prices h
       ticker: code,
       price: 510,
       lot: 777,
+      type: "SELL",
     }),
   ])
-  await expect.poll(row).toBe(had + 777)
+  await expect.poll(() => row("volume")).toBe(had + 777)
+  expect(await row("delta")).toBe(net - 777)
   relay.close()
 })
 
-test("panned back, the candles pass out of sight behind the column, the prices fit those left of it, and it takes no click", async ({
+test("panned back, the candles pass out of sight behind the columns, the prices fit those left of them, and they take no click", async ({
   page,
 }) => {
   const { relay, candles, one, two } = await openBusyDay(page, "DP")
@@ -271,7 +328,7 @@ test("panned back, the candles pass out of sight behind the column, the prices f
     )
     .toBeLessThan(0.05)
 
-  // A picked sweep lands in the middle of the plot left of the column.
+  // A picked sweep lands in the middle of the plot left of the columns.
   await pick(page, two)
   const second = await ringOf(candles, two)
   await candles.scrollIntoViewIfNeeded()
@@ -280,7 +337,7 @@ test("panned back, the candles pass out of sight behind the column, the prices f
   await pick(page, one)
   await ringOf(candles, one)
 
-  // `two`'s bubble is four bars right of `one`'s. Under the column, a
+  // `two`'s bubble is four bars right of `one`'s. Under the columns, a
   // click on it picks no bubble and no minute; left of it, it does.
   const bubble = async () => {
     const { x } = await ringOf(candles, one)
@@ -311,12 +368,28 @@ test("panned back, the candles pass out of sight behind the column, the prices f
   relay.close()
 })
 
-test("the time axis zooms about the column's edge, and a double click on it brings back the default zoom", async ({
+test("panned back as far as it goes, the day's first two minutes still show left of the columns", async ({
+  page,
+}) => {
+  const { relay, candles } = await openBusyDay(page, "DB")
+  const { plot, strip } = await settled(() => stripOf(candles))
+  // The last bar left of the columns.
+  const edge = async () => {
+    const { from, to } = await rangeOf(candles)
+    return to - ((to - from + 1) * strip) / plot
+  }
+  for (let drag = 0; drag < 5; drag++) await pan(page, candles, 400)
+  expect(await settled(edge)).toBeCloseTo(1, 1)
+  expect((await settled(() => stripOf(candles))).left).toBeGreaterThan(5)
+  relay.close()
+})
+
+test("the time axis zooms about the columns' edge, and a double click on it brings back the default zoom", async ({
   page,
 }) => {
   const { relay, candles } = await openBusyDay(page, "DZ")
   const { plot, strip } = await settled(() => stripOf(candles))
-  // The bar at the column's left edge, among the day's.
+  // The bar at the columns' left edge, among the day's.
   const edgeOf = async () => {
     const { from, to } = await rangeOf(candles)
     return from + ((to - from + 1) * (plot - strip)) / plot
@@ -348,7 +421,7 @@ test("the time axis zooms about the column's edge, and a double click on it brin
   relay.close()
 })
 
-test("the column shows from a 480 px plot, not on a phone, and never on an index", async ({
+test("the columns show from a 480 px plot, not on a phone, and never on an index", async ({
   page,
 }) => {
   const { relay, candles } = await openBusyDay(page, "DW")
@@ -360,8 +433,8 @@ test("the column shows from a 480 px plot, not on a phone, and never on an index
   const { plot } = await plotAt(700)
   const margins = 700 - plot
   const wide = await plotAt(480 + margins)
-  expect([wide.plot, wide.strip]).toEqual([480, 58])
-  await expect(candles).toHaveAttribute("data-strip-columns", "Volume")
+  expect([wide.plot, wide.strip]).toEqual([480, 3 * 58])
+  await expect(candles).toHaveAttribute("data-strip-columns", COLUMNS)
   const narrow = await plotAt(479 + margins)
   // The library rounds its plot down to an even width.
   expect([narrow.plot, narrow.strip]).toEqual([478, 0])
@@ -381,7 +454,7 @@ test("the column shows from a 480 px plot, not on a phone, and never on an index
   relay.close()
 })
 
-test("on a recorded day the column follows the replay cursor", async ({
+test("on a recorded day the columns follow the replay cursor", async ({
   page,
 }) => {
   const code = freshCode("DR")
@@ -397,6 +470,7 @@ test("on a recorded day the column follows the replay cursor", async ({
       ticker: code,
       price: 500,
       lot: 30,
+      type: "SELL",
     }),
     ajaibTradeToday({
       seq: base + 2,
@@ -404,13 +478,19 @@ test("on a recorded day the column follows the replay cursor", async ({
       ticker: code,
       price: 505,
       lot: 20,
+      type: "BUY",
     }),
   ])
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
   const candles = candlesOf(page)
-  const whole = "500:30 505:20"
-  await expect(candles).toHaveAttribute("data-volume-profile", whole)
+  const shows = async (volume: string, delta: string, tpo: string) => {
+    await expect(candles).toHaveAttribute("data-volume-profile", volume)
+    await expect(candles).toHaveAttribute("data-delta-profile", delta)
+    await expect(candles).toHaveAttribute("data-tpo-profile", tpo)
+  }
+  const whole = ["500:30 505:20", "500:-30 505:20", "500:1 505:1"] as const
+  await shows(...whole)
   // Closed once the trades left the merge window: the close flushes them.
   await page.waitForTimeout(untilMarketTime(marketNow() + MERGE_WINDOW))
   relay.close()
@@ -420,12 +500,12 @@ test("on a recorded day the column follows the replay cursor", async ({
   await expect(
     page.getByRole("group", { name: "Market conditions" })
   ).toContainText("RECORDED")
-  await expect(candles).toHaveAttribute("data-volume-profile", whole)
+  await shows(...whole)
   const scrubber = page.getByRole("slider", { name: "Replay cursor" })
   await scrubber.fill(String(late - MINUTE))
-  await expect(candles).toHaveAttribute("data-volume-profile", "500:30")
+  await shows("500:30", "500:-30", "500:1")
   await scrubber.fill(String(early - MINUTE))
-  await expect(candles).toHaveAttribute("data-volume-profile", "")
+  await shows("", "", "")
   await scrubber.fill(String(late + 1_000))
-  await expect(candles).toHaveAttribute("data-volume-profile", whole)
+  await shows(...whole)
 })
