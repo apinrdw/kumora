@@ -89,6 +89,10 @@ const TITLE_PX = 18
 const TITLE_LEFT_PX = 6
 const TITLE_RIGHT_PX = 2
 
+// How far a pressed pointer goes, across and down together, before Lightweight
+// Charts 5.2.1 takes it for a drag.
+const DRAG_PX = 5
+
 // The band `draw` fills on the target, over all else on it.
 const topView = (
   draw: IPrimitivePaneRenderer["draw"]
@@ -137,12 +141,29 @@ export const makeChartStrip = ({
       })
     }
 
+    // The library pans from where the chart was as its drag began, so the drag's
+    // next step would undo the room a column's toggle, worked from the keyboard,
+    // made since. Such a drag is over: its other steps don't reach the library,
+    // and the next press pans again.
+    let pressed: { readonly x: number; readonly y: number } | undefined
+    let dragging = false
+    let over = false
+    const dragged = ({ clientX, clientY }: PointerEvent) => {
+      if (pressed === undefined) return
+      const far = Math.abs(clientX - pressed.x) + Math.abs(clientY - pressed.y)
+      if (far >= DRAG_PX) dragging = true
+    }
+    const step = (event: Event) => {
+      if (over) event.stopPropagation()
+    }
+
     // The latest bar rests as far left of the strip as it would of the price
     // axis. The library's own `rightOffsetPixels` can't hold that: a time axis
     // drag then zooms about the latest bar, however far back the chart is.
     const roomHeard = new Set<(bars: number) => void>()
     const makeRoom = (more: number) => {
       if (more === 0) return
+      over ||= dragging
       const by = more / timeScale.options().barSpacing
       scrollTo(position() + by)
       for (const listener of roomHeard) listener(by)
@@ -198,16 +219,19 @@ export const makeChartStrip = ({
     const under = (x: number) => px() > 0 && x >= plot - px() && x < plot
     const covers: ChartStrip["covers"] = ({ point }) =>
       point !== undefined && under(point.x)
-    const press = (event: PointerEvent) => {
+    const lift = () => {
       release()
+      pressed = undefined
+      dragging = false
+      over = false
+    }
+    const press = (event: PointerEvent) => {
+      lift()
       const { x, y } = place(event)
-      if (
-        event.button === 0 &&
-        px() > 0 &&
-        x < plot &&
-        y >= element.clientHeight - timeScale.height()
-      )
-        hold()
+      if (event.button !== 0 || x >= plot) return
+      if (y < element.clientHeight - timeScale.height())
+        pressed = { x: event.clientX, y: event.clientY }
+      else if (px() > 0) hold()
     }
     const wheel = (event: WheelEvent) => {
       if (event.deltaX === 0 && under(place(event).x)) hold()
@@ -227,8 +251,12 @@ export const makeChartStrip = ({
       signal: heard.signal,
     })
     element.addEventListener("pointerdown", press, capturing)
-    window.addEventListener("pointerup", release, capturing)
-    window.addEventListener("pointercancel", release, capturing)
+    window.addEventListener("pointermove", dragged, capturing)
+    // The library hears a drag's steps on the page's root.
+    window.addEventListener("mousemove", step, capturing)
+    window.addEventListener("touchmove", step, capturing)
+    window.addEventListener("pointerup", lift, capturing)
+    window.addEventListener("pointercancel", lift, capturing)
 
     // A pointer on the strip is at no minute, so the time axis names none.
     let named = true
