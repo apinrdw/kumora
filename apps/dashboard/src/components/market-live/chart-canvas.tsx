@@ -39,9 +39,10 @@ import { CHART_SCALE_WIDTH, crosshairTime, tickMark } from "./chart-time"
 import { watchZoom } from "./chart-zoom"
 import { CursorLine } from "./cursor-line"
 import { makeDayProfiles } from "./day-profiles"
+import type { DayProfilesRead } from "./day-profiles-header"
 import type { HeatmapStore } from "./heatmap-store"
 import { useIndicativeLine, type DrawnCandles } from "./indicative-line"
-import { makeListenerStore } from "./listener-store"
+import { makeListenerStore, type ListenerStore } from "./listener-store"
 import { attachOrderFlowMarks, type OrderFlowTipAt } from "./order-flow-marks"
 import { OrderFlowTip } from "./order-flow-tip"
 import { idxPriceAxis } from "./price-axis"
@@ -182,8 +183,8 @@ class GapShades implements ISeriesPrimitive<Time> {
 // are greyed under a cursor line at the cursor's second, and clicking a
 // candle picks its minute. Each relay gap in `gaps` is shaded; a gap with no
 // end yet is shaded once it ends, or on a recorded day up to the close. A
-// stock's day profiles stand in columns over its right edge. It moves with the
-// footprint chart through `pair`.
+// stock's day profiles stand in columns over its right edge, and `profiles`
+// hears their figures. It moves with the footprint chart through `pair`.
 export default function ChartCanvas({
   store,
   heatmap,
@@ -192,6 +193,7 @@ export default function ChartCanvas({
   cursor,
   gaps,
   pair,
+  profiles,
 }: {
   store: CandleStore
   // The selected code's book heatmap, shaded behind the candles.
@@ -204,6 +206,7 @@ export default function ChartCanvas({
   cursor?: ReplayCursor | undefined
   gaps: ReadonlyArray<RelayGap>
   pair: ChartPair
+  profiles: ListenerStore<DayProfilesRead>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const shownGaps = useRef(gaps)
@@ -280,7 +283,9 @@ export default function ChartCanvas({
         store,
         cursor,
         shown: !anIndex,
+        read: profiles,
         colors: {
+          poc: token("--semantic-warning"),
           volume: token("--chart-volume"),
           up,
           down,
@@ -588,7 +593,7 @@ export default function ChartCanvas({
       setLayer(null)
       chart.remove()
     }
-  }, [store, heatmap, sweeps, bookEvents, orderFlowTip, cursor, pair])
+  }, [store, heatmap, sweeps, bookEvents, orderFlowTip, cursor, pair, profiles])
 
   useEffect(() => {
     shownGaps.current = gaps
@@ -618,9 +623,11 @@ export default function ChartCanvas({
 
   return (
     <>
+      {/* Size contained: a drawn canvas would hold the plot open, and a header
+          that gains a line would lengthen the page instead. */}
       <div
         ref={host}
-        className="h-[420px] w-full lg:h-auto lg:min-h-[420px] lg:flex-1"
+        className="h-[420px] w-full lg:h-auto lg:min-h-[420px] lg:flex-1 lg:contain-size"
         data-chart="candles"
       />
       {bookEvents !== undefined && (

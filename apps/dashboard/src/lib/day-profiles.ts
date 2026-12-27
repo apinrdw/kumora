@@ -93,6 +93,55 @@ export const dayProfiles = Effect.fnUntraced(function* (
   return rows
 })
 
+// How much of the day's lots the value area holds, in tenths.
+const VALUE_AREA_TENTHS = 7
+
+// The day's figures: its lots, its POC, and its value area's two prices, `low`
+// to `high`.
+export interface DayFigures {
+  readonly lots: number
+  readonly poc: number
+  readonly low: number
+  readonly high: number
+}
+
+// The figures of `rows`, ascending by price; none before the first lot. The
+// POC has the most lots; of several, the one nearest the middle of the day's
+// range, then the lower. The value area grows from it by the next two traded
+// prices above or below, whichever pair has more lots, the upper on a tie,
+// until it holds 70% of the day's.
+export const dayFigures = (rows: ReadonlyArray<ProfileRow>) =>
+  Effect.sync((): DayFigures | undefined => {
+    const [first, last] = [rows[0], rows.at(-1)]
+    if (first === undefined || last === undefined) return undefined
+    const middle = (first.price + last.price) / 2
+    const off = (row: ProfileRow) => Math.abs(row.price - middle)
+    let poc = 0
+    rows.forEach((row, index) => {
+      const held = rows[poc]!
+      if (
+        row.lots > held.lots ||
+        (row.lots === held.lots && off(row) < off(held))
+      )
+        poc = index
+    })
+    const lotsOf = (from: number, to: number) =>
+      rows.slice(Math.max(0, from), to).reduce((sum, row) => sum + row.lots, 0)
+    const lots = lotsOf(0, rows.length)
+    let [low, high] = [poc, poc]
+    while (lotsOf(low, high + 1) * 10 < lots * VALUE_AREA_TENTHS) {
+      if (lotsOf(high + 1, high + 3) >= lotsOf(low - 2, low))
+        high = Math.min(rows.length - 1, high + 2)
+      else low = Math.max(0, low - 2)
+    }
+    return {
+      lots,
+      poc: rows[poc]!.price,
+      low: rows[low]!.price,
+      high: rows[high]!.price,
+    }
+  })
+
 // The least a drawn row's height, in px: a thinner tick shares its row with
 // its neighbours.
 const ROW_LEAST_PX = 3
@@ -161,6 +210,17 @@ export const profileGroups = Effect.fnUntraced(function* (
     mostPeriods: Math.max(0, ...groups.map(({ periods }) => periods.size)),
   }
 })
+
+// Whether a drawn row holds a price of the value area: always, before the
+// day's first lot.
+export const inValueArea = (
+  row: Pick<ProfileGroup, "bottom" | "top">,
+  figures: DayFigures | undefined
+) =>
+  Effect.succeed(
+    figures === undefined ||
+      (row.top > figures.low && row.bottom < figures.high)
+  )
 
 // A column's width on a plot `plot` px wide: three take 36% of it.
 export const columnPx = (plot: number) =>

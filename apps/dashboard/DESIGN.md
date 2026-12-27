@@ -218,7 +218,8 @@ A cool, low-chroma navy ground (hue ≈255) with a single teal accent and a rese
 
 ### Chart
 
-- **VWAP violet** (`chart-vwap`, #b3a0ff), **Volume gray** (`chart-volume`, #627f9b; also the volume profile's bars; the day profiles' columns stand on the canvas ground, each behind a one-pixel Border line, with the delta profile in the up and down colours and TPO blocks in `text-secondary`), **Grid** (`chart-grid`, #26384b).
+- **VWAP violet** (`chart-vwap`, #b3a0ff), **Volume gray** (`chart-volume`, #627f9b; also the volume profile's bars; the day profiles' columns stand on the canvas ground, each behind a one-pixel Border line, with the delta profile in the up and down colours, TPO blocks in `text-secondary`, and rows outside the value area at 40% opacity), **Grid** (`chart-grid`, #26384b).
+- POC: a one-pixel Amber outline, round a minute's row on the footprint chart and round the day's bar on the volume profile.
 - Footprint: **Imbalance cyan** (#6fe3ff) for buy and **Imbalance magenta** (#ff8cf0) for sell; the day VWAP in Blue with its ±1σ/±2σ/±3σ bands in Up green, Lime (#9ad96c) and Amber.
 - Market Ocean's map bubbles reuse up/down/neutral for each bubble's rim and glow, with the canvas as the core.
 - Holdings: nine fixed KSEI investor-type colors (`--investor-*`) and local/foreign (`--origin-local` violet, `--origin-foreign` rose), defined in `styles.css`. The investor types belong to the stock page's holdings charts only; the origins color holders there and on Investor Harbor.

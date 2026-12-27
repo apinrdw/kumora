@@ -8,9 +8,12 @@ import type { IChartApi } from "lightweight-charts"
 
 import {
   columnPx,
+  dayFigures,
   dayProfiles,
+  inValueArea,
   profileGroups,
   ticksPerRow,
+  type DayFigures,
   type ProfileRow,
 } from "@/lib/day-profiles"
 
@@ -20,21 +23,33 @@ import {
   type ColumnFrame,
   type StripColumn,
 } from "./chart-strip"
+import type { DayProfilesRead } from "./day-profiles-header"
+import type { ListenerStore } from "./listener-store"
 import type { ReplayCursor } from "./replay-cursor"
+import { onSettings, shownPoc } from "./use-chart-settings"
 
 // The narrowest plot the columns show on: below it the candles need its whole
 // width.
 const PLOT_LEAST_PX = 480
 
-type Drawn = Effect.Success<ReturnType<typeof profileGroups>>
-type Row = Drawn["groups"][number]
+// The opacity of a row outside the value area, in every column.
+const DIMMED = 0.4
+
+type Groups = Effect.Success<ReturnType<typeof profileGroups>>
+type Row = Groups["groups"][number] & { readonly opacity: number }
+interface Drawn extends Omit<Groups, "groups"> {
+  readonly groups: ReadonlyArray<Row>
+}
 
 // The rows every column draws at the frame's zoom, worked out once for all of
 // them and kept while the figures hold and a zoom merges as many ticks: a pan
 // changes the price fit on almost every frame. What they are goes on
 // `marks` for the page e2e, each row of a column as `price:figure`.
 const drawnRows = (
-  rows: () => ReadonlyArray<ProfileRow>,
+  held: () => {
+    readonly rows: ReadonlyArray<ProfileRow>
+    readonly figures: DayFigures | undefined
+  },
   marks: HTMLElement
 ) => {
   let from: ReadonlyArray<ProfileRow> | undefined
@@ -43,11 +58,19 @@ const drawnRows = (
   const mark = (figure: (row: Row) => number) =>
     drawn.groups.map((row) => `${row.price}:${figure(row)}`).join(" ")
   return (pxPerPrice: number) => {
+    const { rows, figures } = held()
     const ticks = Effect.runSync(ticksPerRow(pxPerPrice))
-    if (from !== rows() || zoom !== ticks.join()) {
-      from = rows()
+    if (from !== rows || zoom !== ticks.join()) {
+      from = rows
       zoom = ticks.join()
-      drawn = Effect.runSync(profileGroups(from, ticks))
+      const grouped = Effect.runSync(profileGroups(rows, ticks))
+      drawn = {
+        ...grouped,
+        groups: grouped.groups.map((group) => ({
+          ...group,
+          opacity: Effect.runSync(inValueArea(group, figures)) ? 1 : DIMMED,
+        })),
+      }
       marks.dataset.volumeProfile = mark(({ lots }) => lots)
       marks.dataset.deltaProfile = mark(({ delta }) => delta)
       marks.dataset.tpoProfile = mark(({ periods }) => periods.size)
@@ -78,22 +101,45 @@ const barOf = (
 }
 
 // The Volume column: a gray bar per row, its length the row's share of the
-// day's largest.
+// day's largest, and the POC's row, if `poc` gives one, outlined.
 const volumeColumn = (
   drawnAt: (pxPerPrice: number) => Drawn,
-  color: string
+  poc: () => number | undefined,
+  colors: { readonly volume: string; readonly poc: string },
+  marks: HTMLElement
 ): StripColumn => ({
   title: "Volume",
   draw: (frame) => {
-    const { context, pxPerPrice } = frame
+    const { context, pxPerPrice, horizontal } = frame
     const { groups, most } = drawnAt(pxPerPrice)
     const { start, full } = barsOf(frame)
-    context.fillStyle = color
+    const lengthOf = (row: Row) =>
+      Math.max(1, Math.round((row.lots / most) * full))
+    context.fillStyle = colors.volume
     for (const row of groups) {
       const { above, height } = barOf(frame, row)
-      const length = Math.max(1, Math.round((row.lots / most) * full))
-      context.fillRect(start, above, length, height)
+      context.globalAlpha = row.opacity
+      context.fillRect(start, above, lengthOf(row), height)
     }
+    context.globalAlpha = 1
+    const at = poc()
+    const held =
+      at === undefined
+        ? undefined
+        : groups.find(({ bottom, top }) => bottom < at && at < top)
+    marks.dataset.profilePoc = String(held?.price ?? "")
+    if (held === undefined) return
+    // Round the bar, not on it, so a thin row's bar still shows.
+    const { above, height } = barOf(frame, held)
+    const line = Math.max(1, Math.round(horizontal))
+    context.strokeStyle = colors.poc
+    context.lineWidth = line
+    context.strokeRect(
+      start - line / 2,
+      above - line / 2,
+      lengthOf(held) + line,
+      height + line
+    )
   },
 })
 
@@ -121,6 +167,7 @@ const deltaColumn = (
         1,
         Math.round((Math.abs(row.delta) / mostDelta) * half)
       )
+      context.globalAlpha = row.opacity
       context.fillStyle = row.delta > 0 ? colors.up : colors.down
       context.fillRect(
         row.delta > 0 ? middle + line : middle - length,
@@ -129,6 +176,7 @@ const deltaColumn = (
         height
       )
     }
+    context.globalAlpha = 1
   },
 })
 
@@ -153,8 +201,10 @@ const tpoColumn = (
       if (row.periods.size === 0) continue
       const { above, height } = barOf(frame, row)
       const length = Math.max(1, Math.round(row.periods.size * block))
+      context.globalAlpha = row.opacity
       context.fillRect(start, above, length, height)
     }
+    context.globalAlpha = 1
     if (block < BLOCK_APART_PX * horizontal) return
     const gap = Math.max(1, Math.floor(horizontal))
     context.fillStyle = colors.ground
@@ -177,6 +227,7 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
   store,
   cursor,
   shown,
+  read,
   colors,
 }: {
   readonly chart: IChartApi
@@ -186,7 +237,10 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
   // Whether the code has day profiles at all: an index, with no footprint, has
   // none at any width.
   readonly shown: boolean
+  // Where the page's header reads the figures from.
+  readonly read: ListenerStore<DayProfilesRead>
   readonly colors: {
+    readonly poc: string
     readonly volume: string
     readonly up: string
     readonly down: string
@@ -198,9 +252,15 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
   }
 }) {
   let rows: ReadonlyArray<ProfileRow> = []
-  const drawnAt = drawnRows(() => rows, element)
+  let figures: DayFigures | undefined
+  const drawnAt = drawnRows(() => ({ rows, figures }), element)
   const columns = [
-    volumeColumn(drawnAt, colors.volume),
+    volumeColumn(
+      drawnAt,
+      () => (shownPoc() ? figures?.poc : undefined),
+      colors,
+      element
+    ),
     deltaColumn(drawnAt, {
       up: colors.up,
       down: colors.down,
@@ -208,13 +268,22 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     }),
     tpoColumn(drawnAt, { block: colors.tpo, ground: colors.ground }),
   ]
+  let fits = false
+  const tell = () => read.set(shown ? { columns: fits, figures } : undefined)
   const strip = yield* makeChartStrip({
     chart,
     element,
-    layout: (plot) => ({
-      columns: shown && plot >= PLOT_LEAST_PX ? columns : [],
-      columnPx: Effect.runSync(columnPx(plot)),
-    }),
+    layout: (plot) => {
+      const fitted = shown && plot >= PLOT_LEAST_PX
+      if (fitted !== fits) {
+        fits = fitted
+        tell()
+      }
+      return {
+        columns: fitted ? columns : [],
+        columnPx: Effect.runSync(columnPx(plot)),
+      }
+    },
     colors,
   })
   const minuteNow = () =>
@@ -228,6 +297,8 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     const work = () => {
       frame = 0
       rows = Effect.runSync(dayProfiles(store.footprints(), minute))
+      figures = Effect.runSync(dayFigures(rows))
+      tell()
       strip.redraw()
     }
     const schedule = () => {
@@ -235,6 +306,7 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     }
     work()
     const stopStore = store.subscribe(schedule)
+    const stopSettings = onSettings(strip.redraw)
     const stopCursor = cursor?.subscribe(() => {
       const next = minuteNow()
       if (next === minute) return
@@ -243,8 +315,10 @@ export const makeDayProfiles = Effect.fnUntraced(function* ({
     })
     return () => {
       stopStore()
+      stopSettings()
       stopCursor?.()
       cancelAnimationFrame(frame)
+      read.set(undefined)
     }
   }
   return { strip, follow }

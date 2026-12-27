@@ -1,7 +1,8 @@
 // The day profiles beside Market Ocean's candles (spec apinrdw/kumora#1210):
 // the Volume, Delta and TPO columns on a live day and at a recorded day's cursor, level with
 // the prices however the chart is moved, and where it isn't drawn: an index,
-// a phone, a plot under 480 px.
+// a phone, a plot under 480 px. With it, the day's POC and value area, on the
+// column and in the header line.
 import { WibDate, type StockCode } from "@workspace/relay"
 import type { Locator, Page } from "@playwright/test"
 
@@ -31,6 +32,14 @@ test.use({ storageState: MEMBER.storageState })
 
 const candlesOf = (page: Page) => page.locator('[data-chart="candles"]')
 const footprintOf = (page: Page) => page.locator('[data-chart="footprint"]')
+const headerOf = (page: Page) =>
+  page.getByRole("group", { name: "Day profiles" })
+const heightsOf = (page: Page) =>
+  Promise.all(
+    [candlesOf(page), footprintOf(page)].map(async (chart) =>
+      Math.round((await chart.boundingBox())!.height)
+    )
+  )
 
 // 150 minutes, two trades each, over 500 to 555, but for the last three, up at
 // 800. The two trades `one` and `two`, some 50 minutes back, past the opening
@@ -179,11 +188,7 @@ test("the columns grow with a live day, and stay level with the prices however t
   expect(rest.plot).toBeGreaterThanOrEqual(480)
   const column = Math.round(Math.min(150, Math.max(38, rest.plot * 0.12)))
   expect(rest.strip).toBe(3 * column)
-  const heights = await Promise.all(
-    [candles, footprintOf(page)].map(async (chart) =>
-      Math.round((await chart.boundingBox())!.height)
-    )
-  )
+  const heights = await heightsOf(page)
   expect(heights[0]).toBe(heights[1])
 
   // The picked sweep's ring marks its price, 525, whose bar is the day's
@@ -222,6 +227,13 @@ test("the columns grow with a live day, and stay level with the prices however t
       .slice(0, 12)
       .filter((_, index) => uneven[index])
       .map(([, delta]) => Math.sign(delta))
+  )
+  // Rows outside the value area are dimmed in all three columns alike.
+  const dims = picked.map(({ dim }) => dim)
+  expect(new Set(dims).size).toBe(2)
+  expect(seen.blocks.map(({ dim }) => dim)).toEqual(dims)
+  expect(seen.deltas.map(({ dim }) => dim)).toEqual(
+    dims.filter((_, index) => uneven[index])
   )
   // The day's largest fills its half.
   expect(
@@ -451,6 +463,146 @@ test("the columns show from a 480 px plot, not on a phone, and never on an index
       .getByRole("heading", { name: "IHSG" })
   ).toBeVisible()
   await expect(candles).toHaveAttribute("data-strip-columns", "")
+  await expect(headerOf(page)).toHaveCount(0)
+  await expect(page.getByText(/^Day so far/)).toHaveCount(0)
+  relay.close()
+})
+
+test("the header line gives the live day's POC and value area, the column shows both, and the POC toggle outlines on both charts", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const code = freshCode("DF")
+  const base = freshTradeNumbers()
+  // 40 at the POC, 510; 515 and 520 (25) before 505 and 500 (20), and those
+  // two before 525 and 530 (3): 85 of the 100 lots from 500 to 520.
+  const lots = [
+    [490, 5],
+    [495, 7],
+    [500, 8],
+    [505, 12],
+    [510, 40],
+    [515, 15],
+    [520, 10],
+    [525, 1],
+    [530, 2],
+  ] as const
+  await relay.sendAjaib(
+    lots.map(([price, lot], index) =>
+      ajaibTradeToday({
+        seq: base + index + 1,
+        time: wibTime(marketNow()),
+        ticker: code,
+        price,
+        lot,
+      })
+    )
+  )
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+  const candles = candlesOf(page)
+  const footprint = footprintOf(page)
+  const header = headerOf(page)
+  await expect(header).toHaveText("Day 100 lotsPOC 510Value area 500–520")
+  const summary = page.getByText(/^Day so far/)
+  await expect(summary).toHaveText(
+    "Day so far: 100 lots, POC 510, value area 500 to 520"
+  )
+  const [candlesTall, footprintTall] = await heightsOf(page)
+  expect(candlesTall).toBe(footprintTall)
+
+  const dims = async () =>
+    (await settled(() => stripOf(candles))).bars.map(({ dim }) => dim)
+  const outside = [true, true, false, false, false, false, false, true, true]
+  expect(await dims()).toEqual(outside)
+  const { bars, barsAt, outline } = await settled(() => stripOf(candles))
+  const poc = bars[4]!
+  expect(outline).toEqual({
+    left: barsAt - 1,
+    right: barsAt + poc.length + 1,
+    top: poc.top - 1,
+    bottom: poc.bottom + 1,
+  })
+  await expect(footprint).toHaveAttribute("data-pocs", "1")
+
+  // The toggle takes both outlines off, and nothing else.
+  const toggle = page
+    .getByRole("region", { name: "Footprint" })
+    .getByRole("button", { name: "POC" })
+  await toggle.click()
+  await expect(footprint).toHaveAttribute("data-pocs", "0")
+  await expect(candles).toHaveAttribute("data-profile-poc", "")
+  expect((await settled(() => stripOf(candles))).outline).toBeUndefined()
+  expect(await dims()).toEqual(outside)
+  await expect(header).toContainText("POC 510")
+  await toggle.click()
+  await expect(footprint).toHaveAttribute("data-pocs", "1")
+  await expect(candles).toHaveAttribute("data-profile-poc", "510")
+
+  // A trade makes 530 the POC: 102 of 200, then 11 and 55 below it.
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: base + lots.length + 1,
+      time: wibTime(marketNow()),
+      ticker: code,
+      price: 530,
+      lot: 100,
+    }),
+  ])
+  await expect(header).toHaveText("Day 200 lotsPOC 530Value area 510–530")
+  await expect(candles).toHaveAttribute("data-profile-poc", "530")
+  expect(await dims()).toEqual(
+    [490, 495, 500, 505, 510, 515, 520, 525, 530].map((price) => price < 510)
+  )
+
+  // No column on a phone, so no line; the words stay.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(candles).toHaveAttribute("data-strip-columns", "")
+  await expect(header).toHaveCount(0)
+  await expect(summary).toHaveText(
+    "Day so far: 200 lots, POC 530, value area 510 to 530"
+  )
+  relay.close()
+})
+
+test("the header line takes its height from the plots, not from the page", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const code = freshCode("DH")
+  await relay.sendAjaib([
+    ajaibTradeToday({
+      seq: freshTradeNumbers() + 1,
+      time: wibTime(marketNow()),
+      ticker: code,
+      price: 500,
+      lot: 3,
+    }),
+  ])
+  // A window tall enough to stretch the plots past their least height.
+  const window = { width: 5120, height: 1440 }
+  const chart = page.getByRole("region", { name: "Chart" })
+  const footOf = async () => {
+    const box = (await chart.boundingBox())!
+    return Math.round(box.y + box.height)
+  }
+  // The page's bottom padding, 16 px, under the charts.
+  const foot = window.height - 16
+  await page.setViewportSize(window)
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+  await expect(headerOf(page)).toHaveText("Day 3 lotsPOC 500Value area 500")
+  expect(await settled(footOf)).toBe(foot)
+  const tall = await heightsOf(page)
+  expect(tall[0]).toBe(tall[1])
+  expect(tall[0]).toBeGreaterThan(420)
+
+  // The line gone and back again adds nothing.
+  await page.setViewportSize({ width: 1440, height: window.height })
+  await expect(headerOf(page)).toHaveCount(0)
+  await page.setViewportSize(window)
+  await expect(headerOf(page)).toHaveCount(1)
+  await expect.poll(() => settled(footOf)).toBe(foot)
+  expect(await heightsOf(page)).toEqual(tall)
   relay.close()
 })
 
@@ -501,11 +653,15 @@ test("on a recorded day the columns follow the replay cursor", async ({
     page.getByRole("group", { name: "Market conditions" })
   ).toContainText("RECORDED")
   await shows(...whole)
+  const header = headerOf(page)
+  await expect(header).toHaveText("Day 50 lotsPOC 500Value area 500–505")
   const scrubber = page.getByRole("slider", { name: "Replay cursor" })
   await scrubber.fill(String(late - MINUTE))
   await shows("500:30", "500:-30", "500:1")
+  await expect(header).toHaveText("Day 30 lotsPOC 500Value area 500")
   await scrubber.fill(String(early - MINUTE))
   await shows("", "", "")
+  await expect(header).toHaveText("Day 0 lotsPOC —Value area —")
   await scrubber.fill(String(late + 1_000))
   await shows(...whole)
 })

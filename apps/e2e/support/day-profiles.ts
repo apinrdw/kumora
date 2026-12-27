@@ -6,13 +6,16 @@ import type { Locator } from "@playwright/test"
  * other as the page does.
  *
  * - `plot`: the plot's width, and `strip`, how much of it the strip covers;
- * - `bars`: the Volume column's bars, bottom one first;
- * - `deltas`: the Delta column's, bottom one first, `length` below 0 for a red
- *   one, which must end where a green one starts: at the column's `middle`;
- * - `blocks`: the TPO column's rows, bottom one first, and each one's blocks;
+ * - `bars`: the Volume column's bars, bottom one first, `dim` for one drawn
+ *   as outside the value area;
+ * - `outline`: the box of the strip's POC outline, its lines included;
+ * - `barsAt`: the bars' left edge;
+ * - `deltas`: the Delta column's, `length` below 0 for a red one, left of the
+ *   column's middle;
+ * - `blocks`: the TPO column's rows, and how many blocks each has;
  * - `showing`: the green and red pixels that show on the strip but for the
- *   Delta column, over the candles, the volume pane and the time axis,
- *   and `left`, those left of it;
+ *   Delta column, over the candles, the volume pane and the time axis, and
+ *   `left`, those left of it;
  * - `under`: those on the strip before what covers them is drawn.
  */
 export const stripOf = (chart: Locator) =>
@@ -72,78 +75,116 @@ export const stripOf = (chart: Locator) =>
     const start = Math.round(plot - strip)
     const end = Math.floor(plot)
 
-    const swatch = document.createElement("canvas").getContext("2d")!
-    const inColour = (token: string) => {
-      swatch.fillStyle = getComputedStyle(host).getPropertyValue(token)
+    // A token's colour at `alpha` over the canvas ground, matched closely: the
+    // line between the panes is nearly a dimmed bar's gray.
+    const inked = (token: string, alpha = 1) => {
+      const swatch = document.createElement("canvas").getContext("2d")!
+      const css = getComputedStyle(host)
+      swatch.fillStyle = css.getPropertyValue("--bg-canvas")
       swatch.fillRect(0, 0, 1, 1)
-      const colour = swatch.getImageData(0, 0, 1, 1).data
+      swatch.globalAlpha = alpha
+      swatch.fillStyle = css.getPropertyValue(token)
+      swatch.fillRect(0, 0, 1, 1)
+      const ink = swatch.getImageData(0, 0, 1, 1).data
       return (x: number, y: number) =>
         seen(x, y)
           .slice(0, 3)
-          .every((channel, index) => Math.abs(channel - colour[index]!) < 12)
+          .every((channel, index) => Math.abs(channel - ink[index]!) < 4)
     }
-    const isBar = inColour("--chart-volume")
-    const isBlock = inColour("--text-secondary")
+    const full = inked("--chart-volume")
+    const faint = inked("--chart-volume", 0.4)
     const column = strip / 3
-    const bars: Array<{ top: number; bottom: number; length: number }> = []
+    const bars: Array<{
+      top: number
+      bottom: number
+      length: number
+      dim: boolean
+    }> = []
     if (strip > 0)
       for (let y = 18; y < height; y++) {
         const from = start + 6
+        const dim = faint(from, y)
+        const isBar = dim ? faint : full
         let x = from
         while (x < start + column && isBar(x, y)) x++
         const above = bars.at(-1)
         if (x === from) continue
-        if (above?.bottom === y && above.length === x - from)
+        if (
+          above?.bottom === y &&
+          above.length === x - from &&
+          above.dim === dim
+        )
           above.bottom = y + 1
-        else bars.push({ top: y, bottom: y + 1, length: x - from })
+        else bars.push({ top: y, bottom: y + 1, length: x - from, dim })
       }
     // A column's rows, from what `read` finds in each line of pixels: 0 for
     // nothing.
-    const rowsOf = (read: (y: number) => number) => {
-      const rows: Array<{ top: number; bottom: number; value: number }> = []
+    const rowsOf = (read: (y: number, alpha: 0 | 1) => number) => {
+      const rows: Array<{
+        top: number
+        bottom: number
+        value: number
+        dim: boolean
+      }> = []
       if (strip > 0)
         for (let y = 18; y < height; y++) {
-          const value = read(y)
+          const bright = read(y, 0)
+          const value = bright === 0 ? read(y, 1) : bright
+          const dim = bright === 0
           const above = rows.at(-1)
           if (value === 0) continue
-          if (above?.bottom === y && above.value === value) above.bottom = y + 1
-          else rows.push({ top: y, bottom: y + 1, value })
+          if (above?.bottom === y && above.value === value && above.dim === dim)
+            above.bottom = y + 1
+          else rows.push({ top: y, bottom: y + 1, value, dim })
         }
       return rows.reverse()
     }
-    const [second, third] = [start + column, start + 2 * column].map(Math.round)
+    // Each colour at full strength, then dimmed.
+    const inks = (token: string) => [inked(token), inked(token, 0.4)] as const
+    const [ups, downs] = [inks("--semantic-up"), inks("--semantic-down")]
+    const steps = inks("--text-secondary")
+    const [second, third] = [
+      Math.round(start + column),
+      Math.round(start + 2 * column),
+    ]
     // As day-profiles.ts lays the column out: 6 px in, 4 px short.
-    const middle = second! + 6 + Math.floor((column - 11) / 2)
-    const inDelta = (y: number) => {
-      const lengthOf = (step: 1 | -1, isSide: (x: number) => boolean) => {
+    const middle = second + 6 + Math.floor((column - 11) / 2)
+    const deltas = rowsOf((y, ink) => {
+      const lengthOf = (step: 1 | -1, isSide: ReturnType<typeof inked>) => {
         let x = middle + step
-        while (x > second! && x < third! && isSide(x)) x += step
+        while (x > second && x < third && isSide(x, y)) x += step
         return Math.abs(x - middle) - 1
       }
-      const tint = (x: number) => seen(x, y)[1] - seen(x, y)[0]
-      return (
-        lengthOf(1, (x) => tint(x) > 60) - lengthOf(-1, (x) => tint(x) < -60)
-      )
-    }
-    const inTpo = (y: number) => {
+      return lengthOf(1, ups[ink]) - lengthOf(-1, downs[ink])
+    })
+    const blocks = rowsOf((y, ink) => {
       let runs = 0
-      for (let x = third! + 2; x < end; x++)
-        if (isBlock(x, y) && !isBlock(x - 1, y)) runs++
+      for (let x = third + 2; x < end; x++)
+        if (steps[ink](x, y) && !steps[ink](x - 1, y)) runs++
       return runs
-    }
+    })
+    const warned = inked("--semantic-warning")
+    let outline:
+      | { left: number; right: number; top: number; bottom: number }
+      | undefined
+    for (let y = 18; y < height; y++)
+      for (let x = start; x < end; x++)
+        if (warned(x, y))
+          outline = {
+            left: Math.min(outline?.left ?? x, x),
+            right: Math.max(outline?.right ?? 0, x + 1),
+            top: outline?.top ?? y,
+            bottom: y + 1,
+          }
     return {
       plot,
       strip,
       bars: bars.reverse(),
-      deltas: rowsOf(inDelta).map(({ value, ...row }) => ({
-        ...row,
-        length: value,
-      })),
-      blocks: rowsOf(inTpo).map(({ value, ...row }) => ({
-        ...row,
-        count: value,
-      })),
-      showing: coloured(seen, start, second!) + coloured(seen, third!, end),
+      barsAt: start + 6,
+      outline,
+      deltas: deltas.map(({ value, ...row }) => ({ ...row, length: value })),
+      blocks: blocks.map(({ value, ...row }) => ({ ...row, count: value })),
+      showing: coloured(seen, start, second) + coloured(seen, third, end),
       under: coloured(lower, start, end),
       left: coloured(seen, 0, start),
     }

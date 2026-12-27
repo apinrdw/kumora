@@ -1,5 +1,11 @@
 import { ClientOnly } from "@tanstack/react-router"
-import { Suspense, lazy, useCallback, useSyncExternalStore } from "react"
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import type { ReactNode } from "react"
 
 import type { RelayGap, StockCode } from "@workspace/relay"
@@ -13,11 +19,13 @@ import { lastCloseAt } from "@/lib/recorded-day"
 
 import type { CandleStore } from "./candle-store"
 import type { ChartPair } from "./chart-pair"
+import { DayProfilesHeader, type DayProfilesRead } from "./day-profiles-header"
 import { useDayState, type DayStateStore } from "./day-state-store"
 import { candlesClass, chartColumnClass } from "./chart-stack"
 import { FootprintChart } from "./footprint-chart"
 import type { BookEventStore } from "./book-event-store"
 import type { HeatmapStore } from "./heatmap-store"
+import { makeListenerStore, type ListenerStore } from "./listener-store"
 import { useHeatmapNotRecorded } from "./use-heatmap"
 import { useAuctionIndicative, useMergedStale } from "./market-conditions"
 import type { ReplayCursor } from "./replay-cursor"
@@ -183,6 +191,28 @@ function CandlesTitle({
   )
 }
 
+// What stands over the candles: the title row, the day profiles' figures and
+// whether the day has no heatmap. An index has only the last, if any.
+function CandlesHeader({
+  sweeps,
+  cursor,
+  profiles,
+  heatmap,
+}: {
+  sweeps: SweepStore | undefined
+  cursor: ReplayCursor | undefined
+  profiles: ListenerStore<DayProfilesRead>
+  heatmap: HeatmapStore | undefined
+}) {
+  return (
+    <div className="flex flex-col gap-2 empty:hidden">
+      <CandlesTitle sweeps={sweeps} cursor={cursor} />
+      <DayProfilesHeader store={profiles} />
+      {heatmap !== undefined && <HeatmapNotRecorded heatmap={heatmap} />}
+    </div>
+  )
+}
+
 // The selected code's chart column: its header, then `transport` on a
 // recorded day, then the footprint chart (only with `sweeps`: an index has
 // none), then the candle chart: the 1-minute candles with volume, live from the
@@ -225,6 +255,9 @@ export function LiveChart({
   // Both feeds down: the candles stay, dimmed.
   const stale = useMergedStale()
   const stacked = sweeps !== undefined
+  const [profiles] = useState(() =>
+    Effect.runSync(makeListenerStore<DayProfilesRead>(undefined))
+  )
   return (
     <section
       aria-label="Chart"
@@ -260,10 +293,12 @@ export function LiveChart({
       >
         {/* The canvas has no text: this says what it draws. */}
         <p className="sr-only">One-minute candles: {count}</p>
-        <div className="flex flex-col gap-2 empty:hidden">
-          <CandlesTitle sweeps={sweeps} cursor={cursor} />
-          {heatmap !== undefined && <HeatmapNotRecorded heatmap={heatmap} />}
-        </div>
+        <CandlesHeader
+          sweeps={sweeps}
+          cursor={cursor}
+          profiles={profiles}
+          heatmap={heatmap}
+        />
         <div
           className={`flex min-h-0 flex-1 flex-col ${stale ? "opacity-50" : ""}`}
         >
@@ -277,6 +312,7 @@ export function LiveChart({
                 cursor={cursor}
                 gaps={gaps}
                 pair={pair}
+                profiles={profiles}
               />
             </Suspense>
           </ClientOnly>

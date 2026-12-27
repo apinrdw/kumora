@@ -16,6 +16,8 @@ import { describe, expect, test, vi } from "vitest"
 import { makeCandleStore } from "@/components/market-live/candle-store"
 import ChartCanvas from "@/components/market-live/chart-canvas"
 import type { ChartPair } from "@/components/market-live/chart-pair"
+import type { DayProfilesRead } from "@/components/market-live/day-profiles-header"
+import { makeListenerStore } from "@/components/market-live/listener-store"
 import { makeReplayCursor } from "@/components/market-live/replay-cursor"
 import { makeSweepStore } from "@/components/market-live/sweep-store"
 import { replayDay } from "@/lib/replay"
@@ -168,6 +170,9 @@ const alone: ChartPair = {
   refit: () => {},
 }
 
+// The page's header line isn't read here.
+const profiles = Effect.runSync(makeListenerStore<DayProfilesRead>(undefined))
+
 // The animation frame the chart batches deltas into.
 const nextFrame = () =>
   act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
@@ -184,7 +189,12 @@ test("a candle backfilled into a relay gap after the last candle goes on the cha
   const root = createRoot(container)
   await act<void>(() =>
     root.render(
-      <ChartCanvas store={store} gaps={[gap("09:01", "09:04")]} pair={alone} />
+      <ChartCanvas
+        store={store}
+        gaps={[gap("09:01", "09:04")]}
+        pair={alone}
+        profiles={profiles}
+      />
     )
   )
   const [candles, volume] = series
@@ -229,7 +239,12 @@ test("the volume pane's series hold every minute the candles do, a relay gap's i
   )
   await act<void>(() =>
     root.render(
-      <ChartCanvas store={store} gaps={[gap("09:00", "09:03")]} pair={alone} />
+      <ChartCanvas
+        store={store}
+        gaps={[gap("09:00", "09:03")]}
+        pair={alone}
+        profiles={profiles}
+      />
     )
   )
   const gapMinutes = ["09:00", "09:01", "09:02"].map(seconds)
@@ -270,7 +285,9 @@ test("a minute its last regular-board trade left goes off the chart, its volume 
     document.body.appendChild(document.createElement("div"))
   )
   await act<void>(() =>
-    root.render(<ChartCanvas store={store} gaps={[]} pair={alone} />)
+    root.render(
+      <ChartCanvas store={store} gaps={[]} pair={alone} profiles={profiles} />
+    )
   )
   const [candles, volume] = series
   expect([...candles!.rows.keys()]).toEqual(["09:00", "09:01"].map(seconds))
@@ -318,7 +335,9 @@ test("an index's price axis keeps its decimals; a stock's snaps to its IDX tick"
       document.body.appendChild(document.createElement("div"))
     )
     await act<void>(() =>
-      root.render(<ChartCanvas store={store} gaps={[]} pair={alone} />)
+      root.render(
+        <ChartCanvas store={store} gaps={[]} pair={alone} profiles={profiles} />
+      )
     )
     const shown = shownPrice(series[0]!, close)
     await act<void>(() => root.unmount())
@@ -398,6 +417,7 @@ describe("a click on the candle chart of a recorded day", () => {
           cursor={cursor}
           gaps={[]}
           pair={alone}
+          profiles={profiles}
         />
       )
     )
