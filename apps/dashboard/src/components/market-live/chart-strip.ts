@@ -110,15 +110,28 @@ export const makeChartStrip = ({
     const share = () => (plot > 0 ? px() / plot : 0)
     const bars = () => px() / timeScale.options().barSpacing
 
+    // How far past the plot's edge the latest bar rests, in bars, or will once
+    // the chart paints: the library takes a scroll up in its next paint, and
+    // answers the old position until then.
+    let going: number | undefined
+    let arrival = 0
+    const position = () => going ?? timeScale.scrollPosition()
+    const scrollTo = (to: number) => {
+      going = to
+      timeScale.scrollToPosition(to, false)
+      cancelAnimationFrame(arrival)
+      // Asked for after the chart asked for its paint, so it runs after it.
+      arrival = requestAnimationFrame(() => {
+        going = undefined
+      })
+    }
+
     // The latest bar rests as far left of the strip as it would of the price
     // axis. The library's own `rightOffsetPixels` can't hold that: a time axis
     // drag then zooms about the latest bar, however far back the chart is.
     const makeRoom = (more: number) => {
       if (more !== 0)
-        timeScale.scrollToPosition(
-          timeScale.scrollPosition() + more / timeScale.options().barSpacing,
-          false
-        )
+        scrollTo(position() + more / timeScale.options().barSpacing)
     }
     // `width` comes from the event: the time scale takes it up after.
     const resized = (width: number) => {
@@ -138,7 +151,7 @@ export const makeChartStrip = ({
     let letGo = 0
     const hold = () => {
       cancelAnimationFrame(letGo)
-      held ??= timeScale.scrollPosition() - bars()
+      held ??= position() - bars()
     }
     const release = () => {
       cancelAnimationFrame(letGo)
@@ -146,22 +159,22 @@ export const makeChartStrip = ({
     }
     // The library keeps the first two minutes in its plot however far back a
     // pan goes, a relay gap's empty ones too, so the strip keeps them left of
-    // it: how many bars short `seen` is.
+    // it: `last` is the last bar there, `short` how many it lacks.
     let prices: Series | undefined
-    const short = (seen: BarRange) => {
-      const second = prices?.dataByIndex(1, NEAREST_RIGHT)
-      return Math.max(0, (second ? 1 : 0) - seen.to)
-    }
+    const short = (last: number) =>
+      Math.max(0, (prices?.dataByIndex(1, NEAREST_RIGHT) ? 1 : 0) - last)
     // Set during the library's own handling of the gesture, it is applied in
     // the same paint.
     const moved = (range: BarRange | null) => {
       if (range === null || px() === 0) return
-      const at = timeScale.scrollPosition()
-      const to =
-        held === undefined
-          ? at + short(Effect.runSync(leftOfStrip(range, share())))
-          : held + bars()
-      if (Math.abs(to - at) > 1e-6) timeScale.scrollToPosition(to, false)
+      const at = position()
+      // The range is where the chart is, not where it is going.
+      const last =
+        Effect.runSync(leftOfStrip(range, share())).to +
+        at -
+        timeScale.scrollPosition()
+      const to = held === undefined ? at + short(last) : held + bars()
+      if (Math.abs(to - at) > 1e-6) scrollTo(to)
     }
     timeScale.subscribeVisibleLogicalRangeChange(moved)
     const place = (event: MouseEvent) => {
@@ -334,7 +347,7 @@ export const makeChartStrip = ({
         }
       },
       beforeData: () => {
-        const follows = timeScale.scrollPosition() - bars() > -1
+        const follows = position() - bars() > -1
         if (timeScale.options().shiftVisibleRangeOnNewBar !== follows)
           timeScale.applyOptions({ shiftVisibleRangeOnNewBar: follows })
       },
@@ -369,6 +382,7 @@ export const makeChartStrip = ({
         return () => {
           heard.abort()
           release()
+          cancelAnimationFrame(arrival)
           timeScale.unsubscribeVisibleLogicalRangeChange(moved)
           timeScale.unsubscribeSizeChange(resized)
           chart.unsubscribeCrosshairMove(pointed)

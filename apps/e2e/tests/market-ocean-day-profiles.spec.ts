@@ -396,6 +396,44 @@ test("panned back as far as it goes, the day's first two minutes still show left
   relay.close()
 })
 
+test("a day with fewer minutes than the columns cover opens on its latest one, left of them", async ({
+  page,
+}) => {
+  const relay = await openIngest()
+  const code = freshCode("DS")
+  const base = freshTradeNumbers()
+  const last = Math.floor(marketNow() / MINUTE) * MINUTE
+  await relay.sendAjaib(
+    Array.from({ length: 40 }, (_, index) =>
+      ajaibTradeToday({
+        seq: base + index + 1,
+        time: wibTime(last - (39 - index) * MINUTE),
+        ticker: code,
+        price: 500 + (index % 5) * 5,
+        lot: 10,
+      })
+    )
+  )
+  // The columns are as wide as they get: 450 px, 75 minutes.
+  await page.setViewportSize({ width: 5120, height: 1440 })
+  for (let load = 0; load < 4; load++) {
+    await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+    const candles = candlesOf(page)
+    await expect(candles).toHaveAttribute("data-strip-width", "450")
+    // The footprint chart's window ends on the latest minute, and the candles
+    // rest four minutes past it.
+    await expect
+      .poll(async () => {
+        const { plot, strip } = await stripOf(candles)
+        const { from, to } = await rangeOf(candles)
+        const latest = (await rangeOf(footprintOf(page))).to
+        return Math.round(to - ((to - from + 1) * strip) / plot - latest)
+      })
+      .toBe(4)
+  }
+  relay.close()
+})
+
 test("the time axis zooms about the columns' edge, and a double click on it brings back the default zoom", async ({
   page,
 }) => {

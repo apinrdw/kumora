@@ -23,6 +23,16 @@ const chartOf = (offset = 4) => {
   let queued: number | undefined
   let reported = ""
   const sizes = new Set<(width: number) => void>()
+  // The frame callbacks asked for, which run after the chart's own paint.
+  let frames: Array<{ readonly id: number; readonly run: () => void }> = []
+  let asked = 0
+  vi.stubGlobal("requestAnimationFrame", (run: () => void) => {
+    frames.push({ id: ++asked, run })
+    return asked
+  })
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+    frames = frames.filter((frame) => frame.id !== id)
+  })
   const ranges = new Set<(range: Range) => void>()
   const range = (): Range => {
     const to = 99 + state.offset
@@ -82,6 +92,9 @@ const chartOf = (offset = 4) => {
       if (queued !== undefined) state.offset = queued
       queued = undefined
       report()
+      const due = frames
+      frames = []
+      for (const { run } of due) run()
     },
     resize: (width: number) => {
       for (const heard of sizes) heard(width)
@@ -168,6 +181,32 @@ describe("a chart with a strip of columns", () => {
       fake.paint()
       expect(fake.state.offset).toBe(rested)
     }
+  })
+
+  it("rests there on a day with fewer bars than the strip covers, whatever moves before the paint", () => {
+    const fake = chartOf(4)
+    const strip = stripOn(fake)
+    strip.attach([
+      {
+        dataByIndex: (at: number) => (at > 99 ? null : { time: at }),
+        attachPrimitive() {},
+        detachPrimitive() {},
+      } as unknown as ISeriesApi<SeriesType, Time>,
+    ])
+    fake.resize(480)
+    fake.paint()
+    fake.zoomTo(0.5)
+    fake.state.offset = 4
+    fake.resize(600)
+    // The room is asked for and not yet painted: a report of the range before
+    // it and a new minute both come first.
+    fake.zoomTo(0.5)
+    strip.beforeData()
+    expect(fake.state.shift).toBe(true)
+    fake.paint()
+    fake.paint()
+    // 120 px is 240 bars.
+    expect(fake.state.offset).toBe(244)
   })
 
   it("keeps the first two minutes left of the strip however far back it is panned", () => {
