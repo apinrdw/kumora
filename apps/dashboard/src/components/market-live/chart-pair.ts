@@ -58,7 +58,7 @@ export interface PairedChart {
   readonly element: HTMLElement
   // The strip of columns over its plot's right edge, if it has one.
   // Decision: a strip's chart is only as wide as the plot left of it
-  // (apps/dashboard/docs/adr/0202-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+  // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
   readonly strip?: ChartStrip | undefined
 }
 

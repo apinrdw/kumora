@@ -5,7 +5,7 @@
 // module makes the chart behave as if its plot ended where the strip starts.
 // Loaded only in the browser, by the candle chart's canvas.
 // Decision: a strip's chart is only as wide as the plot left of it
-// (apps/dashboard/docs/adr/0202-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+// (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
 import { Effect } from "effect"
 import type {
   AutoscaleInfoProvider,

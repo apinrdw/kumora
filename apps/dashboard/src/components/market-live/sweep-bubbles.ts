@@ -320,7 +320,7 @@ export function attachSweepBubbles({
   }
   redraw()
   // Decision: a strip's chart is only as wide as the plot left of it
-  // (apps/dashboard/docs/adr/0202-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+  // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
   const jump = (minute: number) => {
     const timeScale = chart.timeScale()
     const index = timeScale.timeToIndex((minute / 1000) as Time, true)

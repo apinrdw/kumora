@@ -503,7 +503,7 @@ export default function ChartCanvas({
     // bubble picks its sweep, each found by its own hit test; anywhere else,
     // a recorded day's minute. One on the strip of columns picks none of them.
     // Decision: a strip's chart is only as wide as the plot left of it
-    // (apps/dashboard/docs/adr/0202-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+    // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
     const click = (parameter: MouseEventParams<Time>) => {
       if (orderFlow?.click(parameter) === true) return
       if (bubbles?.click(parameter) === true) return

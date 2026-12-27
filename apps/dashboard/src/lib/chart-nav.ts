@@ -32,7 +32,7 @@ const CENTRED_INSTEAD = 30
 // its width, 0 for no strip. Lightweight Charts counts the bars under one
 // as visible too.
 // Decision: a strip's chart is only as wide as the plot left of it
-// (apps/dashboard/docs/adr/0202-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+// (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
 export const leftOfStrip = (range: BarRange, share: number) =>
   Effect.sync((): BarRange => ({
     from: range.from,
