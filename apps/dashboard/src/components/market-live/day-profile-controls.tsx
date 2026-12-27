@@ -7,7 +7,12 @@ import { useSyncExternalStore } from "react"
 
 import { KSegmentedControl } from "@/components/k/segmented-control"
 import { kFocus } from "@/components/k/styles"
-import { BLOCK_MINUTES, COLUMN_NAME, PROFILE_COLUMNS } from "@/lib/day-profiles"
+import {
+  BLOCK_MINUTES,
+  COLUMN_NAME,
+  PROFILE_COLUMNS,
+  type ProfileColumn,
+} from "@/lib/day-profiles"
 
 import type { DayProfilesRead } from "./day-profiles-header"
 import type { ListenerStore } from "./listener-store"
@@ -19,8 +24,9 @@ const BLOCK_OPTIONS = BLOCK_MINUTES.map((value) => ({
 }))
 
 /**
- * What the canvas shows is what is pressed: only it knows whether the plot has
- * room for a column never touched. The toggles are disabled until it is drawn.
+ * A column the viewer chose is pressed as chosen, which a held chart takes up
+ * only once let go. One never touched is pressed when the canvas shows it: only
+ * it knows whether the plot has room. The toggles are disabled until it is drawn.
  */
 export function DayProfileControls({
   store,
@@ -33,6 +39,8 @@ export function DayProfileControls({
     () => store.get()?.columns,
     () => undefined
   )
+  const isPressed = (column: ProfileColumn) =>
+    shown !== undefined && (settings.columns[column] ?? shown.includes(column))
   return (
     <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
       <div
@@ -44,7 +52,7 @@ export function DayProfileControls({
           <Toggle
             key={column}
             disabled={shown === undefined}
-            pressed={shown?.includes(column) ?? false}
+            pressed={isPressed(column)}
             onPressedChange={(pressed) =>
               change({ columns: { ...settings.columns, [column]: pressed } })
             }
@@ -58,7 +66,7 @@ export function DayProfileControls({
           </Toggle>
         ))}
       </div>
-      {shown?.includes("tpo") === true && (
+      {isPressed("tpo") && (
         <KSegmentedControl
           label="TPO block length"
           options={BLOCK_OPTIONS}
