@@ -4,6 +4,8 @@ The day profiles stand between the candles and the price axis (spec apinrdw/kumo
 
 Everything that reads the chart's width, its visible range or a pointer's place therefore counts the plot as ending at the strip's left edge (`chart-strip.ts`): the price and volume fits, centring on a picked event or sweep, the time axis' reset and drag, how far back a pan goes, following a new minute, and every click and hover. New code on a chart with a strip takes the range through `leftOfStrip` and asks `covers` about a point.
 
+A zoom about a point under the strip is about the strip's edge, one about a point left of it is about that point, and a pan is a pan, whichever gesture made it. So `chart-strip.ts` moves the point a wheel or a pinch gives the library to the strip's edge before the library reads it. Correcting the chart after the zoom instead lost part of a slanted wheel's sideways scroll at the day's end, where the library stops the chart between the two. A time axis drag gives no point, so that one zoom is corrected after.
+
 The room for the strip is a right offset in bars that `chart-strip.ts` moves by the strip's width in pixels, not the library's `rightOffsetPixels`. With that option on, every bar spacing change keeps the latest bar's pixels, so a time axis drag on a chart panned back zooms about a bar off the screen and the minutes in view fly away.
 
 Rejected:

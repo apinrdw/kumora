@@ -237,10 +237,16 @@ export const makeChartPair = () =>
           : (sentTo.get(follower.chart) ??
               follower.chart.timeScale().getVisibleLogicalRange())
       }
+      // Two fingers on the chart zoom it once they spread or close, unless the
+      // first was dragging it by then. Everything such a pinch moves is its
+      // zoom's, until what it left has been painted.
+      let fingers = 0
+      let pinching = false
       // A gesture starts on this chart. Reading its range first reports a
       // change not yet reported, while no gesture is open: it is no pan.
       const begin = () => {
         panning = undefined
+        pinching = false
         const here = chart.timeScale().getVisibleLogicalRange()
         const target = there()
         panning = chart
@@ -270,6 +276,7 @@ export const makeChartPair = () =>
       }
       const touch = (event: TouchEvent) => {
         const finger = event.touches[0]
+        fingers = event.touches.length
         if (finger !== undefined && onTimeAxis(finger)) end()
         else begin()
       }
@@ -278,7 +285,17 @@ export const makeChartPair = () =>
         if (event.pointerType !== "touch") end()
       }
       const lift = (event: TouchEvent) => {
-        if (panning !== chart || event.touches.length > 0) return
+        fingers = event.touches.length
+        if (panning !== chart) return
+        if (pinching) {
+          // The finger left pans the chart again.
+          if (fingers === 0) return end()
+          return void requestAnimationFrame(() => {
+            chart.timeScale().getVisibleLogicalRange()
+            pinching = false
+          })
+        }
+        if (fingers > 0) return
         chart.timeScale().getVisibleLogicalRange()
         coastEnds = performance.now() + COAST_MS
       }
@@ -303,6 +320,35 @@ export const makeChartPair = () =>
       })
       window.addEventListener("pointerup", release, capturing)
       window.addEventListener("pointercancel", release, capturing)
+      // Whether `range` is where the pair itself last put this chart.
+      const echoed = (range: BarRange) => {
+        const echo = echoes.get(chart)
+        if (
+          echo === undefined ||
+          Math.abs(echo.from - range.from) >= 1e-3 ||
+          Math.abs(echo.to - range.to) >= 1e-3
+        )
+          return false
+        echoes.delete(chart)
+        sentTo.delete(chart)
+        // A gesture that began before this move was painted measured from
+        // the range before it.
+        if (panning === chart) apart = undefined
+        return true
+      }
+      // Moves the other chart by as many minutes as a pan went.
+      const lead = (previous: BarRange, range: BarRange) => {
+        const follower = other()
+        const target = there()
+        if (follower === undefined || target === null) return
+        const panned = Effect.runSync(panShift(previous, range)) !== undefined
+        if (!panned && fingers === 2) pinching = true
+        // A zoom: the gesture goes on from as far apart as it leaves them.
+        if (!panned || pinching) return void (apart = target.from - range.from)
+        apart ??= target.from - previous.from
+        const from = range.from + apart
+        move(follower.chart, { from, to: from + target.to - target.from })
+      }
       const moved = (range: LogicalRange | null) => {
         if (range === null) return
         element.dataset.from = range.from.toFixed(2)
@@ -313,31 +359,10 @@ export const makeChartPair = () =>
           centre(centring)
         const previous = reported.get(chart)
         reported.set(chart, range)
-        const echo = echoes.get(chart)
-        if (
-          echo !== undefined &&
-          Math.abs(echo.from - range.from) < 1e-3 &&
-          Math.abs(echo.to - range.to) < 1e-3
-        ) {
-          echoes.delete(chart)
-          sentTo.delete(chart)
-          // A gesture that began before this move was painted measured from
-          // the range before it.
-          if (panning === chart) apart = undefined
-          return
-        }
+        if (echoed(range)) return
         if (coastEnds !== undefined && performance.now() > coastEnds)
           panning = undefined
-        if (panning !== chart || previous === undefined) return
-        const follower = other()
-        const target = there()
-        if (follower === undefined || target === null) return
-        // A zoom: the gesture goes on from as far apart as it leaves them.
-        if (Effect.runSync(panShift(previous, range)) === undefined)
-          return void (apart = target.from - range.from)
-        apart ??= target.from - previous.from
-        const from = range.from + apart
-        move(follower.chart, { from, to: from + target.to - target.from })
+        if (panning === chart && previous !== undefined) lead(previous, range)
       }
       // The pair reads a chart's range when the chart attaches.
       // Lightweight Charts 5.2.1 reports a range only when it changes, and a
