@@ -41,6 +41,7 @@ import {
 import { windowOfLast } from "@/lib/footprint"
 
 import type { BookEventStore } from "./book-event-store"
+import { chartPartOf } from "./chart-part"
 import type { ChartStrip } from "./chart-strip"
 import { makeWindowBand } from "./window-band"
 
@@ -264,23 +265,22 @@ export const makeChartPair = () =>
         chart.timeScale().getVisibleLogicalRange()
         panning = undefined
       }
-      // A drag on the time axis zooms the chart about one of its bars, and
-      // keeping that bar in place shifts the range: no pan either.
-      const onTimeAxis = (at: { readonly clientY: number }) =>
-        at.clientY - element.getBoundingClientRect().top >
-        element.clientHeight - chart.timeScale().height()
+      // Only a press on the bars pans. One on an axis leaves a coast to go on,
+      // as Lightweight Charts does.
+      const onBars = ({ target }: PointerEvent | Touch) =>
+        Effect.runSync(chartPartOf(chart, target))?._tag === "Plot"
+      const start = (pans: boolean) => {
+        if (pans) begin()
+        else if (coastEnds === undefined) end()
+      }
       // Lightweight Charts drags with the main button only, and a right
       // click may never report its button coming up.
       const press = (event: PointerEvent) => {
-        if (event.button !== 0) return
-        if (onTimeAxis(event)) end()
-        else begin()
+        if (event.button === 0) start(onBars(event))
       }
       const touch = (event: TouchEvent) => {
-        const finger = event.touches[0]
         fingers = event.touches.length
-        if (finger !== undefined && onTimeAxis(finger)) end()
-        else begin()
+        start([...event.touches].some(onBars))
       }
       // A mouse's button comes up wherever the pointer is by then.
       const release = (event: PointerEvent) => {
@@ -289,15 +289,16 @@ export const makeChartPair = () =>
       const lift = (event: TouchEvent) => {
         fingers = event.touches.length
         if (panning !== chart) return
-        if (pinching) {
-          // The finger left pans the chart again.
-          if (fingers === 0) return end()
-          return void requestAnimationFrame(() => {
-            chart.timeScale().getVisibleLogicalRange()
-            pinching = false
-          })
+        if ([...event.touches].some(onBars)) {
+          // The finger left on the bars pans the chart again.
+          if (pinching)
+            requestAnimationFrame(() => {
+              chart.timeScale().getVisibleLogicalRange()
+              pinching = false
+            })
+          return
         }
-        if (fingers > 0) return
+        if (pinching) return end()
         chart.timeScale().getVisibleLogicalRange()
         coastEnds = performance.now() + COAST_MS
       }
@@ -344,7 +345,13 @@ export const makeChartPair = () =>
         const target = there()
         if (follower === undefined || target === null) return
         const panned = Effect.runSync(panShift(previous, range)) !== undefined
-        if (!panned && fingers === 2) pinching = true
+        if (!panned && fingers > 1) pinching = true
+        // A time axis drag of a chart with a strip ends its coast: the strip
+        // moves the chart to keep the zoom's place, which is no pan.
+        // Decision: a strip's chart is only as wide as the plot left of it
+        // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+        if (!panned && coastEnds !== undefined && side.strip?.share())
+          return void (panning = undefined)
         // A zoom: the gesture goes on from as far apart as it leaves them.
         if (!panned || pinching) return void (apart = target.from - range.from)
         apart ??= target.from - previous.from

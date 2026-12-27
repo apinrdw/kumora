@@ -22,6 +22,7 @@ import type {
 import { leftOfStrip, type BarRange } from "@/lib/chart-nav"
 import { DAY_PROFILES_LOOK } from "@/lib/day-profiles-look"
 
+import { chartPartOf } from "./chart-part"
 import { priceScaleOf, topView } from "./pane-drawing"
 
 type Series = ISeriesApi<SeriesType, Time>
@@ -70,7 +71,8 @@ export interface ChartStrip {
   readonly beforeData: () => void
   // Its columns' figures changed.
   readonly redraw: () => void
-  // Its `layout` may answer otherwise: a column was turned on or off.
+  // Its `layout` may answer otherwise: a column was turned on or off. While a
+  // button or a finger holds the chart, that waits until it lets go.
   readonly relayout: () => void
   // Hears each move it makes of the chart to give or take room for columns, in
   // bars, before the chart paints it. Returns the stop.
@@ -89,10 +91,6 @@ const { titlePx: TITLE_PX } = DAY_PROFILES_LOOK
 // The room left of a column's name, and the least right of it.
 const TITLE_LEFT_PX = 6
 const TITLE_RIGHT_PX = 2
-
-// How far a pressed pointer goes, across and down together, before Lightweight
-// Charts 5.2.1 takes it for a drag.
-const DRAG_PX = 5
 
 export const makeChartStrip = ({
   chart,
@@ -138,37 +136,36 @@ export const makeChartStrip = ({
       })
     }
 
-    // The library pans from where the chart was as its drag began, so the drag's
-    // next step would undo the room a column's toggle, worked meanwhile, made
-    // since. Such a drag is over: its other steps don't reach the library, and
-    // the next press pans again. A drag is told by the mouse and touch events
-    // the library reads: a browser can cancel a finger's pointer events early.
-    let pressed: { readonly x: number; readonly y: number } | undefined
-    let dragging = false
-    let over = false
-    const dragged = ({ clientX, clientY }: MouseEvent | Touch) => {
-      if (pressed === undefined) return
-      const far = Math.abs(clientX - pressed.x) + Math.abs(clientY - pressed.y)
-      if (far >= DRAG_PX) dragging = true
-    }
-
     // The latest bar rests as far left of the strip as it would of the price
     // axis. The library's own `rightOffsetPixels` can't hold that: a time axis
     // drag then zooms about the latest bar, however far back the chart is.
     const roomHeard = new Set<(bars: number) => void>()
     const makeRoom = (more: number) => {
       if (more === 0) return
-      over ||= dragging
       const by = more / timeScale.options().barSpacing
       scrollTo(position() + by)
       for (const listener of roomHeard) listener(by)
     }
-    // `width` comes from the event: the time scale takes it up after.
-    const resized = (width: number) => {
+    // The library pans from where the chart was as its drag began and pinches
+    // about where the fingers were as they came down, so columns that came or
+    // went meanwhile would throw the rest of the gesture off. They wait until
+    // no button or finger holds the chart.
+    // Decision: a strip's chart is only as wide as the plot left of it
+    // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
+    const holding = new Set<"button" | "finger">()
+    const settle = () => {
+      if (holding.size > 0) return
       const before = px()
-      plot = width
       shown = layout(plot)
       makeRoom(px() - before)
+    }
+    const letGo = (by: "button" | "finger") => {
+      if (holding.delete(by)) settle()
+    }
+    // `width` comes from the event: the time scale takes it up after.
+    const resized = (width: number) => {
+      plot = width
+      settle()
     }
     makeRoom(px())
     timeScale.subscribeSizeChange(resized)
@@ -176,16 +173,15 @@ export const makeChartStrip = ({
     // A zoom about a point under the strip is about the strip's edge, one about
     // a point left of it about that point, and a pan is a pan. So the point a
     // wheel or a pinch gives the library is moved to the edge before it reads
-    // it, and it zooms, and scrolls, as ever.
-    const place = (event: MouseEvent | Touch) => {
-      const box = element.getBoundingClientRect()
-      return { x: event.clientX - box.left, y: event.clientY - box.top }
-    }
-    const under = (x: number) => px() > 0 && x >= plot - px() && x < plot
+    // it, and it zooms, and scrolls, as ever. A point past the plot is one under
+    // the strip: the library takes it for the plot's right edge.
+    const placeOf = ({ clientX }: MouseEvent | Touch) =>
+      clientX - element.getBoundingClientRect().left
+    const past = (x: number) => px() > 0 && x >= plot - px()
     // How far `x` is from the bar the library has at the strip's edge.
-    const toEdge = (x: number) => (under(x) ? plot - 1 - px() - x : 0)
+    const toEdge = (x: number) => (past(x) ? plot - 1 - px() - x : 0)
     const wheel = (event: WheelEvent) => {
-      const by = toEdge(place(event).x)
+      const by = toEdge(placeOf(event))
       if (by !== 0)
         Object.defineProperty(event, "clientX", { value: event.clientX + by })
     }
@@ -195,37 +191,40 @@ export const makeChartStrip = ({
       const [one, two] = event.touches
       if (one === undefined || two === undefined || event.touches.length > 2)
         return
-      const by = toEdge((place(one).x + place(two).x) / 2)
+      const by = toEdge((placeOf(one) + placeOf(two)) / 2)
       if (by === 0) return
       Object.defineProperty(event, "touches", {
-        value: [one, two].map(({ clientX, clientY }) => ({
+        value: [one, two].map(({ identifier, target, clientX, clientY }) => ({
+          identifier,
+          target,
           clientX: clientX + by,
           clientY,
         })),
       })
     }
-    // A time axis drag reads no point: it zooms about the plot's right edge,
+    // A time axis drag gives no point: it zooms about the plot's right edge,
     // under the strip, and `moved` keeps the strip's edge in place instead.
-    let stretching = false
     const placed = () => ({
       spacing: timeScale.options().barSpacing,
       offset: timeScale.scrollPosition(),
     })
-    // Where the chart was at its last report, and whether the library is
-    // handling an event, so a report is a gesture's and no jump's or refit's.
+    // Where the chart was at its last report, and what the library is handling,
+    // if anything, so a report is a gesture's and no jump's or refit's: an event
+    // whose zoom is about its point, or one whose only zoom is a time axis
+    // drag's.
     let seen = placed()
-    let handling = false
+    let handling: "point" | "axis" | undefined
     const handled = () => {
-      if (!handling) return
+      if (handling === undefined) return
       timeScale.getVisibleLogicalRange()
-      handling = false
+      handling = undefined
     }
-    const handle = () => {
+    const handle = (next: "point" | "axis") => {
       // Reports first what no event made.
       handled()
       timeScale.getVisibleLogicalRange()
       seen = placed()
-      handling = true
+      handling = next
     }
     // The library keeps the first two minutes in its plot however far back a
     // pan goes, a relay gap's empty ones too, so the strip keeps them left of
@@ -238,10 +237,10 @@ export const makeChartStrip = ({
     const moved = (range: BarRange | null) => {
       if (range === null) return
       const now = placed()
-      if (handling && stretching)
+      if (handling === "axis" && now.spacing !== seen.spacing)
         wanted =
           (wanted ?? seen.offset) + px() / now.spacing - px() / seen.spacing
-      else if (handling && wanted !== undefined)
+      else if (handling !== undefined && wanted !== undefined)
         // Its scroll adds to one it hasn't taken up yet.
         wanted += now.offset - seen.offset
       seen = now
@@ -254,75 +253,70 @@ export const makeChartStrip = ({
     }
     timeScale.subscribeVisibleLogicalRangeChange(moved)
     const covers: ChartStrip["covers"] = ({ point }) =>
-      point !== undefined && under(point.x)
-    const lift = () => {
-      pressed = undefined
-      dragging = false
-      over = false
-      stretching = false
-    }
-    const press = (at: MouseEvent | Touch) => {
-      lift()
-      const { x, y } = place(at)
-      if (x >= plot) return
-      if (y >= element.clientHeight - timeScale.height()) stretching = true
-      else pressed = { x: at.clientX, y: at.clientY }
-    }
-    const step = (event: MouseEvent | TouchEvent) => {
-      const at = "touches" in event ? event.touches[0] : event
-      if (at !== undefined) dragged(at)
-      if (over) {
-        // The browser would scroll the page by a finger no one else hears.
-        if (event.cancelable) event.preventDefault()
-        event.stopPropagation()
-      } else handle()
-    }
+      point !== undefined && point.x < plot && past(point.x)
+    // A finger holds the chart while it is down, if it came down on it.
+    const holds = ({ target }: Touch) =>
+      target instanceof Node && element.contains(target)
     const stop = new AbortController()
     const { signal } = stop
-    // Before the chart's own handlers, below the element or, for a mouse's
-    // drag, on the page's root, and after them.
+    // Before the library's own handlers, which are on its canvases below the
+    // element or, for a mouse's drag, on the page's root, and after them.
     const before = { passive: true, capture: true, signal }
-    const holding = { passive: false, capture: true, signal }
     const after = { passive: true, signal }
     element.addEventListener(
       "wheel",
       (event) => {
         wheel(event)
-        handle()
+        handle("point")
       },
       before
     )
     element.addEventListener("wheel", handled, after)
+    // The library drags with the main button alone, whatever others do.
     element.addEventListener(
       "mousedown",
-      (event) => {
-        if (event.button === 0) press(event)
+      ({ button }) => {
+        if (button === 0) holding.add("button")
       },
       before
     )
-    window.addEventListener("mousemove", step, holding)
+    window.addEventListener("mousemove", () => handle("axis"), before)
     window.addEventListener("mousemove", handled, after)
-    window.addEventListener("mouseup", lift, before)
+    window.addEventListener(
+      "mouseup",
+      ({ button }) => {
+        if (button === 0) letGo("button")
+      },
+      after
+    )
     element.addEventListener(
       "touchstart",
       (event) => {
-        const [first] = event.touches
-        if (first !== undefined && event.touches.length === 1) press(first)
+        holding.add("finger")
         pinch(event)
       },
       before
     )
-    element.addEventListener("touchmove", step, holding)
+    // Fingers move in an event for each part they came down on.
+    element.addEventListener(
+      "touchmove",
+      ({ target }) => {
+        const part = Effect.runSync(chartPartOf(chart, target))
+        handle(part?._tag === "TimeAxis" ? "axis" : "point")
+      },
+      before
+    )
     window.addEventListener("touchmove", handled, after)
-    for (const type of ["touchend", "touchcancel"] as const)
-      element.addEventListener(
+    for (const type of ["touchend", "touchcancel"] as const) {
+      element.addEventListener(type, pinch, before)
+      window.addEventListener(
         type,
-        (event) => {
-          if (event.touches.length === 0) lift()
-          pinch(event)
+        ({ touches }) => {
+          if (![...touches].some(holds)) letGo("finger")
         },
-        before
+        after
       )
+    }
 
     // A pointer on the strip is at no minute, so the time axis names none.
     let named = true
@@ -472,7 +466,7 @@ export const makeChartStrip = ({
       },
       redraw: () => requestUpdate(),
       relayout: () => {
-        resized(plot)
+        settle()
         requestUpdate()
       },
       onRoom: (listener) => {
@@ -486,7 +480,7 @@ export const makeChartStrip = ({
         // Its hits beat every other drawing's, so the pointer over it is on no
         // bubble.
         const hitTest = (x: number): PrimitiveHoveredItem | null =>
-          under(x)
+          past(x)
             ? { externalId: "strip", zOrder: "top", cursorStyle: "default" }
             : null
         const strip: ISeriesPrimitive<Time> = {
