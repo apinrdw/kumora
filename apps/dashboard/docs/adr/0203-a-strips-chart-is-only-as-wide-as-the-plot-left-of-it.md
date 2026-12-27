@@ -26,6 +26,7 @@ Sites:
 - `apps/dashboard/src/components/market-live/chart-zoom.ts`
 - `apps/dashboard/src/components/market-live/indicative-line.ts`
 - `apps/dashboard/src/components/market-live/order-flow-marks.ts`
+- `apps/dashboard/src/components/market-live/pointed-price.ts`
 - `apps/dashboard/src/components/market-live/sweep-bubbles.ts`
 - `apps/dashboard/src/components/market-live/volume-pane.ts`
 - `apps/dashboard/src/lib/chart-nav.ts`

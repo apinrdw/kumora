@@ -304,6 +304,8 @@ export default function ChartCanvas({
       chart,
       element,
       series: candles,
+      // Decision: a strip's chart is only as wide as the plot left of it
+      // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
       base: strip.fit(candles),
       stretch: zoom.priceStretch,
       zoomed: (change) => {
@@ -349,6 +351,8 @@ export default function ChartCanvas({
           none: `${grey}aa`,
           later: `${grey}33`,
         },
+        // Decision: a strip's chart is only as wide as the plot left of it
+        // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
         strip.fit
       )
     )

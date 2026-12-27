@@ -39,6 +39,9 @@ export const attachPointedPrice = ({
   Effect.sync(() => {
     // The pointer's place, in CSS px down the pane.
     let y: number | undefined
+    // On the columns too, unlike picking a minute or an object.
+    // Decision: a strip's chart is only as wide as the plot left of it
+    // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
     const moved = ({
       point,
       paneIndex,

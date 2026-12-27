@@ -1,6 +1,7 @@
 // The table Lightweight Charts 5.2.1 lays a chart out in, where its canvases
-// hear each gesture: the prices' row, a line, the volumes' row and the time
-// axis', each with a left cell, the plot's and the right axis'.
+// hear each gesture: the prices' row, the volumes' row and the time axis', each
+// with a left cell, the plot's and the right axis', and between the first two a
+// line of one cell.
 export const chartTable = (element: HTMLElement) => {
   const root = element.appendChild(document.createElement("div"))
   const table = root.appendChild(document.createElement("table"))
