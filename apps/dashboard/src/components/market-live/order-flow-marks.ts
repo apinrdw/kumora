@@ -251,7 +251,9 @@ export function attachOrderFlowMarks({
   const stopCursor = cursor?.subscribe(schedule)
   // The tooltip of the mark at the pointer, or none once it is on no mark;
   // a pinned one is left alone by a hover. A point in another pane (the
-  // volume, the footer) is on no mark.
+  // volume, the footer) is on no mark, nor is one on the strip.
+  // Decision: a strip's chart is only as wide as the plot left of it
+  // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
   const show = (parameter: MouseEventParams<Time>, pin: boolean) => {
     const point =
       parameter.paneIndex === series.getPane().paneIndex() &&

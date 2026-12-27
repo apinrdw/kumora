@@ -186,7 +186,7 @@ Market Ocean's upper chart: the selected stock code's footprint for each minute,
 _Avoid_: Chart 2
 
 **Candle chart**:
-Market Ocean's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap, and its day profiles in columns beside them, each on where there is room unless the viewer turned it on or off, with the day's POC, value area and most TPOs, or the figures of the price pointed at.
+Market Ocean's lower chart: the selected stock code's one-minute candles and volume, its sweeps drawn as bubbles over its book heatmap, and its day profiles in columns beside them (`src/lib/day-profiles.ts` says which show).
 _Avoid_: Chart 1, bubble chart
 
 **Delta**:
@@ -194,27 +194,27 @@ Buy-aggressor lots minus sell-aggressor lots, for one candle, one price in it, o
 _Avoid_: Net volume
 
 **Day profiles**:
-A stock code's trading day so far, added up by price: its volume profile (where it traded), its delta profile (who was the aggressor) and its TPO (how long). They cover the whole day, not one session and not the candles in view.
+A stock code's trading day so far, added up by price: its volume profile (where it traded), its delta profile (who was the aggressor) and its TPO (how long). They cover the whole day, not one session and not the candles in view. `src/lib/day-profiles.ts` adds them up.
 _Avoid_: Session profile, session volume profile, market profile
 
 **Volume profile**:
-The day profile of lots: every regular-board lot traded at each price, auction matches included.
+The day profile of lots: every regular-board lot traded at each price, auction matches included (`src/lib/day-profiles.ts`).
 _Avoid_: Footprint (that is one candle's), VPVR
 
 **Delta profile**:
-The day profile of Delta: each price's Delta over the trading day so far.
+The day profile of Delta: each price's Delta over the trading day so far (`src/lib/day-profiles.ts`).
 _Avoid_: Cumulative delta (that runs over time, not by price)
 
 **TPO**:
-How many periods of session 1 and session 2 a price traded in, one block for each. The viewer picks the period's length. Auction matches and post-trading add none.
+How many periods of session 1 and session 2 a price traded in, one block for each. The viewer picks the period's length. `src/lib/day-profiles.ts` says which period a minute is in.
 _Avoid_: Time profile, market profile, time at price
 
 **POC**:
-The price with the most lots: of one minute on the footprint chart, or of the trading day so far on the volume profile.
+The price with the most lots: of one minute on the footprint chart (`src/lib/footprint.ts`), or of the trading day so far on the volume profile (`src/lib/day-profiles.ts`, which picks between equal ones).
 _Avoid_: Point of control (on the page), busiest price
 
 **Value area**:
-The run of prices around the day's POC that holds 70% of the volume profile's lots.
+The run of prices around the day's POC that holds 70% of the volume profile's lots. `src/lib/day-profiles.ts` says how it grows.
 _Avoid_: Fair value, value zone
 
 **Book heatmap**:

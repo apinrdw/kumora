@@ -55,6 +55,8 @@ export interface VolumeColors {
 // Three overlapping histograms of running totals, each drawn over the one
 // before: every lot (grey), then buy + sell (red), then buy (green).
 // `fit` gives each its automatic fit.
+// Decision: a strip's chart is only as wide as the plot left of it
+// (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
 export const makeVolumePane = (
   chart: IChartApi,
   colors: VolumeColors,

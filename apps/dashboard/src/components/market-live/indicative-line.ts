@@ -27,6 +27,8 @@ const PAD_PX = 5
 
 // The line's name, left of the strip. The library would write a line's own
 // title over every primitive, the strip included.
+// Decision: a strip's chart is only as wide as the plot left of it
+// (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
 const nameTag = Effect.fnUntraced(function* (
   { series, covered }: DrawnCandles,
   price: number,

@@ -16,7 +16,10 @@ Sites:
 - `apps/dashboard/src/components/market-live/chart-strip.ts`
 - `apps/dashboard/src/components/market-live/chart-canvas.tsx`
 - `apps/dashboard/src/components/market-live/chart-pair.ts`
+- `apps/dashboard/src/components/market-live/indicative-line.ts`
+- `apps/dashboard/src/components/market-live/order-flow-marks.ts`
 - `apps/dashboard/src/components/market-live/sweep-bubbles.ts`
+- `apps/dashboard/src/components/market-live/volume-pane.ts`
 - `apps/dashboard/src/lib/chart-nav.ts`
 
 Source: apinrdw/kumora#1211

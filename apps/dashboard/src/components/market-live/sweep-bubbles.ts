@@ -365,7 +365,10 @@ export function attachSweepBubbles({
   // The bubbles' own hit test finds the bubble, since a tap's
   // click carries no hovered object (the library hit-tests where the
   // crosshair was, and a tap moved none there). Its point is pane-local, so
-  // a point in another pane (the candle chart's volume) is on no bubble.
+  // a point in another pane (the candle chart's volume) is on no bubble, nor
+  // is one on the strip.
+  // Decision: a strip's chart is only as wide as the plot left of it
+  // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
   const tip = (parameter: MouseEventParams<Time>, pin = false) => {
     const point =
       parameter.paneIndex === series.getPane().paneIndex() &&
