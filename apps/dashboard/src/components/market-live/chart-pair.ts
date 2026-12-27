@@ -41,6 +41,7 @@ import {
 import { windowOfLast } from "@/lib/footprint"
 
 import type { BookEventStore } from "./book-event-store"
+import { subscribeClicks } from "./chart-click"
 import { chartPartOf } from "./chart-part"
 import type { ChartStrip } from "./chart-strip"
 import { makeWindowBand } from "./window-band"
@@ -471,12 +472,18 @@ export const makeChartPair = () =>
           )
             fit({ _tag: "Middle", logical: parameter.logical })
         }
-        side.chart.subscribeClick(click)
+        const unclick = Effect.runSync(
+          subscribeClicks({
+            chart: side.chart,
+            element: side.element,
+            clicked: click,
+          })
+        )
         const unfollow = follow(side, () => footprint)
         if (centring !== undefined) centre(centring)
         return () => {
           unfollow()
-          side.chart.unsubscribeClick(click)
+          unclick()
           side.series.detachPrimitive(shade)
           band = undefined
           candles = undefined
