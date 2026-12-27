@@ -32,7 +32,7 @@ The broker apps IDX traders already use (Stockbit, Ajaib) show prices, a tape an
 - Used during IDX trading days, mostly on a desktop browser that stays open all session, often beside a broker app where the trader places orders. KUMORA does not place orders.
 - Market phases matter: pre-opening auction, the continuous session, pre-closing auction, after the close. Live pages run while the market streams; after the close, users read recorded days.
 - Times are WIB. Values are rupiah, volumes are lots; a big trade is at least Rp1 B.
-- Pages today: Market Ocean (the market map, the Sonar scanner, a footprint chart over a candle chart with sweeps, book heatmap and the day's volume by price, the tape and the book, on one screen), Investor Tides, Investor Harbor, stock search and the stock page (shareholders composition, major holders), /account, and the admin pages (users, shareholding, KSEI).
+- Pages today: Market Ocean (the market map, the Sonar scanner, a footprint chart over a candle chart with sweeps, book heatmap and the day's volume, delta and TPO by price, the tape and the book, on one screen), Investor Tides, Investor Harbor, stock search and the stock page (shareholders composition, major holders), /account, and the admin pages (users, shareholding, KSEI).
 - Each browser keeps its own settings and watchlist in localStorage. Alerts come from one tab per browser: a toast on the visible page, a browser notification from a background tab.
 
 ## Capabilities and Constraints
