@@ -138,6 +138,25 @@ describe("awaitProductionBuilds", () => {
     })
   )
 
+  it.effect("sees a retry that starts while the other app still builds", () =>
+    Effect.gen(function* () {
+      const dashboard = [
+        [failed, staging],
+        [retrying, failed, staging],
+        [retried, failed, staging],
+      ]
+      // The other app's build ends before the retry does, or after it.
+      for (const polls of [1, 6])
+        assert.strictEqual(
+          yield* awaited({
+            web: [...Array.from({ length: polls }, () => [running]), [passed]],
+            dashboard,
+          }),
+          "passes"
+        )
+    })
+  )
+
   it.effect(
     "takes the build that passed, whatever else ran, in any order",
     () =>
@@ -171,6 +190,14 @@ describe("awaitProductionBuilds", () => {
             `dashboard: still ${state} (${dashboard.html_url})`,
           ]
         )
+      assert.deepStrictEqual(
+        yield* awaited({
+          // One that starts after 10 minutes of polls.
+          web: [...Array.from({ length: 41 }, () => [staging]), [passed]],
+          dashboard: [[passed]],
+        }),
+        ["web: no build started"]
+      )
     })
   )
 })
