@@ -17,6 +17,11 @@ The owner's saved wrangler login reads both. It can also write, so send only `SE
 - **Files.** `wrangler r2 object get "<bucket>/<key>" --remote --file <path>`. Take the key from its row (`disclosure_attachment.object_key` in ArchiveDb), and write each `%` in it as `%25`, or wrangler answers "The specified key does not exist".
 - **IDX's own copy.** `https://www.idx.id/<path>` answers curl; `www.idx.co.id` answers 403.
 
+## Where the files go
+
+- **What you fetch, and copies made from it,** go in `~/.cache/kumora-<issue>/`, deleted when the work ends. The scratchpad is on `/tmp`, a tmpfs every session shares, and one triage's converted PDFs filled it (#1175).
+- **The scripts that fetched or measured it** go in `~/.t3/notes/kumora/<issue>/`, named in the issue. That triage deleted its scripts with its files, so the implementer wrote them again.
+
 ## Measuring
 
 - Node's `fetch` decodes `Content-Encoding` itself, so its body is already plain. Decoding it again throws `Decompression failed`. For the bytes on the wire, use `curl --compressed -w '%{size_download}'`.

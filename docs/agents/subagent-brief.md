@@ -17,12 +17,16 @@ What every implementer or reviewer brief in this repo carries. A brief points at
 2. Read the pointers above, the touched workspaces' `GLOSSARY.md`, and the notes folder.
 3. Build the ticket test-first (the `mattpocock-skills:tdd` skill), and stay inside it: other tickets own the rest, and one may be in flight beside it.
 4. Commit early and in small logical commits: uncommitted work is what a killed agent loses.
-5. Before reporting, merge `origin/<integration>` and rerun the checks if it moved.
+5. Before reporting, merge `origin/<integration>`. If it moved, rerun the checks, and of e2e only the specs that cover what came in.
 6. A criterion that can't be met is reported, not dropped. Pushing, PRs and GitHub issues stay with the orchestrator; it starts no subagents.
 
 ## A ticket that replaces something
 
 Before the swap, list what the old code does that the ticket doesn't mention (its pointer, touch, wheel and keyboard inputs, combinations of them, resize, narrow and phone widths, focus moving by itself), and give each a test that passes on the old code. The swap keeps those tests green, or the report names the behaviour given up. The Spec reviewer gets the list. Specs #770 and #780 lost five such behaviours to a rebuild, each found only in review: a wheel during a drag, a tap's tooltip, the reader's place on a resize, a tooltip kept on a phone's screen, and hover over recovered focus.
+
+## A ticket that answers input
+
+One that lays something over a surface taking input, or changes state a drag reads. Before coding, list every place, gesture and interruption from the library's own source, with what each should do; `docs/research/lightweight-charts-gestures.md` has a chart's. One seeded test draws from the whole list, and every reviewer gets it. Spec #1210 went case by case: a gesture bug came up in each of its first three review rounds, and none after the list was written and tested whole.
 
 ## Shell
 
@@ -43,7 +47,8 @@ For a native `Agent` with worktree isolation only, whose shell refuses any comma
 
 A review run in **Finishing a spec** (`AGENTS.md`). Its brief carries:
 
-- Read-only: no edits, suites, builds or subagents. Read `AGENTS.md`, `CODING_STANDARDS.md`, the touched workspaces' `GLOSSARY.md`, then the whole diff with its tests and comments, and follow each `Decision:` pointer in the touched files to its ADR.
+- Read-only in the checkout: no edits, suites, builds or subagents, and the PR's checks are the orchestrator's to wait for. Read `AGENTS.md`, `CODING_STANDARDS.md`, the touched workspaces' `GLOSSARY.md`, then the whole diff with its tests and comments, and follow each `Decision:` pointer in the touched files to its ADR.
+- Check that the code does what its comments, tests and ADRs say, and prove a doubt by running it: a small script in the scratchpad that calls the changed code, for a parser over files it makes up. PR #1216's review proved 3 of its 10 findings so; Codex had found none.
 - The concerns earlier rounds rejected, with their measured reasons, by the path of the notes that hold them.
 - "Report every breach you find in one go, however small, with no word limit. Give each its file:line, the rule and where it is written, and an example of what goes wrong. Label **wording** a finding that asks only for a change to a comment, a glossary entry, an ADR's text or a pointer, and **code** every other one, false text a member sees included. A false sentence is a breach; one that is merely not exhaustive isn't. Leave out style preferences and what lint enforces. "No findings" is a fine answer."
 
@@ -56,17 +61,19 @@ Never print a secret value; hash prefixes only. Never run `alchemy deploy` or `a
 ## Done means
 
 - The verify command or test the spec names passes, with the exact command and output in the report.
-- From the repo root: `vp run check`, which is what CI runs (a review round's fixer runs only the tests of what it changed), and the lint and format commands in `AGENTS.md` exit 0.
+- From the repo root: `vp run check`, which is what CI runs (a review round's fixer runs only the tests of what it changed), and the lint and format commands in `AGENTS.md` exit 0. Run the check in the background, its output and exit code to a log: it can outlast a foreground call's 10 minutes, and a `timeout 590` before it killed two healthy ones.
 - A reader of outside documents (a PDF form, a spreadsheet) keeps to **Readers of outside documents** in `CODING_STANDARDS.md`, and has run over at least 50 stored Production files of each layout it reads, or all of them when there are fewer, fetched as `docs/agents/production-reads.md` says. The report gives, per layout, how many it read, refused, and got wrong against a second way of reading them. Spec #1099's reader matched its few fixtures and was wrong on 14 of the first 62 real forms.
-- A Vitest test that is slow on purpose sets its own `timeout`. Run each new or changed test file directly (`vp exec vitest run <file>` in its workspace) once: that allows 2.5 s, half what CI and `vp run check` do (`vitest.timeout.mts`), so a test that would time out on CI's 2 cores times out here first.
-- An e2e change passes the project it touches locally: `E2E_PROJECTS=<project> vp run test:e2e`, by the names in `apps/e2e/playwright.config.ts`. A `-g` run doesn't count, and the report gives the project's test count: spec #1177's new tests seeded days that broke another tab's test, unseen in seven sessions of `-g` runs. Naming a spec file works only for a project that waits on `setup` alone; the config refuses the others. CI's `e2e` check runs the whole suite, or takes a Release bump's from its base. A per-ticket implementer inside an implement-spec run posts no evidence; the session that owns the integration PR runs `vp run e2e:evidence` on it.
+- A Vitest test that is slow on purpose sets its own `timeout`. Run each new or changed test file directly (`vp exec vitest run <file>` in its workspace) once: that allows 2.5 s, half what CI and `vp run check` do (`vitest.timeout.mts`), so a test that would time out on CI times out here first.
+- An e2e change passes the whole project it touches locally, once a ticket: `E2E_PROJECTS=<project> vp run test:e2e`, by the names in `apps/e2e/playwright.config.ts`, in the background as the check. A `-g` run doesn't count for it, and the report gives the project's test count: spec #1177's new tests seeded days that broke another tab's test, unseen in seven sessions of `-g` runs. After it, a fix, a merge or a review round reruns the specs that failed or that it touches, since the integration PR's `e2e` check runs the whole suite: seven more whole runs of `trading-day` in spec #1210 took 125 minutes and found one flake. Naming a spec file works only for a project that waits on `setup` alone; the config refuses the others. A per-ticket implementer inside an implement-spec run posts no evidence; the session that owns the integration PR runs `vp run e2e:evidence` on it.
 - A new entry file, such as a `scripts/*.mts` that a command runs, lands in the same commit as the `package.json` script that runs it. Until then fallow's commit gate blocks it as an unused file.
 - A name is exported only when another file imports it in the same commit.
 - Each commit message ends with the attribution line the harness requires. Servers stopped, worktree clean.
 
 ## Report
 
-Branch, worktree path, commit list, each check's exact command, exit code and test count, deviations from the spec, open concerns, and the criteria it did not see pass.
+Branch, worktree path, commit list, each check's exact command, exit code and test count, deviations from the spec, open concerns, the criteria it did not see pass, and each defect it saw and left alone, an older one or a flaky test too, with how to see it.
+
+A fixer also quotes, for each finding, the line that answers it as committed (`git show HEAD:<path>`). Two of spec #1210's fixes were reported done after the script that made them had stopped half way, and came back as findings a round later.
 
 ## Fan-out
 
