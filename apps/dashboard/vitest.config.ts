@@ -12,7 +12,7 @@ const WORKERD = "tests/**/*.workerd.test.ts"
 const WHOLE_DAY = "tests/**/whole-day.workerd.test.ts"
 // Its project is there only for its own script, `test:whole-day`, which sets
 // this: a run of a folder of tests takes every project along.
-const wholeDay = process.env.WHOLE_DAY !== undefined
+const wholeDay = process.env.RUN_WHOLE_DAY !== undefined
 
 // Tests run in Node without vite.config.ts and its TanStack Start plugins.
 // Vite transforms JSX on its own, so the suites need only the path aliases.
