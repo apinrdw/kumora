@@ -12,71 +12,87 @@ const repo = (files: Record<string, string>) =>
 const manifest = (devDependencies: Record<string, string>) =>
   JSON.stringify({ name: "kumora", devDependencies })
 
-// A workflow with one job per entry, each set up by setup-vp at `version`.
-const workflow = (jobs: Record<string, string>) =>
+const checkout = "      - uses: actions/checkout@v5"
+
+// A setup-vp step with one more input, or none.
+const setupVp = (input?: string) =>
+  [
+    "      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76",
+    "        with:",
+    "          node-version: 24",
+    ...(input === undefined ? [] : [`          ${input}`]),
+  ].join("\n")
+
+// A workflow with one job per entry, made of these steps.
+const workflow = (jobs: Record<string, ReadonlyArray<string>>) =>
   [
     "jobs:",
-    ...Object.entries(jobs).flatMap(([job, version]) => [
+    ...Object.entries(jobs).flatMap(([job, steps]) => [
       `  ${job}:`,
       "    steps:",
-      "      - uses: actions/checkout@v5",
-      "      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76",
-      "        with:",
-      `          version: ${version}`,
+      ...steps,
       "      - run: vp install --frozen-lockfile",
     ]),
   ].join("\n")
 
 describe("checkVpVersion", () => {
-  it.effect("passes when every setup-vp step names the pinned version", () =>
-    Effect.gen(function* () {
-      yield* checkVpVersion("/repo")
-      assert.deepStrictEqual(yield* TestConsole.logLines, [
-        "vp 1.8.0 in package.json and 3 setup-vp steps.",
-      ])
-    }).pipe(
-      Effect.provide(
-        repo({
-          "/repo/package.json": manifest({ "vite-plus": "1.8.0" }),
-          "/repo/.github/workflows/ci.yml": workflow({
-            static: "1.8.0",
-            tests: '"1.8.0"',
-          }),
-          "/repo/.github/workflows/release.yml": workflow({
-            release: "1.8.0",
-          }),
-          "/repo/.github/workflows/notes.md": "setup-vp version: 0.1.0",
-        })
+  it.effect(
+    "passes when every setup-vp step follows a checkout and names no version",
+    () =>
+      Effect.gen(function* () {
+        yield* checkVpVersion("/repo")
+        assert.deepStrictEqual(yield* TestConsole.logLines, [
+          "vp 1.8.0 in package.json, which 3 setup-vp steps install.",
+        ])
+      }).pipe(
+        Effect.provide(
+          repo({
+            "/repo/package.json": manifest({ "vite-plus": "1.8.0" }),
+            "/repo/.github/workflows/ci.yml": workflow({
+              static: [checkout, setupVp()],
+              tests: [checkout, setupVp("cache: true")],
+            }),
+            "/repo/.github/workflows/release.yml": workflow({
+              release: [checkout, setupVp()],
+            }),
+            "/repo/.github/workflows/notes.md": "setup-vp version: 0.1.0",
+          })
+        )
       )
-    )
   )
 
-  it.effect("fails naming each setup-vp step on another version or none", () =>
-    Effect.gen(function* () {
-      const error = yield* Effect.flip(checkVpVersion("/repo"))
-      assert.instanceOf(error, CheckFailed)
-      assert.include(error.summary, "1.8.0")
-      assert.deepStrictEqual(error.findings, [
-        ".github/workflows/ci.yml tests: 1.7.2",
-        ".github/workflows/teardown.yml destroy: no version",
-      ])
-    }).pipe(
-      Effect.provide(
-        repo({
-          "/repo/package.json": manifest({ "vite-plus": "1.8.0" }),
-          "/repo/.github/workflows/ci.yml": workflow({
-            static: "1.8.0",
-            tests: "1.7.2",
-          }),
-          "/repo/.github/workflows/teardown.yml": [
-            "jobs:",
-            "  destroy:",
-            "    steps:",
-            "      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76",
-          ].join("\n"),
-        })
+  it.effect(
+    "fails naming each setup-vp step that could install another version",
+    () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(checkVpVersion("/repo"))
+        assert.instanceOf(error, CheckFailed)
+        assert.include(error.summary, "1.8.0")
+        assert.deepStrictEqual(error.findings, [
+          ".github/workflows/ci.yml same: sets version",
+          ".github/workflows/ci.yml file: sets version-file",
+          ".github/workflows/ci.yml elsewhere: sets working-directory",
+          ".github/workflows/teardown.yml destroy: runs before a checkout",
+          ".github/workflows/teardown.yml sweep: runs before a checkout",
+        ])
+      }).pipe(
+        Effect.provide(
+          repo({
+            "/repo/package.json": manifest({ "vite-plus": "1.8.0" }),
+            "/repo/.github/workflows/ci.yml": workflow({
+              static: [checkout, setupVp()],
+              // The pin's own version too: the next bump leaves it behind.
+              same: [checkout, setupVp("version: 1.8.0")],
+              file: [checkout, setupVp("version-file: apps/web/package.json")],
+              elsewhere: [checkout, setupVp("working-directory: apps/web")],
+            }),
+            "/repo/.github/workflows/teardown.yml": workflow({
+              destroy: [setupVp()],
+              sweep: [setupVp(), checkout],
+            }),
+          })
+        )
       )
-    )
   )
 
   it.effect("fails when the root pins no exact vite-plus version", () =>
@@ -91,7 +107,9 @@ describe("checkVpVersion", () => {
             Effect.provide(
               repo({
                 "/repo/package.json": manifest(devDependencies),
-                "/repo/.github/workflows/ci.yml": workflow({ static: "1.8.0" }),
+                "/repo/.github/workflows/ci.yml": workflow({
+                  static: [checkout, setupVp()],
+                }),
               })
             )
           )
