@@ -8,6 +8,7 @@ Sites:
 - `.github/workflows/e2e.yml`
 - `.github/workflows/release.yml`
 - `.github/workflows/teardown-preview.yml`
+- `.github/workflows/unit-tests-cache.yml`
 - `pnpm-workspace.yaml`
 - `scripts/catalog-pins.repo.test.mts`
 - `scripts/vp-version.mts`
