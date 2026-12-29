@@ -47,7 +47,7 @@ For a native `Agent` with worktree isolation only, whose shell refuses any comma
 A review run in **Finishing a spec** (`AGENTS.md`). Its brief carries:
 
 - Read-only in the checkout: no edits, suites, builds or subagents, and the PR's checks are the orchestrator's to wait for. Read `AGENTS.md`, `CODING_STANDARDS.md`, the touched workspaces' `GLOSSARY.md`, then the whole diff with its tests and comments, and follow each `Decision:` pointer in the touched files to its ADR.
-- Check that the code does what its comments, tests and ADRs say, and prove a doubt by running it: a small script in the scratchpad that calls the changed code, for a parser over files it makes up. PR #1216's review proved 3 of its 10 code findings so; Codex had found none of the ten.
+- Check that the code does what its comments, tests and ADRs say, and prove a doubt by running it: a small script in the scratchpad that calls the changed code, for a parser over files it makes up. PR #1216's review proved 4 of its 10 code findings so; Codex had found none of the ten.
 - The concerns earlier rounds rejected, with their measured reasons, by the path of the notes that hold them.
 - "Report every breach you find in one go, however small, with no word limit. Give each its file:line, the rule and where it is written, and an example of what goes wrong. Label **wording** a finding that asks only for a change to a comment, a glossary entry, an ADR's text or a pointer, and **code** every other one, false text a member sees included. A false sentence is a breach; one that is merely not exhaustive isn't. Leave out style preferences and what lint enforces. "No findings" is a fine answer."
 
