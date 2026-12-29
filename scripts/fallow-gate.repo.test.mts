@@ -5,7 +5,7 @@ import { ChildProcess } from "effect/process"
 
 import { collect } from "./lib/command.mts"
 
-// Writes an executable sh script that touches `marker` and prints `body`.
+// Writes an executable sh script of `body`.
 const fakeBinary = Effect.fnUntraced(function* (file: string, body: string) {
   const fs = yield* FileSystem.FileSystem
   yield* fs.writeFileString(file, `#!/bin/sh\n${body}`)
