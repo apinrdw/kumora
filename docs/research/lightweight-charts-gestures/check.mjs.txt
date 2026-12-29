@@ -1541,6 +1541,70 @@ await rule(
   }
 )
 
+await rule(
+  "on an axis a top view covers the crosshair's label, and a normal one only the axis' own times or prices",
+  [
+    ["top, the time axis", [], "top", "time"],
+    ["normal, the time axis", ["label"], "normal", "time"],
+    ["bottom, the time axis", ["label", "own"], "bottom", "time"],
+    ["top, the price axis", [], "top", "price"],
+    ["normal, the price axis", ["label", "last price"], "normal", "price"],
+    [
+      "bottom, the price axis",
+      ["label", "last price", "own"],
+      "bottom",
+      "price",
+    ],
+  ],
+  async ({ run, mouse, at }, layer, axis) => {
+    // Its price is far from the last one, whose label is about y 141.
+    const place = [400, 250]
+    await mouse.move(...place)
+    // Fills the whole axis red on that layer, and names what shows over it.
+    return run(
+      async ([layer, axis, [x, y], on]) => {
+        const draw = (target) =>
+          target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+            context.fillStyle = "#f00"
+            context.fillRect(0, 0, mediaSize.width, mediaSize.height)
+          })
+        series.attachPrimitive({
+          attached: ({ requestUpdate }) => requestUpdate(),
+          [`${axis}AxisPaneViews`]: () => [
+            { zOrder: () => layer, renderer: () => ({ draw }) },
+          ],
+        })
+        await painted()
+        const cell = document.elementFromPoint(...on).closest("td")
+        const { clientWidth: width, clientHeight: height } = cell
+        const context = new OffscreenCanvas(width, height).getContext("2d")
+        for (const canvas of cell.querySelectorAll("canvas"))
+          context.drawImage(canvas, 0, 0)
+        const { data } = context.getImageData(0, 0, width, height)
+        const shown = new Set()
+        for (let i = 0; i < width * height; i++)
+          if (data[i * 4 + 1] > 0)
+            shown.add(axis === "time" ? i % width : Math.floor(i / width))
+        // Takes out the stretch about a place along the axis, if one shows.
+        const taken = (place) => {
+          const shows = shown.has(place)
+          for (let i = place; shown.delete(i); i--);
+          for (let i = place + 1; shown.delete(i); i++);
+          return shows
+        }
+        const last = Math.round(series.priceToCoordinate(bars.at(-1).close))
+        return [
+          taken(axis === "time" ? x : y) && "label",
+          axis === "price" && taken(last) && "last price",
+          shown.size > 0 && "own",
+        ].filter(Boolean)
+      },
+      [layer, axis, place, at[axis]]
+    )
+  },
+  { crosshair: { mode: 0 } }
+)
+
 await browser.close()
 console.log(
   held + broken === 0
