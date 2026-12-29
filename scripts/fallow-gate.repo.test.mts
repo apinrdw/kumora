@@ -257,8 +257,8 @@ layer(NodeServices.layer)("fallow gate hook", (it) => {
     })
   )
 
-  // fallow keeps every other worktree's, so idle ones used up /tmp's inodes and
-  // audits gave no verdict, on five days of December 2026.
+  // fallow keeps every other live worktree's, so idle ones used up /tmp's inodes
+  // and audits gave no verdict, on five days of December 2026.
   it.effect(
     "a gate clears the base checkout its audit leaves, and first the ones an hour old that no audit holds",
     () =>

@@ -1,8 +1,9 @@
-// Fails when a workflow's setup-vp step could install another vp than the root
-// `vite-plus` devDependency. The action reads that pin from the checked-out
-// package.json, so a bump there is the whole bump. A step that names a version
-// of its own is left behind by the next bump, and one with no package.json to
-// read installs the latest vp without a word. Workers Builds installs no vp.
+// Fails when a workflow's setup-vp step names a version of its own, or runs
+// before a checkout. The action reads the root `vite-plus` devDependency from the
+// checked-out package.json, so a bump there is the whole bump. A step with a
+// version of its own is left behind by the next one, and a step with no
+// package.json to read installs the latest vp without a word. Workers Builds
+// installs no vp.
 import { Console, Effect, FileSystem, Path, Schema } from "effect"
 import { parse } from "yaml"
 

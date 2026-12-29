@@ -71,13 +71,14 @@ fi
 TMP_DIR="${TMPDIR:-/tmp}"
 find "$TMP_DIR" -maxdepth 1 -type f -name 'fallow-gate-??????' -mmin +60 -delete 2>/dev/null
 # An audit leaves a checkout of its base, about 31,000 files, and fallow keeps
-# those of other worktrees whatever their age. It saves the next audit nothing,
-# since .fallow/ holds the base's results, so this gate's own goes as soon as its
-# audit ends (below) and any other after an hour. fallow locks one in use.
+# those of other live worktrees whatever their age. It saves the next audit
+# nothing, since .fallow/ holds the base's results, so this gate's own goes as
+# soon as its audit ends (below) and any other after an hour. fallow locks one in
+# use.
 find "$TMP_DIR" -maxdepth 1 -name 'fallow-audit-base-cache-*.last-used' -mmin +60 2>/dev/null |
   while IFS= read -r used; do
     idle="${used%.last-used}"
-    flock -n "$idle.lock" rm -rf "$idle" "$idle".*
+    flock -n "$idle.lock" rm -rf "$idle" "$idle".* 2>/dev/null
   done
 REPORT="$(mktemp "$TMP_DIR/fallow-gate-XXXXXX")"
 "$FALLOW" audit --format json --quiet --explain --gate-marker agent >"$REPORT" 2>/dev/null
