@@ -15,7 +15,8 @@ const AjaibTrade = Schema.Struct({
   ticker: StockCode,
   type: Schema.Literals(["BUY", "SELL"]),
   price: Schema.Int,
-  lot: Schema.Int,
+  // A negotiated print can be an odd lot.
+  lot: Schema.Finite,
   // Whole seconds, with the WIB offset.
   tradedAt: Schema.DateTimeUtcFromString,
   tradeNum: AjaibTradeNum,
@@ -25,6 +26,23 @@ const AjaibTrade = Schema.Struct({
 const decodeTrade = Schema.decodeUnknownOption(
   Schema.fromJsonString(AjaibTrade)
 )
+
+// The most lots one regular-board order may hold: IDX's rule II-A, VI.7.2
+// (docs/research/idx-board-ticks-limits.md).
+const MAX_REGULAR_LOTS = 50_000
+
+// Decision: a boardless Ajaib trade no regular order could make is negotiated
+// (apps/dashboard/docs/adr/0204-a-boardless-trade-no-regular-order-could-make-is-negotiated.md)
+const tradeBoard = Effect.fnUntraced(function* (
+  marketType: string | undefined,
+  lots: number
+) {
+  const board = yield* boardOf(marketType)
+  if (marketType === board) return board
+  const regular =
+    Number.isInteger(lots) && lots >= 1 && lots <= MAX_REGULAR_LOTS
+  return regular ? board : "NG"
+})
 
 // The running trades in one connection's frames that belong to `date`, under
 // their tape trade numbers.
@@ -48,7 +66,7 @@ export const ajaibTrades = Effect.fnUntraced(function* (
       // The auction match and negotiated board rule applies on the merged
       // tape (trading-day.ts).
       side: trade.type === "BUY" ? "buy" : "sell",
-      board: yield* boardOf(trade.market_type),
+      board: yield* tradeBoard(trade.market_type, trade.lot),
       feeds: ["Ajaib"],
     })
   }

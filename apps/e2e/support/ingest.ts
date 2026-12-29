@@ -130,7 +130,11 @@ export function session1Today(base = 0): ReadonlyArray<string> {
   })
 }
 
-/** One Ajaib TRADE frame for today, numbered `seq` at WIB `time` (HH:MM:SS). */
+/**
+ * One Ajaib TRADE frame for today, numbered `seq` at WIB `time` (HH:MM:SS).
+ * A trade of more than 50,000 lots counts as regular only with `board` "RG"
+ * (dashboard ADR 0204).
+ */
 export function ajaibTradeToday(trade: {
   readonly seq: number
   readonly time: string

@@ -121,6 +121,39 @@ test.describe("signed in", () => {
     relay.close()
   })
 
+  test("a negotiated block only Ajaib sent, naming no board, stays out of the charts", async ({
+    page,
+  }) => {
+    const relay = await openIngest()
+    const base = freshTradeNumbers()
+    const code = freshCode("BT")
+    const sentAt = marketNow()
+    const next = sentAt + 60_000
+    const trade = (seq: number, at: number, price: number, lot: number) =>
+      ajaibTradeToday({
+        seq: base + seq,
+        time: wibTime(at),
+        ticker: code,
+        price,
+        lot,
+      })
+    // VKTR's block of 2026-12-29, between two regular trades.
+    await relay.sendAjaib([
+      trade(1, sentAt, 197, 392),
+      trade(2, sentAt, 200, 21_250_000),
+      trade(3, next, 197, 3),
+    ])
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+    const minute = (at: number) => `${wibTime(at).slice(0, 5)}:00`
+    const footprint = page.getByRole("region", { name: "Footprint" })
+    await expect(footprint).toContainText("Footprint minutes: 2.")
+    await expect(footprint).toContainText(
+      `${minute(next)}: Vol 3, Δ +3, CVD +395`
+    )
+    relay.close()
+  })
+
   test("the footprint chart opens on 10 minutes, pans with the candle chart both ways, zooms alone and shows a ladder of exact lots", async ({
     page,
   }) => {

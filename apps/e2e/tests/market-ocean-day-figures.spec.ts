@@ -209,6 +209,7 @@ test("from 1280 to 5120 px each book's grid has 3 columns from 17rem, 2 from 12r
       ticker: code,
       price: 48_975,
       lot: 400_000,
+      board: "RG",
     }),
     ajaibTradeToday({
       seq: base + 2,
