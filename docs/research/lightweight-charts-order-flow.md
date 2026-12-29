@@ -15,7 +15,7 @@ Every layer fits inside the library. None of them needs a canvas outside the cha
 | VWAP ±1σ/2σ/3σ       | Seven built-in `LineSeries`, plus an optional series primitive that fills the bands in `drawBackground`                                                               | Series layer                   |
 | Two stacked charts   | `subscribeVisibleLogicalRangeChange` → `setVisibleLogicalRange` both ways, and `subscribeCrosshairMove` → `setCrosshairPosition` / `clearCrosshairPosition` both ways | —                              |
 
-The day holds about 330 one-minute candles. The cost is the number of shapes per redraw, not the number of bars. Each redraw repaints the main canvas of every pane in full. The top canvas, which carries the crosshair and `"top"` views, repaints on every mouse move. So keep heavy layers off `"top"`, keep `hitTest` cheap, and cache the heatmap.
+The day holds about 330 one-minute candles. The cost is the number of shapes per redraw, not the number of bars. Each redraw repaints the main canvas of every pane in full. The top canvas, which carries the crosshair and `"top"` views, repaints on every mouse move, and the main one too when the pointer goes onto or off a series. So keep heavy layers off `"top"`, keep `hitTest` cheap, and cache the heatmap.
 
 ## The building blocks in 5.2.1
 
@@ -95,7 +95,7 @@ chart1.subscribeCrosshairMove(p => {
 
 What the source adds:
 
-- `setCrosshairPosition(price, time, series)` (typings 1817) snaps to the nearest time (`timeToIndex(…, true)`). It saves the position with `skipEvent = true` (bundle 7091–7097), and `clearCrosshairPosition` also skips (bundle 13310–13311). The synced crosshair never fires the other chart's `subscribeCrosshairMove`, so the two-way crosshair wiring cannot loop. Pass candle prices (`close`) from a candle series on each side. The second chart's footprint is a custom series whose `seriesData` value is the custom item.
+- `setCrosshairPosition(price, time, series)` (typings 1817) snaps to the nearest time (`timeToIndex(…, true)`). It saves the position with `skipEvent = true` (bundle 7091–7097), and `clearCrosshairPosition` also skips (bundle 13310–13311). So neither call fires the other chart's `subscribeCrosshairMove`, and the two-way crosshair wiring cannot loop. That chart's next move does report a crosshair that was set, with no `sourceEvent` ([gestures](lightweight-charts-gestures.md)). Pass candle prices (`close`) from a candle series on each side. The second chart's footprint is a custom series whose `seriesData` value is the custom item.
 - The two logical-range handlers do call each other. The agent skill wraps them in a `syncing` flag and skips `null` ranges ([LWC SKILL.md][skill], "Sync separate charts or panes").
 - **A logical range is bar indices, not time.** Both charts must hold the same time points in the same order, including the gap whitespace bars that `chart-canvas.tsx` inserts. Otherwise index 120 is a different minute in each chart. If that can't hold, sync with `getVisibleRange` / `setVisibleRange` (time) instead.
 - **Columns line up only at the same plot width.** Set `rightPriceScale.minimumWidth` to the same value on both charts. It exists "for ensuring that multiple charts positioned in a vertical stack each have an identical price scale width" (typings 3790–3798). The Buy/Sell sweep log beside chart 1 must not narrow chart 1's plot area relative to chart 2. Otherwise both charts show the same minutes at different bar spacings.
@@ -107,7 +107,7 @@ There is no published ceiling for primitives or custom series. What the source a
 
 - **Bars are not the bottleneck.** Conflation (5.1, `enableConflation`, off by default) exists for ">10K points" ([v5.1.0 notes][r510]; typings 1499–1539). A day of 1-minute candles is about 330 bars, so leave it off. A custom series would need a `conflationReducer` anyway.
 - **Every main-canvas repaint redraws everything.** `requestUpdate()` triggers a full update, and repaints run at most once per animation frame (bundle 12601, 12870, 11196). Live candle deltas, live book frames and new sweeps each cause one. Batch them per frame, as `chart-canvas.tsx` already does for candles.
-- **Mouse moves repaint only the top canvas** (crosshair and `"top"` views) and run every `hitTest` (bundle 9887–9909, 7062–7084). Keep `"top"` views tiny, as the cursor line is, and index hit tests.
+- **Mouse moves repaint the top canvas** (crosshair and `"top"` views) and run every `hitTest` (bundle 9887–9909, 7062–7084). The main one follows when the pointer goes onto or off a series (bundle 6806). Keep `"top"` views tiny, as the cursor line is, and index hit tests.
 - **Custom series `update` maps all bars** each full update (bundle 12190–12197). That is cheap at 330 bars. Keep per-bar data small, with no per-draw allocation of cell arrays. The heatmap example's `bars.map` on every draw is the pattern to avoid.
 - **The shape budget is plain canvas 2D.** Rectangles are cheap, `fillText` is costly, and state changes add up ([mdn]). Rough per-repaint load at the open: heatmap 10⁴ rects, which needs the offscreen cache above; bubbles up to 10³ arcs; footprint about 15 wide columns × 30 levels × 2 numbers = 900 `fillText` calls. The data-volume ticket's peak counts should confirm the bubble and level numbers. No primary source gives frame-time figures, so the first prototype must measure them.
 - **Markers** were slow with thousands of data points until 5.0.4 ([#1808][i1808]; duplicate [#2077][i2077]). 5.2.1 removed their per-mouse-move data copy ([v5.2.1 notes][r521]). They are still the wrong tool for sub-minute bubbles (see a).
@@ -118,14 +118,14 @@ No. All drawing fits in primitives, custom series and panes, and layers are orde
 
 ## Confidence
 
-| Claim                                                                              | Basis                                              | Confidence                                              |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------- |
-| API shapes (primitives, custom series, panes, zOrder, crosshair, `minimumWidth`)   | 5.2.1 `typings.d.ts`                               | High                                                    |
-| Paint order, top-canvas-only repaint on mouse move, full update on `requestUpdate` | 5.2.1 development bundle                           | High                                                    |
-| `logicalToCoordinate` returns 0 for fractional logicals                            | Bundle 6163–6166; not run in a browser             | High from source; the `CursorLine` effect is unverified |
-| Hovered custom-series heatmap jumps over candles                                   | 5.2.0 notes plus bundle fallback hit test; not run | High from source                                        |
-| Synced crosshair does not echo events                                              | Bundle `skipEvent` paths                           | High                                                    |
-| Shape counts at the open and their frame cost                                      | Estimates, no measurement                          | Low; needs the prototype and the data-volume ticket     |
+| Claim                                                                            | Basis                                              | Confidence                                              |
+| -------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------- |
+| API shapes (primitives, custom series, panes, zOrder, crosshair, `minimumWidth`) | 5.2.1 `typings.d.ts`                               | High                                                    |
+| Paint order, what a mouse move repaints, full update on `requestUpdate`          | 5.2.1 development bundle                           | High                                                    |
+| `logicalToCoordinate` returns 0 for fractional logicals                          | Bundle 6163–6166; not run in a browser             | High from source; the `CursorLine` effect is unverified |
+| Hovered custom-series heatmap jumps over candles                                 | 5.2.0 notes plus bundle fallback hit test; not run | High from source                                        |
+| Setting a synced crosshair fires no event of the other chart; its next move does | Bundle `skipEvent` paths, measured 2026-12-29      | High                                                    |
+| Shape counts at the open and their frame cost                                    | Estimates, no measurement                          | Low; needs the prototype and the data-volume ticket     |
 
 [tag]: https://github.com/tradingview/lightweight-charts/tree/v5.2.1
 [intro]: https://tradingview.github.io/lightweight-charts/docs/plugins/intro
