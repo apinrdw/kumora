@@ -95,6 +95,8 @@ When unsure, take the higher rating and the one-way door.
 
 A low or medium two-way door into `staging` needs no human review: once its required checks pass on the current `HEAD`, and a spec's review is clean, merge it with a merge commit and without asking, then report it. A high rating, a one-way door or a PR into `main` waits for the owner's approval: hand it back naming what to look at.
 
+Before the merge, give an issue of its own to each criterion that only somebody looking later can prove (the next Release's timings, a trading day's figures), saying when they can. The merge closes the ticket, and nobody returned to #1184 for the release timings it still owed.
+
 <!-- BEGIN @tanstack/oracles (template 4) -->
 
 ## Oracle tests

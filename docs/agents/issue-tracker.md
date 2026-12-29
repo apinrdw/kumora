@@ -22,7 +22,6 @@ Every agent session shares one GitHub login, so an assignee cannot tell sessions
 - **Pick**: take a `ready-for-agent` issue only if it lacks `in-progress`: `gh issue list --label ready-for-agent --json number,title,labels --jq '[.[] | select(all(.labels[]; .name != "in-progress"))]'` (the jq filter, not `--search`: search lags a fresh label by up to a minute). A named issue that has `in-progress` is taken: read its claim comment and stop unless the user says to take it over.
 - **Claim**: before the first code change, `gh issue edit <n> --add-label in-progress`, then `gh issue comment <n> --body "Claimed on branch <branch>."`. The orchestrator claims for each subagent it starts, before starting it.
 - **Release**: the merged PR's close of the issue ends the claim. On abandoning the work, `gh issue edit <n> --remove-label in-progress`.
-- **A criterion that neither the merge nor a later check proves** (the next Release's timings, a trading day's figures) gets an issue of its own before the merge, saying when somebody can check it. The merge closes the ticket, and nobody returned to #1184 for the release timings it still owed.
 
 ## Pull requests as a triage surface
 
