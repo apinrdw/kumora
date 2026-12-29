@@ -2,36 +2,53 @@
 
 For a ticket that lays something over a chart, answers its gestures or moves it from code. Seven of the eight agents of spec apinrdw/kumora#1210 worked these rules out again, and its reviews still found the gesture bugs one case at a time over three rounds.
 
-Read on 2026-12-29 from the installed bundle; the line numbers are in its `dist/lightweight-charts.development.mjs`. A figure was measured that day on a plain chart with `handleScroll: { vertTouchDrag: false }`, as both Market Ocean charts have it. Check both again when the library's version changes.
+Read on 2026-12-29 from the installed bundle; the line numbers are in its `dist/lightweight-charts.development.mjs`. The rules were measured that day in Chromium, on a chart of two panes with `handleScroll: { vertTouchDrag: false }`, as both Market Ocean charts have. When the library's version changes, measure them again from the repo's root. It takes 80 seconds:
 
-## Which part hears it
+```sh
+node --input-type=module < docs/research/lightweight-charts-gestures/check.mjs.txt
+```
 
-- **The wheel** has one listener, on the whole chart (11075), so the axes and the corner under the price axis zoom too. Its place is held to the plot's width (7016): from the price axis or the corner the chart zooms about the plot's right edge.
-- **A press or a finger** goes to the part whose canvas it lands on, to the pixel: a pane's plot, its price axis, the time axis, or the line between two panes (7992). The corner hears neither. `chartPartOf` in `apps/dashboard/src/components/market-live/chart-part.ts` tells the part.
-- **The rest of a drag** is heard on the page's root (8339, 8374), wherever the pointer goes.
+## How it hears a pointer
+
+The wheel has one listener, on the whole chart (11075), so the axes and the corner under the price axis zoom too. Its place is held to the plot's width (7016): from the price axis or the corner the chart zooms about the plot's right edge.
+
+A press or a finger goes to the part it lands on: a pane's plot, its price axis, the time axis, or the line between two panes, which takes 4 px of the parts on both sides (8684). The corner hears neither. `chartPartOf` in `apps/dashboard/src/components/market-live/chart-part.ts` tells the part. Each part has a handler of its own (7992), and it goes by three rules:
+
+- **It follows one pointer,** the mouse's main button or the first finger to land on the part, until that is released or lifts. It hears the moves on the page's root (8339, 8374), so a drag goes on off the chart and out of the window.
+- **A drag starts at 5 px,** across and down together. Under that the press is a click or a tap. Chromium tells a page nothing of a lone finger's first 15 px, so a real finger starts one later.
+- **A finger's drag that is at least half as steep as it is wide is the page's,** and the chart takes none of it. That is settled at those 5 px, once, on a plot and on the time axis. On a price axis every finger's drag is the page's, and on the line between two panes only a flatter one is.
 
 ## What each gesture does
 
-| Gesture                 | Starts                                                                                                                                                                                   | Does                                                                                                                                                                                                                                                                                           | Ends                                                                                                                                                                                               |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wheel                   | At once                                                                                                                                                                                  | `deltaY` zooms about its place, by a tenth of the bar spacing at most, then `deltaX` pans 0.8 px for each of its own                                                                                                                                                                           | At once                                                                                                                                                                                            |
-| Mouse drag on a plot    | The main button, moved 5 px across and down together                                                                                                                                     | Pans, counted from the drag's second step, so its first two steps move nothing                                                                                                                                                                                                                 | The main button's release                                                                                                                                                                          |
-| Finger's drag on a plot | The same 5 px. One at least half as steep as it is wide there is the page's, and the chart takes none of it                                                                              | Pans as the mouse does, then coasts, for 2 s at most at 6 px a bar. A press on a plot, a pinch or a call that moves the chart ends that                                                                                                                                                        | That finger's lift                                                                                                                                                                                 |
-| Drag on the time axis   | As on a plot, for a mouse and for a finger                                                                                                                                               | Changes the bar spacing about the plot's right edge, counted from the press, and holds off any pan meanwhile                                                                                                                                                                                   | The release or the lift                                                                                                                                                                            |
-| Drag on a price axis    | The main button, moved 5 px. A finger's does nothing with `vertTouchDrag: false`                                                                                                         | Stretches the prices, counted from the press                                                                                                                                                                                                                                                   | The release                                                                                                                                                                                        |
-| Pinch                   | The second finger lands on a plot, wherever the first one is, but not after the first has rested 240 ms on the same plot. One that lands on the time axis starts that axis' drag instead | Zooms about the middle of the two fingers as they landed                                                                                                                                                                                                                                       | Either finger's lift. The first one's is a click too, also when it comes second, unless that finger moved in between, to 5 px or more from where it landed (`chart-click.ts` leaves the click out) |
-| Double click or tap     | The second release, within 500 ms of the first press and 5 px of its place (30 px for a finger)                                                                                          | On the time axis, puts the default bar spacing and right offset back, which both Market Ocean charts turn off for a reset of their own (`chart-zoom.ts`). On a price axis, puts the automatic scale back. On a plot, `subscribeClick` hears its first press and `subscribeDblClick` its second | At once                                                                                                                                                                                            |
-| Long press              | A finger that stays 240 ms                                                                                                                                                               | Shows the crosshair, and a drag then moves that and not the chart                                                                                                                                                                                                                              | The next tap, which is a click too. The lift ends nothing                                                                                                                                          |
+- **Wheel:** `deltaY` zooms about its place, by a tenth of the bar spacing at most, then `deltaX` pans 0.8 px for each of its own.
+- **Drag on a plot:** pans, counted from the drag's second step, so the first two steps move nothing. It moves the prices too once their axis has been stretched. After a finger's the chart coasts on, for 2 s at most at 6 px a bar. A press on a plot, a pinch or a call that moves the chart ends that. A wheel or a press on an axis doesn't.
+- **Drag on the time axis:** changes the bar spacing about the plot's right edge, counted from the press.
+- **Drag on a price axis,** a mouse's only: stretches the prices, counted from the press.
+- **Drag on the line between two panes:** moves it, and pans nothing.
+- **Double click or tap:** its second release comes within 500 ms of the first press and under 5 px from it, 30 px for a finger. On the time axis it puts the default bar spacing and right offset back, which both Market Ocean charts turn off for a reset of their own (`chart-zoom.ts`). On a price axis it puts the automatic scale back. On a plot `subscribeClick` hears its first press and `subscribeDblClick` its second. A second one further off in that time is heard by neither.
+- **Long press:** a finger that stays on a plot for 240 ms shows the crosshair, and drags then move that in any direction, not the chart. The lift doesn't end it. The next tap on the same plot does, and is a click as any tap is. So does a mouse over that plot.
+
+## A pinch
+
+Each plot makes its own (8440 to 8455), by the fingers on the whole page:
+
+- **It starts** when a finger lands on the plot and makes two on the page, wherever the other is: on either plot, on an axis, in the corner or off the chart. One that lands on the time axis starts that axis' drag instead.
+- **It doesn't** once the finger the plot follows has moved, or has rested there for 240 ms. A plot that a finger moved on pinches again after a finger lands on it alone, or is left alone on the page by another's lift from it. Until then, as after a lone finger's drag, a pinch whose first finger is elsewhere pans the plot.
+- **It zooms** about the middle of the two as they landed, held to the plot's width. Only the fingers that landed on that plot drive it.
+- **It ends** with the first lift. If that was from the same plot, the finger the plot follows then pans on.
+- **It is a click too,** at the lift of the finger the plot follows: the first of two on one plot, the second when the first is off the plots, both when there is one on each. It is none if that finger moved between the two lifts to 5 px or more from where it landed. `chart-click.ts` leaves out the click of a pinch with both fingers on the chart.
 
 ## What interrupts one
 
-- **Another button,** pressed or released in a mouse drag: nothing.
-- **A wheel in a pan:** the new bar spacing stays, and the drag's next step puts the right edge back where the drag has it. A sideways wheel makes the chart jump by the pointer's distance from the plot's left (470 px here), and the drag moves nothing more.
-- **A second finger in a pan:** nothing, on a plot, however it moves. After a finger's drag that plot makes no pinch until it hears a lone finger, by its landing or by the other's lift. So a second finger that lifts and lands again does pinch, and a pinch whose first finger is on an axis pans the plot instead (10 px here).
-- **`touchcancel`** ends only the long press' wait (8392). The next touch goes on with the cancelled drag if it has the same `identifier`, which Chromium gives it: the chart jumps by how far apart the two are (230 px here). One with another identifier does nothing. The touch after either is a normal one.
+- **Another button** where the drag is: nothing.
+- **A press off an axis** in that axis' drag ends it for good: any button's or any finger's, on your own control too (8395 to 8414). A pan goes on, and so does a drag of the line.
+- **A wheel in a pan:** the new bar spacing stays, and the drag's next step puts the right edge back where the drag has it. A sideways one makes the chart jump by the px from the plot's left to the drag's start, and the drag moves nothing more.
+- **A wheel in a time axis drag:** the drag's next step undoes its zoom, but not its shift. A sideways one does nothing.
+- **A second finger in a pan:** nothing on that plot, however it moves. On the chart's other plot it pinches.
+- **`touchcancel`** ends only the long press' wait (8392), so a cancelled drag is still on. The next touch takes it up if it has the same `identifier`, as Chromium's has, and the chart jumps by how far apart the two are. One with another identifier only ends it.
 - **A mouse release the page never hears** leaves the pan following the pointer until the next one.
 
-The last four are the library's own, and no chart here works around them.
+The sideways wheel in a pan, the pinch that pans, `touchcancel` and the lost release are the library's own faults, and no chart here works around them.
 
 ## Moving and reading a chart from code
 
@@ -42,20 +59,20 @@ The last four are the library's own, and no chart here works around them.
 - **`subscribeCrosshairMove` tells three things.** A pointer moved on a plot: the event has a `point` and a `sourceEvent`. The pointer left: neither. The chart moved under a resting pointer, or under a crosshair set from code: a `point` and no `sourceEvent`.
 - **`setCrosshairPosition` and `clearCrosshairPosition` report nothing** as they are called. The chart's next move reports a crosshair that was set, but never that one was cleared, so what was drawn from the last event stays.
 - **The crosshair's label names the pointer's price in `Normal` mode only.** `Magnet`, the default, sticks to the bar's close, `MagnetOHLC` to the nearest of its four prices, and `Hidden` has no label. `day-profiles.ts` switches to `Normal` while the columns show.
-- **`rightOffsetPixels` holds the last bar's distance from the right edge in px,** so a time axis drag of a chart panned back slides it (20 bars here, from 6 to 7.5 px a bar). A right offset in bars doesn't.
+- **`rightOffsetPixels` holds the last bar's distance from the right edge in px,** so a time axis drag of a chart panned back slides it. A right offset in bars doesn't.
 
 ## Drawing over a chart
 
-The top canvas holds the crosshair, then the `top` views, then the price lines' titles, which nothing attached can cover (9902 to 9911).
+The top canvas holds the crosshair, then the `top` views, then the titles of the series and of their price lines, which nothing attached can cover (9902 to 9911, 3718).
 
 - **Among the `top` views** the order is the series', the one under the pointer last. The order of attaching counts only within one series. Every `drawBackground` comes before any `draw`.
 - **A pane's own primitive never reaches the top canvas.** Whatever its `zOrder` says, it is drawn on the main one, under every series (3209, 9530).
-- **A pointer's move paints the top canvas,** and the main one too when it goes onto or off a series (6806).
+- **A pointer's move paints the top canvas,** and the main one too when what it points at changes: a series, or what a primitive's `hitTest` names (6806).
 
 ## The cases to cover
 
-- **Place:** beside what you draw, on it, the price axis, the time axis with its first and last row of pixels, the corner.
+- **Place:** beside what you draw, on it, the price axis, the time axis with its first and last row of pixels, the corner, the line between two panes.
 - **Gesture:** a wheel, a slanted and a sideways one, a pinch by where each finger lands, a mouse's and a finger's drag, a double click, a long press.
-- **Interruption:** none, your own control used meanwhile, another button, a second finger, a wheel.
+- **Interruption:** none, your own control used meanwhile, another button, a second finger, a wheel, the pointer out of the window, a `touchcancel`, a release the page never hears.
 
-"wherever on the candle chart a gesture is made…" in `apps/e2e/tests/market-ocean-day-profiles.spec.ts` is the test to copy: it draws all three from a seed, but for the long press and the wheel in a drag, and holds each to one plain rule.
+"wherever on the candle chart a gesture is made…" in `apps/e2e/tests/market-ocean-day-profiles.spec.ts` is the test to copy: it draws all three from a seed and holds each gesture to one plain rule. It leaves out the line between the panes, the long press, a wheel in a drag, `touchcancel` and the lost release.
