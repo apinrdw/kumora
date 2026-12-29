@@ -20,6 +20,7 @@ import {
   crosshairOf,
   profileOf,
   stripOf,
+  timeAxisOf,
 } from "../support/day-profiles"
 import {
   ajaibTradeToday,
@@ -483,6 +484,39 @@ test("the time axis zooms about the columns' edge, and a double click on it brin
   await page.mouse.dblclick(box.x + 100, axis)
   await expect.poll(widthOf).toBeCloseTo(opened, 0)
   expect(Math.abs((await middleOf()) - middle)).toBeLessThan(1)
+  relay.close()
+})
+
+test("the time under the pointer shows whole beside the columns, and no time shows below them", async ({
+  page,
+}) => {
+  const { relay, candles } = await openBusyDay(page, "DT")
+  // Minutes behind the columns, whose times the axis would show there.
+  await pan(page, candles, 200)
+  const { plot, strip } = await settled(() => stripOf(candles))
+  const { under } = await settled(() => timeAxisOf(candles))
+  expect(under).toBe(0)
+
+  const box = (await candles.boundingBox())!
+  const point = (x: number) => page.mouse.move(box.x + x, box.y + 100)
+  const label = async () => (await timeAxisOf(candles)).label
+  const start = plot - strip
+  await point(start / 2)
+  await expect.poll(label).toBeDefined()
+  const middle = (await label())!
+  // Centred on its minute, it runs on below the columns.
+  await point(start - 2)
+  await expect
+    .poll(async () => (await label())?.right)
+    .toBeGreaterThan(start + 20)
+  const beside = (await label())!
+  expect(
+    Math.abs(beside.right - beside.left - (middle.right - middle.left))
+  ).toBeLessThan(5)
+
+  // On the columns the pointer is at no minute.
+  await point(start + strip / 2)
+  await expect.poll(label).toBeUndefined()
   relay.close()
 })
 

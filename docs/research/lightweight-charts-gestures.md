@@ -68,6 +68,7 @@ The top canvas holds the crosshair, then the `top` views, then the titles of the
 
 - **Among the `top` views** the order is the series', the one under the pointer last. The order of attaching counts only within one series. Every `drawBackground` comes before any `draw`.
 - **A pane's own primitive never reaches the top canvas.** Whatever its `zOrder` says, it is drawn on the main one, under every series (3209, 9530).
+- **On an axis** a `top` view covers the crosshair's label. A `normal` one lies over the axis' own times or prices, and under that label and a series' last price (9228 to 9241, 10481 to 10503).
 - **A pointer's move paints the top canvas,** and the main one too when what it points at changes: a series, or what a primitive's `hitTest` names (6806).
 
 ## The cases to cover
