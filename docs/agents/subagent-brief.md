@@ -17,7 +17,7 @@ What every implementer or reviewer brief in this repo carries. A brief points at
 2. Read the pointers above, the touched workspaces' `GLOSSARY.md`, and the notes folder.
 3. Build the ticket test-first (the `mattpocock-skills:tdd` skill), and stay inside it: other tickets own the rest, and one may be in flight beside it.
 4. Commit early and in small logical commits: uncommitted work is what a killed agent loses.
-5. Before reporting, merge `origin/<integration>`. If it moved, rerun the checks, and of e2e only the specs that cover what came in.
+5. Before reporting, merge `origin/<integration>` and rerun the checks if it moved, of e2e what **Done means** says.
 6. A criterion that can't be met is reported, not dropped. Pushing, PRs and GitHub issues stay with the orchestrator; it starts no subagents.
 
 ## A ticket that replaces something
@@ -26,7 +26,7 @@ Before the swap, list what the old code does that the ticket doesn't mention (it
 
 ## A ticket that answers input
 
-One that lays something over a surface taking input, or changes state a drag reads. Before coding, list every place, gesture and interruption from the library's own source, with what each should do; `docs/research/lightweight-charts-gestures.md` has a chart's. One seeded test draws from the whole list, and every reviewer gets it. Spec #1210 went case by case: a gesture bug came up in each of its first three review rounds, and none after the list was written and tested whole.
+One that lays something over a surface taking input, or changes state a drag reads. Before coding, list every place, gesture and interruption from the library's own source, with what each should do; `docs/research/lightweight-charts-gestures.md` has a chart's. One seeded test draws from the whole list, and every reviewer gets it. Spec #1210 went case by case, and each of its first three review rounds found a gesture bug. The third's fixer wrote the list and tested it whole, which left the fourth one: a toggle pressed twice during a drag.
 
 ## Shell
 
@@ -38,9 +38,8 @@ One that lays something over a surface taking input, or changes state a drag rea
 
 For a native `Agent` with worktree isolation only, whose shell refuses any command it cannot prove stays inside its worktree. A `delegate_task` child has no such guard; leave this section out of its brief.
 
-- Each `git` command gets a Bash call of its own, run where the shell starts: the worktree root.
-- Create and change files with the Write and Edit tools. For an edit too big for Edit (many replacements, a rename across files), Write a script to the scratchpad and run it as `python3 <path>`, which passes. A heredoc is refused.
-- The command itself is plain too: no `$(...)`, shell variables, `timeout`, or `VAR=` prefix.
+- Each `git` command gets a Bash call of its own, plain and run where the shell starts, the worktree root: beside `$?`, 47 of 105 were refused. Without `git`, a command may use `$?`, variables and a `VAR=` prefix (7,809 of 7,815 ran, 18 November to 26 December 2026).
+- Create and change files with the Write and Edit tools. For an edit too big for Edit (many replacements, a rename across files), Write a script to the scratchpad and run it as `python3 <path>`, which passes. A heredoc may be refused.
 - A check you ask for prints its answer: `git rev-list --count`, not `git merge-base --is-ancestor`, which answers only in its exit code.
 
 ## A standards review
@@ -64,7 +63,7 @@ Never print a secret value; hash prefixes only. Never run `alchemy deploy` or `a
 - From the repo root: `vp run check`, which is what CI runs (a review round's fixer runs only the tests of what it changed), and the lint and format commands in `AGENTS.md` exit 0. Run the check in the background, its output and exit code to a log: it can outlast a foreground call's 10 minutes, and a `timeout 590` before it killed two healthy ones.
 - A reader of outside documents (a PDF form, a spreadsheet) keeps to **Readers of outside documents** in `CODING_STANDARDS.md`, and has run over at least 50 stored Production files of each layout it reads, or all of them when there are fewer, fetched as `docs/agents/production-reads.md` says. The report gives, per layout, how many it read, refused, and got wrong against a second way of reading them. Spec #1099's reader matched its few fixtures and was wrong on 14 of the first 62 real forms.
 - A Vitest test that is slow on purpose sets its own `timeout`. Run each new or changed test file directly (`vp exec vitest run <file>` in its workspace) once: that allows 2.5 s, half what CI and `vp run check` do (`vitest.timeout.mts`), so a test that would time out on CI times out here first.
-- An e2e change passes the whole project it touches locally, once a ticket: `E2E_PROJECTS=<project> vp run test:e2e`, by the names in `apps/e2e/playwright.config.ts`, in the background as the check. A `-g` run doesn't count for it, and the report gives the project's test count: spec #1177's new tests seeded days that broke another tab's test, unseen in seven sessions of `-g` runs. After it, a fix, a merge or a review round reruns the specs that failed or that it touches, since the integration PR's `e2e` check runs the whole suite: seven more whole runs of `trading-day` in spec #1210 took 125 minutes and found one flake. Naming a spec file works only for a project that waits on `setup` alone; the config refuses the others. A per-ticket implementer inside an implement-spec run posts no evidence; the session that owns the integration PR runs `vp run e2e:evidence` on it.
+- An e2e change passes the whole project it touches locally, once a ticket: `E2E_PROJECTS=<project> vp run test:e2e`, by the names in `apps/e2e/playwright.config.ts`, in the background as the check. A `-g` run doesn't count for it, and the report gives the project's test count: spec #1177's new tests seeded days that broke another tab's test, unseen in seven sessions of `-g` runs. After it, a fix, a merge or a review round reruns only the specs that failed or that cover what changed, since the integration PR's `e2e` check runs the whole suite: seven more whole runs of `trading-day` in spec #1210 took 125 minutes and found one flake. Naming a spec file works only for a project that waits on `setup` alone; the config refuses the others. A per-ticket implementer inside an implement-spec run posts no evidence; the session that owns the integration PR runs `vp run e2e:evidence` on it.
 - A new entry file, such as a `scripts/*.mts` that a command runs, lands in the same commit as the `package.json` script that runs it. Until then fallow's commit gate blocks it as an unused file.
 - A name is exported only when another file imports it in the same commit.
 - Each commit message ends with the attribution line the harness requires. Servers stopped, worktree clean.

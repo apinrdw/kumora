@@ -22,7 +22,7 @@ Every agent session shares one GitHub login, so an assignee cannot tell sessions
 - **Pick**: take a `ready-for-agent` issue only if it lacks `in-progress`: `gh issue list --label ready-for-agent --json number,title,labels --jq '[.[] | select(all(.labels[]; .name != "in-progress"))]'` (the jq filter, not `--search`: search lags a fresh label by up to a minute). A named issue that has `in-progress` is taken: read its claim comment and stop unless the user says to take it over.
 - **Claim**: before the first code change, `gh issue edit <n> --add-label in-progress`, then `gh issue comment <n> --body "Claimed on branch <branch>."`. The orchestrator claims for each subagent it starts, before starting it.
 - **Release**: the merged PR's close of the issue ends the claim. On abandoning the work, `gh issue edit <n> --remove-label in-progress`.
-- **A criterion the merge can't prove** (the next Release's timings, a trading day's figures) gets an issue of its own before the merge, saying when it can be checked. The merge closes the ticket, and nobody returned to #1184 for the release timings it still owed.
+- **A criterion that neither the merge nor a later check proves** (the next Release's timings, a trading day's figures) gets an issue of its own before the merge, saying when somebody can check it. The merge closes the ticket, and nobody returned to #1184 for the release timings it still owed.
 
 ## Pull requests as a triage surface
 
@@ -30,7 +30,7 @@ Every agent session shares one GitHub login, so an assignee cannot tell sessions
 
 When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
 
-- **Read a PR**: `gh pr view <number> --comments` and `gh pr diff <number>` for the diff.
+- **Read a PR**: `gh pr view <number>` for its body, `gh pr view <number> --comments` for the comments alone, and `gh pr diff <number>` for the diff.
 - **List external PRs for triage**: `gh api --paginate 'repos/{owner}/{repo}/pulls?state=open' --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR") | not) | {number, title, author: .user.login, author_association, labels: [.labels[].name]}'`.
 - **Comment / label / close**: `gh pr comment`, `gh pr edit --add-label`/`--remove-label`, `gh pr close`.
 
