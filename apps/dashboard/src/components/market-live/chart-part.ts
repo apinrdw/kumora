@@ -1,7 +1,8 @@
 // Which part of a chart an event is on, as Lightweight Charts 5.2.1 itself
 // tells: each part listens on a canvas of its own, so a press is the part's
 // whose canvas it lands on, to the pixel. Every module that treats a part of
-// the chart apart asks here.
+// the chart apart asks here. What the library does with each gesture is in
+// docs/research/lightweight-charts-gestures.md.
 // Decision: a strip's chart is only as wide as the plot left of it
 // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
 import { Effect } from "effect"

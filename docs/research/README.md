@@ -65,6 +65,7 @@ Findings from research tickets, one file per question. Each records what was tru
 
 - [Lightweight Charts in a TanStack Start page on Workers](lightweight-charts-start.md)
 - [Sweep bubbles, a book heatmap and footprint cells in Lightweight Charts](lightweight-charts-order-flow.md)
+- [What Lightweight Charts does with a wheel, a mouse and fingers](lightweight-charts-gestures.md)
 - [What TanStack Charts can draw for Holding composition's stacked monthly columns](tanstack-charts-holding-bars.md)
 - [Whether TanStack Charts fits the dashboard's SSR, tests and bundle](tanstack-charts-runtime-fit.md)
 
