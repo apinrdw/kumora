@@ -40,8 +40,8 @@ const Builds = Schema.Struct({
 //
 // No check run names its branch, so another stage's build of the commit that
 // started after the Release was published counts too, and one that passed can
-// hide that Production's didn't. The ADR above accepts that; the log links each
-// build, to look it up.
+// hide that Production's didn't. The ADR above accepts that; a run that passes
+// links each build it counted, to look it up.
 const productionBuild = Effect.fn("productionBuild")(function* (
   root: string,
   app: (typeof apps)[number],
