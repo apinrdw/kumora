@@ -8,7 +8,7 @@
     "generate-routes": "tsr generate",
     "test": "vitest run --project unit --project workerd --passWithNoTests ${TEST_SHARD:+--shard=$TEST_SHARD} && node scripts/auth-migrations.ts --check",
     "test:workerd": "vitest run --project workerd",
-    "test:whole-day": "vitest run --project whole-day",
+    "test:whole-day": "WHOLE_DAY=1 vitest run --project whole-day",
     "auth:migrations": "node scripts/auth-migrations.ts"
   },
   "dependencies": {

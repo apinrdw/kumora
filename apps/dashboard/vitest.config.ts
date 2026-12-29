@@ -10,6 +10,9 @@ const WORKERD = "tests/**/*.workerd.test.ts"
 // Decision: the whole busy day runs on request, outside vp run check and CI
 // (apps/dashboard/docs/adr/0011-the-whole-busy-day-runs-outside-pnpm-check-and-ci.md)
 const WHOLE_DAY = "tests/**/whole-day.workerd.test.ts"
+// Its project is there only for its own script, `test:whole-day`, which sets
+// this: a run of a folder of tests takes every project along.
+const wholeDay = process.env.WHOLE_DAY !== undefined
 
 // Tests run in Node without vite.config.ts and its TanStack Start plugins.
 // Vite transforms JSX on its own, so the suites need only the path aliases.
@@ -46,7 +49,14 @@ export default defineConfig({
           exclude: [...configDefaults.exclude, WHOLE_DAY],
         },
       },
-      { extends: true, test: { name: "whole-day", include: [WHOLE_DAY] } },
+      ...(wholeDay
+        ? [
+            {
+              extends: true as const,
+              test: { name: "whole-day", include: [WHOLE_DAY] },
+            },
+          ]
+        : []),
     ],
   },
 })
