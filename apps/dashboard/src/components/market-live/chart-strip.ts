@@ -23,7 +23,7 @@ import { leftOfStrip, type BarRange } from "@/lib/chart-nav"
 import { DAY_PROFILES_LOOK } from "@/lib/day-profiles-look"
 
 import { chartPartOf } from "./chart-part"
-import { priceScaleOf, topView } from "./pane-drawing"
+import { priceScaleOf, topView, viewOn } from "./pane-drawing"
 
 type Series = ISeriesApi<SeriesType, Time>
 type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0]
@@ -441,8 +441,10 @@ export const makeChartStrip = ({
       )
     )
     // The times of bars under the strip, below the time axis' own top border.
+    // On the layer over the axis' times and under the crosshair's label, which
+    // runs on over this when it names a minute beside the strip.
     const coverTimes = Effect.runSync(
-      topView((target) =>
+      viewOn("normal", (target) =>
         target.useBitmapCoordinateSpace((scope) => {
           if (px() > 0) ground(scope, 1)
         })
