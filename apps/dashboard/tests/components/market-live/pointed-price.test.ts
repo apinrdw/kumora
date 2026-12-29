@@ -24,6 +24,8 @@ const paneOf = () => {
   let primitive: ISeriesPrimitive<Time> | undefined
   const element = document.createElement("div")
   const told: Array<number | undefined> = []
+  // The price told by each time something was drawn on the band.
+  const drawnOver: Array<number | undefined> = []
   const detach = Effect.runSync(
     attachPointedPrice({
       chart: {
@@ -47,6 +49,7 @@ const paneOf = () => {
       } as unknown as ISeriesApi<SeriesType, Time>,
       shown: () => state.shown,
       pointed: (price) => told.push(price),
+      over: () => void drawnOver.push(told.at(-1)),
       color: "#fff",
       marks: element,
     })
@@ -73,6 +76,7 @@ const paneOf = () => {
     axis,
     state,
     told,
+    drawnOver,
     detach,
     paint,
     point: (y: number, paneIndex = 0) =>
@@ -97,6 +101,7 @@ describe("the band at the pointed price", () => {
     pane.leave()
     expect(pane.paint()).toEqual([])
     expect(pane.told).toEqual([505, 500, undefined])
+    expect(pane.drawnOver).toEqual([505, 500])
   })
 
   it("covers the whole of a merged row, and still tells the exact price", () => {
