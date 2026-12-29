@@ -5,6 +5,7 @@
 import { Effect } from "effect"
 import type {
   IChartApi,
+  IPrimitivePaneRenderer,
   ISeriesApi,
   ISeriesPrimitive,
   MouseEventParams,
@@ -19,13 +20,15 @@ import { priceScaleOf, topView } from "./pane-drawing"
 
 // Draws the band on `series` while `shown` says so, and tells `pointed` the
 // price it is at, none once the pointer leaves the series' pane, until the
-// returned detach. Attach it after all it lies over. `marks` takes the price
-// as data-pointed-price, for the page e2e.
+// returned detach. `over` draws on the band, at the price last told. Attach it
+// after all it lies over. `marks` takes the price as data-pointed-price, for
+// the page e2e.
 export const attachPointedPrice = ({
   chart,
   series,
   shown,
   pointed,
+  over,
   color,
   marks,
 }: {
@@ -33,6 +36,7 @@ export const attachPointedPrice = ({
   readonly series: ISeriesApi<SeriesType, Time>
   readonly shown: () => boolean
   readonly pointed: (price: number | undefined) => void
+  readonly over: IPrimitivePaneRenderer["draw"]
   readonly color: string
   readonly marks: HTMLElement
 }) =>
@@ -92,6 +96,7 @@ export const attachPointedPrice = ({
             )
           }
         )
+        over(target)
       })
     )
     const band: ISeriesPrimitive<Time> = { paneViews: () => views }
