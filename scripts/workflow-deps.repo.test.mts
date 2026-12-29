@@ -17,7 +17,7 @@ import { parse } from "yaml"
 import { isSetup } from "../apps/e2e/support/projects.ts"
 import { collect } from "./lib/command.mts"
 import { expand } from "./lib/testing.mts"
-import { longestWait } from "./lib/staging-run.mts"
+import { longestWait } from "./lib/pushed-run.mts"
 import { releaseVersionFiles } from "./release-tag.mts"
 import {
   appCode,
@@ -648,6 +648,12 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         assert.isAtLeast(moves, 0, "found the step that moves main")
         assert.isAbove(waits, moves)
         assert.strictEqual(steps[waits]?.if, steps[moves]?.if)
+        assert.match(steps[waits]?.run ?? "", /"\$PUBLISHED_AT"$/)
+        assert.propertyVal(
+          steps[waits]?.env,
+          "PUBLISHED_AT",
+          "${{ github.event.release.published_at }}"
+        )
         assert.isUndefined(steps[waits]?.["continue-on-error"])
         assert.propertyVal(permissions, "checks", "read")
       })

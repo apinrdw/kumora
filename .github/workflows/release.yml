@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     # Waits up to 30 minutes for the commit's CI and e2e, both at once, and a
     # Release as long again for Production's builds (longestWait in
-    # scripts/lib/staging-run.mts).
+    # scripts/lib/pushed-run.mts).
     timeout-minutes: 70
     env:
       TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}

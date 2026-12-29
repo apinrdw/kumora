@@ -27,7 +27,7 @@ Bootstrapped once from a personal profile with `bun alchemy state bootstrap --ba
 
 ## 4. Workers Builds connections
 
-One connection per app, each on a hand-made anchor Worker that Alchemy never deploys. As observed 2026-11-05, both deployed this spec's PR (#33) to its Preview, and `/probe` answered the `staging` hash prefix.
+One connection per app, each on a hand-made anchor Worker that Alchemy never deploys. Its check on GitHub is named after that Worker, and `scripts/production-builds.mts` looks for it by that name. As observed 2026-11-05, both deployed this spec's PR (#33) to its Preview, and `/probe` answered the `staging` hash prefix.
 
 | Setting                                   | `kumora-web-builds`                                                                                           | `kumora-dashboard-builds`                                        |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -163,8 +163,12 @@ gh release create v0.7.47-20261126 --verify-tag --generate-notes
 
 On the web, Releases → Draft a new release does step 3: choose the existing tag and publish. A draft or a pre-release does nothing.
 
-`.github/workflows/release.yml` checks each tag with `scripts/release-tag.mts` and deletes one it refuses; its run log says why. A tag is refused when its version differs from its commit's Release version, is not above Production's, or is not dated today, when its commit isn't the merge of a PR that raises the Release version or its files differ from that PR's head, or when its commit's CI or e2e run on `staging` failed, was cancelled, never ran or outlasted the wait, and a new `-<N>` tag is refused. A Release is judged again, without the date; a refused one is deleted and its tag stays, deploying nothing. When a run fails with neither a refusal nor a build in its log, rerun it: until then a published Release has not moved `main`. Rerun a tag's run on the day it was pushed, since the date is judged again.
+`.github/workflows/release.yml` checks each tag with `scripts/release-tag.mts` and deletes one it refuses; its run log says why. A tag is refused when its version differs from its commit's Release version, is not above Production's, or is not dated today, when its commit isn't the merge of a PR that raises the Release version or its files differ from that PR's head, or when its commit's CI or e2e run on `staging` failed, was cancelled, never ran or outlasted the wait, and a new `-<N>` tag is refused. A Release is judged again, without the date; a refused one is deleted and its tag stays, deploying nothing. When a run fails with neither a refusal nor an app in its log, rerun it: until then a published Release may not have moved `main`. Rerun a tag's run on the day it was pushed, since the date is judged again.
 
-On a published Release it fast-forwards `main` to the tag, which Workers Builds deploys, then waits for both apps' builds. If its log names an app whose build failed or never started, the Release stays published and Production still runs that app's older version. Open the build from the log, retry it in Cloudflare, then rerun the run. Do so before the next Release: a rerun judges this one again, and deletes it once Production has a later version.
+On a published Release it fast-forwards `main` to the tag, which Workers Builds deploys, then waits for both apps' builds. An app its log names at the end still runs its older version in Production, though the Release stays published. Settle that before the next Release or Hotfix: once `main` has moved on, a retry deploys the older commit again, and a rerun deletes this Release. By what the log says of the app:
+
+- `failure`: open the build from the log and retry it in Cloudflare. As observed 2026-12-24, a retry builds the same commit and gets a check run of its own. Rerun the run once it has passed.
+- `still in_progress`: rerun the run once the build has ended.
+- `no build started`: look at the app's builds in Cloudflare, since other branches' may be queued ahead of it. If it isn't there, the connection missed the push: compare its settings with step 4, then release again.
 
 It refuses a Release while `main` holds a Hotfix that `staging` lacks: merge the open Sync PR, bump the Release version, and push a new Release tag. Publish after 16:35 WIB or on a non-trading day (step 9.2). Never open a `staging` into `main` PR: its merge commit would stop every later fast-forward.

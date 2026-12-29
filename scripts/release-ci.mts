@@ -6,7 +6,7 @@
 import { Effect, FileSystem } from "effect"
 
 import { CheckFailed } from "./lib/check.mts"
-import { awaitEnd, newestStagingRun } from "./lib/staging-run.mts"
+import { awaitEnd, newestStagingRun } from "./lib/pushed-run.mts"
 
 const refuse = (sha: string, reason: string) =>
   Effect.fail(

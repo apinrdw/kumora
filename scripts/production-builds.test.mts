@@ -1,16 +1,16 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Fiber } from "effect"
+import { Array as Arr, DateTime, Effect, Fiber } from "effect"
 import { TestClock, TestConsole } from "effect/testing"
 
 import { CheckFailed } from "./lib/check.mts"
 import { recordingSpawner } from "./lib/testing.mts"
 import { awaitProductionBuilds } from "./production-builds.mts"
 
-const published = "2026-12-24T09:39:12Z"
+const published = DateTime.makeUnsafe("2026-12-24T09:39:12Z")
 
 // One check run of an app's build, as GitHub's API answers it.
 const build = (
-  started_at: string,
+  started_at: string | null,
   status: string,
   conclusion: string | null = null
 ) => ({
@@ -25,8 +25,13 @@ type Build = ReturnType<typeof build>
 const staging = build("2026-12-24T09:25:31Z", "completed", "success")
 const passed = build("2026-12-24T09:40:21Z", "completed", "success")
 const failed = build("2026-12-24T09:40:21Z", "completed", "failure")
+const queued = build(null, "queued")
 const running = build("2026-12-24T09:40:21Z", "in_progress")
+const retrying = build("2026-12-24T11:36:07Z", "in_progress")
 const retried = build("2026-12-24T11:36:07Z", "completed", "success")
+const failedAgain = build("2026-12-24T11:36:07Z", "completed", "failure")
+// Another branch's, pushed at the Release's commit the day after.
+const preview = build("2026-12-25T09:40:21Z", "completed", "failure")
 
 // Answers each app's polls with the next of its lists, then keeps the last.
 const awaited = Effect.fnUntraced(function* (
@@ -65,54 +70,107 @@ describe("awaitProductionBuilds", () => {
       assert.strictEqual(
         yield* awaited({
           web: [[staging], [running, staging], [passed, staging]],
-          dashboard: [[staging], [staging], [running, staging], [passed]],
+          dashboard: [
+            [staging],
+            [queued, staging],
+            [running, staging],
+            [passed],
+          ],
         }),
         "passes"
       )
-      assert.include((yield* TestConsole.logLines).join("\n"), "c0ffee")
+      const log = (yield* TestConsole.logLines).join("\n")
+      assert.include(log, "c0ffee")
+      assert.include(log, `dashboard: success (${passed.html_url})`)
     })
   )
 
-  it.effect("fails naming the build that failed, and its page", () =>
+  it.effect("waits for a build in the queue, listed yet or not", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(
-        yield* awaited({
-          web: [[passed, staging]],
-          dashboard: [
-            [running, staging],
-            [failed, staging],
-          ],
-        }),
-        [`dashboard: failure (${failed.html_url})`]
-      )
-    })
-  )
-
-  it.effect("takes a retried build's result, whatever the order", () =>
-    Effect.gen(function* () {
-      for (const dashboard of [
-        [retried, failed, staging],
-        [staging, failed, retried],
+      for (const inQueue of [
+        // 9 minutes of polls.
+        Array.from({ length: 36 }, () => [staging]),
+        // Longer than a read that fails is tried again.
+        Array.from({ length: 8 }, () => [queued, staging]),
       ])
         assert.strictEqual(
-          yield* awaited({ web: [[passed]], dashboard: [dashboard] }),
+          yield* awaited({
+            web: [[passed]],
+            dashboard: [...inQueue, [passed, staging]],
+          }),
           "passes"
         )
     })
   )
 
+  it.effect("fails naming the build that failed last, and its page", () =>
+    Effect.gen(function* () {
+      for (const [dashboard, last] of [
+        [[failed, staging], failed],
+        [[failed, failedAgain, staging], failedAgain],
+        // Until 15 December 2026 a build's first check run never ended.
+        [[build("2026-12-24T09:39:50Z", "in_progress"), failed], failed],
+      ] as const)
+        for (const order of [dashboard, Arr.reverse(dashboard)])
+          assert.deepStrictEqual(
+            yield* awaited({
+              web: [[passed, staging]],
+              dashboard: [[running, staging], order],
+            }),
+            [`dashboard: failure (${last.html_url})`]
+          )
+    })
+  )
+
+  it.effect("waits for a build that is being retried", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(
+        yield* awaited({
+          web: [[passed]],
+          dashboard: [
+            [failed, queued, staging],
+            [retrying, failed, staging],
+            [retried, failed, staging],
+          ],
+        }),
+        "passes"
+      )
+    })
+  )
+
+  it.effect(
+    "takes the build that passed, whatever else ran, in any order",
+    () =>
+      Effect.gen(function* () {
+        for (const dashboard of [
+          [retried, failed, staging],
+          [preview, passed, staging],
+          [preview, retried, failed, staging],
+        ])
+          for (const order of [dashboard, Arr.reverse(dashboard)])
+            assert.strictEqual(
+              yield* awaited({ web: [[passed]], dashboard: [order] }),
+              "passes"
+            )
+      })
+  )
+
   it.effect("fails on a build that never starts, or never ends", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(
-        yield* awaited({
-          web: [[staging]],
-          dashboard: [[running, staging]],
-        }),
-        [
-          "web: no build started",
-          `dashboard: still in_progress (${running.html_url})`,
-        ]
-      )
+      for (const [dashboard, state] of [
+        [running, "in_progress"],
+        [queued, "queued"],
+      ] as const)
+        assert.deepStrictEqual(
+          yield* awaited({
+            web: [[staging]],
+            dashboard: [[dashboard, staging]],
+          }),
+          [
+            "web: no build started",
+            `dashboard: still ${state} (${dashboard.html_url})`,
+          ]
+        )
     })
   )
 })

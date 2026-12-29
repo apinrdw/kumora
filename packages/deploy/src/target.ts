@@ -4,6 +4,7 @@ import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
+// scripts/production-builds.mts repeats them, so a new app goes there too.
 export const APPS = ["web", "dashboard"] as const
 export type App = (typeof APPS)[number]
 

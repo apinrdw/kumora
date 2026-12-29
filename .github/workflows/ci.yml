@@ -97,7 +97,7 @@ jobs:
         timeout-minutes: 1
       - id: judge
         continue-on-error: true
-        # The wait is up to 30 (longestWait in scripts/lib/staging-run.mts).
+        # The wait is up to 30 (longestWait in scripts/lib/pushed-run.mts).
         timeout-minutes: ${{ github.event_name == 'pull_request' && 35 || 2 }}
         env:
           GH_TOKEN: ${{ github.token }}

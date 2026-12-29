@@ -4,7 +4,7 @@
 import { Console, Effect, Schema } from "effect"
 
 import { CheckFailed } from "./lib/check.mts"
-import { stdoutOf } from "./lib/command.mts"
+import { readRepo } from "./lib/github.mts"
 
 const Step = Schema.Struct({
   name: Schema.String,
@@ -31,19 +31,6 @@ const seconds = Effect.fnUntraced(function* (
   return from === null || to === null
     ? 0
     : (Date.parse(to) - Date.parse(from)) / 1000
-})
-
-const api = Effect.fn("api")(function* (root: string, path: string) {
-  return yield* stdoutOf("gh", ["api", `repos/{owner}/{repo}/${path}`], {
-    cwd: root,
-  })
-})
-
-const decode = Effect.fnUntraced(function* <S extends Schema.Top>(
-  schema: S,
-  json: string
-) {
-  return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(json)
 })
 
 const slowestSteps = Effect.fnUntraced(function* (job: typeof Job.Type) {
@@ -74,10 +61,11 @@ export const ciTimings = Effect.fn("ciTimings")(function* (
       summary: "Usage: vp run ci-timings <run-id>",
       findings: [],
     })
-  const run = yield* decode(Run, yield* api(root, `actions/runs/${runId}`))
-  const { jobs } = yield* decode(
-    Jobs,
-    yield* api(root, `actions/runs/${runId}/jobs?per_page=100`)
+  const run = yield* readRepo(root, `actions/runs/${runId}`, Run)
+  const { jobs } = yield* readRepo(
+    root,
+    `actions/runs/${runId}/jobs?per_page=100`,
+    Jobs
   )
   const end = jobs.map((job) => job.completed_at ?? job.started_at).sort()
   const runSeconds = yield* seconds(run.created_at, end.at(-1) ?? null)

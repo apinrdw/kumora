@@ -1,8 +1,8 @@
-// Waiting for the run a push starts: a workflow's on staging, or an app's
-// Production build (scripts/production-builds.mts).
-import { Duration, Effect, Schedule, Schema } from "effect"
+// The run a push starts, and the wait for its end: a workflow's on staging, or
+// an app's Production build (scripts/production-builds.mts).
+import { Duration, Effect, Schema } from "effect"
 
-import { stdoutOf } from "./command.mts"
+import { readRepo } from "./github.mts"
 
 export const Run = Schema.Struct({
   status: Schema.String,
@@ -10,9 +10,7 @@ export const Run = Schema.Struct({
   html_url: Schema.String,
 })
 
-const Runs = Schema.fromJsonString(
-  Schema.Struct({ workflow_runs: Schema.Array(Run) })
-)
+const Runs = Schema.Struct({ workflow_runs: Schema.Array(Run) })
 
 const poll = Duration.seconds(15)
 // GitHub lists a push's run within seconds, so a commit with none by then was
@@ -30,34 +28,28 @@ export const newestStagingRun = Effect.fn("newestStagingRun")(function* (
   workflow: string,
   sha: string
 ) {
-  return yield* stdoutOf(
-    "gh",
-    [
-      "api",
-      `repos/{owner}/{repo}/actions/workflows/${workflow}/runs?head_sha=${sha}&branch=staging&event=push&per_page=1`,
-    ],
-    { cwd: root }
-  ).pipe(
-    Effect.flatMap(Schema.decodeEffect(Runs)),
-    Effect.map(({ workflow_runs: [run] }) => run),
-    Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 3 })
+  const { workflow_runs } = yield* readRepo(
+    root,
+    `actions/workflows/${workflow}/runs?head_sha=${sha}&branch=staging&event=push&per_page=1`,
+    Runs
   )
+  return workflow_runs[0]
 })
 
-// Polls `newest` until its run has completed. Gives back the run as last read:
-// still under way after `longestWait`, or undefined when none was listed within
-// `startsWithin`.
+// Polls `current` until the run it gives has completed. Gives back that run as
+// last read: still under way after `longestWait`, or undefined when there was
+// none within `startsWithin`.
 export const awaitEnd = Effect.fn("awaitEnd")(function* <E, R>(
-  newest: Effect.Effect<typeof Run.Type | undefined, E, R>,
+  current: Effect.Effect<typeof Run.Type | undefined, E, R>,
   startsWithin = listedWithin
 ) {
   const pollsForAny = Duration.toMillis(startsWithin) / Duration.toMillis(poll)
-  let run = yield* newest
+  let run = yield* current
   for (let polls = 1; polls < pollsForEnd; polls++) {
     if (run?.status === "completed") break
     if (run === undefined && polls > pollsForAny) break
     yield* Effect.sleep(poll)
-    run = yield* newest
+    run = yield* current
   }
   return run
 })
