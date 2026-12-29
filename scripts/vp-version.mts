@@ -1,6 +1,9 @@
-// Fails when a place that installs vp names a version other than the root
-// `vite-plus` devDependency, so a vite-plus bump can't leave CI on an older vp.
-// That is each workflow's setup-vp step; Workers Builds installs no vp.
+// Fails when a workflow's setup-vp step names a version of its own, or runs
+// before a checkout. The action reads the root `vite-plus` devDependency from the
+// checked-out package.json, so a bump there is the whole bump. A step with a
+// version of its own is left behind by the next one, and a step with no
+// package.json to read installs the latest vp without a word. Workers Builds
+// installs no vp.
 import { Console, Effect, FileSystem, Path, Schema } from "effect"
 import { parse } from "yaml"
 
@@ -9,7 +12,10 @@ import { CheckFailed } from "./lib/check.mts"
 // Decision: vp is the CLI; pnpm resolves underneath; turbo still runs the tasks
 // (docs/adr/0021-vp-is-the-cli-pnpm-resolves-underneath-turbo-still-runs-the-tasks.md)
 const setupVp = /^voidzero-dev\/setup-vp@/
+const checkout = /^actions\/checkout@/
 const exactVersion = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/
+// The inputs that make the action read another version, or another package.json.
+const overrides = ["version", "version-file", "working-directory"]
 
 const Manifest = Schema.fromJsonString(
   Schema.Struct({
@@ -27,13 +33,7 @@ const Workflow = Schema.Struct({
         Schema.Array(
           Schema.Struct({
             uses: Schema.optional(Schema.String),
-            with: Schema.optional(
-              Schema.Struct({
-                version: Schema.optional(
-                  Schema.Union([Schema.String, Schema.Number])
-                ),
-              })
-            ),
+            with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
           })
         )
       ),
@@ -41,10 +41,10 @@ const Workflow = Schema.Struct({
   ),
 })
 
-// One place that installs vp: where it is, and the version it names.
+// One setup-vp step: where it is, and what could make it install another vp.
 interface Install {
   readonly site: string
-  readonly version: string | undefined
+  readonly faults: ReadonlyArray<string>
 }
 
 const setupVpSteps = Effect.fn("setupVpSteps")(function* (root: string) {
@@ -60,17 +60,28 @@ const setupVpSteps = Effect.fn("setupVpSteps")(function* (root: string) {
         Schema.decodeUnknownEffect(Workflow)(parse(text))
       ),
       Effect.map(({ jobs }) =>
-        Object.entries(jobs).flatMap(([job, { steps = [] }]) =>
-          steps
-            .filter((step) => setupVp.test(step.uses ?? ""))
-            .map((step): Install => ({
-              site: `${dir}/${file} ${job}`,
-              version:
-                step.with?.version === undefined
-                  ? undefined
-                  : String(step.with.version),
-            }))
-        )
+        Object.entries(jobs).flatMap(([job, { steps = [] }]) => {
+          const checkedOut = steps.findIndex((step) =>
+            checkout.test(step.uses ?? "")
+          )
+          return steps.flatMap((step, at): ReadonlyArray<Install> =>
+            setupVp.test(step.uses ?? "")
+              ? [
+                  {
+                    site: `${dir}/${file} ${job}`,
+                    faults: [
+                      ...(checkedOut === -1 || checkedOut > at
+                        ? ["runs before a checkout"]
+                        : []),
+                      ...overrides
+                        .filter((input) => step.with?.[input] !== undefined)
+                        .map((input) => `sets ${input}`),
+                    ],
+                  },
+                ]
+              : []
+          )
+        })
       )
     )
   ).pipe(Effect.map((perFile) => perFile.flat()))
@@ -87,7 +98,7 @@ export const checkVpVersion = Effect.fn("checkVpVersion")(function* (
   const pin = devDependencies["vite-plus"]
   if (pin === undefined || !exactVersion.test(pin))
     return yield* new CheckFailed({
-      summary: `package.json needs an exact vite-plus devDependency, such as "1.8.0", for vp's version to follow. It has:`,
+      summary: `package.json needs an exact vite-plus devDependency, such as "1.8.0", for setup-vp to install. It has:`,
       findings: [pin ?? "none"],
     })
   const installs = yield* setupVpSteps(root)
@@ -97,15 +108,15 @@ export const checkVpVersion = Effect.fn("checkVpVersion")(function* (
         "No workflow step uses setup-vp, so this check reads no vp version. Point it at the step that installs vp now:",
       findings: [".github/workflows"],
     })
-  const drifted = installs.filter(({ version }) => version !== pin)
-  if (drifted.length > 0)
+  const faulty = installs.flatMap(({ site, faults }) =>
+    faults.map((fault) => `${site}: ${fault}`)
+  )
+  if (faulty.length > 0)
     return yield* new CheckFailed({
-      summary: `Each setup-vp step's version must equal the root vite-plus devDependency (${pin}). Differs:`,
-      findings: drifted.map(
-        ({ site, version }) => `${site}: ${version ?? "no version"}`
-      ),
+      summary: `Each setup-vp step must install the root vite-plus devDependency (${pin}): after a checkout, with no version, version-file or working-directory. Breaks this:`,
+      findings: faulty,
     })
   yield* Console.log(
-    `vp ${pin} in package.json and ${installs.length} setup-vp steps.`
+    `vp ${pin} in package.json, which ${installs.length} setup-vp steps install.`
   )
 })

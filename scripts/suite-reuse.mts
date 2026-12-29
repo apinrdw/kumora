@@ -4,11 +4,11 @@
 // it.
 // Decision: a staging commit or a Release bump reuses an earlier pass
 // (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
-import { Console, Effect, Schedule, Schema } from "effect"
+import { Console, Effect, Schema } from "effect"
 
-import { stdoutOf } from "./lib/command.mts"
+import { readRepo } from "./lib/github.mts"
 import { changedFiles, mergeParents } from "./lib/merge.mts"
-import { awaitEnd, newestStagingRun } from "./lib/staging-run.mts"
+import { awaitEnd, newestStagingRun } from "./lib/pushed-run.mts"
 import { onlyBumped, releaseVersionFiles } from "./release-tag.mts"
 
 interface Suite {
@@ -64,13 +64,11 @@ const Job = Schema.Struct({
 type Job = typeof Job.Type
 type Run = ReadonlyArray<Job>
 
-const Jobs = Schema.fromJsonString(Schema.Struct({ jobs: Schema.Array(Job) }))
+const Jobs = Schema.Struct({ jobs: Schema.Array(Job) })
 
-const Runs = Schema.fromJsonString(
-  Schema.Struct({
-    workflow_runs: Schema.Array(Schema.Struct({ id: Schema.Number })),
-  })
-)
+const Runs = Schema.Struct({
+  workflow_runs: Schema.Array(Schema.Struct({ id: Schema.Number })),
+})
 
 // A PR's merge into staging, against each of its parents.
 interface Merge {
@@ -215,12 +213,6 @@ export const judgeReuse = Effect.fn("judgeReuse")(function* <E, R>(
       )
 })
 
-const read = Effect.fn("read")(function* (root: string, path: string) {
-  return yield* stdoutOf("gh", ["api", `repos/{owner}/{repo}/${path}`], {
-    cwd: root,
-  }).pipe(Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 3 }))
-})
-
 // GitHub lists runs newest first, and a rerun's jobs by their last attempt.
 const listRuns = Effect.fn("listRuns")(function* (
   root: string,
@@ -228,17 +220,15 @@ const listRuns = Effect.fn("listRuns")(function* (
   sha: string,
   event: Event
 ) {
-  const { workflow_runs: runs } = yield* Effect.flatMap(
-    read(
-      root,
-      `actions/workflows/${suite.workflow}/runs?head_sha=${sha}&event=${event}&${event === "push" ? "branch=staging&" : ""}per_page=100`
-    ),
-    Schema.decodeEffect(Runs)
+  const { workflow_runs: runs } = yield* readRepo(
+    root,
+    `actions/workflows/${suite.workflow}/runs?head_sha=${sha}&event=${event}&${event === "push" ? "branch=staging&" : ""}per_page=100`,
+    Runs
   )
   return yield* Effect.forEach(runs, ({ id }) =>
-    read(root, `actions/runs/${id}/jobs?per_page=100`).pipe(
-      Effect.flatMap(Schema.decodeEffect(Jobs)),
-      Effect.map(({ jobs }) => jobs)
+    Effect.map(
+      readRepo(root, `actions/runs/${id}/jobs?per_page=100`, Jobs),
+      ({ jobs }) => jobs
     )
   )
 })

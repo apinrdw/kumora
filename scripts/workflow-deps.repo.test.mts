@@ -17,7 +17,7 @@ import { parse } from "yaml"
 import { isSetup } from "../apps/e2e/support/projects.ts"
 import { collect } from "./lib/command.mts"
 import { expand } from "./lib/testing.mts"
-import { longestWait } from "./lib/staging-run.mts"
+import { longestWait } from "./lib/pushed-run.mts"
 import { releaseVersionFiles } from "./release-tag.mts"
 import {
   appCode,
@@ -78,6 +78,7 @@ const Job = Schema.Struct({
 
 const Workflow = Schema.Struct({
   on: Schema.Record(Schema.String, Schema.Unknown),
+  permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   concurrency: Schema.optional(Schema.Struct({ group: Schema.String })),
   jobs: Schema.Record(Schema.String, Job),
 })
@@ -613,10 +614,11 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
           wait,
           limit(ci["reuse"]) + limit(ci["tests"]) + limit(ci["unit-tests"]) + 5
         )
-        // And 5 for the setup before the wait and the retries during it.
+        // A Release waits as long again for Production's builds. And 5 for the
+        // setup before the waits and the retries during them.
         assert.isAtLeast(
           limit((yield* releaseWorkflow).jobs["release"]),
-          wait + 5
+          2 * wait + 5
         )
       })
   )
@@ -629,6 +631,32 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         "github.event.release.tag_name || github.ref_name"
       )
     })
+  )
+
+  it.effect(
+    "a published Release's run ends on Production's builds, once main has moved",
+    () =>
+      Effect.gen(function* () {
+        const { permissions, jobs } = yield* releaseWorkflow
+        const steps = jobs["release"]?.steps ?? []
+        const moves = steps.findIndex((step) =>
+          runs(step, /origin "\$sha:refs\/heads\/main"/)
+        )
+        const waits = steps.findIndex((step) =>
+          runs(step, /await-production-builds/)
+        )
+        assert.isAtLeast(moves, 0, "found the step that moves main")
+        assert.isAbove(waits, moves)
+        assert.strictEqual(steps[waits]?.if, steps[moves]?.if)
+        assert.match(steps[waits]?.run ?? "", /"\$PUBLISHED_AT"$/)
+        assert.propertyVal(
+          steps[waits]?.env,
+          "PUBLISHED_AT",
+          "${{ github.event.release.published_at }}"
+        )
+        assert.isUndefined(steps[waits]?.["continue-on-error"])
+        assert.propertyVal(permissions, "checks", "read")
+      })
   )
 
   it.effect("a Release run deletes only what a step refused", () =>

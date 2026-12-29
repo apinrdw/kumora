@@ -1,0 +1,1550 @@
+// Holds the rules of docs/research/lightweight-charts-gestures.md against the
+// installed Lightweight Charts, heading by heading. From the repo's root, for
+// all of them or for those with a word in their text:
+//
+//   node --input-type=module < docs/research/lightweight-charts-gestures/check.mjs.txt
+//   node --input-type=module - pinch < docs/research/lightweight-charts-gestures/check.mjs.txt
+//
+// It prints `ok` or `NO` for each, for a `NO` what the chart did instead, and at
+// the end how many it held. A case that throws is a `NO` too.
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { isDeepStrictEqual } from "node:util"
+
+const require = createRequire(`${process.cwd()}/apps/e2e/package.json`)
+const { chromium } = require("@playwright/test")
+const library = readFileSync(
+  "apps/dashboard/node_modules/lightweight-charts/dist/lightweight-charts.standalone.development.js",
+  "utf8"
+)
+const browser = await chromium.launch()
+
+// Runs in the page: a chart of two panes, 800 by 500 px at 6 px a bar, with the
+// options both Market Ocean charts have, and fingers whose identifiers we
+// choose, each on the element it landed on.
+const setUp = (extra) => {
+  const formatted = []
+  const chart = LightweightCharts.createChart(document.getElementById("c"), {
+    handleScroll: { vertTouchDrag: false },
+    timeScale: { barSpacing: 6 },
+    localization: { priceFormatter: (p) => (formatted.push(p), p.toFixed(2)) },
+    ...extra,
+  })
+  const bars = Array.from({ length: 600 }, (_, i) => ({
+    time: 1_700_000_000 + i * 60,
+    open: 100 + (i % 7),
+    high: 112 + (i % 5),
+    low: 90 - (i % 3),
+    close: 103 + (i % 4),
+  }))
+  const series = chart.addSeries(LightweightCharts.CandlestickSeries)
+  series.setData(bars)
+  chart
+    .addSeries(LightweightCharts.HistogramSeries, {}, 1)
+    .setData(bars.map(({ time }, i) => ({ time, value: 5 + (i % 9) })))
+  const [clicks, crosshair, ranges] = [[], [], []]
+  chart.subscribeClick((p) => clicks.push(`click ${p.paneIndex}`))
+  chart.subscribeDblClick((p) => clicks.push(`double ${p.paneIndex}`))
+  chart.subscribeCrosshairMove((p) => crosshair.push(p))
+  chart.timeScale().subscribeVisibleLogicalRangeChange((r) => ranges.push(r))
+  const down = new Map()
+  const send = (type, own) => {
+    const touches = [...down.values()].map((touch) => new Touch(touch))
+    own.target.dispatchEvent(
+      new TouchEvent(type, {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        touches,
+        changedTouches: [new Touch(own)],
+      })
+    )
+  }
+  const put = (type, identifier, x, y, target) => {
+    const at = { clientX: x, clientY: y, pageX: x, pageY: y }
+    down.set(identifier, { identifier, target, ...at })
+    send(type, down.get(identifier))
+  }
+  const take = (type, id) => {
+    const own = down.get(id)
+    down.delete(id)
+    send(type, own)
+  }
+  const finger = {
+    land: (id, x, y) =>
+      put("touchstart", id, x, y, document.elementFromPoint(x, y)),
+    move: (id, x, y) => put("touchmove", id, x, y, down.get(id).target),
+    lift: (id) => take("touchend", id),
+    cancel: (id) => take("touchcancel", id),
+  }
+  // The mouse's main button by script, and a wait, to time an act against a
+  // timer of the library's: timers go off in the order they are due, so 5 ms
+  // before one stays before it on a busy machine too.
+  const button = (type, clientX, clientY) =>
+    document.elementFromPoint(clientX, clientY).dispatchEvent(
+      new MouseEvent(type, {
+        clientX,
+        clientY,
+        bubbles: true,
+        composed: true,
+        sourceCapabilities: new InputDeviceCapabilities({
+          firesTouchEvents: false,
+        }),
+      })
+    )
+  const after = (ms) => new Promise((done) => setTimeout(done, ms))
+  const painted = async () => {
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+  }
+  Object.assign(window, { chart, series, bars, finger, button, after, painted })
+  Object.assign(window, { clicks, crosshair, ranges, formatted })
+}
+
+// What the chart shows once it has painted.
+const seen = async () => {
+  await painted()
+  const time = chart.timeScale()
+  return {
+    spacing: time.options().barSpacing,
+    offset: time.scrollPosition(),
+    width: time.width(),
+    price: series.priceToCoordinate(100),
+    pane: chart.panes()[0].getHeight(),
+    clicks: clicks.splice(0),
+  }
+}
+
+const open = async (context, options) => {
+  const page = await context.newPage()
+  await page.setContent(
+    `<!doctype html><style>body{margin:0}#c{width:800px;height:500px}</style><div id="c"></div><button style="position:fixed;left:0;top:600px">Own</button>`
+  )
+  await page.addScriptTag({ content: library })
+  await page.evaluate(setUp, options)
+  await page.waitForTimeout(100)
+  const { mouse } = page
+  const run = (f, ...args) => page.evaluate(f, ...args)
+  const finger = (name, ...args) =>
+    run(([n, a]) => finger[n](...a), [name, args])
+  const line = await run(
+    () => document.querySelectorAll("#c tr")[1].getBoundingClientRect().top
+  )
+  const at = {
+    plot: [400, 150],
+    left: [300, 150],
+    right: [600, 150],
+    lower: [400, line + 40],
+    line: [400, line],
+    price: [775, 150],
+    lowerPrice: [775, line + 40],
+    time: [400, 488],
+    corner: [775, 488],
+    off: [850, 300],
+    own: [10, 605],
+  }
+  // A press of the mouse, or of the finger with that identifier, and its moves
+  // to so many px from there.
+  const press = async (by, [x, y], ...moves) => {
+    if (by === "mouse") {
+      await mouse.move(x, y)
+      await mouse.down()
+      for (const [dx, dy = 0] of moves) await mouse.move(x + dx, y + dy)
+      return
+    }
+    await finger("land", by, x, y)
+    for (const [dx, dy = 0] of moves) await finger("move", by, x + dx, y + dy)
+  }
+  const drag = async (by, from, ...moves) => {
+    await press(by, from, ...moves)
+    await (by === "mouse" ? mouse.up() : finger("lift", by))
+  }
+  // A finger on the screen, as Chromium hears one.
+  const screen = async (...steps) => {
+    const cdp = await context.newCDPSession(page)
+    for (const [type, x, y] of steps)
+      await cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: x === undefined ? [] : [{ x, y }],
+      })
+  }
+  const wheel = async (place, dx, dy) => {
+    if (place) await mouse.move(...place)
+    await mouse.wheel(dx, dy)
+  }
+  // What `act` made of the chart, as "zooms <times> about <the x that kept its
+  // bar>", "pans <px>" and so on.
+  const does = async (act) => {
+    const a = await run(seen)
+    await act()
+    const b = await run(seen)
+    const said = []
+    const [zoomed, moved] = [b.spacing - a.spacing, b.offset - a.offset]
+    if (Math.abs(zoomed) > 0.005) {
+      const about = a.width - 1 + (moved * a.spacing * b.spacing) / zoomed
+      said.push(
+        `zooms ${(b.spacing / a.spacing).toFixed(2)} about ${about.toFixed(0)}`
+      )
+    } else if (Math.abs(moved) > 0.01)
+      said.push(`pans ${(-moved * a.spacing).toFixed(0)}`)
+    // A pane of another height has its prices elsewhere too.
+    if (b.pane !== a.pane) said.push(`moves the line ${b.pane - a.pane}`)
+    else if (Math.abs(b.price - a.price) > 0.05)
+      said.push(`moves the prices ${(b.price - a.price).toFixed(0)}`)
+    return [...said, ...b.clicks].join(", ") || "nothing"
+  }
+  const wait = (ms) => page.waitForTimeout(ms)
+  return { mouse, run, finger, screen, at, press, drag, wheel, does, wait }
+}
+
+// What `act` gives on a chart of its own.
+const on = async (options, act, given) => {
+  const context = await browser.newContext({
+    viewport: { width: 900, height: 700 },
+    hasTouch: true,
+  })
+  try {
+    return await act(await open(context, options), ...given)
+  } catch (error) {
+    return `${error}`.split("\n")[0]
+  } finally {
+    await context.close()
+  }
+}
+
+// A rule by its cases: each one's name and result, and what `act` gets beside
+// the chart to give that result.
+const [, , only = ""] = process.argv
+let [held, broken] = [0, 0]
+const rule = async (text, cases, act, options = {}) => {
+  if (!text.toLowerCase().includes(only.toLowerCase())) return
+  const wrong = []
+  for (const [name, want, ...given] of cases) {
+    const got = await on(options, act, given)
+    if (!isDeepStrictEqual(got, want))
+      wrong.push(`${name}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)
+  }
+  if (wrong.length > 0) broken++
+  else held++
+  console.log(
+    [`${wrong.length > 0 ? "NO" : "ok"}  ${text}`, ...wrong].join("\n      ")
+  )
+}
+
+// How it hears a pointer
+
+await rule(
+  "a wheel zooms on every part of the chart, from the price axis and the corner about the plot's right edge",
+  [
+    ["a plot", "zooms 1.10 about 400", "plot"],
+    ["the other plot", "zooms 1.10 about 400", "lower"],
+    ["the time axis", "zooms 1.10 about 400", "time"],
+    ["the price axis", "zooms 1.10 about 742", "price"],
+    ["the corner", "zooms 1.10 about 742", "corner"],
+  ],
+  ({ does, wheel, at }, part) => does(() => wheel(at[part], 0, -100))
+)
+
+await rule(
+  "the corner hears no press and no finger",
+  [
+    ["the mouse", "nothing", "mouse"],
+    ["a finger", "nothing", 0],
+  ],
+  ({ does, drag, at }, by) =>
+    does(() => drag(by, at.corner, [-20], [-40, -10], [-80, -20]))
+)
+
+await rule(
+  "the line between two panes takes 4 px of the parts on both sides",
+  [
+    ["5 px above it", "nothing", 400, -5],
+    ["4 px above it", "moves the line -40", 400, -4],
+    ["4 px below it", "moves the line -40", 400, 4],
+    ["5 px below it", "nothing", 400, 5],
+    ["4 px above it on the price axis", "moves the line -40", 775, -4],
+    ["4 px below it on the price axis", "moves the line -40", 775, 4],
+  ],
+  ({ does, drag, at }, x, by) =>
+    does(() => drag("mouse", [x, at.line[1] + by], [0, -20], [0, -40]))
+)
+
+await rule(
+  "a drag goes on off the chart and out of the window",
+  [
+    ["the mouse, off the chart", "pans 410", "mouse", 450],
+    ["the mouse, out of the window", "pans 560", "mouse", 600],
+    ["a finger, off the chart", "pans 410", 0, 450],
+  ],
+  ({ does, press, at }, by, to) =>
+    does(() => press(by, at.plot, [20], [40], [to, 500]))
+)
+
+await rule(
+  "a press is a click or a tap under 5 px, across and down together, and a drag from there",
+  [
+    ["the mouse, 4 px", "click 0", "mouse", [3, 1]],
+    ["the mouse, 5 px", "nothing", "mouse", [4, 1]],
+    ["a finger, 4 px", "click 0", 0, [3, 1]],
+    ["a finger, 5 px", "nothing", 0, [4, 1]],
+    ["there and back", "nothing", "mouse", [4, 1], [0, 0]],
+  ],
+  ({ does, drag, at }, by, ...moves) => does(() => drag(by, at.plot, ...moves))
+)
+
+await rule(
+  "a finger's press is a tap only if it lifts within 240 ms, on an axis too",
+  [
+    ["235 ms", "a double tap", 235],
+    ["245 ms", "none", 245],
+  ],
+  async ({ run, drag, at }, rest) => {
+    await drag(0, at.time, [-60])
+    return run(async (rest) => {
+      await after(600)
+      for (const ms of [0, rest]) {
+        finger.land(1, 400, 488)
+        await after(ms)
+        finger.lift(1)
+      }
+      await painted()
+      return chart.timeScale().options().barSpacing === 6
+        ? "a double tap"
+        : "none"
+    }, rest)
+  }
+)
+
+await rule(
+  "Chromium tells a page nothing of a lone finger's first 15 px",
+  [
+    ["15 px", "click 0", 15],
+    ["16 px", "nothing", 16],
+  ],
+  ({ does, screen, at: { plot } }, px) =>
+    does(() =>
+      screen(
+        ["touchStart", ...plot],
+        ["touchMove", plot[0] + px / 2, plot[1]],
+        ["touchMove", plot[0] + px, plot[1]],
+        ["touchEnd"]
+      )
+    )
+)
+
+const [flat, steep] = [
+  [
+    [20, 9],
+    [40, 18],
+    [60, 27],
+  ],
+  [
+    [20, 10],
+    [40, 20],
+    [60, 30],
+  ],
+]
+await rule(
+  "a finger's drag at least half as steep as it is wide is the page's; on a price axis every one, on the line only a flatter one",
+  [
+    ["a plot, flatter", "pans 20", "plot", flat],
+    ["a plot", "nothing", "plot", steep],
+    ["the time axis, flatter", "zooms 0.82 about 741", "time", flat],
+    ["the time axis", "nothing", "time", steep],
+    ["the price axis, flatter", "nothing", "price", flat],
+    [
+      "the price axis, down",
+      "nothing",
+      "price",
+      [
+        [0, 20],
+        [0, 40],
+      ],
+    ],
+    ["the line, flatter", "nothing", "line", flat],
+    ["the line", "moves the line 30", "line", steep],
+  ],
+  ({ does, press, at }, part, moves) => does(() => press(0, at[part], ...moves))
+)
+
+await rule(
+  "whose drag it is gets settled at those 5 px",
+  [
+    ["a plot, steep at first", "nothing", "plot", [0, 5], [50, 5], [90, 5]],
+    ["a plot, flat at first", "pans 20", "plot", [5, 0], [10, 50], [30, 90]],
+    ["the time axis, steep at first", "nothing", "time", [0, 5], [50, 5]],
+    [
+      "the time axis, flat at first",
+      "zooms 0.97 about 741",
+      "time",
+      [5, 0],
+      [10, 50],
+    ],
+  ],
+  ({ does, press, at }, part, ...moves) =>
+    does(() => press(0, at[part], ...moves))
+)
+
+// What each gesture does
+
+await rule(
+  "a wheel zooms by a tenth of the bar spacing at most, then pans 0.8 px for each of its sideways ones",
+  [
+    ["50 up", "zooms 1.05 about 400", 0, -50],
+    ["100 up", "zooms 1.10 about 400", 0, -100],
+    ["1000 up", "zooms 1.10 about 400", 0, -1000],
+    ["100 sideways", "pans -80", 100, 0],
+    // About 1280 if the pan came first.
+    ["both", "zooms 1.10 about 1200", 100, -100],
+  ],
+  ({ does, wheel, at }, dx, dy) => does(() => wheel(at.plot, dx, dy))
+)
+
+await rule(
+  "a drag on a plot pans, counted from its second step, or from its first after a drag of one step there",
+  ["mouse", 0].flatMap((by) => [
+    [`${by}, two steps`, "nothing", by, false, [10], [20]],
+    [`${by}, four steps`, "pans 20", by, false, [10], [20], [30], [40]],
+    [`${by}, two after a drag of one`, "pans 10", by, true, [10], [20]],
+  ]),
+  async ({ does, press, drag, at }, by, oneBefore, ...moves) => {
+    if (oneBefore) await drag(by, at.left, [10])
+    return does(() => press(by, at.plot, ...moves))
+  }
+)
+
+await rule(
+  "it moves the prices too once their axis has been stretched",
+  [
+    ["automatic", "nothing", false],
+    ["stretched", "moves the prices 20", true],
+  ],
+  async ({ does, drag, at }, stretched) => {
+    if (stretched) await drag("mouse", at.price, [0, 20], [0, 40])
+    return does(() => drag("mouse", at.plot, [0, 10], [0, 20], [0, 40]))
+  }
+)
+
+const calls = {
+  scrollToPosition: () => chart.timeScale().scrollToPosition(-20, false),
+  setVisibleLogicalRange: () =>
+    chart.timeScale().setVisibleLogicalRange({ from: 100, to: 200 }),
+  applyOptions: () => chart.timeScale().applyOptions({ barSpacing: 9 }),
+}
+
+// Faster than the library lets a chart coast.
+const flick = ({ run }) =>
+  run(async () => {
+    finger.land(0, 200, 150)
+    for (let i = 1; i <= 12; i++) {
+      await after(8)
+      finger.move(0, 200 + i * 40, 150)
+    }
+    finger.lift(0)
+  })
+await rule(
+  "a finger's coast lasts 2 s at most at 6 px a bar, and a press or a finger on a plot or a call that moves the chart ends it, not a wheel or a press on an axis",
+  [
+    ["nothing", true, () => {}],
+    ["a press on the plot", false, ({ drag, at }) => drag("mouse", at.plot)],
+    ["one on the other plot", false, ({ drag, at }) => drag("mouse", at.lower)],
+    ["a finger on it", false, ({ press, at }) => press(1, at.lower)],
+    ...Object.values(calls).map((call) => [
+      call.name,
+      false,
+      ({ run }) => run(call),
+    ]),
+    ["a wheel", true, ({ wheel, at }) => wheel(at.plot, 0, 1)],
+    [
+      "a press on the time axis",
+      true,
+      ({ drag, at }) => drag("mouse", at.time),
+    ],
+    ["one on a price axis", true, ({ drag, at }) => drag("mouse", at.price)],
+  ],
+  async (t, end) => {
+    await flick(t)
+    await t.wait(100)
+    await end(t)
+    await t.wait(200)
+    const coasts = await t.does(() => t.wait(400))
+    await t.wait(1300)
+    if ((await t.does(() => t.wait(300))) !== "nothing") return "over 2 s"
+    return coasts !== "nothing"
+  }
+)
+
+await rule(
+  "a mouse's drag has no coast",
+  [["a fast one", "nothing"]],
+  async ({ does, drag, wait, at }) => {
+    await drag("mouse", at.left, [40], [80], [160], [320])
+    return does(() => wait(200))
+  }
+)
+
+await rule(
+  "the coast's next frame undoes a wheel's shift",
+  // A coast moves 19 bars a frame at most, and this wheel 133.
+  [["1000 sideways", ["shifted", "undone"]]],
+  async (t) => {
+    await flick(t)
+    await t.wait(100)
+    return t.run(async () => {
+      const offset = () => chart.timeScale().scrollPosition()
+      await new Promise(requestAnimationFrame)
+      const before = offset()
+      const at = { clientX: 400, clientY: 150, bubbles: true, cancelable: true }
+      document
+        .elementFromPoint(400, 150)
+        .dispatchEvent(new WheelEvent("wheel", { ...at, deltaX: 1000 }))
+      const now = offset()
+      await painted()
+      return [
+        Math.round(now - before) === 133 ? "shifted" : now - before,
+        Math.abs(offset() - before) < 60 ? "undone" : offset() - before,
+      ]
+    })
+  }
+)
+
+await rule(
+  "a drag on the time axis changes the bar spacing about the plot's right edge, counted from the press",
+  ["mouse", 0].flatMap((by) => [
+    [`${by}, one step`, "zooms 1.03 about 741", by, [-10]],
+    [`${by}, two steps`, "zooms 1.18 about 741", by, [-10], [-60]],
+  ]),
+  ({ does, press, at }, by, ...moves) =>
+    does(() => press(by, at.time, ...moves))
+)
+
+await rule(
+  "a mouse's drag on a price axis stretches the prices, counted from the press",
+  [["one step", "moves the prices -3", [0, 40]]],
+  ({ does, press, at }, ...moves) =>
+    does(() => press("mouse", at.price, ...moves))
+)
+
+await rule(
+  "a drag on the line between two panes moves it and pans nothing",
+  [
+    ["the mouse", "moves the line -40", "mouse"],
+    ["a finger", "moves the line -40", 0],
+  ],
+  ({ does, drag, at }, by) =>
+    does(() => drag(by, at.line, [10, -20], [20, -40]))
+)
+
+await rule(
+  "a double click puts the time axis' default bar spacing and right offset back, and a price axis' automatic scale; on a plot it is a click, then a double click",
+  ["mouse", 0].flatMap((by) => [
+    [`${by}, time axis`, { spacing: 6, offset: 0 }, by, "time"],
+    [`${by}, price axis`, { price: "back" }, by, "price"],
+    [`${by}, plot`, { clicks: ["click 0", "double 0"] }, by, "plot"],
+  ]),
+  async ({ run, drag, wait, at }, by, part) => {
+    const { price } = await run(seen)
+    await drag("mouse", at.time, [-60])
+    await drag("mouse", at.price, [0, 60])
+    await drag("mouse", at.plot, [10], [20], [60])
+    await wait(600)
+    const a = await run(seen)
+    await drag(by, at[part])
+    await drag(by, at[part])
+    const b = await run(seen)
+    const changed = {}
+    if (b.spacing !== a.spacing) changed.spacing = b.spacing
+    if (b.offset !== a.offset) changed.offset = b.offset
+    if (b.price !== a.price)
+      changed.price = b.price === price ? "back" : b.price - a.price
+    if (b.clicks.length > 0) changed.clicks = b.clicks
+    return changed
+  }
+)
+
+await rule(
+  "a double click's second release is under 5 px from the first press, or 30 px for a finger, and further off is heard by neither",
+  [
+    ["the mouse, 4 px", "click 0, double 0", "mouse", 4],
+    ["the mouse, 5 px", "click 0", "mouse", 5],
+    ["a finger, 29 px", "click 0, double 0", 0, 29],
+    ["a finger, 30 px", "click 0", 0, 30],
+  ],
+  ({ does, drag, at }, by, off) =>
+    does(async () => {
+      await drag(by, at.plot)
+      await drag(by, [at.plot[0] + off, at.plot[1]])
+    })
+)
+
+await rule(
+  "it comes within 500 ms of the first press",
+  ["mouse", 0].flatMap((by) => [
+    [`${by}, 495 ms`, "click 0, double 0", by, 495],
+    [`${by}, 505 ms`, "click 0, click 0", by, 505],
+  ]),
+  ({ does, run }, by, ms) =>
+    does(() =>
+      run(
+        async ([by, ms]) => {
+          const [down, up] =
+            by === "mouse"
+              ? ["mousedown", "mouseup"].map(
+                  (type) => () => button(type, 400, 150)
+                )
+              : [() => finger.land(by, 400, 150), () => finger.lift(by)]
+          down()
+          const second = after(ms)
+          await after(100)
+          up()
+          await after(300)
+          down()
+          await second
+          up()
+        },
+        [by, ms]
+      )
+    )
+)
+
+await rule(
+  "a long press takes 240 ms and shows the crosshair, and a finger's drags then move that in any direction, not the chart",
+  [
+    ["235 ms", [false, "pans 20", 0], 235, [10], [20], [40]],
+    ["245 ms", [true, "nothing", 3], 245, [10], [20], [40]],
+    ["245 ms, down", [true, "nothing", 3], 245, [0, 10], [0, 20], [0, 40]],
+  ],
+  async ({ does, run }, rest, ...moves) => {
+    let told
+    const did = await does(async () => {
+      told = await run(
+        async ([rest, moves]) => {
+          finger.land(0, 400, 150)
+          await after(rest)
+          const shown = crosshair.splice(0).some((p) => p.point)
+          for (const [dx, dy = 0] of moves) finger.move(0, 400 + dx, 150 + dy)
+          return [shown, crosshair.filter((p) => p.sourceEvent).length]
+        },
+        [rest, moves]
+      )
+    })
+    return [told[0], did, told[1]]
+  }
+)
+
+await rule(
+  "a long press ends with the next tap on the same plot, which is a click as any tap is, or a mouse over it, not with its lift or a tap elsewhere",
+  [
+    ["its lift", ["nothing", "nothing"], () => {}],
+    ["a tap", ["click 0", "pans 20"], ({ drag, at }) => drag(1, at.plot)],
+    [
+      "a tap on the other plot",
+      ["click 1", "nothing"],
+      ({ drag, at }) => drag(1, at.lower),
+    ],
+    [
+      "a tap on the time axis",
+      ["nothing", "nothing"],
+      ({ drag, at }) => drag(1, at.time),
+    ],
+    [
+      "a mouse",
+      ["nothing", "pans 20"],
+      ({ mouse, at }) => mouse.move(...at.plot),
+    ],
+  ],
+  async (t, end) => {
+    await t.press(0, t.at.plot)
+    await t.wait(330)
+    await t.finger("lift", 0)
+    await t.wait(300)
+    const ended = await t.does(() => end(t))
+    await t.wait(600)
+    return [ended, await t.does(() => t.press(2, t.at.plot, [10], [20], [40]))]
+  }
+)
+
+// A pinch: the second finger goes 30 px to the right, away from the first or
+// towards it.
+const spread = async ({ finger }, id, [x, y]) => {
+  for (const dx of [10, 20, 30]) await finger("move", id, x + dx, y)
+}
+// Four more steps on: a drag that begins there pans 20 px.
+const goOn = async ({ finger }, id, [x, y]) => {
+  for (const dx of [40, 50, 60, 70]) await finger("move", id, x + dx, y)
+}
+const pinched = async (t, first, second = t.at.plot) => {
+  await t.press(0, t.at[first])
+  await t.press(1, second)
+  await spread(t, 1, second)
+}
+
+await rule(
+  "a finger that lands on a plot and makes two on the page starts a pinch, wherever the other is, and it zooms about the middle of the two, held to the plot's width",
+  [
+    ["both on one plot", "zooms 1.16 about 350", "left", "plot"],
+    ["one on each plot", "zooms 1.01 about 400", "lower", "plot"],
+    ["the first on the time axis", "zooms 1.00 about 400", "time", "plot"],
+    ["the first on the price axis", "zooms 0.96 about 588", "price", "plot"],
+    ["the first in the corner", "zooms 0.98 about 587", "corner", "plot"],
+    ["the first off the chart", "zooms 1.02 about 205", "own", "plot"],
+    ["the middle right of the plot", "zooms 0.95 about 742", "off", [700, 150]],
+    // That axis' drag.
+    ["the second on the time axis", "zooms 0.91 about 741", "plot", "time"],
+  ],
+  (t, first, second) => t.does(() => pinched(t, first, t.at[second] ?? second))
+)
+
+await rule(
+  "a plot makes no pinch after a move of the finger it follows, or its rest of 240 ms",
+  [
+    ["still", "zooms 1.16 about 350", "left", [], 0],
+    ["moved 1 px", "nothing", "left", [[1]], 0],
+    ["rested", "nothing", "left", [], 330],
+    ["rested on the time axis", "zooms 1.00 about 400", "time", [], 330],
+    ["rested on the other plot", "zooms 1.01 about 400", "lower", [], 330],
+  ],
+  async (t, first, moves, rest) => {
+    await t.press(0, t.at[first], ...moves)
+    await t.wait(rest)
+    return t.does(async () => {
+      await t.press(1, t.at.plot)
+      await spread(t, 1, t.at.plot)
+    })
+  }
+)
+
+await rule(
+  "after a move it makes one again once it has counted one finger, as one lands alone or another lifts, and until then a pinch pans it",
+  [
+    ["neither, the first on the time axis", "pans 10", "time", false],
+    ["neither, the first on the price axis", "pans 10", "price", false],
+    ["neither, the first on the other plot", "pans 10", "lower", false],
+    ["neither, the first off the chart", "pans 10", "own", false],
+    ["one lands", "zooms 1.16 about 350", "left", false],
+    ["another lifts", "zooms 1.16 about 350", undefined, true],
+  ],
+  async (t, first, lifts) => {
+    await t.press(0, t.at.left, [10], [20], [0])
+    if (lifts) await t.drag(1, t.at.plot)
+    else {
+      await t.finger("lift", 0)
+      await t.drag("mouse", t.at.plot)
+      await t.press(0, t.at[first])
+    }
+    return t.does(async () => {
+      await t.press(1, t.at.plot)
+      await spread(t, 1, t.at.plot)
+    })
+  }
+)
+
+await rule(
+  "a move in a pinch doesn't keep a plot from the next one",
+  [["a new second finger", "zooms 0.92 about 335"]],
+  async (t) => {
+    await pinched(t, "price")
+    await t.finger("lift", 0)
+    return t.does(async () => {
+      await t.press(2, [240, 150])
+      await spread(t, 2, [240, 150])
+    })
+  }
+)
+
+await rule(
+  "after a long press it makes none until the lift of the finger it follows leaves none on the page",
+  [["two pinches in turn", ["nothing", "zooms 1.16 about 350"]]],
+  async (t) => {
+    await t.press(0, t.at.left)
+    await t.wait(330)
+    await t.press(1, t.at.own)
+    await t.finger("lift", 0)
+    await t.finger("lift", 1)
+    // Ends the long press itself.
+    await t.mouse.move(...t.at.plot)
+    await t.mouse.move(...t.at.off)
+    await t.wait(600)
+    const pinch = () =>
+      t.does(async () => {
+        await t.press(2, t.at.left)
+        await t.press(3, t.at.plot)
+        await spread(t, 3, t.at.plot)
+      })
+    const first = await pinch()
+    await t.finger("lift", 3)
+    await t.finger("lift", 2)
+    await t.wait(600)
+    return [first, await pinch()]
+  }
+)
+
+await rule(
+  "only the fingers that landed on the plot drive its pinch",
+  [
+    ["the one on the price axis", "nothing", 0, "price"],
+    ["the one on the plot", "zooms 0.96 about 588", 1, "plot"],
+  ],
+  async (t, id, part) => {
+    await t.press(0, t.at.price)
+    await t.press(1, t.at.plot)
+    return t.does(() => spread(t, id, t.at[part]))
+  }
+)
+
+const lifts =
+  (id) =>
+  ({ finger }) =>
+    finger("lift", id)
+const lands =
+  (id, part) =>
+  ({ press, at }) =>
+    press(id, at[part])
+await rule(
+  "a lift from the plot or a third finger on it ends its pinch, and the finger it follows then pans on",
+  [
+    ["the second lifts, the first moves", "pans 20", 0, lifts(1)],
+    ["the first lifts, the second moves", "nothing", 1, lifts(0)],
+    ["a third lands, the first moves", "pans 20", 0, lands(2, "right")],
+    ["a third lands, the second moves", "nothing", 1, lands(2, "right")],
+  ],
+  async (t, moving, act) => {
+    await pinched(t, "left")
+    await act(t)
+    return t.does(() => goOn(t, moving, moving === 0 ? t.at.left : t.at.plot))
+  }
+)
+
+await rule(
+  "a third finger's lift from the plot starts one again, but after a move",
+  [
+    ["no move", "zooms 1.16 about 365", false],
+    ["the first moved", "nothing", true],
+  ],
+  async (t, moved) => {
+    await pinched(t, "left")
+    await lands(2, "right")(t)
+    if (moved) await t.finger("move", 0, 301, 150)
+    await lifts(2)(t)
+    return t.does(() => goOn(t, 1, t.at.plot))
+  }
+)
+
+await rule(
+  "a lift or a landing elsewhere leaves its fingers moving nothing until two are on the page again",
+  [
+    [
+      "the first lifts from the price axis, another lands off the chart",
+      ["nothing", "zooms 1.43 about 587"],
+      "price",
+      lifts(0),
+      lands(2, "own"),
+    ],
+    [
+      "a third lands on the time axis, and lifts",
+      ["nothing", "zooms 0.91 about 587"],
+      "price",
+      lands(2, "time"),
+      lifts(2),
+    ],
+  ],
+  async (t, first, one, two) => {
+    await pinched(t, first)
+    await one(t)
+    const alone = await t.does(() => goOn(t, 1, t.at.plot))
+    await two(t)
+    return [alone, await t.does(() => t.finger("move", 1, 500, 150))]
+  }
+)
+
+await rule(
+  "with one finger on each plot the first is a lone one on its own: it pans, and its rest is a long press",
+  [
+    ["it moves", ["pans 20", false], false],
+    ["it rests", ["nothing", true], true],
+  ],
+  async (t, rests) => {
+    await pinched(t, "lower")
+    if (rests) await t.wait(330)
+    const did = await t.does(() => goOn(t, 0, t.at.lower))
+    return [did, await t.run(() => crosshair.some((p) => p.point))]
+  }
+)
+
+await rule(
+  "the lift of the finger a plot follows ends a pinch with a click, and only a drag after the pinch takes that away",
+  [
+    ["one plot, the first lifts first", ["click 0", "nothing"], "left", 0],
+    ["one plot, the first lifts last", ["nothing", "click 0"], "left", 1],
+    ["and moved 4 px in between", ["nothing", "click 0"], "left", 1, 4],
+    ["and moved 5 px in between", ["nothing", "nothing"], "left", 1, 5],
+    ["the first on the time axis", ["nothing", "click 0"], "time", 0],
+    ["and the second moved in between", ["nothing", "click 0"], "time", 0, 40],
+    ["the first off the chart, lifts last", ["click 0", "nothing"], "own", 1],
+    ["one on each plot", ["click 1", "click 0"], "lower", 0],
+  ],
+  async (t, first, lifted, moved) => {
+    await pinched(t, first)
+    const one = await t.does(() => t.finger("lift", lifted))
+    const [x, y] = lifted === 0 ? t.at.plot : t.at[first]
+    if (moved) await t.finger("move", 1 - lifted, x + moved, y)
+    return [one, await t.does(() => t.finger("lift", 1 - lifted))]
+  }
+)
+
+// What interrupts one
+
+const mid = async ({ press, at }, part, step) =>
+  press(
+    "mouse",
+    at[part],
+    step,
+    step.map((px) => px * 2)
+  )
+const go = ({ mouse, at }, part, step, times) =>
+  mouse.move(at[part][0] + step[0] * times, at[part][1] + step[1] * times)
+const drags = [
+  ["a pan", "plot", [-20, 0], "pans -20"],
+  ["a drag on the time axis", "time", [-20, 0], "zooms 1.05 about 741"],
+  ["one on the price axis", "price", [0, 20], "moves the prices -1"],
+  ["one on the line", "line", [0, -20], "moves the line -20"],
+]
+await rule(
+  "another button where the drag is does nothing",
+  drags.map(([name, part, step, goes]) => [name, goes, part, step]),
+  async (t, part, step) => {
+    await mid(t, part, step)
+    return t.does(async () => {
+      await t.mouse.down({ button: "right" })
+      await t.mouse.up({ button: "right" })
+      await go(t, part, step, 3)
+    })
+  }
+)
+
+await rule(
+  "a press off an axis ends that axis' drag, of any button or finger, on your own control too; a pan and a drag of the line go on",
+  drags.flatMap(([name, part, step, goes]) =>
+    ["a button", "a finger"].map((by) => [
+      `${name}, ${by}`,
+      part === "time" || part === "price" ? "nothing" : goes,
+      part,
+      step,
+      by,
+    ])
+  ),
+  async (t, part, step, by) => {
+    await mid(t, part, step)
+    if (by === "a finger") await t.press(5, t.at.own)
+    else {
+      await t.mouse.move(...t.at.own)
+      await t.mouse.down({ button: "right" })
+      await t.mouse.up({ button: "right" })
+      await go(t, part, step, 2)
+    }
+    return t.does(() => go(t, part, step, 3))
+  }
+)
+
+await rule(
+  "a wheel or a call in a pan keeps its zoom, and the next step puts the right edge back where the drag has it",
+  // The px a bar and the px from the right edge back to the last one, after the
+  // drag, the wheel or the call, and the drag's next step.
+  [
+    ["a wheel", [6, 40, 6.6, 72, 6.6, 41]],
+    ["scrollToPosition", [6, 40, 6, 120, 6, 41], calls.scrollToPosition],
+    ["applyOptions", [6, 40, 9, 60, 9, 41], calls.applyOptions],
+  ],
+  async ({ run, press, wheel, mouse, at }, call) => {
+    const edge = async () => {
+      const { spacing, offset } = await run(seen)
+      return [+spacing.toFixed(2), Math.round(-offset * spacing)]
+    }
+    await press("mouse", at.plot, [10], [20], [60])
+    const dragged = await edge()
+    await (call ? run(call) : wheel(undefined, 0, -100))
+    const zoomed = await edge()
+    await mouse.move(461, 150)
+    return [...dragged, ...zoomed, ...(await edge())]
+  }
+)
+
+await rule(
+  "a sideways wheel in a pan makes the chart jump by the px from the plot's left to the pointer, and the drag moves nothing more",
+  [
+    // And the wheel's own 8 px with it.
+    ["begun at 300, at 330", ["pans -338", "nothing"], 300, 30],
+    ["begun at 300, at 500", ["pans -508", "nothing"], 300, 200],
+    ["begun at 600, at 630", ["pans -638", "nothing"], 600, 30],
+  ],
+  async ({ does, press, wheel, mouse }, x, by) => {
+    await press("mouse", [x, 150], [10], [20], [by])
+    return [
+      await does(() => wheel(undefined, 10, 0)),
+      await does(() => mouse.move(x + 100, 150)),
+    ]
+  }
+)
+
+await rule(
+  "a wheel or a call in a time axis drag: the next step undoes its zoom and not its shift; a sideways wheel does nothing",
+  [
+    ["up", { spacing: true, offset: true }, (t) => t.wheel(undefined, 0, -100)],
+    [
+      "sideways",
+      { spacing: true, offset: false },
+      (t) => t.wheel(undefined, 100, 0),
+    ],
+    [
+      "setVisibleLogicalRange",
+      { spacing: true, offset: true },
+      (t) => t.run(calls.setVisibleLogicalRange),
+    ],
+  ],
+  async (t, act) => {
+    await t.press("mouse", t.at.time, [-20], [-40])
+    const before = await t.run(seen)
+    await act(t)
+    await t.run(seen)
+    await t.mouse.move(361, 488)
+    await t.mouse.move(360, 488)
+    const after = await t.run(seen)
+    return {
+      spacing: before.spacing === after.spacing,
+      offset: before.offset !== after.offset,
+    }
+  }
+)
+
+await rule(
+  "a second finger in a finger's pan does nothing on that plot, on the price axis, in the corner or off the chart, and pinches on the other plot",
+  [
+    ["on that plot", ["nothing", "pans 30"], "plot"],
+    ["on the price axis", ["nothing", "pans 30"], "price"],
+    ["in the corner", ["nothing", "pans 30"], "corner"],
+    ["off the chart", ["nothing", "pans 30"], "own"],
+    // Its zoom moved the right edge, which the pan's step puts back.
+    ["on the other", ["zooms 1.03 about 365, click 1", "pans 20"], "lower"],
+  ],
+  async (t, second) => {
+    await t.press(0, t.at.left, [10], [20], [30])
+    const its = await t.does(async () => {
+      await t.press(1, t.at[second])
+      await spread(t, 1, t.at[second])
+      await t.finger("lift", 1)
+    })
+    return [its, await t.does(() => t.finger("move", 0, 360, 150))]
+  }
+)
+
+await rule(
+  "on the time axis it ends that pan for good, and on the plot's own price axis, once stretched, its lift does",
+  [
+    ["it lands on the time axis", "nothing", "time", false],
+    ["it lands on the plot's price axis", "pans 30", "price", false],
+    ["it lifts from there", "nothing", "price", true],
+    ["it lifts from the other plot's", "pans 30", "lowerPrice", true],
+  ],
+  async (t, second, lifted) => {
+    for (const axis of ["price", "lowerPrice"])
+      await t.drag("mouse", t.at[axis], [0, 20], [0, 40])
+    await t.press(0, t.at.left, [10], [20], [30])
+    return t.does(async () => {
+      await t.press(1, t.at[second])
+      if (lifted) await t.finger("lift", 1)
+      for (const dx of [40, 50, 60])
+        await t.finger("move", 0, t.at.left[0] + dx, t.at.left[1])
+    })
+  }
+)
+
+await rule(
+  "a touchcancel ends a long press' wait",
+  [
+    ["no cancel", true, false],
+    ["a cancel after 100 ms", false, true],
+  ],
+  ({ run }, cancelled) =>
+    run(async (cancelled) => {
+      finger.land(0, 400, 150)
+      await after(100)
+      if (cancelled) finger.cancel(0)
+      await after(200)
+      return crosshair.some((p) => p.point)
+    }, cancelled)
+)
+
+await rule(
+  "Chromium's touch after a touchcancel has the same identifier",
+  [["the next", ["touchcancel 0", "touchstart 0"]]],
+  async ({ run, screen, at: { plot } }) => {
+    await run(() => {
+      window.heard = []
+      for (const type of ["touchstart", "touchcancel"])
+        document.addEventListener(type, ({ changedTouches: [touch] }) =>
+          heard.push(`${type} ${touch.identifier}`)
+        )
+    })
+    await screen(
+      ["touchStart", ...plot],
+      ["touchMove", plot[0] + 40, plot[1]],
+      ["touchCancel"],
+      ["touchStart", ...plot],
+      ["touchEnd"]
+    )
+    return (await run(() => heard)).slice(1)
+  }
+)
+
+await rule(
+  "after a touchcancel a touch with the same identifier takes the drag up, so the chart jumps; one with another only ends it",
+  [
+    ["the same", ["pans 230", "pans 10", "pans 20"], 0],
+    ["another", ["nothing", "nothing", "pans 20"], 1],
+  ],
+  async ({ does, press, finger, wait, at }, id) => {
+    await press(0, at.left, [10], [20], [30])
+    await finger("cancel", 0)
+    const jump = await does(() => press(id, [550, 150], [10]))
+    const on = await does(() => finger("move", id, 570, 150))
+    await finger("lift", id)
+    await wait(2200)
+    return [jump, on, await does(() => press(2, at.plot, [10], [20], [40]))]
+  }
+)
+
+await rule(
+  "after a mouse release the page never hears, the pan follows the pointer until the next one",
+  [["a release", ["pans 40", "nothing"]]],
+  async ({ does, press, mouse, run, at }) => {
+    await press("mouse", at.plot, [10], [20])
+    await run(() =>
+      addEventListener("mouseup", (event) => event.stopImmediatePropagation(), {
+        capture: true,
+        once: true,
+      })
+    )
+    await mouse.up()
+    const follows = await does(() => mouse.move(460, 150))
+    await mouse.down()
+    await mouse.up()
+    await run(() => void clicks.splice(0))
+    return [follows, await does(() => mouse.move(500, 150))]
+  }
+)
+
+// Moving and reading a chart from code
+
+const doubleClick = () => {
+  for (const type of ["mousedown", "mouseup", "mousedown", "mouseup"])
+    button(type, 400, 488)
+}
+await rule(
+  "a call is taken up, and its range reported, in the next paint, and so is a double click on the time axis",
+  [...Object.values(calls), doubleClick].map((call) => [
+    call.name,
+    ["kept", 0, "moved", 1],
+    call,
+  ]),
+  async ({ run, wheel, at }, call) => {
+    await wheel(at.plot, 0, -100)
+    await run(() => painted())
+    const range = () =>
+      JSON.stringify(chart.timeScale().getVisibleLogicalRange())
+    const old = await run(range)
+    const [now, told] = await run(`(() => {
+      ranges.length = 0;
+      (${call})();
+      return [JSON.stringify(chart.timeScale().getVisibleLogicalRange()), ranges.length]
+    })()`)
+    await run(() => painted())
+    const later = await run(range)
+    return [
+      now === old ? "kept" : "moved",
+      told,
+      later === old ? "kept" : "moved",
+      Math.min(1, await run(() => ranges.length)),
+    ]
+  }
+)
+
+const zoom = ["zoomed, edge kept", "zoomed, edge moved"]
+await rule(
+  "a gesture reports its range within its own event, a zoom twice: about the right edge, then about its point; with no automatic price axis and no crosshair it does once, in the paint",
+  [
+    ["a zoom", zoom, { deltaY: -100 }],
+    ["a pan", ["edge moved"], { deltaX: 100 }],
+    [
+      "a zoom, no automatic axis",
+      ["the paint", "zoomed, edge moved"],
+      { deltaY: -100 },
+      "fixed",
+    ],
+    [
+      "a pan, no automatic axis",
+      ["the paint", "edge moved"],
+      { deltaX: 100 },
+      "fixed",
+    ],
+    [
+      "a zoom, no automatic axis, a mouse there",
+      zoom,
+      { deltaY: -100 },
+      "fixed",
+      ({ mouse, at }) => mouse.move(...at.plot),
+    ],
+    [
+      "a zoom, no automatic axis, a crosshair from code",
+      zoom,
+      { deltaY: -100 },
+      "fixed",
+      ({ run }) =>
+        run(() => chart.setCrosshairPosition(103, bars[590].time, series)),
+    ],
+  ],
+  async (t, wheel, axes, show) => {
+    if (axes === "fixed")
+      await t.run(() => {
+        for (const i of [0, 1])
+          chart.priceScale("right", i).applyOptions({ autoScale: false })
+      })
+    await show?.(t)
+    return t.run(async (wheel) => {
+      await painted()
+      const before = chart.timeScale().getVisibleLogicalRange()
+      ranges.length = 0
+      const at = { clientX: 400, clientY: 150, bubbles: true, cancelable: true }
+      document
+        .elementFromPoint(400, 150)
+        .dispatchEvent(new WheelEvent("wheel", { ...at, ...wheel }))
+      const within = ranges.length
+      await painted()
+      const told = ranges.map(({ from, to }) =>
+        [
+          Math.abs(to - from - before.to + before.from) > 0.01 && "zoomed",
+          Math.abs(to - before.to) > 0.01 ? "edge moved" : "edge kept",
+        ]
+          .filter(Boolean)
+          .join(", ")
+      )
+      return within === told.length
+        ? told
+        : [...told.slice(0, within), "the paint", ...told.slice(within)]
+    }, wheel)
+  }
+)
+
+await rule(
+  "in subscribeSizeChange the width is the new one, a coordinate and the range the old plot's until the paint",
+  [["200 px narrower", [-200, "same", "same", "moved", "moved"]]],
+  ({ run }) =>
+    run(async () => {
+      const time = chart.timeScale()
+      const look = () => [
+        time.width(),
+        time.logicalToCoordinate(590),
+        JSON.stringify(time.getVisibleLogicalRange()),
+      ]
+      const before = look()
+      let inside
+      time.subscribeSizeChange(() => (inside ??= look()))
+      document.getElementById("c").style.width = "600px"
+      for (let i = 0; i < 3; i++) await painted()
+      const than = (later) =>
+        [1, 2].map((i) => (later[i] === before[i] ? "same" : "moved"))
+      return [inside[0] - before[0], ...than(inside), ...than(look())]
+    }),
+  { autoSize: true }
+)
+
+await rule(
+  "the visible range is the whole plot's",
+  [["its bars, in px", "the plot's width"]],
+  async ({ run }) => {
+    const [bars, width] = await run(() => {
+      const time = chart.timeScale()
+      const { from, to } = time.getVisibleLogicalRange()
+      return [(to - from + 1) * time.options().barSpacing, time.width()]
+    })
+    return Math.abs(bars - width) < 0.01 ? "the plot's width" : bars - width
+  }
+)
+
+await rule(
+  "subscribeCrosshairMove tells a moved pointer, one that left, and a chart that moved under it or under a crosshair that was set",
+  [
+    [
+      "in turn",
+      {
+        "the pointer moves": "point, sourceEvent",
+        "the chart moves": "point",
+        "the pointer leaves": "neither",
+        "a crosshair is set": "no event",
+        "the chart moves again": "point",
+        "it is cleared": "no event",
+        "the chart moves once more": "no event",
+      },
+    ],
+  ],
+  async ({ mouse, run, at }) => {
+    const told = async (act) => {
+      await run(() => void crosshair.splice(0))
+      await act()
+      await run(() => painted())
+      const all = await run(() =>
+        crosshair.map(
+          (p) =>
+            ["point", "sourceEvent"].filter((key) => p[key]).join(", ") ||
+            "neither"
+        )
+      )
+      return [...new Set(all)].join(" and ") || "no event"
+    }
+    const scroll = (to) =>
+      run((to) => chart.timeScale().scrollToPosition(to, false), to)
+    await mouse.move(...at.off)
+    return {
+      "the pointer moves": await told(() => mouse.move(...at.plot)),
+      "the chart moves": await told(() => scroll(-20)),
+      "the pointer leaves": await told(() => mouse.move(...at.off)),
+      "a crosshair is set": await told(() =>
+        run(() => chart.setCrosshairPosition(103, bars[590].time, series))
+      ),
+      "the chart moves again": await told(() => scroll(-10)),
+      "it is cleared": await told(() =>
+        run(() => chart.clearCrosshairPosition())
+      ),
+      "the chart moves once more": await told(() => scroll(-15)),
+    }
+  }
+)
+
+await rule(
+  "the crosshair's label names the pointer's price in Normal mode only; Magnet, the default, names the nearest close of the price axis' series, and MagnetOHLC the nearest of their four prices",
+  [
+    ["Normal", "the pointer's", { mode: 0 }],
+    ["Magnet", "the candle's close", { mode: 1 }],
+    ["Magnet, a line nearer", "the line's", { mode: 1 }, true],
+    ["MagnetOHLC, a line nearer than the close", "the high", { mode: 3 }, true],
+    ["Hidden", "none", { mode: 2 }],
+    ["the default", "the candle's close", {}],
+  ],
+  async ({ mouse, run }, crosshair, line) => {
+    await run((crosshair) => chart.applyOptions({ crosshair }), crosshair)
+    if (line)
+      // Its last value has a label of its own, so that one is another price.
+      await run(() =>
+        chart
+          .addSeries(LightweightCharts.LineSeries)
+          .setData(
+            bars.map(({ time }, i) => ({ time, value: i < 599 ? 108 : 95 }))
+          )
+      )
+    const [x, y] = await run(() => [
+      chart.timeScale().logicalToCoordinate(560),
+      series.priceToCoordinate(bars[560].high + 1),
+    ])
+    await mouse.move(x, y + 40)
+    await run(() => painted())
+    await run(() => void formatted.splice(0))
+    await mouse.move(x, y)
+    return run(async () => {
+      await painted()
+      const { high, close } = bars[560]
+      const prices = {
+        "the pointer's": high + 1,
+        "the candle's close": close,
+        "the line's": 108,
+        "the high": high,
+      }
+      const named = (price) =>
+        formatted.some((label) => Math.abs(label - price) < 0.3)
+      return (
+        Object.keys(prices)
+          .filter((name) => named(prices[name]))
+          .join(", ") || "none"
+      )
+    })
+  }
+)
+
+await rule(
+  "rightOffsetPixels holds the last bar's distance from the right edge in px, so a time axis drag of a chart panned back slides it",
+  [
+    ["rightOffset", { bars: 0, px: -240 }, { rightOffset: 10 }],
+    ["rightOffsetPixels", { bars: 29, px: 0 }, { rightOffsetPixels: 60 }],
+  ],
+  async (t, offset) => {
+    await t.run((offset) => chart.timeScale().applyOptions(offset), offset)
+    await t.run(() => chart.timeScale().scrollToPosition(-100, false))
+    const a = await t.run(seen)
+    await t.drag("mouse", t.at.time, [-60], [-137])
+    const b = await t.run(seen)
+    return {
+      bars: Math.round(b.offset - a.offset),
+      px: Math.round(b.offset * b.spacing - a.offset * a.spacing) + 0,
+    }
+  }
+)
+
+// Drawing over a chart
+
+// Notes what each paint draws, in order, by canvas.
+const watchPaints = () => {
+  const paints = []
+  const canvas = ({ canvas: { style } }) =>
+    style.zIndex === "2" ? "top" : "main"
+  const primitive = (name, zOrder, more) => ({
+    paneViews: () => [
+      {
+        zOrder: () => zOrder,
+        renderer: () => ({
+          drawBackground: (target) =>
+            target.useMediaCoordinateSpace(({ context }) =>
+              paints.push([canvas(context), `${name}'s ground`])
+            ),
+          draw: (target) =>
+            target.useMediaCoordinateSpace(({ context }) =>
+              paints.push([canvas(context), name])
+            ),
+        }),
+      },
+    ],
+    ...more,
+  })
+  const { fillText, stroke } = CanvasRenderingContext2D.prototype
+  CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+    if (text.includes("title")) paints.push([canvas(this), text])
+    return fillText.call(this, text, ...rest)
+  }
+  // The upper pane's top canvas strokes nothing but the crosshair's lines.
+  const upper = document.querySelector("#c tr")
+  CanvasRenderingContext2D.prototype.stroke = function (...rest) {
+    if (canvas(this) === "top" && upper.contains(this.canvas))
+      paints.push(["top", "crosshair"])
+    return stroke.call(this, ...rest)
+  }
+  const line = chart.addSeries(LightweightCharts.LineSeries, {
+    title: "series title",
+  })
+  line.setData(bars.map(({ time }) => ({ time, value: 130 })))
+  line.createPriceLine({ price: 125, title: "line title" })
+  const candle = () => [
+    chart.timeScale().logicalToCoordinate(560),
+    series.priceToCoordinate(101),
+  ]
+  Object.assign(window, { paints, primitive, line, candle })
+}
+const paintsOf = async ({ run }, act) => {
+  await run(() => painted())
+  await run(() => void paints.splice(0))
+  await act()
+  await run(() => painted())
+  return run(() => paints.splice(0))
+}
+
+await rule(
+  "the top canvas holds the crosshair, then the top views in the series' order, the pointed one's last, every ground first, then the titles of the series and their price lines",
+  [
+    ["on no series", ["A", "B", "C"], false],
+    ["on the first", ["C", "A", "B"], true],
+  ],
+  async (t, onto) => {
+    await t.run(watchPaints)
+    await t.run(() => {
+      line.attachPrimitive(primitive("C", "top"))
+      series.attachPrimitive(primitive("A", "top"))
+      series.attachPrimitive(primitive("B", "top"))
+    })
+    const [x, y] = onto ? await t.run(() => candle()) : [300, 20]
+    await t.mouse.move(x, y)
+    // The crosshair is two lines, so two strokes.
+    const top = (await paintsOf(t, () => t.mouse.move(x, y + 1)))
+      .filter(([canvas]) => canvas === "top")
+      .map(([, what]) => what)
+      .filter((what, i, all) => what !== all[i - 1])
+    const order = top.slice(4, 7)
+    const whole = [
+      "crosshair",
+      ...order.map((name) => `${name}'s ground`),
+      ...order,
+      "series title",
+      "line title",
+    ]
+    return isDeepStrictEqual(top, whole) ? order : top
+  }
+)
+
+await rule(
+  "a pane's own primitive is drawn on the main canvas under every series, whatever its zOrder",
+  [
+    [
+      "all three",
+      ["main bottom", "main normal", "main top", "the lowest series"],
+    ],
+  ],
+  async (t) => {
+    await t.run(watchPaints)
+    await t.run(() => {
+      for (const zOrder of ["bottom", "normal", "top"])
+        chart.panes()[0].attachPrimitive(primitive(zOrder, zOrder))
+      const lowest = chart.addCustomSeries({
+        renderer: () => ({
+          draw: () => paints.push(["", "the lowest series"]),
+        }),
+        update: () => {},
+        priceValueBuilder: ({ close }) => [close],
+        isWhitespace: ({ close }) => close === undefined,
+        defaultOptions: () => LightweightCharts.customSeriesDefaultOptions,
+      })
+      lowest.setData(bars)
+      lowest.setSeriesOrder(0)
+    })
+    const all = await paintsOf(t, () =>
+      t.run(() => chart.timeScale().scrollToPosition(-3, false))
+    )
+    const drawn = all
+      .filter(([, what]) => !/title|ground/.test(what))
+      .map((paint) => paint.join(" ").trim())
+    return drawn.slice(0, 4)
+  }
+)
+
+await rule(
+  "a pointer's move paints the top canvas, and the main one too when what it points at changes: a series, or a primitive's hitTest",
+  [
+    ["over empty space", ["top"], [300, 10], [301, 10]],
+    ["onto a candle", ["main", "top"], [300, 10], undefined],
+    ["within a candle", ["top"], undefined, undefined, 3],
+    ["within what a hitTest names", ["top"], [300, 25], [301, 25]],
+    ["onto the next it names", ["main", "top"], [300, 25], [300, 35]],
+  ],
+  async (t, from, to, down = 0) => {
+    await t.run(watchPaints)
+    await t.run(() => {
+      // Names a row of 10 px between y 20 and 40.
+      const hitTest = (x, y) =>
+        y >= 20 && y < 40
+          ? { externalId: `row ${Math.floor(y / 10)}`, zOrder: "top" }
+          : null
+      series.attachPrimitive(primitive("view", "normal", { hitTest }))
+      series.attachPrimitive(primitive("view", "top"))
+    })
+    const candle = await t.run(() => window.candle())
+    await t.mouse.move(...(from ?? candle))
+    const [x, y] = to ?? candle
+    const drawn = await paintsOf(t, () => t.mouse.move(x, y + down))
+    return [
+      ...new Set(
+        drawn.filter(([, what]) => what === "view").map(([canvas]) => canvas)
+      ),
+    ]
+  }
+)
+
+await browser.close()
+console.log(
+  held + broken === 0
+    ? `No rule has "${only}" in its text.`
+    : `\n${held} of ${held + broken} hold.`
+)
+process.exitCode = held > 0 && broken === 0 ? 0 : 1

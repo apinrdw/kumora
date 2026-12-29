@@ -3,7 +3,7 @@
 # which passed CI and e2e and merges the PR that raised it; this run waits for
 # both and deletes a tag it refuses.
 # Publishing a GitHub Release on that tag fast-forwards main to its commit, and
-# Workers Builds deploys main to Production.
+# Workers Builds deploys main to Production, which the run waits for too.
 name: Release
 
 on:
@@ -23,6 +23,7 @@ concurrency:
 
 permissions:
   actions: read # the tagged commit's CI and e2e runs
+  checks: read # Production's builds
   contents: write
   statuses: write
 
@@ -31,9 +32,10 @@ jobs:
     # A draft or a pre-release releases nothing.
     if: github.event_name == 'push' || !github.event.release.prerelease
     runs-on: ubuntu-latest
-    # Waits up to 30 minutes for the commit's CI and e2e, both at once
-    # (longestWait in scripts/lib/staging-run.mts).
-    timeout-minutes: 40
+    # Waits up to 30 minutes for the commit's CI and e2e, both at once, and a
+    # Release as long again for Production's builds (longestWait in
+    # scripts/lib/pushed-run.mts).
+    timeout-minutes: 70
     env:
       TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -45,7 +47,6 @@ jobs:
       # (docs/adr/0021-vp-is-the-cli-pnpm-resolves-underneath-turbo-still-runs-the-tasks.md)
       - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
-          version: 1.11.1
           node-version: 24
           cache: true
           run-install: false
@@ -78,6 +79,13 @@ jobs:
             -f state=success -f context=e2e-evidence \
             -f description="released as $TAG; its PRs passed this gate"
           git push origin "$sha:refs/heads/main"
+      # A failed build refuses nothing: main has moved, and a retry deploys it.
+      # Decision: a Release run ends when Production runs it, or says which app doesn't
+      # (docs/adr/0007-production-is-reached-by-a-release-that-fast-forwards-main.md)
+      - if: github.event_name == 'release'
+        run: node scripts/await-production-builds.mts "$(git rev-parse "$TAG^{commit}")" "$PUBLISHED_AT"
+        env:
+          PUBLISHED_AT: ${{ github.event.release.published_at }}
       # A refused push deletes its tag. A refused Release deletes the Release
       # and keeps its tag, which deploys nothing. REFUSED comes from the steps
       # above and markRefusal in scripts/release-ci.mts.
