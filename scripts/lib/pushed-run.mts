@@ -1,6 +1,6 @@
 // The run a push starts, and the wait for its end: a workflow's on staging, or
 // an app's Production build (scripts/production-builds.mts).
-import { Duration, Effect, Schema } from "effect"
+import { Array as Arr, Duration, Effect, Schema } from "effect"
 
 import { readRepo } from "./github.mts"
 
@@ -36,20 +36,26 @@ export const newestStagingRun = Effect.fn("newestStagingRun")(function* (
   return workflow_runs[0]
 })
 
-// Polls `current` until the run it gives has completed. Gives back that run as
-// last read: still under way after `longestWait`, or undefined when there was
-// none within `startsWithin`.
-export const awaitEnd = Effect.fn("awaitEnd")(function* <E, R>(
-  current: Effect.Effect<typeof Run.Type | undefined, E, R>,
+// Polls `current` until every run it gives has completed. Gives back those runs
+// as last read: still under way after `longestWait`, or undefined where there
+// was none within `startsWithin`.
+export const awaitEnds = Effect.fn("awaitEnds")(function* <E, R>(
+  current: Effect.Effect<ReadonlyArray<typeof Run.Type | undefined>, E, R>,
   startsWithin = listedWithin
 ) {
   const pollsForAny = Duration.toMillis(startsWithin) / Duration.toMillis(poll)
-  let run = yield* current
+  let runs = yield* current
   for (let polls = 1; polls < pollsForEnd; polls++) {
-    if (run?.status === "completed") break
-    if (run === undefined && polls > pollsForAny) break
+    const pending = runs.some((run) =>
+      run === undefined ? polls <= pollsForAny : run.status !== "completed"
+    )
+    if (!pending) break
     yield* Effect.sleep(poll)
-    run = yield* current
+    runs = yield* current
   }
-  return run
+  return runs
 })
+
+export const awaitEnd = <E, R>(
+  current: Effect.Effect<typeof Run.Type | undefined, E, R>
+) => Effect.map(awaitEnds(Effect.map(current, Arr.of)), ([run]) => run)

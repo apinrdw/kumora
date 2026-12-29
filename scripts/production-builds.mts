@@ -14,7 +14,7 @@ import {
 
 import { CheckFailed } from "./lib/check.mts"
 import { readRepo } from "./lib/github.mts"
-import { awaitEnd, Run } from "./lib/pushed-run.mts"
+import { awaitEnds, Run } from "./lib/pushed-run.mts"
 
 // APPS in packages/deploy/src/target.ts, which names this copy: a root script
 // imports from no workspace.
@@ -38,10 +38,9 @@ const Builds = Schema.Struct({
 // progress tells nothing: until 15 December 2026 Cloudflare left each build's
 // first check run so for good, and gave its result in a second.
 //
-// No check run names its branch. Staging built the commit under the same name,
-// but before the Release was published. A Preview whose branch was pushed at the
-// commit after that counts as well: 6 of 30 Releases had one, 36 minutes on at
-// the earliest, so only a rerun can take it for Production's. The log links each
+// No check run names its branch, so another stage's build of the commit that
+// started after the Release was published counts too, and one that passed can
+// hide that Production's didn't. The ADR above accepts that; the log links each
 // build, to look it up.
 const productionBuild = Effect.fn("productionBuild")(function* (
   root: string,
@@ -73,20 +72,25 @@ const productionBuild = Effect.fn("productionBuild")(function* (
 
 export const awaitProductionBuilds = Effect.fn("awaitProductionBuilds")(
   function* (root: string, sha: string, published: DateTime.Utc) {
-    const builds = yield* Effect.forEach(
+    // One wait for both, since either's failed build may be retried while the
+    // other's still runs.
+    const builds = Arr.zipWith(
       apps,
-      (app) =>
-        Effect.map(
-          awaitEnd(productionBuild(root, app, sha, published), startsWithin),
-          (build) => ({
-            passed: build?.conclusion === "success",
-            line:
-              build === undefined
-                ? `${app}: no build started`
-                : `${app}: ${build.conclusion ?? `still ${build.status}`} (${build.html_url})`,
-          })
+      yield* awaitEnds(
+        Effect.forEach(
+          apps,
+          (app) => productionBuild(root, app, sha, published),
+          { concurrency: "unbounded" }
         ),
-      { concurrency: "unbounded" }
+        startsWithin
+      ),
+      (app, build) => ({
+        passed: build?.conclusion === "success",
+        line:
+          build === undefined
+            ? `${app}: no build started`
+            : `${app}: ${build.conclusion ?? `still ${build.status}`} (${build.html_url})`,
+      })
     )
     const missing = builds.filter(({ passed }) => !passed)
     if (missing.length > 0)
