@@ -841,6 +841,7 @@ const openPointedDay = async (page: Page, prefix: string) => {
       price,
       lot,
       type,
+      board: "RG",
     })
   await relay.sendAjaib(
     POINTED.flatMap(([price, buy, sell]) => [

@@ -94,6 +94,10 @@ _Avoid_: Trade ID, sequence
 The exchange market a running trade happens on: regular, cash, or negotiated. Candles count only regular-board trades.
 _Avoid_: Market type
 
+**Boardless trade**:
+A running trade whose feed didn't say which board it happened on. Ajaib's live trades are all boardless; `src/server/market-live/ajaib.ts` decides the board each is read as, until a copy from Stockbit names it.
+_Avoid_: Unknown board, regular trade
+
 **Settled trade**:
 A running trade past the time in which a later copy of it from another feed may still change its side, time or board, so the candle it falls in counts it as it stands. The day store keeps settled trades' candles, and the map's bubbles answer holds only settled trades: every one that reached the trading-day Durable Object before the instant it names.
 _Avoid_: Final trade, confirmed trade
