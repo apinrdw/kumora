@@ -308,6 +308,56 @@ export const crosshairOf = (chart: Locator) =>
     return undefined
   })
 
+/**
+ * What a viewer sees on the chart's time axis, in CSS px from the chart's left
+ * edge: `label`, the sides of the box that names the pointed minute's time, or
+ * undefined for none, and `under`, how many pixels show anything below the
+ * columns.
+ */
+export const timeAxisOf = async (chart: Locator) =>
+  chart.evaluate(
+    (host, sheets) => {
+      const ground = getComputedStyle(host).getPropertyValue("--bg-canvas")
+      const context = sheets.layered(host.querySelectorAll("canvas"), ground)
+      const box = host.getBoundingClientRect()
+      const axis = [...host.querySelectorAll("tr")].at(-1)!
+      const { top, bottom } = axis.getBoundingClientRect()
+      const plot = axis.children[1]!.getBoundingClientRect().width
+      const strip = Number(host.dataset.stripWidth)
+      const pixelsOf = (
+        x: number,
+        y: number,
+        width: number,
+        height: number
+      ) => {
+        const { data } = context.getImageData(x, y, width, height)
+        return Array.from({ length: width * height }, (_, at) =>
+          data.slice(at * 4, at * 4 + 3)
+        )
+      }
+      const is = (colour: ArrayLike<number>) => (pixel: Uint8ClampedArray) =>
+        pixel.every((channel, at) => Math.abs(channel - colour[at]!) < 4)
+      // Below the axis' own top border and above the time's digits, a line of
+      // the box in the library's own colour, #131722.
+      const first = Math.round(top - box.top) + 1
+      const line = pixelsOf(0, first + 2, Math.floor(plot), 1).map(
+        is([0x13, 0x17, 0x22])
+      )
+      const [left, right] = [line.indexOf(true), line.lastIndexOf(true) + 1]
+      const [blank] = pixelsOf(0, first, 1, 1)
+      return {
+        label: left === -1 ? undefined : { left, right },
+        under: pixelsOf(
+          Math.round(plot - strip),
+          first,
+          Math.round(strip),
+          Math.floor(bottom - top) - 1
+        ).filter((pixel) => !is(blank!)(pixel)).length,
+      }
+    },
+    await sheetsOf(chart)
+  )
+
 /** What a column last drew: each row's lowest price and its figure. */
 export const profileOf = async (
   chart: Locator,
