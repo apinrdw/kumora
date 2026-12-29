@@ -41,10 +41,10 @@ const withinBudget = Effect.fnUntraced(function* (
     )
 })
 
-// Building the busy day takes about 6 s here; on CI's 2 cores the
+// Building the busy day takes about 6 s here; on CI, which is slower, the
 // build and its bundle get a minute, as does its teardown. A test here takes
 // at most 4.2 s (the whole suite about 80 s), so each gets 10 s, or 20 s for
-// one over 2 s: CI's 2 cores run it about twice as slow.
+// one over 2 s.
 layer(BusyDay.layer, { timeout: "60 seconds", excludeTestServices: true })(
   "row budgets",
   (it) => {
@@ -321,7 +321,7 @@ layer(BusyDay.layer, { timeout: "60 seconds", excludeTestServices: true })(
     // (a progress fact, a wake and the next try a run). Its deleteAll() ran no SQL
     // statement, so no cursor counted a row: it dropped 352,672 rows, the
     // database from 84,951,040 bytes to 4,096. The move takes about 13 s
-    // here, about 1.5 s a run, so it gets 60 s on CI's 2 cores.
+    // here, about 1.5 s a run, so it gets 60 s for CI.
     // Spec apinrdw/kumora#556: for a day moved to a local R2, every
     // recorded-day answer from R2 equals the object's answer, the tape's read
     // by range.
