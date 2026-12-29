@@ -295,6 +295,7 @@ export default function ChartCanvas({
           middle: `${token("--text-muted")}80`,
           tpo: token("--text-secondary"),
           band: `${token("--text-primary")}${DAY_PROFILES_LOOK.bandAlpha}`,
+          pointed: token("--text-primary"),
           ground: token("--bg-canvas"),
           edge: token("--border-subtle"),
           text: token("--text-secondary"),

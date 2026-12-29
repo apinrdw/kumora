@@ -904,18 +904,25 @@ test("pointing at a price on the candles or a column puts a band across both and
     }
   }
   expect(await spans()).toEqual(xs.map(() => undefined))
+  // The same price's own figures, on the columns, some 60 px wide here: too
+  // narrow for seven digits.
+  const figures = (text: string) =>
+    expect(candles).toHaveAttribute("data-pointed-figures", text)
 
   // On the candles, then on each column.
   for (const x of [120, ...[0, 1, 2].map((i) => start + (i + 0.5) * column)]) {
     await day.point(x, day.yOf(510))
     await expect(header).toHaveText(LINE_510)
     await covers(510)
+    await figures("2M +20,000 1")
     await day.point(x, day.yOf(505))
     await expect(header).toHaveText("At 505Vol 12Buy 0Sell 12Δ −12TPO 1")
     await covers(505)
+    await figures("12 −12 1")
     await day.point(x, day.yOf(515))
     await expect(header).toHaveText("At 515No trades at this price")
     await covers(515)
+    await figures("")
   }
   expect(await tall()).toBe(headerTall)
   expect(await heightsOf(page)).toEqual(heights)
@@ -925,11 +932,13 @@ test("pointing at a price on the candles or a column puts a band across both and
   await expect(header).toContainText("Vol 12")
   await day.relay.sendAjaib([day.trade(505, 88, "BUY")])
   await expect(header).toHaveText("At 505Vol 100Buy 88Sell 12Δ +76TPO 1")
+  await figures("100 +76 1")
 
   // Off the prices, over the volume, and off the chart: the day's line again.
   const box = (await candles.boundingBox())!
   await day.point(120, box.height - 50)
   await expect(header).toContainText("Day 2,040,136 lots")
+  await figures("")
   await day.point(120, day.yOf(505))
   await expect(header).toContainText("At 505")
   await day.point(120, -30)
@@ -944,10 +953,11 @@ test("pointing at a price on the candles or a column puts a band across both and
   await day.relay.sendAjaib([day.trade(505, 100, "BUY")])
   await expect(header).toContainText("Day 2,040,236 lots")
   await expect(candles).toHaveAttribute("data-pointed-price", "")
+  await figures("")
   day.relay.close()
 })
 
-test("on a phone the header line keeps its two lines' height while a price is pointed at", async ({
+test("on a phone the header line keeps its two lines' height while a price is pointed at, and the columns shorten its figures", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
@@ -978,6 +988,7 @@ test("on a phone the header line keeps its two lines' height while a price is po
   const middle = (poc.top + poc.bottom) / 2
   await page.mouse.move(box.x + 60, box.y + middle)
   await expect(header).toHaveText(LINE_510)
+  await expect(candles).toHaveAttribute("data-pointed-figures", "2M +20K 1")
   expect(await sizes()).toEqual(rest)
   // 515, a row up, has no trades.
   await page.mouse.move(box.x + 60, box.y + middle - (poc.bottom - poc.top))
@@ -1008,6 +1019,10 @@ test("a pointed price gives the figures of the columns that show, its TPO by the
   await pointAtPoc()
   await expect(header).toHaveText(
     new RegExp(`^At 525Vol [\\d,]+TPO ${halfHours}$`)
+  )
+  await expect(candles).toHaveAttribute(
+    "data-pointed-figures",
+    new RegExp(`^[\\d,]+ ${halfHours}$`)
   )
 
   // Five-minute blocks: more of them, as the TPO column draws.
@@ -1068,6 +1083,14 @@ test("a price in a merged row gives its own figures, and the band covers the row
     ))!
     if (read.has(price)) continue
     await expect(header).toContainText(`At ${price}`)
+    // The columns' figures are the price's own too, not the merged row's.
+    const line = (await header.textContent())!
+    const [, lots, delta, tpo] =
+      /Vol ([\d,]+)Buy.*Δ (\S+)TPO (\d+)$/.exec(line) ?? []
+    await expect(candles).toHaveAttribute(
+      "data-pointed-figures",
+      lots === undefined ? "" : `${lots} ${delta} ${tpo}`
+    )
     const [band] = await settled(() => bandOf(candles, [plot - strip + 3]))
     read.set(price, band)
     lines.add(await header.textContent())

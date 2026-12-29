@@ -26,10 +26,15 @@ import { chartPartOf } from "./chart-part"
 import { priceScaleOf, topView } from "./pane-drawing"
 
 type Series = ISeriesApi<SeriesType, Time>
+type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0]
+type DrawScope = Parameters<
+  Parameters<DrawTarget["useBitmapCoordinateSpace"]>[0]
+>[0]
 
 // Where a column draws: `context` in bitmap pixels, already clipped to the
-// column under its title, `left` and `width` its box, and the pixel ratios
-// that take CSS pixels to them.
+// column under its title and set to its title's font, text from its left and
+// middle, `left` and `width` its box, and the pixel ratios that take CSS pixels
+// to them.
 export interface ColumnFrame {
   readonly context: CanvasRenderingContext2D
   readonly left: number
@@ -69,6 +74,12 @@ export interface ChartStrip {
   // Call before the chart's data gains a bar: the library scrolls on to a new
   // minute while the latest bar shows, and one under the strip doesn't.
   readonly beforeData: () => void
+  // Draws in each column shown, by its place from the left, over all drawn on
+  // the prices' pane so far: call it from a view attached after the strip.
+  readonly drawOver: (
+    target: DrawTarget,
+    draw: (index: number, frame: ColumnFrame) => void
+  ) => void
   // Its columns' figures changed.
   readonly redraw: () => void
   // Its `layout` may answer otherwise: a column was turned on or off. While a
@@ -330,16 +341,7 @@ export const makeChartStrip = ({
 
     // Fills the strip's part of a pane or of the time axis, from `top` CSS px
     // down, and returns its left edge in bitmap pixels.
-    const ground = (
-      scope: Parameters<
-        Parameters<
-          Parameters<
-            IPrimitivePaneRenderer["draw"]
-          >[0]["useBitmapCoordinateSpace"]
-        >[0]
-      >[0],
-      top = 0
-    ) => {
+    const ground = (scope: DrawScope, top = 0) => {
       const { context, bitmapSize, horizontalPixelRatio: h } = scope
       const left = Math.round((plot - px()) * h)
       context.fillStyle = colors.ground
@@ -352,6 +354,50 @@ export const makeChartStrip = ({
       return left
     }
     const edge = Math.max(1, Math.floor(window.devicePixelRatio))
+    // Runs `draw` with the context clipped to each column, from `top` CSS px
+    // down, and set to the strip's font.
+    const inColumns = (
+      { context, bitmapSize, ...ratios }: DrawScope,
+      top: number,
+      draw: (index: number, left: number) => void
+    ) => {
+      const { horizontalPixelRatio: h, verticalPixelRatio: v } = ratios
+      const start = Math.round((plot - px()) * h)
+      shown.columns.forEach((_, index) => {
+        const left = start + Math.round(index * shown.columnPx * h)
+        context.save()
+        context.beginPath()
+        context.rect(left, top * v, shown.columnPx * h, bitmapSize.height)
+        context.clip()
+        context.font = `600 ${11 * v}px ${font}`
+        context.textBaseline = "middle"
+        context.textAlign = "left"
+        draw(index, left)
+        context.restore()
+      })
+    }
+    // The same for each column under its title, with the prices' places; for
+    // none while `series` has no bar.
+    const inRows = (
+      scope: DrawScope,
+      series: Series,
+      draw: (index: number, frame: ColumnFrame) => void
+    ) => {
+      const scale = Effect.runSync(priceScaleOf(series))
+      if (scale === undefined) return
+      const { horizontalPixelRatio: h, verticalPixelRatio: v } = scope
+      inColumns(scope, TITLE_PX, (index, left) =>
+        draw(index, {
+          context: scope.context,
+          left,
+          width: shown.columnPx * h,
+          horizontal: h,
+          vertical: v,
+          y: (price) => scale.y(price) * v,
+          pxPerPrice: scale.pxPerPrice,
+        })
+      )
+    }
     const drawColumns = (series: Series) =>
       Effect.runSync(
         topView((target) =>
@@ -363,51 +409,24 @@ export const makeChartStrip = ({
             if (px() === 0) return
             const { context, bitmapSize } = scope
             const { horizontalPixelRatio: h, verticalPixelRatio: v } = scope
-            const start = ground(scope)
-            const scale = Effect.runSync(priceScaleOf(series))
-            shown.columns.forEach((column, index) => {
-              const left = start + Math.round(index * shown.columnPx * h)
+            ground(scope)
+            inColumns(scope, 0, (index, left) => {
+              const { title, short: brief } = shown.columns[index]!
               context.fillStyle = colors.edge
               context.fillRect(left, 0, edge, bitmapSize.height)
-              context.save()
-              context.beginPath()
-              context.rect(left, 0, shown.columnPx * h, bitmapSize.height)
-              context.clip()
-              context.font = `600 ${11 * v}px ${font}`
-              context.textBaseline = "middle"
-              context.textAlign = "left"
               context.fillStyle = colors.text
               const room = (shown.columnPx - TITLE_LEFT_PX - TITLE_RIGHT_PX) * h
-              const title =
-                context.measureText(column.title).width > room
-                  ? (column.short ?? column.title)
-                  : column.title
               context.fillText(
-                title,
+                context.measureText(title).width > room
+                  ? (brief ?? title)
+                  : title,
                 left + TITLE_LEFT_PX * h,
                 (TITLE_PX / 2) * v
               )
-              if (scale !== undefined) {
-                context.beginPath()
-                context.rect(
-                  left,
-                  TITLE_PX * v,
-                  shown.columnPx * h,
-                  bitmapSize.height
-                )
-                context.clip()
-                column.draw({
-                  context,
-                  left,
-                  width: shown.columnPx * h,
-                  horizontal: h,
-                  vertical: v,
-                  y: (price) => scale.y(price) * v,
-                  pxPerPrice: scale.pxPerPrice,
-                })
-              }
-              context.restore()
             })
+            inRows(scope, series, (index, frame) =>
+              shown.columns[index]!.draw(frame)
+            )
           })
         )
       )
@@ -464,6 +483,10 @@ export const makeChartStrip = ({
         if (timeScale.options().shiftVisibleRangeOnNewBar !== follows)
           timeScale.applyOptions({ shiftVisibleRangeOnNewBar: follows })
       },
+      drawOver: (target, draw) =>
+        target.useBitmapCoordinateSpace((scope) => {
+          if (px() > 0 && prices !== undefined) inRows(scope, prices, draw)
+        }),
       redraw: () => requestUpdate(),
       relayout: () => {
         settle()

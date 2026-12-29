@@ -203,6 +203,11 @@ export const lotsOfShares = (n: number) => lots(n / SHARES_PER_LOT)
 export const shares = (n: number) =>
   Effect.map(compact(n), (figure) => figure + " shares")
 
+const nfTight = new Intl.NumberFormat("en-US", { notation: "compact" })
+
+/** Lots to two or three figures, for a place too narrow for `lots`: 625K, 9.9K, 1.2M */
+export const lotsTight = (n: number) => Effect.sync(() => nfTight.format(n))
+
 /** An instant's WIB clock time, 24-hour: 14:45 */
 export const wibClock = (epochMillis: number) =>
   Effect.sync(() => timeWib.format(epochMillis))
