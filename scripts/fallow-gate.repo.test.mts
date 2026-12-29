@@ -257,6 +257,65 @@ layer(NodeServices.layer)("fallow gate hook", (it) => {
     })
   )
 
+  // fallow keeps every other worktree's, so idle ones used up /tmp's inodes and
+  // audits gave no verdict, on five days of December 2026.
+  it.effect(
+    "a gate clears the base checkout its audit leaves, and first the ones an hour old that no audit holds",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dir = yield* fs.makeTempDirectoryScoped({
+          prefix: "fallow-gate-test-",
+        })
+        const prefix = "fallow-audit-base-cache-"
+        const hoursAgo = DateTime.toDateUtc(
+          DateTime.subtract(yield* DateTime.now, { hours: 2 })
+        )
+        for (const name of ["idle", "held", "fresh"]) {
+          const checkout = path.join(dir, prefix + name)
+          yield* fs.makeDirectory(path.join(checkout, "apps"), {
+            recursive: true,
+          })
+          yield* fs.writeFileString(`${checkout}.lock`, "")
+          const used = `${checkout}.last-used`
+          yield* fs.writeFileString(used, `/worktrees/${name}\n`)
+          if (name !== "fresh") yield* fs.utimes(used, hoursAgo, hoursAgo)
+        }
+        const holder = yield* ChildProcess.make("flock", [
+          "--no-fork",
+          path.join(dir, `${prefix}held.lock`),
+          "sh",
+          "-c",
+          "echo held; exec sleep 60",
+        ])
+        yield* Stream.runHead(holder.stdout)
+        const own = path.join(dir, `${prefix}own`)
+        yield* fakeBinary(
+          path.join(dir, "fallow"),
+          `case "$*" in
+  "audit "*)
+    ls "${dir}" >"${dir}/beside"
+    mkdir "${own}"
+    echo '{"verdict":"pass"}'
+    ;;
+  "audit-cache remove --root $PWD --yes") rm -r "${own}" ;;
+esac
+`
+        )
+        const { exitCode } = yield* runHook(dir, "git commit", [dir])
+        assert.strictEqual(exitCode, 0)
+        const kept = ["fresh", "held"].flatMap((name) =>
+          ["", ".last-used", ".lock"].map((part) => prefix + name + part)
+        )
+        const caches = (names: ReadonlyArray<string>) =>
+          names.filter((name) => name.startsWith(prefix)).sort()
+        assert.deepStrictEqual(caches(yield* fs.readDirectory(dir)), kept)
+        const beside = yield* fs.readFileString(path.join(dir, "beside"))
+        assert.deepStrictEqual(caches(beside.split("\n")), kept)
+      })
+  )
+
   it.effect("a command that writes nothing to git skips the audit", () =>
     Effect.gen(function* () {
       const { exitCode, audited } = yield* runGate(
