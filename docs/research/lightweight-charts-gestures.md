@@ -23,7 +23,7 @@ A press or a finger goes to the part it lands on: a pane's plot, its price axis,
 - **Wheel:** `deltaY` zooms about its place, by a tenth of the bar spacing at most, then `deltaX` pans 0.8 px for each of its own.
 - **Drag on a plot:** pans, counted from the drag's second step, so the first two steps move nothing. After a drag of one step there, the next is counted from its first. It moves the prices too once their axis has been stretched. After a finger's the chart coasts on, for 2 s at most at 6 px a bar. A press or a finger on a plot, or a call that moves the chart, ends that. A wheel or a press on an axis doesn't, but the coast's next frame undoes a wheel's shift.
 - **Drag on the time axis:** changes the bar spacing about the plot's right edge, counted from the press.
-- **Drag on a price axis,** a mouse's only: stretches the prices, counted from the press.
+- **Drag on a price axis,** a mouse's only: stretches the prices, counted from the press. On pane 0 of both Market Ocean charts `chart-zoom.ts` puts the automatic scale back after one, the stretch kept in it, so a pan there only goes sideways.
 - **Drag on the line between two panes:** moves it, and pans nothing.
 - **Double click or tap:** its second release comes within 500 ms of the first press and under 5 px from it, 30 px for a finger. On the time axis it puts the default bar spacing and right offset back, which both Market Ocean charts turn off for a reset of their own (`chart-zoom.ts`). On a price axis it puts the automatic scale back. On a plot `subscribeClick` hears its first press and `subscribeDblClick` its second. A second one further off in that time is heard by neither.
 - **Long press:** a finger that stays on a plot for 240 ms shows the crosshair, and drags then move that in any direction, not the chart. The lift doesn't end it. The next tap on the same plot does, and is a click as any tap is. So does a mouse over that plot.
@@ -43,13 +43,13 @@ Each plot makes its own (8440 to 8466), by a count of all the fingers on the pag
 
 - **Another button** where the drag is: nothing.
 - **A press off an axis** in that axis' drag ends it for good: any button's or any finger's, on your own control too (8395 to 8414). A pan goes on, and so does a drag of the line.
-- **A wheel or a call in a pan:** the new bar spacing stays, and the drag's next step puts the right edge back where the drag has it. A sideways wheel makes the chart jump by the px from the plot's left to the drag's start, and the drag moves nothing more.
+- **A wheel or a call in a pan:** the new bar spacing stays, and the drag's next step puts the right edge back where the drag has it. A sideways wheel makes the chart jump by the px from the plot's left to the pointer, and the drag moves nothing more.
 - **A wheel or a call in a time axis drag:** the drag's next step undoes its zoom, but not its shift. A sideways wheel does nothing.
-- **A second finger in a finger's pan:** nothing on that plot, on the price axis, in the corner or off the chart. On the other plot it pinches. On the time axis it ends the pan for good, and on a price axis that has been stretched its lift does.
+- **A second finger in a finger's pan:** nothing on that plot, on the price axis, in the corner or off the chart. On the other plot it pinches. On the time axis it ends the pan for good, and on the plot's own price axis, once stretched, its lift does.
 - **`touchcancel`** ends only the long press' wait (8392), so a cancelled drag is still on. The next touch takes it up if it has the same `identifier`, as Chromium's has, and the chart jumps by how far apart the two are. One with another identifier only ends it.
 - **A mouse release the page never hears** leaves the pan following the pointer until the next one.
 
-The sideways wheel in a pan, the stretched price axis that ends one, the pinch that pans, `touchcancel` and the lost release are the library's own faults, and no chart here works around them.
+The sideways wheel in a pan, the stretched price axis that ends one, the pinch that pans, `touchcancel` and the lost release are the library's own faults, and no chart here works around them. Only the stretched axis can't end a pan on pane 0 of either Market Ocean chart (**Drag on a price axis** above).
 
 ## Moving and reading a chart from code
 

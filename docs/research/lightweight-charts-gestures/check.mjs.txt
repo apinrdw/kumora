@@ -1,5 +1,5 @@
 // Holds the rules of docs/research/lightweight-charts-gestures.md against the
-// installed Lightweight Charts, in the note's order. From the repo's root, for
+// installed Lightweight Charts, heading by heading. From the repo's root, for
 // all of them or for those with a word in their text:
 //
 //   node --input-type=module < docs/research/lightweight-charts-gestures/check.mjs.txt
@@ -136,6 +136,7 @@ const open = async (context, options) => {
     lower: [400, line + 40],
     line: [400, line],
     price: [775, 150],
+    lowerPrice: [775, line + 40],
     time: [400, 488],
     corner: [775, 488],
     off: [850, 300],
@@ -441,7 +442,7 @@ const flick = ({ run }) =>
     finger.lift(0)
   })
 await rule(
-  "a finger's coast lasts 2 s at most, and a press or a finger on a plot or a call that moves the chart ends it, not a wheel or a press on an axis",
+  "a finger's coast lasts 2 s at most at 6 px a bar, and a press or a finger on a plot or a call that moves the chart ends it, not a wheel or a press on an axis",
   [
     ["nothing", true, () => {}],
     ["a press on the plot", false, ({ drag, at }) => drag("mouse", at.plot)],
@@ -968,14 +969,15 @@ await rule(
 )
 
 await rule(
-  "a sideways wheel in a pan makes the chart jump by the px from the plot's left to the drag's start, and the drag moves nothing more",
+  "a sideways wheel in a pan makes the chart jump by the px from the plot's left to the pointer, and the drag moves nothing more",
   [
-    // Counted from the drag's second step, and the wheel's own 8 px with it.
-    ["begun at 300", ["pans -338", "nothing"], 300],
-    ["begun at 600", ["pans -638", "nothing"], 600],
+    // And the wheel's own 8 px with it.
+    ["begun at 300, at 330", ["pans -338", "nothing"], 300, 30],
+    ["begun at 300, at 500", ["pans -508", "nothing"], 300, 200],
+    ["begun at 600, at 630", ["pans -638", "nothing"], 600, 30],
   ],
-  async ({ does, press, wheel, mouse }, x) => {
-    await press("mouse", [x, 150], [10], [20], [30])
+  async ({ does, press, wheel, mouse }, x, by) => {
+    await press("mouse", [x, 150], [10], [20], [by])
     return [
       await does(() => wheel(undefined, 10, 0)),
       await does(() => mouse.move(x + 100, 150)),
@@ -1035,14 +1037,16 @@ await rule(
 )
 
 await rule(
-  "on the time axis it ends that pan for good, and on a price axis that has been stretched its lift does",
+  "on the time axis it ends that pan for good, and on the plot's own price axis, once stretched, its lift does",
   [
     ["it lands on the time axis", "nothing", "time", false],
-    ["it lands on a stretched price axis", "pans 30", "price", false],
+    ["it lands on the plot's price axis", "pans 30", "price", false],
     ["it lifts from there", "nothing", "price", true],
+    ["it lifts from the other plot's", "pans 30", "lowerPrice", true],
   ],
   async (t, second, lifted) => {
-    await t.drag("mouse", t.at.price, [0, 20], [0, 40])
+    for (const axis of ["price", "lowerPrice"])
+      await t.drag("mouse", t.at[axis], [0, 20], [0, 40])
     await t.press(0, t.at.left, [10], [20], [30])
     return t.does(async () => {
       await t.press(1, t.at[second])
