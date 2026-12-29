@@ -128,6 +128,7 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
       ticker: code,
       price: 50_000,
       lot: 300_000,
+      board: "RG",
     }),
     ajaibTradeToday({
       seq: base + 2,
@@ -135,6 +136,7 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
       ticker: code,
       price: 50_000,
       lot: 100_000,
+      board: "RG",
       type: "SELL",
     }),
   ])
@@ -271,6 +273,7 @@ test("a large bubble draws its logo from the dashboard's own origin, and the map
       ticker: code,
       price: 50_000,
       lot: 300_000,
+      board: "RG",
     }),
   ])
   relay.close()
@@ -426,6 +429,7 @@ test("a sector label's click shows that sector alone, and the Sector filter brin
       ticker: code,
       price: 50_000,
       lot: 100_000,
+      board: "RG",
     }),
     ajaibTradeToday({
       seq: base + 2,
@@ -491,6 +495,7 @@ test("the keyboard reaches each bubble and sector label, shows its figures and s
         ticker,
         price: 50_000,
         lot: index === 0 ? 80_000 : 20_000,
+        board: "RG",
       })
     )
   )
@@ -668,6 +673,7 @@ async function showTwo(page: Page, sector: string) {
         ticker,
         price: 50_000,
         lot: index === 0 ? 40_000 : 80_000,
+        board: "RG",
       })
     )
   )
@@ -863,6 +869,7 @@ test.describe("on a phone", () => {
           ticker,
           price: 50_000,
           lot: index === 0 ? 50_000 : 200_000,
+          board: "RG",
         })
       )
     )

@@ -1018,6 +1018,78 @@ describe("the merged tape", () => {
       })
   )
 
+  // VKTR's block of 2026-12-29: Stockbit was silent, and Ajaib's frame named no
+  // board.
+  const ajaibOnly = (lot: number, market_type?: string) =>
+    JSON.stringify({
+      ...JSON.parse(recorded.session1[0]!),
+      ticker: "VKTR",
+      type: "BUY",
+      price: 200,
+      lot,
+      tradedAt: "2026-11-09T09:00:30.000+07:00",
+      tradeNum: "202611090000040003",
+      ...(market_type === undefined ? {} : { market_type }),
+    })
+
+  it.effect.each([
+    { lot: 21_250_000, board: "NG", side: "none" },
+    { lot: 50_001, board: "NG", side: "none" },
+    { lot: 0.5, board: "NG", side: "none" },
+    { lot: 0, board: "NG", side: "none" },
+    { lot: 50_000, board: "RG", side: "buy" },
+    { lot: 1, board: "RG", side: "buy" },
+    { lot: 50_001, market_type: "RG", board: "RG", side: "buy" },
+    { lot: 50_001, market_type: "TN", board: "TN", side: "buy" },
+  ])(
+    "an Ajaib trade of $lot lots, market_type $market_type, is on $board",
+    ({ lot, market_type, board, side }) =>
+      Effect.gen(function* () {
+        const { ingest, viewer, select } = yield* tradingDay()
+        const socket = yield* relay(ingest)
+        yield* ingest(socket, yield* ajaib([ajaibOnly(lot, market_type)]))
+        const page = yield* viewer()
+        yield* select(page, "VKTR")
+        const [snapshot] = yield* page.received
+        const trade = byNumber(snapshot!.tape, "40003")
+        assert.deepStrictEqual(
+          { lots: trade.lots, board: trade.board, side: trade.side },
+          { lots: lot, board, side }
+        )
+        assert.lengthOf(snapshot!.candles, board === "RG" ? 1 : 0)
+      })
+  )
+
+  it.effect("Stockbit's copy of an oversized Ajaib trade sets its board", () =>
+    Effect.gen(function* () {
+      const { ingest, viewer, select } = yield* tradingDay()
+      const socket = yield* relay(ingest)
+      yield* ingest(socket, yield* ajaib([ajaibOnly(60_000)]))
+      yield* ingest(
+        socket,
+        yield* stockbit(
+          [
+            {
+              tradeWib: "09:00:30.000",
+              code: "VKTR",
+              price: 200,
+              volume: 6_000_000,
+              action: 1,
+              board: 2,
+              tradeNumber: 40003,
+            },
+          ],
+          "A"
+        )
+      )
+      const trade = byNumber(yield* snapshotOf(select, viewer), "40003")
+      assert.deepStrictEqual(
+        { board: trade.board, side: trade.side, feeds: trade.feeds },
+        { board: "TN", side: "buy", feeds: ["Stockbit", "Ajaib"] }
+      )
+    })
+  )
+
   it.effect(
     "a trade another feed confirms is resent once in a delta, in its place",
     () =>
