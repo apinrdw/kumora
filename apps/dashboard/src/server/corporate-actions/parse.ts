@@ -10,7 +10,7 @@ import {
   WibDate,
   tickAt,
 } from "@workspace/relay"
-import { Effect, Option, Schema } from "effect"
+import { Array, Effect, Option, Result, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows } from "../d1.ts"
@@ -59,69 +59,72 @@ const RightsRow = Schema.Struct({
   rightissue_price: Schema.Int.check(Schema.isGreaterThan(0)),
 })
 
-const decodeSplit = Schema.decodeUnknownOption(SplitRow)
-const decodeRights = Schema.decodeUnknownOption(RightsRow)
+const decodeSplit = Schema.decodeUnknownResult(SplitRow)
+const decodeRights = Schema.decodeUnknownResult(RightsRow)
 
-// Each list's rows sit under its own key; any other shape lists nothing.
-const Body = Schema.fromJsonString(
-  Schema.Struct({
-    data: Schema.Struct({
-      stocksplit: Schema.optional(Schema.Array(Schema.Unknown)),
-      stock_reverse: Schema.optional(Schema.Array(Schema.Unknown)),
-      rightissue: Schema.optional(Schema.Array(Schema.Unknown)),
-    }),
-  })
+const splitOf = (kind: Kind) => (row: unknown) =>
+  Result.map(decodeSplit(row), (split): Parsed => ({
+    code: split.company_symbol,
+    kind,
+    exDate: split.stocksplit_exdate,
+    oldShares: split.stocksplit_old,
+    newShares: split.stocksplit_new,
+    exercisePrice: null,
+    stockbitId: split.stocksplit_id,
+  }))
+
+const rightsOf = (row: unknown) =>
+  Result.map(decodeRights(row), (rights): Parsed => ({
+    code: rights.company_symbol,
+    kind: "rights_issue",
+    exDate: rights.rightissue_exdate,
+    oldShares: rights.rightissue_old,
+    newShares: rights.rightissue_new,
+    exercisePrice: rights.rightissue_price,
+    stockbitId: rights.rightissue_id,
+  }))
+
+// The key each list's rows sit under, and what reads one row.
+const LISTS = {
+  stocksplit: { key: "stocksplit", read: splitOf("split") },
+  reversesplit: { key: "stock_reverse", read: splitOf("reverse_split") },
+  rightissue: { key: "rightissue", read: rightsOf },
+} as const
+
+const decodeBody = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ data: Schema.Record(Schema.String, Schema.Unknown) })
+  )
 )
-const decodeBody = Schema.decodeUnknownOption(Body)
+const decodeList = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
 
-const splits = (rows: ReadonlyArray<unknown>, kind: Kind) =>
-  Effect.sync(() =>
-    rows.flatMap((row): ReadonlyArray<Parsed> =>
-      Option.match(decodeSplit(row), {
-        onNone: () => [],
-        onSome: (split) => [
-          {
-            code: split.company_symbol,
-            kind,
-            exDate: split.stocksplit_exdate,
-            oldShares: split.stocksplit_old,
-            newShares: split.stocksplit_new,
-            exercisePrice: null,
-            stockbitId: split.stocksplit_id,
-          },
-        ],
-      })
-    )
+// The actions a reply lists. A row without whole terms is skipped, and a
+// reply without its list gives none. Either logs one warning, since the
+// chart then lacks an ex-date and nothing else says so. It never carries the
+// body: a row's error names the field and what it expects, not its value.
+const parseBody = Effect.fnUntraced(function* ({
+  id,
+  type,
+  body,
+}: ReplyToParse) {
+  const { key, read } = LISTS[type]
+  const listed = decodeBody(body).pipe(
+    Option.flatMap(({ data }) => decodeList(data[key]))
   )
-
-// The actions a reply lists. A row without whole terms is skipped: the
-// reply stays kept, so a parser fix can read it again.
-const parseBody = Effect.fnUntraced(function* (
-  type: typeof CorporateActionType.Type,
-  body: string
-) {
-  const data = Option.getOrUndefined(decodeBody(body))?.data
-  if (data === undefined) return []
-  if (type === "stocksplit")
-    return yield* splits(data.stocksplit ?? [], "split")
-  if (type === "reversesplit")
-    return yield* splits(data.stock_reverse ?? [], "reverse_split")
-  return (data.rightissue ?? []).flatMap((row): ReadonlyArray<Parsed> =>
-    Option.match(decodeRights(row), {
-      onNone: () => [],
-      onSome: (rights) => [
-        {
-          code: rights.company_symbol,
-          kind: "rights_issue",
-          exDate: rights.rightissue_exdate,
-          oldShares: rights.rightissue_old,
-          newShares: rights.rightissue_new,
-          exercisePrice: rights.rightissue_price,
-          stockbitId: rights.rightissue_id,
-        },
-      ],
+  const rows = Option.getOrElse(listed, () => [])
+  const [actions, unread] = Array.partition(rows, read)
+  const first = Option.isNone(listed)
+    ? `No list at data.${key}`
+    : unread[0]?.message
+  if (first !== undefined)
+    yield* Effect.logWarning("Corporate actions not read", {
+      type,
+      id,
+      rows: rows.length,
+      unread: unread.length,
+      first,
     })
-  )
+  return actions
 })
 
 const HELD: Checked = { status: "held" }
@@ -201,7 +204,7 @@ export interface ReplyToParse extends ReplyOrder {
 // lists checked against the Day close, then written in one batch that reads
 // nothing of the table beforehand.
 export const parseReply = Effect.fnUntraced(function* (reply: ReplyToParse) {
-  const actions = yield* parseBody(reply.type, reply.body)
+  const actions = yield* parseBody(reply)
   if (actions.length === 0) return
   const outcomes = yield* check(actions)
   const statements = (yield* Effect.forEach(actions, (action, index) =>
