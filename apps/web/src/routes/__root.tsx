@@ -6,6 +6,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router"
 
+import { COPY, HOME, type Lang } from "@/lib/copy"
 import appCss from "@/styles.css?url"
 
 const TITLE = "KUMORA AI"
@@ -44,27 +45,34 @@ export const Route = createRootRoute({
       { rel: "manifest", href: "/manifest.json" },
     ],
   }),
-  notFoundComponent: () => (
+  notFoundComponent: NotFound,
+  shellComponent: RootDocument,
+})
+
+// /id and every address under it are Indonesian; every other page is English.
+const usePageLang = (): Lang =>
+  useRouterState({
+    select: (s) => (/^\/id(\/|$)/.test(s.location.pathname) ? "id" : "en"),
+  })
+
+function NotFound() {
+  const lang = usePageLang()
+  const copy = COPY[lang]
+  return (
     <main className="text-foil mx-auto flex min-h-svh max-w-[1240px] flex-col items-start gap-4 px-4 py-16 sm:px-6 lg:px-10">
       <h1 className="text-[clamp(2.4rem,5.4vw,4.4rem)] leading-[0.98] font-[850] tracking-[-0.025em] [font-stretch:112%]">
         404
       </h1>
-      <p className="text-[17px] leading-[1.6]">
-        The requested page could not be found.
-      </p>
-      <Link to="/" className="font-[650]">
-        Go to the home page
+      <p className="text-[17px] leading-[1.6]">{copy.notFound}</p>
+      <Link to={HOME[lang]} className="font-[650]">
+        {copy.goHome}
       </Link>
     </main>
-  ),
-  shellComponent: RootDocument,
-})
+  )
+}
 
 function RootDocument({ children }: { children: React.ReactNode }) {
-  // The Indonesian page lives at /id; every other page is English.
-  const lang = useRouterState({
-    select: (s) => (/^\/id(\/|$)/.test(s.location.pathname) ? "id" : "en"),
-  })
+  const lang = usePageLang()
   return (
     <html lang={lang}>
       <head>
