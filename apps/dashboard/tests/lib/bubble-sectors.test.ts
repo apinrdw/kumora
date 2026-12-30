@@ -74,6 +74,49 @@ const SECTORS: ReadonlyArray<SectorName> = [
   "Unclassified",
 ]
 
+// The sectors' shares of a room, together about a third of it.
+const SHARES = [
+  0.11, 0.06, 0.05, 0.04, 0.03, 0.02, 0.015, 0.01, 0.005, 0.003, 0.002,
+]
+
+const randomRoom = (next: () => number) => {
+  const width = 300 + next() * 1500
+  const height = 200 + next() * 900
+  const areas = SHARES.map((share, i) => ({
+    sector: SECTORS[i]!,
+    area: width * height * share * (0.5 + next()),
+  }))
+  return { width, height, areas }
+}
+
+const places = (circles: ReadonlyArray<SectorCircle>) =>
+  new Map(circles.map((circle) => [circle.sector, circle] as const))
+
+// How far the sector that moved most went between two packs, in px.
+const moved = (
+  from: ReadonlyArray<SectorCircle>,
+  to: ReadonlyArray<SectorCircle>
+) => {
+  const before = places(from)
+  return Math.max(
+    ...to.map(({ sector, x, y }) => {
+      const last = before.get(sector)!
+      return Math.hypot(x - last.x, y - last.y)
+    })
+  )
+}
+
+// The sectors' mean distance from the middle of the room, in px.
+const fromMiddle = (
+  circles: ReadonlyArray<SectorCircle>,
+  width: number,
+  height: number
+) =>
+  circles.reduce(
+    (sum, { x, y }) => sum + Math.hypot(x - width / 2, y - height / 2),
+    0
+  ) / circles.length
+
 describe("the sector filter", () => {
   it.effect("keeps one sector's codes of the ranked bubbles", () =>
     Effect.gen(function* () {
@@ -212,6 +255,70 @@ describe("the sector pack", () => {
         expect(repacked).toHaveLength(3)
         expect(finite(repacked)).toBe(true)
       })
+  )
+
+  it.effect(
+    "comes to rest in every room while the totals stay the same",
+    () =>
+      Effect.gen(function* () {
+        const next = random(7)
+        const restless: Array<string> = []
+        for (let run = 0; run < 200; run++) {
+          const { width, height, areas } = randomRoom(next)
+          let at = yield* packSectors(areas, width, height)
+          let farthest = 0
+          for (let second = 1; second < 40; second++) {
+            const packed = yield* packSectors(areas, width, height, places(at))
+            if (second >= 20) farthest = Math.max(farthest, moved(at, packed))
+            at = packed
+          }
+          if (farthest >= 0.5)
+            restless.push(`run ${run}: ${width.toFixed()}x${height.toFixed()}`)
+        }
+        expect(restless).toEqual([])
+      }),
+    // 8,000 packs: about 2.4 s on the dev machine.
+    20_000
+  )
+
+  it.effect("gathers round the middle again when the totals fall", () =>
+    Effect.gen(function* () {
+      const next = random(7)
+      for (let run = 0; run < 50; run++) {
+        const { width, height, areas } = randomRoom(next)
+        let at = yield* packSectors(areas, width, height)
+        const before = fromMiddle(at, width, height)
+        const fallen = areas.map(({ sector, area }) => ({
+          sector,
+          area: area / 4,
+        }))
+        for (let second = 0; second < 20; second++)
+          at = yield* packSectors(fallen, width, height, places(at))
+        expect(overlaps(at), `run ${run}`).toEqual([])
+        expect(
+          fromMiddle(at, width, height) / before,
+          `run ${run}`
+        ).toBeLessThan(0.9)
+      }
+    })
+  )
+
+  it.effect("gathers round the new middle when the room changes size", () =>
+    Effect.gen(function* () {
+      const next = random(7)
+      for (let run = 0; run < 50; run++) {
+        const { width, height, areas } = randomRoom(next)
+        // From a room twice as wide and high, whose middle is this one's corner.
+        let at = yield* packSectors(areas, width * 2, height * 2)
+        for (let second = 0; second < 20; second++)
+          at = yield* packSectors(areas, width, height, places(at))
+        const weight = at.reduce((sum, { r }) => sum + r * r, 0)
+        const x = at.reduce((sum, c) => sum + c.r * c.r * c.x, 0) / weight
+        const y = at.reduce((sum, c) => sum + c.r * c.r * c.y, 0) / weight
+        expect(Math.abs(x / width - 0.5), `run ${run}`).toBeLessThan(0.1)
+        expect(Math.abs(y / height - 0.5), `run ${run}`).toBeLessThan(0.1)
+      }
+    })
   )
 
   it.effect("puts the largest sector nearest the centre", () =>

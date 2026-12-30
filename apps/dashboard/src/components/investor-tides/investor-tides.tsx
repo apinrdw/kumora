@@ -21,6 +21,11 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { type ReactNode, useEffect, useId, useRef, useState } from "react"
 
+import {
+  type HoveredStock,
+  makeHoveredStock,
+  useLit,
+} from "@/components/investor-tides/hovered-stock"
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { KSegmentedControl } from "@/components/k/segmented-control"
 import { KSourceLine } from "@/components/k/source-line"
@@ -363,8 +368,7 @@ function Tides({
   onPeriod,
   onStock,
 }: InvestorTidesPageProps & { moves: InvestorTides }) {
-  // The stock under the pointer, on the rail or the list.
-  const [hovered, setHovered] = useState<StockCode>()
+  const [hovered] = useState(() => Effect.runSync(makeHoveredStock))
   const of = KINDS[moves.kind]
   const shown = Effect.runSync(
     visibleStocks(moves.stocks, direction, filter, search)
@@ -424,10 +428,9 @@ function Tides({
           <StockList
             moves={moves}
             stocks={shown}
-            lit={hovered ?? stock}
+            hovered={hovered}
             picked={stock}
             onPick={(code) => onStock(code === stock ? undefined : code)}
-            onHover={setHovered}
           />
         </section>
         <Rail
@@ -435,7 +438,7 @@ function Tides({
           stocks={shown}
           picked={stock}
           onPick={pick}
-          onHover={setHovered}
+          onHover={hovered.set}
         />
       </div>
     </>
@@ -978,17 +981,17 @@ const linesBound = (stocks: ReadonlyArray<StockTide>) => {
 function StockList({
   moves,
   stocks,
-  lit,
+  hovered,
   picked,
   onPick,
-  onHover,
-}: Picking & {
+}: Omit<Picking, "onHover"> & {
   moves: InvestorTides
   stocks: ReadonlyArray<StockTide>
-  lit: StockCode | undefined
+  hovered: HoveredStock
 }) {
   const of = KINDS[moves.kind]
   const { columns } = of
+  const bounds = linesBound(stocks)
   const empty =
     moves.against === undefined
       ? `Nothing to compare on the first ${of.unit} parsed.`
@@ -998,7 +1001,7 @@ function StockList({
   return (
     <div
       className="-mx-2 overflow-x-auto"
-      onPointerLeave={() => onHover(undefined)}
+      onPointerLeave={() => hovered.set(undefined)}
     >
       <table
         aria-label="Investor Tides by stock"
@@ -1051,18 +1054,17 @@ function StockList({
           // (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
           <BoundedRows
             rows={stocks}
-            bound={linesBound(stocks).filter((bound) => bound > 0).length}
+            bound={bounds.filter((bound) => bound > 0).length}
           >
             {(stock, index) => (
               <StockRows
                 key={stock.code}
                 stock={stock}
-                bound={linesBound(stocks)[index] ?? 0}
+                bound={bounds[index] ?? 0}
                 moves={moves}
-                lit={lit === stock.code}
+                hovered={hovered}
                 picked={picked === stock.code}
                 onPick={onPick}
-                onHover={onHover}
               />
             )}
           </BoundedRows>
@@ -1076,18 +1078,18 @@ function StockRows({
   stock,
   moves,
   bound,
-  lit,
+  hovered,
   picked,
   onPick,
-  onHover,
-}: Omit<Picking, "picked"> & {
+}: Pick<Picking, "onPick"> & {
   stock: StockTide
   moves: InvestorTides
   // The lines the server renders.
   bound: number
-  lit: boolean
+  hovered: HoveredStock
   picked: boolean
 }) {
+  const lit = useLit(hovered, stock.code, picked)
   const of = KINDS[moves.kind]
   const { search, hash } = Effect.runSync(of.link(moves.period))
   const { crossings } = stock
@@ -1097,7 +1099,7 @@ function StockRows({
       data-stock={stock.code}
       data-lit={lit || undefined}
       data-picked={picked || undefined}
-      onPointerEnter={() => onHover(stock.code)}
+      onPointerEnter={() => hovered.set(stock.code)}
       className="group/stock scroll-mt-20 border-b border-border last:border-b-0"
     >
       <tr>

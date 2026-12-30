@@ -24,7 +24,7 @@ import {
 import { Toggle } from "@ui-sdk/react/toggle"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 
 import { KBadge } from "@/components/k/badge"
 import { KIconButton } from "@/components/k/button"
@@ -987,10 +987,14 @@ function InsiderTable({
   adminStock: StockCode | undefined
 }) {
   const isOpened = useIsOpened()
+  const columns = useMemo(
+    () => Effect.runSync(columnsOf(tip, adminStock)),
+    [tip, adminStock]
+  )
   return (
     <KDataTable
       label={ROWS}
-      columns={Effect.runSync(columnsOf(tip, adminStock))}
+      columns={columns}
       rows={rows}
       getRowId={(row) => Effect.runSync(rowKey(row))}
       detail={(row) =>

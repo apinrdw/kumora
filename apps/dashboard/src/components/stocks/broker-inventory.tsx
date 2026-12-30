@@ -11,7 +11,9 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Option, Schema } from "effect"
 import {
   type ComponentProps,
+  memo,
   type ReactNode,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -42,10 +44,11 @@ import {
   type LineKey,
   lineOf,
   type NetAxis,
+  netsThrough,
+  type NetToDate,
   plottedLines,
   plotRow,
   removeLine,
-  runningNets,
   statusFigures,
   summaryFooter,
   summaryRead,
@@ -110,11 +113,6 @@ interface DayOf {
   readonly day: number
 }
 
-// The axis day the chart marks, hovered or pinned.
-interface MarkedDay {
-  readonly day: number
-}
-
 const RANGES: ReadonlyArray<{ value: RangeChoice; label: string }> = [
   ...RANGE_PRESETS.map((preset) => ({ value: preset, label: preset })),
   { value: "custom", label: "Custom" },
@@ -168,7 +166,15 @@ const inventoryView = Effect.fnUntraced(function* (
   return {
     summary,
     footer: yield* summaryFooter(read, summary),
-    // Each summary row's and plotted line's Inventory sparkline.
+    // Each summary row's and plotted line's running net by day, without the
+    // other sums `toDate` holds.
+    nets: new Map(
+      [...toDate].map(([key, { net, firstDay }]): [LineKey, NetToDate] => [
+        key,
+        { net, firstDay },
+      ])
+    ),
+    // Their Inventory sparklines.
     inventory: new Map(
       [...toDate].map(([key, { net }]): [LineKey, ReadonlyArray<number>] => [
         key,
@@ -205,23 +211,26 @@ function usePinnedLines(
   //
   // A plotted line's summary row hides or shows its line, or stops plotting
   // it: a line a Top 5 chip still plots is hidden.
-  const plotted: PinnedLines = {
-    lines: view.lines,
-    hidden,
-    onHide: (key) => setHidden(Effect.runSync(flip(hidden, key))),
-    onRemove: (line) => {
-      const removed = Effect.runSync(
-        removeLine(chips, line, lens, view.summary)
-      )
-      const next = new Set(hidden)
-      if (removed.hide) next.add(line.key)
-      else next.delete(line.key)
-      setHidden(next)
-      // Always applied: a count can't tell AK from the AK.D left in its
-      // place, and the same chips rewrite the URL to itself.
-      onChips(removed.chips)
-    },
-  }
+  const plotted = useMemo(
+    (): PinnedLines => ({
+      lines: view.lines,
+      hidden,
+      onHide: (key) => setHidden(Effect.runSync(flip(hidden, key))),
+      onRemove: (line) => {
+        const removed = Effect.runSync(
+          removeLine(chips, line, lens, view.summary)
+        )
+        const next = new Set(hidden)
+        if (removed.hide) next.add(line.key)
+        else next.delete(line.key)
+        setHidden(next)
+        // Always applied: a count can't tell AK from the AK.D left in its
+        // place, and the same chips rewrite the URL to itself.
+        onChips(removed.chips)
+      },
+    }),
+    [view, hidden, chips, lens, onChips]
+  )
   const visible = useMemo(
     () => ({
       ...view,
@@ -230,10 +239,13 @@ function usePinnedLines(
     [view, hidden]
   )
   // A click on an unplotted row plots it, shown.
-  const plot = (line: Line) => {
-    setHidden(Effect.runSync(flip(hidden, line.key, false)))
-    onChips(Effect.runSync(plotRow(chips, line, lens)))
-  }
+  const plot = useCallback(
+    (line: Line) => {
+      setHidden(Effect.runSync(flip(hidden, line.key, false)))
+      onChips(Effect.runSync(plotRow(chips, line, lens)))
+    },
+    [hidden, chips, lens, onChips]
+  )
   return { plotted, visible, plot }
 }
 
@@ -370,26 +382,28 @@ export function BrokerInventory({
 // segments split by that, its sparklines the Range's with the marked day
 // and the drag selection on them, its heading naming the days it reads,
 // and each row's running net through the marked day. The plotted lines and
-// a row click's chips stay the Range's.
-function DockedSummary({
+// a row click's chips stay the Range's. It draws a row a pair, so its
+// props keep their identity while the pointer moves within one day or over
+// its own rows, and the memo skips it.
+const DockedSummary = memo(function DockedSummary({
   read,
   lens,
   view,
-  marked,
+  marked: day,
   selection,
   ...props
 }: {
   read: BrokerInventoryRead
   lens: Lens
   view: InventoryView
-  marked: MarkedDay | undefined
+  // The axis day the chart marks, hovered or pinned.
+  marked: number | undefined
   selection: DaySpan | undefined
 } & Omit<
   ComponentProps<typeof BrokerSummary>,
   "figures" | "measure" | "running" | "period" | "inventory"
 >) {
-  const day = marked?.day
-  const { summary, footer } = view
+  const { summary, footer, nets } = view
   const figures = useMemo(() => {
     const range = { rows: summary, footer }
     return {
@@ -401,10 +415,8 @@ function DockedSummary({
   }, [read, lens, summary, footer, day, selection])
   const running = useMemo(
     () =>
-      day === undefined
-        ? undefined
-        : Effect.runSync(runningNets(read, lens, day)),
-    [read, lens, day]
+      day === undefined ? undefined : Effect.runSync(netsThrough(nets, day)),
+    [nets, day]
   )
   const period = Effect.runSync(
     periodLabel(read, day === undefined ? selection : [day, day])
@@ -423,7 +435,7 @@ function DockedSummary({
       }
     />
   )
-}
+})
 
 // The days the Broker summary reads, when not the Range: one day, `Tue,
 // Nov 3`, or a span, `Nov 3 – Nov 14`.
@@ -672,7 +684,7 @@ function ChartAndSummary({
     readonly set: (key: LineKey | undefined) => void
   }
   // The Broker summary, given the marked day.
-  summary: (marked: MarkedDay | undefined) => ReactNode
+  summary: (marked: number | undefined) => ReactNode
   // The filter strip.
   children: ReactNode
 }) {
@@ -725,7 +737,15 @@ function ChartAndSummary({
             pinned={showsPin}
             selection={selection}
             onHover={(day) =>
-              setHovered(day === undefined ? undefined : { read, day })
+              // Every move tells its day: the same one keeps its object, so
+              // nothing under this is drawn again.
+              setHovered((held) =>
+                day === undefined
+                  ? undefined
+                  : held?.read === read && held.day === day
+                    ? held
+                    : { read, day }
+              )
             }
             onPin={(day) =>
               setPin(pinned === undefined ? { read, day } : undefined)
@@ -737,7 +757,7 @@ function ChartAndSummary({
             onFocus={focus.set}
           />
         }
-        summary={summary(marked === undefined ? undefined : { day: marked })}
+        summary={summary(marked)}
       />
       {/* Decision: the logo is hidden only where ChartCredit is shown
             (apps/dashboard/docs/adr/0175-a-chart-hides-the-library-logo-only-under-chartcredit.md) */}
