@@ -2,9 +2,13 @@ import { useRouter } from "@tanstack/react-router"
 import { clientRuntime, type StockCode } from "@workspace/client"
 import { IHSG, type RecordedDay, type WibDate } from "@workspace/relay"
 import { Effect } from "effect"
-import { useCallback, useEffect, useMemo } from "react"
+import { useCallback, useEffect, useMemo, type ComponentProps } from "react"
 
-import { useStripNow } from "@/components/market-bubbles/use-strip-now"
+import {
+  useStripFigures,
+  useStripStore,
+  type StripStore,
+} from "@/components/market-bubbles/strip-store"
 import type { MarketClock } from "@/components/market-bubbles/use-market-flow"
 import { useCodeNames } from "@/components/market-bubbles/use-bubble-frame"
 import { useBubbleView } from "@/components/market-bubbles/use-bubble-view"
@@ -18,6 +22,7 @@ import {
   useSelectedCodeDay,
 } from "@/components/market-live/selected-code-day"
 import { StockCodePalette } from "@/components/market-live/stock-code-palette"
+import { useSpecialBoard } from "@/components/market-live/use-special-board"
 import { useWatchlistPins } from "@/components/market-live/use-watchlist"
 import { SweepLog } from "@/components/market-live/sweep-log"
 import { useMarketListeners } from "@/components/market-ocean/market-listeners"
@@ -106,7 +111,8 @@ function useOceanHref() {
 
 /**
  * The market panes on `market`'s day: the strip's market figures, the map,
- * the Sonar and Breadth, the strip and Breadth on one read each second, over the page's one viewer socket and its listeners
+ * the Sonar and Breadth, the strip and Breadth on one read each second
+ * (useStripStore), over the page's one viewer socket and its listeners
  * (market-listeners.ts). On the live day the socket feeds the page
  * (`view.apply`).
  */
@@ -138,10 +144,10 @@ function useMarketPanes(
   const hrefOf = useOceanHref()
   const { bubbles } = listeners
   const { clockOffset } = clock
-  const strip = useStripNow(
-    market === "past" ? undefined : bubbles.flow,
-    clockOffset
-  )
+  const strip = useStripStore(market === "past" ? undefined : bubbles.flow)
+  // Asked for here, not in the Sonar, which rests until its tab first shows:
+  // its first ranking then leaves out the board's codes already.
+  const board = useSpecialBoard()
   // Switching the Breadth group, a view as a bar's tab is, replaces the
   // entry; Up, the default, leaves the URL.
   const pickGroup = (group: BreadthGroup) =>
@@ -167,16 +173,16 @@ function useMarketPanes(
   )
   const mapFreshness = <PaneFreshness market={market} status={bubbles.status} />
   return {
-    figures: strip && (
-      <OceanFigures
-        figures={strip.figures}
+    figures: (
+      <StripFigures
+        strip={strip}
         selected={view.selected}
         onSelect={view.select}
       />
     ),
     breadth: (
-      <OceanBreadth
-        breadth={strip?.figures.breadth ?? NO_BREADTH}
+      <StripBreadth
+        strip={strip}
         selected={view.selected}
         onSelect={view.select}
         group={route.search.breadth ?? "up"}
@@ -201,6 +207,7 @@ function useMarketPanes(
     sonar: (feed: HomeSlot) => (
       <OceanSonar
         radar={listeners.radar}
+        board={board}
         watchlist={view.watchlist.codes}
         selected={view.selected}
         onSelect={view.select}
@@ -219,6 +226,29 @@ function useMarketPanes(
 
 // Breadth before the strip's first read.
 const NO_BREADTH: Breadth = { up: [], down: [], unchanged: [] }
+
+// The header's figures and the Breadth pane redraw with each second's read,
+// and nothing around them does.
+function StripFigures({
+  strip,
+  ...props
+}: { strip: StripStore } & Omit<
+  ComponentProps<typeof OceanFigures>,
+  "figures"
+>) {
+  const figures = useStripFigures(strip)
+  return figures && <OceanFigures figures={figures} {...props} />
+}
+function StripBreadth({
+  strip,
+  ...props
+}: { strip: StripStore } & Omit<
+  ComponentProps<typeof OceanBreadth>,
+  "breadth"
+>) {
+  const breadth = useStripFigures(strip)?.breadth ?? NO_BREADTH
+  return <OceanBreadth breadth={breadth} {...props} />
+}
 
 // The Sonar's feed before the page hydrates lists no code's events.
 const NO_CODES: ReadonlySet<StockCode> = new Set()

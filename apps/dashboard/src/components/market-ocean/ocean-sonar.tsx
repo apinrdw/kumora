@@ -2,7 +2,6 @@ import type { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 import { useMemo, useState, type ReactNode } from "react"
 
-import { useSpecialBoard } from "@/components/market-live/use-special-board"
 import { EventFeed } from "@/components/order-book-radar/event-feed"
 import { Halves } from "@/components/order-book-radar/scanner"
 import { Toolbar } from "@/components/order-book-radar/toolbar"
@@ -25,10 +24,13 @@ type Radar = ReturnType<typeof useRadarListener>
  * socket. The feed goes into `feed`, under the halves or in a tab of its
  * own by width, and lists the scanner's codes wherever it shows. A row
  * selects its code and `selected`'s row is marked; an event opens its code
- * at the event. Its settings are its own, apart from the map's.
+ * at the event. Its settings are its own, apart from the map's. `board` is the
+ * Special Monitoring Board's codes, which it never ranks. It rests while no tab
+ * shows any of it, and ranks again as one does (`useRanking`).
  */
 export function OceanSonar({
   radar,
+  board,
   watchlist,
   selected,
   onSelect,
@@ -37,6 +39,7 @@ export function OceanSonar({
   feed,
 }: {
   radar: Radar
+  board: ReadonlySet<StockCode>
   watchlist: ReadonlyArray<StockCode>
   selected: StockCode
   onSelect: (code: StockCode) => void
@@ -45,7 +48,6 @@ export function OceanSonar({
   feed: HomeSlot
 }) {
   const watched = useMemo(() => new Set(watchlist), [watchlist])
-  const board = useSpecialBoard()
   const { settings, change } = useRadarSettings()
   const [hovering, setHovering] = useState(false)
   const { scan, marketNow, resortsIn } = useRanking({

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useEffect, useState, type ReactNode } from "react"
+import { act, Activity, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { afterEach, expect, test } from "vitest"
@@ -107,4 +107,33 @@ test("a home takes what another part of the page portals into it", () => {
   expect(region("cell").textContent).toBe("0")
   expect(mounts).toBe(1)
   page.unmount()
+})
+
+// A place in a pane that rests behind another tab.
+function RestingPage({ resting }: { resting: boolean }) {
+  const slot = useHome({ place: "cell" })
+  return (
+    <Activity mode={resting ? "hidden" : "visible"}>
+      <section aria-label="cell">{slot.at("cell")}</section>
+      {slot.into(<Counter />)}
+    </Activity>
+  )
+}
+
+// Put in again, a scroller in it would start from its top.
+test("a home stays in its place while the pane around it rests", () => {
+  mounts = 0
+  const host = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(host)
+  act(() => root.render(<RestingPage resting={false} />))
+  const node = region("cell").querySelector("button")!.parentElement!
+  const moves: Array<MutationRecord> = []
+  const watch = new MutationObserver((records) => moves.push(...records))
+  watch.observe(node.parentElement!, { childList: true })
+  act(() => root.render(<RestingPage resting />))
+  act(() => root.render(<RestingPage resting={false} />))
+  moves.push(...watch.takeRecords())
+  expect(moves.length).toBe(0)
+  expect(region("cell").textContent).toBe("0")
+  act(() => root.unmount())
 })

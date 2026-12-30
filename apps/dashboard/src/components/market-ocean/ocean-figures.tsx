@@ -117,7 +117,7 @@ function BreadthPopover({
 
 /**
  * Market Ocean's market figures on the live day, for a header strip that
- * holds the rest and reads them each second (useStripNow): value, frequency
+ * holds the rest and reads them each second (strip-store.ts): value, frequency
  * and Breadth counts, each Breadth count opening its group's list. `figures`
  * is the one read each second, so the lists refresh with the counts.
  */
