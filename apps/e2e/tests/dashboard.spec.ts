@@ -53,6 +53,25 @@ test("an unknown address answers 404 in the shell, with a link home", async ({
   await expectHome(page)
 })
 
+for (const [place, width] of [
+  ["sidebar", 1440],
+  ["phone header", 390],
+] as const)
+  test(`the ${place}'s logo opens the home without loading the page again`, async ({
+    page,
+  }) => {
+    let loads = 0
+    page.on("domcontentloaded", () => {
+      loads += 1
+    })
+    await page.setViewportSize({ width, height: 900 })
+    // Before the page hydrates, a click on a link loads the next document.
+    await page.goto(`${DASHBOARD}/account`, { waitUntil: "networkidle" })
+    await page.getByRole("link", { name: "KUMORA AI" }).click()
+    await expectHome(page)
+    expect(loads).toBe(1)
+  })
+
 test("the sidebar's links aren't underlined, and Collapse holds it to the icon rail across a reload", async ({
   page,
 }) => {

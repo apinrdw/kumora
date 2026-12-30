@@ -43,7 +43,7 @@ describe("KMetricCard", () => {
     const html = render({ value: null, unit: "lembar" })
     expect(html).toContain("—")
     expect(html).not.toContain("lembar")
-    expect(html).toContain("Belum ada data yang cukup untuk periode ini.")
+    expect(html).toContain("Not enough data for this period yet.")
     expect(valueClass(html)).toContain("text-muted-foreground")
   })
 
@@ -71,12 +71,12 @@ describe("KMetricCard", () => {
   test("a value without a change shows neither a delta nor the no-data copy", () => {
     const html = render()
     expect(html).not.toContain("naik")
-    expect(html).not.toContain("Belum ada data")
+    expect(html).not.toContain("Not enough data")
   })
 
   test("shows the provenance line", () => {
     const html = render({ source: "IDX", asOf: AS_OF })
     expect(html).toContain("IDX")
-    expect(html).toContain("per 14:45 WIB")
+    expect(html).toContain("as of 14:45 WIB")
   })
 })

@@ -1,6 +1,12 @@
-// Every string the landing page shows, in English and Indonesian. The
-// Indonesian is a draft for the owner's review.
+// Every string the landing page and the not-found page show, in English and
+// Indonesian. The Indonesian is a draft for the owner's review.
 export type Lang = "en" | "id"
+
+/** Each language's landing page. */
+export const HOME = { en: "/", id: "/id" } as const satisfies Record<
+  Lang,
+  string
+>
 
 export const COPY = {
   en: {
@@ -72,6 +78,8 @@ export const COPY = {
       "KUMORA shows what happened on the exchange. It is not investment advice and does not tell anyone to buy or sell.",
     dataNote:
       "Trades above are from KUMORA's own recording of the IDX tape, shown as recorded.",
+    notFound: "The requested page could not be found.",
+    goHome: "Go to the home page",
   },
   id: {
     title: "KUMORA AI: lihat siapa yang membeli",
@@ -143,6 +151,8 @@ export const COPY = {
       "KUMORA menampilkan apa yang terjadi di bursa. Ini bukan saran investasi dan tidak menyuruh siapa pun membeli atau menjual.",
     dataNote:
       "Transaksi di atas berasal dari rekaman running trade BEI milik KUMORA, ditampilkan apa adanya.",
+    notFound: "Halaman yang Anda minta tidak ditemukan.",
+    goHome: "Buka halaman utama",
   },
 } as const
 
