@@ -271,6 +271,10 @@ export const Fact = {
   // unbuildable (an ISO instant); none once a build lands. It stands only
   // while no build is armed (trading-day.ts, `unbuildable`).
   unbuildable: "unbuildable",
+  // DAY_CLOSE_STALE once a board correction changed what the sealed day's Day
+  // close was written from (board-corrections.ts); none once it is written
+  // again.
+  dayClose: "day-close",
   // Every code's value on the previous trading day (previous-values.ts),
   // as its object answered it, once a day.
   previousValues: "previous-values",
@@ -304,6 +308,8 @@ export const Fact = {
 
 export const TAPE_SUMMARY_BUILT = "built"
 
+export const DAY_CLOSE_STALE = "stale"
+
 export const ORDER_FLOW_BUILT = "built"
 // Decision: build progress names the rows' shape, so an older shape rebuilds
 // (apps/dashboard/docs/adr/0081-the-sweep-brokers-build-names-its-rows-shape.md)
@@ -317,6 +323,22 @@ export interface BuiltMinute {
   readonly minute: number
   readonly candles: ReadonlyArray<StoredCandle>
   readonly footprints: ReadonlyArray<FootprintRow>
+}
+
+// What a board correction writes of a sealed day: the corrected trades, the
+// candles and footprints of their codes' minutes, and those minutes left with
+// no regular-board trade, whose rows go.
+interface CorrectedBoards {
+  readonly trades: ReadonlyArray<RunningTrade>
+  readonly candles: ReadonlyArray<StoredCandle>
+  readonly footprints: ReadonlyArray<FootprintRow>
+  readonly emptied: ReadonlyArray<{
+    readonly code: StockCode
+    readonly minute: number
+  }>
+  readonly facts: Readonly<Record<string, string>>
+  // Further writes, run in the same transaction after its rows.
+  readonly alsoWrites: () => void
 }
 
 // The footprint rows one statement of the restart's sweep read takes.
@@ -603,6 +625,31 @@ export const makeDayStore = (sql: Sql) =>
       meter.facts += 1
     })
 
+    const writeCorrectedBoards = Effect.fnUntraced(function* (
+      corrected: CorrectedBoards
+    ) {
+      const footprints = yield* footprintTexts(corrected.footprints)
+      yield* meteredTransaction(() => {
+        tape.correct(corrected.trades)
+        for (const { code, minute } of corrected.emptied)
+          for (const table of ["candles", "footprints"])
+            sql.exec(
+              `DELETE FROM ${table} WHERE code = ? AND minute = ?`,
+              code,
+              minute
+            )
+        insertCandles(corrected.candles)
+        insertFootprints(footprints)
+        for (const [key, value] of Object.entries(corrected.facts))
+          insertFact(key, value)
+        corrected.alsoWrites()
+      })
+      meter.trades += corrected.trades.length
+      meter.candles += corrected.candles.length
+      meter.footprints += corrected.footprints.length
+      meter.facts += Object.keys(corrected.facts).length
+    })
+
     const markOrderFlowBuilt = Effect.sync(() =>
       insertFact(Fact.orderFlowBuilt, ORDER_FLOW_BUILT)
     )
@@ -842,14 +889,18 @@ export const makeDayStore = (sql: Sql) =>
     // (`minuteSpan`); none when the day stored none.
     const orderFlowMinutes = tape.minuteSpan
 
-    // Every stock's regular-board trades in one minute, ascending by trade
+    // Every stock's trades in one minute, of every board, ascending by trade
     // number: one read of the whole market's minute.
-    const minuteTrades = Effect.fnUntraced(function* (minute: number) {
-      return (yield* tradesBetween(
+    const minuteTape = (minute: number) =>
+      tradesBetween(
         DateTime.makeUnsafe(minute - 1),
         DateTime.makeUnsafe(minute + MINUTE_MS - 1)
-      )).filter((trade) => trade.board === "RG")
-    })
+      )
+    // The regular-board ones.
+    const minuteTrades = (minute: number) =>
+      Effect.map(minuteTape(minute), (trades) =>
+        trades.filter((trade) => trade.board === "RG")
+      )
 
     // The minutes the stored trades numbered `first` to `last` fall in,
     // ascending; none when it holds none of them.
@@ -1186,6 +1237,7 @@ export const makeDayStore = (sql: Sql) =>
     return {
       write,
       writeBuiltMinute,
+      writeCorrectedBoards,
       markOrderFlowBuilt,
       sweepBrokerMinute,
       writeSweepBrokers,
@@ -1193,6 +1245,7 @@ export const makeDayStore = (sql: Sql) =>
       markBrokerTotals,
       setFact,
       orderFlowMinutes,
+      minuteTape,
       minuteTrades,
       minutesOfTrades,
       storedNothing,
@@ -1200,6 +1253,7 @@ export const makeDayStore = (sql: Sql) =>
       takeUsage,
       orderFlowStorage,
       hasTrade: tape.has,
+      tradesOf: tape.tradesOf,
       highestTrade,
       // How many trades the day stored so far.
       storedTrades: tape.count,

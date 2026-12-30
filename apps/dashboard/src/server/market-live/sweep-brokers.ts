@@ -293,6 +293,13 @@ const REACHED = new RegExp(`^${SWEEP_BROKERS_SHAPE}:(\\d+)$`)
 // none to delete its row.
 type MinuteRows = ReadonlyArray<readonly [StockCode, Uint8Array | undefined]>
 
+// A minute as a board correction leaves it: every code's regular-board
+// trades, and the codes it took the last of.
+interface CorrectedMinute {
+  readonly trades: ReadonlyArray<RunningTrade>
+  readonly emptied: ReadonlyArray<StockCode>
+}
+
 export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
   // The trading day's database, shared with the day store.
   readonly sql: Sql
@@ -324,12 +331,19 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
   // A row whose text is already stored is left out, and so is a delete of a
   // row never stored, so a batch writes only the rows it changes, not every
   // code's row of each minute it touches. See apinrdw/kumora#348.
-  const minuteRows = (minute: number, held: HeldReads) =>
+  //
+  // The minute's trades are the store's, or those a board correction is about
+  // to write.
+  const minuteRows = (
+    minute: number,
+    held: HeldReads,
+    regular: Effect.Effect<ReadonlyArray<RunningTrade>> = store.minuteTrades(
+      minute
+    )
+  ) =>
     store.sweepBrokerMinute(
       Effect.gen(function* () {
-        const codeMinutes = yield* regroupMinute(
-          yield* store.minuteTrades(minute)
-        )
+        const codeMinutes = yield* regroupMinute(yield* regular)
         const numbers = codeMinutes.flatMap(({ trades }) =>
           trades.map((trade) => trade.tradeNumber)
         )
@@ -515,6 +529,25 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
     yield* recomputeLogged
   })
 
+  // One minute's rows as a board correction (board-corrections.ts) leaves it,
+  // from the codes and order numbers the day holds: their writes, for the
+  // correction's own transaction.
+  const correctedMinute = Effect.fnUntraced(function* (
+    minute: number,
+    corrected: CorrectedMinute
+  ) {
+    const rows = yield* minuteRows(
+      minute,
+      {
+        codes: brokerCodes.heldCodes,
+        orders: brokerCodes.heldOrderNumbers,
+      },
+      Effect.succeed(corrected.trades)
+    )
+    const emptied = corrected.emptied.map((code) => [code, undefined] as const)
+    return () => writeRows(minute, [...rows, ...emptied])
+  })
+
   // The fact a flush of `trades` writes with them: the build's progress
   // moved back before the earliest minute holding one; none while the day
   // holds no codes, or while its build is still to start from its first
@@ -568,6 +601,7 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
 
   return {
     recompute,
+    correctedMinute,
     completed,
     persisting,
     builtFirst,

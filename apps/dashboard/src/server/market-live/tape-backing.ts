@@ -35,10 +35,17 @@ interface MinuteSpan {
 export interface Tape {
   // The trades, inside a transaction. A number is written once.
   readonly write: (trades: ReadonlyArray<RunningTrade>) => void
+  // The board and side of trades the tape holds, inside a transaction; a
+  // number it lacks is left out.
+  readonly correct: (trades: ReadonlyArray<RunningTrade>) => void
   readonly highestNumber: () => number | undefined
   // The numbers held from `low` to `high`, ascending.
   readonly numbersBetween: (low: number, high: number) => Array<number>
   readonly has: (tradeNumber: TradeNumber) => Effect.Effect<boolean>
+  // The trades held among `numbers`, ascending.
+  readonly tradesOf: (
+    numbers: ReadonlyArray<TradeNumber>
+  ) => Effect.Effect<Array<RunningTrade>>
   // How many trades the day stored so far.
   readonly count: Effect.Effect<number>
   // The newest `limit` trades, ascending.

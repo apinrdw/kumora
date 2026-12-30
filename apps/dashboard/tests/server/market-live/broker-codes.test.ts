@@ -2170,10 +2170,7 @@ describe("a day with no tape", () => {
         )
         yield* restarted.alarm
         assert.lengthOf(restarted.indexed, 1)
-        assert.strictEqual(
-          yield* tapeCache(restarted),
-          "private, max-age=31536000, immutable"
-        )
+        assert.strictEqual(yield* tapeCache(restarted), "private, max-age=60")
       })
   )
 

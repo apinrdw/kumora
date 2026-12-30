@@ -64,6 +64,19 @@ const PAGE = 64
 
 const chunkOf = (number: number) => Math.floor((number - 1) / TRADE_CHUNK)
 
+// `items` by the chunk their trade number falls in.
+const byChunk = <A>(items: ReadonlyArray<A>, numberOf: (item: A) => number) => {
+  const chunks = new Map<number, Array<A>>()
+  for (const item of items) {
+    const chunk = chunkOf(numberOf(item))
+    const into = chunks.get(chunk)
+    if (into === undefined) chunks.set(chunk, [item])
+    else into.push(item)
+  }
+  return chunks
+}
+const numberOfTrade = (trade: RunningTrade) => Number(trade.tradeNumber)
+
 // The fields a record holds, its code as the code list's index.
 export interface TradeRecord {
   readonly time: number
@@ -249,14 +262,7 @@ export const makeTape = (sql: Sql): Tape => {
       indexes.set(code, list.length)
       return list.push(code) - 1
     }
-    const landing = new Map<number, Array<RunningTrade>>()
-    for (const trade of trades) {
-      const chunk = chunkOf(Number(trade.tradeNumber))
-      const into = landing.get(chunk)
-      if (into === undefined) landing.set(chunk, [trade])
-      else into.push(trade)
-    }
-    for (const [chunk, into] of landing) {
+    for (const [chunk, into] of byChunk(trades, numberOfTrade)) {
       const records = stored(chunk)?.records ?? emptyRecords()
       let changed = false
       for (const trade of into) {
@@ -289,6 +295,41 @@ export const makeTape = (sql: Sql): Tape => {
       codes = list
     }
   }
+
+  // Decision: Stockbit's walk corrects the board of trades only Ajaib supplied
+  // (apps/dashboard/docs/adr/0206-stockbit-s-walk-corrects-the-board-of-ajaib-s-own-trades.md)
+  const correct = (trades: ReadonlyArray<RunningTrade>) => {
+    for (const [at, into] of byChunk(trades, numberOfTrade)) {
+      const chunk = stored(at)
+      if (chunk === undefined) continue
+      for (const trade of into) {
+        const slot = (Number(trade.tradeNumber) - 1) % TRADE_CHUNK
+        if (!chunk.filled(slot)) continue
+        chunk.records[slot * RECORD + SIDE] = sideIndex(trade.side)
+        chunk.records[slot * RECORD + BOARD] = boardIndex(trade.board)
+      }
+      sql.exec(
+        "INSERT OR REPLACE INTO trade_chunks VALUES (?, ?)",
+        at,
+        chunk.records
+      )
+    }
+  }
+
+  const tradesOf = (numbers: ReadonlyArray<TradeNumber>) =>
+    Effect.sync(() => {
+      const trades: Array<RunningTrade> = []
+      const sorted = [...new Set(numbers.map(Number))].sort((a, b) => a - b)
+      for (const [at, into] of byChunk(sorted, (number) => number)) {
+        const chunk = stored(at)
+        if (chunk === undefined) continue
+        for (const number of into) {
+          const slot = (number - 1) % TRADE_CHUNK
+          if (chunk.filled(slot)) trades.push(tradeOf([chunk, slot]))
+        }
+      }
+      return trades
+    })
 
   const highestNumber = () => {
     const chunk = highest()
@@ -462,6 +503,8 @@ export const makeTape = (sql: Sql): Tape => {
 
   return {
     write,
+    correct,
+    tradesOf,
     highestNumber,
     numbersBetween,
     has,

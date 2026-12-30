@@ -43,6 +43,7 @@ import {
 import { TestClock } from "effect/testing"
 
 import type { BrokerTotalsDb } from "@/server/broker-totals/db"
+import type { DayCloseDb } from "@/server/day-close/db"
 import type { DayBucket } from "@/server/market-live/cold-bucket"
 import type { Sql } from "@/server/market-live/day-store"
 import type { EarlierDays } from "@/server/market-live/volume-baselines"
@@ -182,7 +183,9 @@ export const tradingDay = Effect.fnUntraced(function* (
     readonly listed?: (date: WibDate) => Effect.Effect<boolean, unknown>
   },
   // The days before it its volume baselines read.
-  earlierDays?: EarlierDays
+  earlierDays?: EarlierDays,
+  // Where its seal writes the Day close; nowhere when left out.
+  dayCloseDb?: Layer.Layer<DayCloseDb>
 ) {
   const scope = yield* Scope.make()
   const alarms: Array<DateTime.Utc> = []
@@ -200,6 +203,7 @@ export const tradingDay = Effect.fnUntraced(function* (
     viewersOf: () => Effect.succeed([]),
     setAlarm: (at) => Effect.sync(() => void alarms.push(at)),
     ...(brokerTotalsDb === undefined ? {} : { brokerTotalsDb }),
+    ...(dayCloseDb === undefined ? {} : { dayCloseDb }),
     ...(cold === undefined
       ? {}
       : {

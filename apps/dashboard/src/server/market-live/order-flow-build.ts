@@ -5,7 +5,7 @@
 // heatmap is worked out from its book chunks on read (day-store.ts,
 // `heatmapOf`).
 import { Effect } from "effect"
-import { MINUTE_MS } from "@workspace/relay"
+import { MINUTE_MS, type RunningTrade } from "@workspace/relay"
 
 import {
   figuresOfTrades,
@@ -36,16 +36,15 @@ const footprintRow = Effect.fnUntraced(function* (
   return { code, minute, cells, sweeps, lastTrade } satisfies FootprintRow
 })
 
-const builtMinute = Effect.fnUntraced(function* (
-  store: DayStore,
+// The rows of one minute's regular-board `trades`, every code's.
+export const minuteRowsOf = Effect.fnUntraced(function* (
   minute: number,
+  trades: ReadonlyArray<RunningTrade>,
   withCandles: boolean
 ) {
   const footprints: Array<FootprintRow> = []
   const candles: Array<StoredCandle> = []
-  for (const codeMinute of yield* regroupMinute(
-    yield* store.minuteTrades(minute)
-  )) {
+  for (const codeMinute of yield* regroupMinute(trades)) {
     footprints.push(yield* footprintRow(minute, codeMinute))
     const figures = withCandles
       ? yield* figuresOfTrades(codeMinute.trades)
@@ -85,7 +84,11 @@ const buildFrom = Effect.fnUntraced(function* (
       minute <= span.last;
       minute += MINUTE_MS
     ) {
-      const built = yield* builtMinute(store, minute, withCandles)
+      const built = yield* minuteRowsOf(
+        minute,
+        yield* store.minuteTrades(minute),
+        withCandles
+      )
       if (built.footprints.length > 0) yield* store.writeBuiltMinute(built)
     }
   yield* store.markOrderFlowBuilt

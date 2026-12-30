@@ -17,7 +17,7 @@ import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
 
 import { makeCandleStore } from "@/components/market-live/candle-store"
-import { SEALED_CACHE } from "@/server/market-live/routes"
+import { CORRECTABLE_CACHE } from "@/server/market-live/routes"
 
 import {
   ajaibTrade,
@@ -273,7 +273,7 @@ describe("footprints", () => {
         yield* at("17:00:00")
         yield* restarted.alarm
         const sealed = yield* restarted.recordedCandles("UNTR")
-        assert.strictEqual(sealed.cacheControl, SEALED_CACHE)
+        assert.strictEqual(sealed.cacheControl, CORRECTABLE_CACHE)
         assert.deepStrictEqual(
           (sealed.answer.footprints ?? []).map(cellsOf),
           sessionFootprints
