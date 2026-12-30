@@ -47,6 +47,18 @@ test("a page that doesn't exist answers 404, readable on the cloth, with one lin
   await expect(page).toHaveURL(`${WEB}/`)
 })
 
+test("keyboard focus on a link shows a foil ring on the cloth", async ({
+  page,
+}) => {
+  for (const path of ["/", "/no-such-page"]) {
+    await page.goto(`${WEB}${path}`)
+    const link = page.getByRole("link").first()
+    await page.keyboard.press("Tab")
+    await expect(link).toBeFocused()
+    await expect(link).toHaveCSS("outline", `${FOIL} solid 2px`)
+  }
+})
+
 test("GET /id serves the Indonesian landing page", async ({ page }) => {
   const response = await page.goto(`${WEB}/id`)
   expect(response?.status()).toBe(200)
