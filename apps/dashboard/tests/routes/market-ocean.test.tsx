@@ -16,6 +16,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import { kToast } from "@/components/k/toast"
 import type { MarketOceanDay } from "@/components/market-ocean/ocean-day"
 import { Route } from "@/routes/_app/market-ocean"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
@@ -101,8 +102,14 @@ async function open(url: string) {
     path: "/market-ocean",
     getParentRoute: () => app,
   } as Parameters<typeof Route.update>[0])
+  // Any other page: it mounts no toaster.
+  const elsewhere = createRoute({
+    getParentRoute: () => app,
+    path: "/elsewhere",
+    component: () => null,
+  })
   const router = createRouter({
-    routeTree: root.addChildren([app.addChildren([marketOcean])]),
+    routeTree: root.addChildren([app.addChildren([marketOcean, elsewhere])]),
     history: createMemoryHistory({ initialEntries: [url] }),
   })
   const container = document.body.appendChild(document.createElement("div"))
@@ -123,6 +130,11 @@ async function open(url: string) {
       await act(async () => trigger.click())
       return days
     },
+    // The toasts on screen, newest first.
+    toasts: () =>
+      [...container.querySelectorAll("[data-sonner-toast]")].map(
+        (toast) => toast.textContent
+      ),
     close: () => act(async () => dom.unmount()),
   }
 }
@@ -177,5 +189,45 @@ test("the day remounts with each day mode, today's close picked as a recorded da
     mocks.mounts,
     "today's close picked as a recorded day mounts a fresh day"
   ).toEqual(["live -", "close 2026-11-09", "past 2026-11-09"])
+  await close()
+})
+
+// Shows a toast as a book alert does, for 8 s.
+const tell = (title: string) =>
+  act(async () => {
+    Effect.runSync(kToast.info(title, { duration: 8_000 }))
+    await vi.advanceTimersByTimeAsync(100)
+  })
+
+test("a toast stays on screen through a change of day, and the next day's toasts show", async () => {
+  mocks.fetchDayStrip.mockImplementation(() => Effect.succeed([row(FRIDAY)]))
+  mocks.market = { today: MONDAY, changesIn: LATER }
+  const { router, toasts, close } = await open("/market-ocean?code=BBCA")
+  await tell("BBCA · Wall pulled")
+  expect(toasts()).toEqual(["BBCA · Wall pulled"])
+  await act(async () =>
+    router.history.push(`/market-ocean?code=BBCA&day=${FRIDAY}`)
+  )
+  expect(mocks.mounts).toEqual(["live -", "past 2026-11-06"])
+  expect(toasts()).toEqual(["BBCA · Wall pulled"])
+  await act(async () => router.history.push("/market-ocean?code=BBCA"))
+  expect(mocks.mounts).toHaveLength(3)
+  await tell("BBRI · Wall pulled")
+  expect(toasts()).toEqual(["BBRI · Wall pulled", "BBCA · Wall pulled"])
+  await close()
+})
+
+test("a toast on screen when the user leaves Market Ocean is gone when they come back", async () => {
+  mocks.fetchDayStrip.mockImplementation(() => Effect.succeed([row(FRIDAY)]))
+  mocks.market = { today: MONDAY, changesIn: LATER }
+  const { router, toasts, close } = await open("/market-ocean?code=BBCA")
+  await tell("TLKM · Wall pulled")
+  expect(toasts()).toEqual(["TLKM · Wall pulled"])
+  await act(async () => router.history.push("/elsewhere"))
+  expect(toasts()).toEqual([])
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  await act(async () => router.history.push("/market-ocean?code=BBCA"))
+  await act(() => vi.advanceTimersByTimeAsync(100))
+  expect(toasts()).toEqual([])
   await close()
 })
