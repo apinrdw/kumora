@@ -27,6 +27,7 @@ import {
   type ReactNode,
 } from "react"
 
+import { useAlertOwner } from "@/components/book-alerts/use-alert-owner"
 import { useBookAlerts } from "@/components/book-alerts/use-book-alerts"
 import { KButton } from "@/components/k/button"
 import {
@@ -203,6 +204,22 @@ function useChartPair(sweeps: SweepStore, bookEvents: BookEventStore) {
   return pair
 }
 
+// The page's alerts, from each viewer message: the Sweep alert sounds and the
+// Book alerts. The page asks once whether it may alert, and both share the
+// answer. A recorded day never alerts, so it never asks for the lock.
+function useAlerts(day: WibDate | undefined) {
+  const owns = useAlertOwner(day === undefined)
+  const player = useSweepAlertPlayer(day, owns)
+  const tellAlerts = useBookAlerts(owns)
+  return useCallback(
+    (message: ViewerDown) => {
+      clientRuntime.runFork(player.hear(message))
+      tellAlerts(message)
+    },
+    [player, tellAlerts]
+  )
+}
+
 const NO_CODES: ReadonlyArray<StockCode> = []
 
 /**
@@ -290,14 +307,12 @@ export function useSelectedCodeDay({
     dayStates,
     bookFigures,
   })
-  const player = useSweepAlertPlayer(day)
-  // A recorded day never alerts.
-  const tellAlerts = useBookAlerts(cursor === undefined)
+  const alert = useAlerts(day)
   // The viewer socket feeds the whole page, so its reload alert sits above
   // the panels.
   const newVersion = useNewVersion(page)
   // What the page's one viewer socket feeds on the live day: every store,
-  // then the browser's book event alerts. `answered`: what a snapshot
+  // then the browser's alerts. `answered`: what a snapshot
   // answers (use-viewer-socket.ts).
   // Decision: Market Ocean opens one viewer socket
   // (apps/dashboard/docs/adr/0171-market-ocean-opens-one-viewer-socket.md)
@@ -314,8 +329,7 @@ export function useSelectedCodeDay({
       bookEvents.apply(message)
       standouts.apply(message)
       watchlistSweepsStore.apply(message, answered)
-      clientRuntime.runFork(player.hear(message))
-      tellAlerts(message)
+      alert(message)
     },
     [
       candles,
@@ -329,8 +343,7 @@ export function useSelectedCodeDay({
       bookEvents,
       standouts,
       watchlistSweepsStore,
-      player,
-      tellAlerts,
+      alert,
     ]
   )
   return {

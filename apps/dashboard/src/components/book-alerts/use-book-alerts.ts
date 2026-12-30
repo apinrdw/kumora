@@ -9,7 +9,14 @@ import {
   type WibDate,
 } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react"
 
 import { kToast } from "@/components/k/toast"
 import { useSpecialBoard } from "@/components/market-live/use-special-board"
@@ -41,7 +48,6 @@ import {
   alertLimits,
   alertRules,
 } from "./alert-store"
-import { useAlertOwner } from "./use-alert-owner"
 
 const LIMITS_LOCK = "kumora:book-alerts:limits"
 
@@ -170,10 +176,10 @@ const admitAll = Effect.fnUntraced(function* (
  * notification from a background tab. The page feeds it every message of
  * its viewer socket; only a delta's new events alert, and a tag a delta's
  * readings change. Every page keeps each code's tag, so one that takes the
- * lock knows what changed. A recorded day's page
- * passes `live` false and never holds the lock.
+ * lock knows what changed. `owns` is the
+ * page's `useAlertOwner`; a recorded day's page never holds the lock.
  */
-export function useBookAlerts(live = true) {
+export function useBookAlerts(owns: RefObject<boolean>) {
   const watchlist = useWatchlist().codes
   const board = useSpecialBoard()
   const { floor } = useRadarSettings().settings
@@ -190,7 +196,6 @@ export function useBookAlerts(live = true) {
   }, [watchlist, board, floor, figures])
   const held = useRef(context)
   const tags = useRef<HeavySideTags>(new Map())
-  const owns = useAlertOwner(live)
   useEffect(() => {
     held.current = context
   }, [context])
