@@ -14,6 +14,7 @@ import {
 import { useLivePage } from "@/components/admin/archive/use-live-page"
 import { ArchiveHolds } from "@/components/admin/shareholding/archive-lines"
 import { ArchiveStatusLine } from "@/components/admin/shareholding/archive-status"
+import { COUNT_STOCKS } from "@/components/admin/shareholding/count-stocks"
 import { JOB_START } from "@/components/admin/shareholding/job-starts"
 import { NeedsAttention } from "@/components/admin/shareholding/needs-attention"
 import { OtherJobs } from "@/components/admin/shareholding/other-jobs"
@@ -99,7 +100,11 @@ function ShareholdingPage() {
     kind,
     ...parsed[kind],
     parseNow: JOB_START[kind],
-    grid: { ...parsed[kind].grid, title: KIND_LABEL[kind] },
+    grid: {
+      ...parsed[kind].grid,
+      title: KIND_LABEL[kind],
+      countStocks: COUNT_STOCKS[kind],
+    },
     held: totals.kinds[kind],
     nextDeadline: archive.nextDeadlines[kind],
   }))

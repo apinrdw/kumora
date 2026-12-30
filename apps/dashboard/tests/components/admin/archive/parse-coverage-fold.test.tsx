@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Effect } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
@@ -27,6 +28,8 @@ const cell = (
         staleCauses: [],
         failure: null,
       }
+
+const countStocks = () => Effect.succeed(7)
 
 // A month whose 1st is the only archived day.
 const month = (
@@ -69,7 +72,7 @@ const renderDays = (parseCoverage: DailyParseCoverage) =>
   act<void>(() =>
     root.render(
       <ParseCoverageGrid
-        grid={{ title: "Above 5%", layout: "day", parseCoverage }}
+        grid={{ title: "Above 5%", countStocks, layout: "day", parseCoverage }}
       />
     )
   )
@@ -192,6 +195,7 @@ describe("grid order", () => {
         <ParseCoverageGrid
           grid={{
             title: "Investor type",
+            countStocks,
             layout: "month",
             parseCoverage: YEARS,
             newestFirst,

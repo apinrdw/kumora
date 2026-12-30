@@ -34,8 +34,6 @@ export const ParsedMonth = Schema.Struct({
   ...ParsedVersion.fields,
   // An ISO instant.
   parsedAt: Schema.String,
-  // The stocks its parsed holdings hold.
-  stockCount: Schema.Number,
 })
 export type ParsedMonth = typeof ParsedMonth.Type
 
@@ -157,22 +155,16 @@ export const unparsedNow = Effect.fnUntraced(function* (
     : undefined
 })
 
-// Each parsed month, by date, with when it was parsed and how many stocks
-// its stock table holds for it, in one batch: what the parse coverage reads.
-// Distinct stocks, as a holder table (above-1%, above-5%) holds a row per
-// holder.
+// Each parsed month, by date, with when it was parsed: what the parse
+// coverage reads. Never the stock table, which an admin page's read would go
+// through whole: stocksParsed counts one month's.
 export const parsedMonths = Effect.fnUntraced(function* ({
   month,
-  stock,
   dateColumn,
 }: MonthTables) {
-  const [rows = [], counts = []] = yield* (yield* HoldingsDb).batch([
+  const [rows = []] = yield* (yield* HoldingsDb).batch([
     {
       sql: `SELECT ${dateColumn} AS date, sha256, parser_version, parsed_at FROM ${month}`,
-      params: [],
-    },
-    {
-      sql: `SELECT ${dateColumn} AS date, COUNT(DISTINCT stock_code) AS stocks FROM ${stock} GROUP BY ${dateColumn}`,
       params: [],
     },
   ])
@@ -186,13 +178,6 @@ export const parsedMonths = Effect.fnUntraced(function* ({
       })
     )
   )(rows)
-  const stocks = new Map(
-    Schema.decodeUnknownSync(
-      Schema.Array(
-        Schema.Struct({ date: Schema.String, stocks: Schema.Number })
-      )
-    )(counts).map(({ date, stocks: count }) => [date, count])
-  )
   return new Map<string, ParsedMonth>(
     months.map(({ date, sha256, parser_version, parsed_at }) => [
       date,
@@ -200,10 +185,29 @@ export const parsedMonths = Effect.fnUntraced(function* ({
         sha256,
         parserVersion: parser_version,
         parsedAt: parsed_at,
-        stockCount: stocks.get(date) ?? 0,
       }),
     ])
   )
+})
+
+// How many stocks the parsed holdings of the month at `date` hold, 0 when it
+// has none. Distinct stocks, as a holder table (above-1%, above-5%) holds a
+// row per holder. Each stock table's primary key starts with the date, so
+// this reads that month's rows alone.
+export const stocksParsed = Effect.fnUntraced(function* (
+  { stock, dateColumn }: MonthTables,
+  date: string
+) {
+  const [rows] = yield* (yield* HoldingsDb).batch([
+    {
+      sql: `SELECT COUNT(DISTINCT stock_code) AS stocks FROM ${stock} WHERE ${dateColumn} = ?`,
+      params: [date],
+    },
+  ])
+  const [{ stocks }] = Schema.decodeUnknownSync(
+    Schema.Tuple([Schema.Struct({ stocks: Schema.Number })])
+  )(rows)
+  return stocks
 })
 
 // Each date archived under `prefix`, oldest first, with the SHA-256 of its

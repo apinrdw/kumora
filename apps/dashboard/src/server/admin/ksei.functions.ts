@@ -11,12 +11,14 @@ import {
   kseiParseWorkflowBinding,
   kseiWorkflowBinding,
 } from "@/server/ksei/bindings"
+import { ParsedKseiReportKey } from "@/server/ksei/kind"
 import { KseiLoggedRunKey } from "@/server/ksei/logged-runs"
 
 import {
   deepBackfillKsei,
   kseiArchivePage,
   kseiRun,
+  kseiStocksParsed,
   parseKseiNow,
   runKseiNow,
 } from "./ksei.ts"
@@ -42,6 +44,18 @@ export const kseiRunFn = createServerFn({ method: "GET" })
   .handler(({ data }) =>
     runServerEffect(
       kseiRun(getRequest().headers, data).pipe(Effect.provide(services))
+    )
+  )
+
+// The stocks of a parsed Securities holdings report, when an admin opens its
+// month.
+export const kseiStocksParsedFn = createServerFn({ method: "GET" })
+  .validator(Schema.decodeUnknownSync(ParsedKseiReportKey))
+  .handler(({ data }) =>
+    runServerEffect(
+      kseiStocksParsed(getRequest().headers, data).pipe(
+        Effect.provide(services)
+      )
     )
   )
 
