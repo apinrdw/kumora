@@ -1059,14 +1059,19 @@ describe("a cold day", () => {
         )
         assert.strictEqual(paged.text(VOLUMES), body)
 
+        const undecoded = `${ANSWERS}/candles/UNTR.json.gz`
         sealed.days.objects.set(
-          `${ANSWERS}/candles/UNTR.json.gz`,
+          undecoded,
           gzipSync(new TextEncoder().encode("{}"))
         )
         const failed = yield* Effect.flip(
           backfillDayVolumes(sealed.days.bucket, DAY)
         )
         assert.strictEqual(failed._tag, "StoredCandlesUnread")
+        assert.include(
+          failed.message,
+          `Reading ${undecoded} failed: Missing key`
+        )
         assert.isFalse(sealed.days.objects.has(VOLUMES))
       })
   )

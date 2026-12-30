@@ -23,6 +23,7 @@ import {
   wibMinuteOf,
   type VolumeBaseline,
 } from "../../lib/volume-baseline.ts"
+import { storeFailure } from "../store-failure.ts"
 import { Fact, type Sql } from "./day-store.ts"
 
 const Minutes = Schema.Array(Schema.Tuple([Schema.Int, Schema.Finite]))
@@ -148,7 +149,13 @@ const dayGapsOf = (response: Response) =>
 class BaselinesNotStored extends Schema.TaggedError<BaselinesNotStored>()(
   "BaselinesNotStored",
   { cause: Schema.Defect() }
-) {}
+) {
+  override get message() {
+    return Effect.runSync(
+      storeFailure("Storing the volume baselines", this.cause)
+    )
+  }
+}
 
 // Whether a day's relay gaps keep it in the baselines: not a partial day,
 // nor one whose gaps don't decode, logged. A day without them stored has

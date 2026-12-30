@@ -9,6 +9,7 @@ import {
 } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import { storeFailure } from "../store-failure.ts"
 import { SEALED_CACHE } from "./routes.ts"
 
 // The binding's members the move and the read use; R2Bucket meets this shape
@@ -111,7 +112,11 @@ export const answerKey = (date: WibDate, resource: RecordedResource) =>
 class ColdWriteFailed extends Schema.TaggedError<ColdWriteFailed>()(
   "ColdWriteFailed",
   { key: Schema.String, cause: Schema.Defect() }
-) {}
+) {
+  override get message() {
+    return Effect.runSync(storeFailure(`Writing ${this.key}`, this.cause))
+  }
+}
 
 export const putObject = (
   bucket: DayBucket,

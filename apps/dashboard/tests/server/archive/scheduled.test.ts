@@ -280,7 +280,7 @@ describe("starting a run by hand", () => {
   )
 
   it.effect(
-    "records a run the Workflow refused to create as failed, and starts the next",
+    "records a run the Workflow refused to create as failed, with why, and starts the next",
     () =>
       Effect.gen(function* () {
         const archive = runStores()
@@ -294,7 +294,7 @@ describe("starting a run by hand", () => {
         assert.isTrue(exit._tag === "Failure")
         assert.deepInclude(stored(archive, id), {
           outcome: "failed",
-          error: "The Workflow refused to start the run.",
+          error: "The Workflow's create failed: Workflows is unavailable",
         })
         assert.isTrue(Option.isNone(yield* runInProgress(archive)))
       })
