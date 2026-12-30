@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router"
 import { loadServerFn, runLoader } from "@workspace/server/loader"
 import { Effect } from "effect"
 
-import { useLoaderRefresh } from "@/components/market-live/selected-code-day"
 import { MarketSummaryPage } from "@/components/market-summary/market-summary-page"
+import { useLoaderRefresh } from "@/components/use-loader-refresh"
 import type { MarketSummary } from "@/lib/market-summary"
 import { marketSummaryFn } from "@/server/market-summary/market-summary.functions"
 
