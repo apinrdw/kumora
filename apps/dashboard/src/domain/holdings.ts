@@ -398,7 +398,8 @@ export const CustodianId = Schema.String.check(
 export type CustodianId = typeof CustodianId.Type
 
 // What Investor Harbor is drawn around: a stock, a holder, a custodian, or
-// nothing for the landing view. It is drawn as of the latest trading day.
+// nothing, which reads its periods alone. It is drawn as of the latest trading
+// day.
 //
 // Decision: Investor Harbor shows only the latest trading day
 // (apps/dashboard/docs/adr/0189-investor-harbor-shows-only-the-latest-trading-day.md)
