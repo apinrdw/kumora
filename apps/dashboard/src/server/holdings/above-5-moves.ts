@@ -178,10 +178,10 @@ const DAILY: MovesSource<StockRows> = {
   // every day again.
   // 2: a holder move may be a Transfer.
   // 3: a stock split or the like is no holder move.
+  // 4: a change across a split is in its new shares.
   //
   // Decision: a Transfer is shares crossing brokers with the total unchanged
   // (apps/dashboard/docs/adr/0135-a-transfer-is-shares-crossing-brokers-with-the-total-unchanged.md)
-  // 4: a change across a split is in its new shares.
   version: 4,
   window: DAILY_WINDOW,
   lines: "above_5_move",

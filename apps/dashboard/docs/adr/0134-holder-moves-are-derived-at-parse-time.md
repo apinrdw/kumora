@@ -45,5 +45,6 @@ Sites:
 - `apps/dashboard/src/server/shareholding/above-5-parse.ts`
 - `apps/dashboard/src/server/shareholding/above-1-parse.ts`
 - `apps/dashboard/tests/server/holdings/investor-tides-heap.test.ts`
+- `apps/dashboard/tests/server/holdings/split-moves.test.ts`
 
 Source: apinrdw/kumora#673, apinrdw/kumora#1250
