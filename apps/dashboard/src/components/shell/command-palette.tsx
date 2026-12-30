@@ -154,7 +154,9 @@ export function CommandPalette({ viewer }: { viewer: Viewer }) {
               }
             />
           </div>
-          <CommandEmpty className="px-3 py-6 text-center text-muted-foreground">
+          {/* Always on the page, but without text while a command matches:
+              its room then would part the search from the first group. */}
+          <CommandEmpty className="text-center text-muted-foreground not-empty:px-3 not-empty:py-6">
             No commands found.
           </CommandEmpty>
           <CommandList className="max-h-[min(24rem,60dvh)]">

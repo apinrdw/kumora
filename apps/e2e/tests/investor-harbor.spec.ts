@@ -716,6 +716,29 @@ test.describe("Investor Harbor", () => {
     ).toBeFocused()
   })
 
+  test("lists the search's matches right under it, and its message has room only when none matches", async ({
+    page,
+  }) => {
+    await page.goto(INVESTOR_HARBOR)
+    const first = page.getByRole("option").first()
+    await until(
+      async () => {
+        await search(page).blur()
+        await search(page).fill("TRUE")
+      },
+      () => expect(first).toHaveText(/^TRUE/, { timeout: 1000 })
+    )
+    const field = (await search(page).boundingBox())!
+    expect(
+      (await first.boundingBox())!.y - (field.y + field.height)
+    ).toBeLessThan(12)
+
+    await search(page).fill("no such holder")
+    await expect(
+      page.getByText("No stock, holder or ultimate beneficial owner matches.")
+    ).toHaveCSS("padding", "6px 12px")
+  })
+
   test("refocuses from the search, and back and forward restore each focus", async ({
     page,
   }) => {
