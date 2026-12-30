@@ -116,7 +116,9 @@ def main():
     outputs = {
         **{WEB / name: img for name, img in pwa.items()},
         **{DASHBOARD / name: img for name, img in pwa.items()},
-        WEB / "kumora-wordmark.png": wordmark_png(wordmark, 640),
+        # The landing's header shows it 138 px wide on a phone, so 420 px fills a 3x
+        # screen. apps/web/src/components/passbook/landing.tsx names this size.
+        WEB / "kumora-wordmark.png": wordmark_png(wordmark, 420),
         DASHBOARD / "kumora-mark.png": tile_png(tile, 96),
     }
     for path, img in outputs.items():

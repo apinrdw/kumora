@@ -1,6 +1,6 @@
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
+import { cn } from "@/lib/cn"
 import type { Copy, Lang } from "@/lib/copy"
 import { rupiahBillions, signed } from "@/lib/format"
 
