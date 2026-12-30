@@ -73,6 +73,7 @@ export type BrokenFixture =
   | "error-code"
   | "numeric-code"
   | "no-code"
+  | "duplicate-code"
 
 // October's report with BBCA's SHARE_CODE an inline string of two
 // rich-text runs, which reads as the original.

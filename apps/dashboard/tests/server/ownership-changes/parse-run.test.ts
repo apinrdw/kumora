@@ -1493,7 +1493,7 @@ describe("the ownership-change parse run, by Workers AI", () => {
         })
         assert.deepStrictEqual(
           result.failures.map(({ stockCode, message }) => [stockCode, message]),
-          [["ASHA", "A store couldn't be reached"]]
+          [["ASHA", "HoldingsDb failed: D1_ERROR: unreachable"]]
         )
       })
   )
