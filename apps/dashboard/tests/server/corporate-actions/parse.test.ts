@@ -17,11 +17,7 @@ import { TestClock } from "effect/testing"
 import { writeBuiltDay, type DayBuild } from "@/server/broker-totals/db"
 import { brokerInventory } from "@/server/broker-totals/inventory"
 import { ArchiveDb } from "@/server/archive/archive-db"
-import {
-  parseKeptReplies,
-  parseReply,
-  type ReplyToParse,
-} from "@/server/corporate-actions/parse"
+import { parseReply, type ReplyToParse } from "@/server/corporate-actions/parse"
 import {
   makeTradingDay,
   type PeerState,
@@ -267,10 +263,7 @@ const tradingDay = Effect.fnUntraced(function* (date = "2026-12-23") {
     yield* TestClock.setTime(Date.parse(`${date}T17:00:00+07:00`))
     yield* day.alarm.pipe(Effect.provide(env))
   })
-  const reparse = parseKeptReplies.pipe(
-    Effect.provide(Layer.merge(archive.layer, closes.layer))
-  )
-  return { send, sealed, actions, frames, trade, seal, reparse, archive }
+  return { send, sealed, actions, frames, trade, seal, archive }
 })
 
 // Factors to 6 places, as a trader reads them.
@@ -399,9 +392,6 @@ describe("parsing kept corporate-action replies", () => {
           JSON.stringify(rightissue),
           "2026-12-23T01:40:03.000Z"
         )
-        assert.deepStrictEqual(rounded(day.actions()), expected)
-        // A parse over every kept reply changes nothing either.
-        yield* day.reparse
         assert.deepStrictEqual(rounded(day.actions()), expected)
       })
   )
@@ -686,7 +676,6 @@ describe("parsing kept corporate-action replies", () => {
           splitsBody([splitRow(RMKE)]),
           "2026-12-24T01:40:01.000Z"
         )
-        yield* day.reparse
         assert.deepStrictEqual(
           day.actions().map(({ status, resolvedBy, source }) => ({
             status,
@@ -720,14 +709,18 @@ describe("parsing kept corporate-action replies", () => {
           resolvedBy: null,
         }
         assert.deepStrictEqual(day.actions(), [correctedRow])
-        // An older reply sent again doesn't bring the old terms back, nor
-        // does a parse over every reply.
+        // The older replies sent again, oldest first, don't bring the old
+        // terms back.
         yield* day.send(
           "stocksplit",
           splitsBody([splitRow(RMKE)]),
           "2026-12-23T01:40:01.000Z"
         )
-        yield* day.reparse
+        yield* day.send(
+          "stocksplit",
+          splitsBody([splitRow(RMKE)]),
+          "2026-12-24T01:40:01.000Z"
+        )
         assert.deepStrictEqual(day.actions(), [correctedRow])
       })
   )
@@ -783,8 +776,14 @@ describe("parsing kept corporate-action replies", () => {
           "2026-12-23T02:30:00.000Z"
         )
         assert.deepStrictEqual(day.actions(), standing)
-        // Nor does a parse over every kept reply, oldest first.
-        yield* day.reparse
+        // Nor do all four sent again, oldest first.
+        for (const [row, receivedAt] of [
+          [RMKE, "2026-12-23T01:00:00.000Z"],
+          [{ ...RMKE, new: 4 }, "2026-12-23T02:00:00.000Z"],
+          [{ ...RMKE, exDate: "2026-07-20" }, "2026-12-23T02:30:00.000Z"],
+          [RMKE, "2026-12-23T03:00:00.000Z"],
+        ] as const)
+          yield* day.send("stocksplit", splitsBody([splitRow(row)]), receivedAt)
         assert.deepStrictEqual(day.actions(), standing)
       })
   )

@@ -1,19 +1,15 @@
 // Kept Stockbit replies parsed into corporate actions (spec
 // apinrdw/kumora#1113, issue apinrdw/kumora#1116), each checked against the
-// Day close before it applies. A reply is parsed as it is kept, and every
-// kept reply can be parsed again, oldest first, to the same rows.
+// Day close before it applies. A reply is parsed as it arrives, never from
+// the table: a parser fix takes effect with the relay's next daily lists, and
+// for older actions with its next weekly backfill.
 // Decision: corporate actions come from Stockbit through the relay
 // (packages/relay/docs/adr/0037-corporate-actions-come-from-stockbit-through-the-relay.md)
-import {
-  CorporateActionType,
-  StockCode,
-  WibDate,
-  tickAt,
-} from "@workspace/relay"
+import type { CorporateActionType } from "@workspace/relay"
+import { StockCode, WibDate, tickAt } from "@workspace/relay"
 import { Array, Effect, Option, Result, Schema } from "effect"
 
 import { ArchiveDb } from "../archive/archive-db.ts"
-import { decodeRows } from "../d1.ts"
 import { readCloses } from "./closes.ts"
 import { termsFactor } from "./factor.ts"
 import type { CorporateActionKind } from "./action.ts"
@@ -211,36 +207,6 @@ export const parseReply = Effect.fnUntraced(function* (reply: ReplyToParse) {
     list(reply, action, outcomes[index]!)
   )).flat()
   yield* (yield* ArchiveDb).batch(statements)
-})
-
-const ReplyRow = Schema.Struct({
-  id: Schema.Int,
-  type: CorporateActionType,
-  receivedAt: Schema.String,
-})
-
-// Every kept reply parsed again, oldest first, one body at a time: after a
-// parser fix. Over the same replies it changes nothing.
-export const parseKeptReplies = Effect.gen(function* () {
-  const archive = yield* ArchiveDb
-  const [rows = []] = yield* archive.batch([
-    {
-      sql: "SELECT id, type, received_at AS receivedAt FROM corporate_action_reply ORDER BY received_at, id",
-      params: [],
-    },
-  ])
-  for (const reply of yield* decodeRows(ReplyRow)(rows)) {
-    const [bodies = []] = yield* archive.batch([
-      {
-        sql: "SELECT body FROM corporate_action_reply WHERE id = ?",
-        params: [reply.id],
-      },
-    ])
-    const [row] = yield* decodeRows(Schema.Struct({ body: Schema.String }))(
-      bodies
-    )
-    if (row !== undefined) yield* parseReply({ ...reply, body: row.body })
-  }
 })
 
 // Decision: a corporate action applies only when the exchange's previous
