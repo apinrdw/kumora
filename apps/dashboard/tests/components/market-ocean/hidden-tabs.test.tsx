@@ -25,6 +25,8 @@ import { MarketOceanDay } from "@/components/market-ocean/ocean-day"
 import type { MarketOceanSearch } from "@/lib/market-ocean-search"
 import type * as Radar from "@/lib/order-book-radar"
 
+import { makeLocks } from "../web-locks"
+
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 // As every supported browser has it: without it ui-sdk portals its closed
@@ -91,7 +93,7 @@ vi.mock("@/components/market-ocean/ocean-map", () => ({
 vi.mock("@/components/market-live/stock-code-palette", () => ({
   StockCodePalette: () => null,
 }))
-// They take a Web Lock, which happy-dom has none of.
+// Counted alone: their own tests tell what they do with a message.
 vi.mock("@/components/book-alerts/use-book-alerts", () => ({
   useBookAlerts: () => () => {
     mocks.alerted++
@@ -113,6 +115,11 @@ beforeEach(() => {
   // Every other read of the page stays loading.
   vi.stubGlobal("fetch", () => new Promise(() => undefined))
   vi.stubGlobal("matchMedia", matchMedia)
+  // The alert sounds' lock, which happy-dom has none of.
+  Object.defineProperty(navigator, "locks", {
+    value: Effect.runSync(makeLocks),
+    configurable: true,
+  })
   socket = Effect.runSync(Queue.unbounded<ViewerDown>())
   mocks.messages = Stream.fromQueue(socket)
   mocks.boards = 0
@@ -424,6 +431,45 @@ test("a Sonar first shown leaves out the Special Monitoring Board's codes at onc
   pick("Map")
   pick("Sonar")
   expect(mocks.boards).toBe(boards)
+})
+
+// Their list of items comes from effects, which a rest cleans up.
+test("a pane's own controls answer the arrow keys after a rest", async () => {
+  await mount({ market: "breadth" })
+  await hear(snapshot({ BBCA: 900 }))
+  await seconds(1)
+  // The key moves from the picked one of `role` in `within`.
+  const arrow = (within: string, role: string, picked: string) =>
+    act(() => {
+      const from = document.querySelector<HTMLElement>(
+        `${within} [role="${role}"][${picked}="true"]`
+      )!
+      from.focus()
+      from.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    })
+  pick("Sonar")
+  arrow('[aria-label="Codes"]', "radio", "aria-checked")
+  expect(bidHeavy(), "the empty watchlist's codes").toEqual([])
+  pick("Breadth")
+  arrow('[aria-label="Breadth groups"]', "tab", "aria-selected")
+  const selected = () =>
+    document.querySelector(
+      '[aria-label="Breadth groups"] [aria-selected="true"]'
+    )?.textContent
+  expect(selected()).toMatch(/^Down/)
+  pick("Map")
+  pick("Breadth")
+  arrow('[aria-label="Breadth groups"]', "tab", "aria-selected")
+  expect(selected()).toMatch(/^Unchanged/)
+  pick("Sonar")
+  arrow('[aria-label="Codes"]', "radio", "aria-checked")
+  expect(bidHeavy(), "every code's again").toEqual(["BBCA +80%"])
 })
 
 // The server has no document.
