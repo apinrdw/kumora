@@ -5,6 +5,7 @@ import { Duration, Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { vi } from "vitest"
 
+import type { Mail } from "@/server/auth/mailer"
 import { CLIENT_IP_HEADER } from "@/server/auth/options"
 
 import { cookiesFrom, linkIn, post, seam, send, signUp } from "./seam.ts"
@@ -38,6 +39,22 @@ const advance = (seconds: number) =>
   })
 
 const realTimers = Effect.ensuring(Effect.sync(() => vi.useRealTimers()))
+
+// Signs up and opens the mailed link: the signed-in account's cookie.
+const signedIn = Effect.fnUntraced(function* (
+  mails: ReadonlyArray<Mail>,
+  email: string,
+  headers?: Record<string, string>
+) {
+  yield* signUp(email, undefined, headers)
+  return cookiesFrom(yield* send(linkIn(mails.at(-1))))
+})
+
+const askDelete = (headers: Record<string, string>) =>
+  post("/delete-user", {}, headers)
+
+const askChange = (newEmail: string, headers: Record<string, string>) =>
+  post("/change-email", { newEmail, callbackURL: "/account" }, headers)
 
 describe("Turnstile", () => {
   it.effect.each([
@@ -125,6 +142,38 @@ describe("per-IP rate limits", () => {
         assert.notStrictEqual((yield* attempt(max + 1, ip(2))).status, 429)
         yield* advance(window)
         assert.notStrictEqual((yield* attempt(max + 2)).status, 429)
+      }).pipe(realTimers, Effect.provide(layer))
+    },
+    { timeout: 15_000 }
+  )
+
+  // Both mail the signed-in account.
+  it.effect.each([
+    ["a delete link", (_: number, h: Record<string, string>) => askDelete(h)],
+    [
+      "a change of email",
+      (n: number, h: Record<string, string>) =>
+        askChange(`ayu-${n}@example.com`, h),
+    ],
+  ] as const)(
+    "lets one IP ask for %s 3 times an hour, then answers 429 until the hour passes",
+    ([, attempt]) => {
+      const { layer, mails } = seam()
+      return Effect.gen(function* () {
+        const cookie = yield* signedIn(mails, "ayu@example.com")
+        for (let n = 0; n < 3; n++)
+          assert.strictEqual((yield* attempt(n, { cookie })).status, 200)
+        const refused = yield* attempt(3, { cookie })
+        assert.strictEqual(refused.status, 429)
+        assert.isAbove(retryAfter(refused), HOUR - 5)
+        assert.isAtMost(retryAfter(refused), HOUR)
+        // Another client is counted on its own.
+        assert.strictEqual(
+          (yield* attempt(4, { cookie, ...ip(2) })).status,
+          200
+        )
+        yield* advance(HOUR)
+        assert.strictEqual((yield* attempt(5, { cookie })).status, 200)
       }).pipe(realTimers, Effect.provide(layer))
     },
     { timeout: 15_000 }
@@ -257,23 +306,42 @@ describe("per-address mail cap", () => {
   )
 
   it.effect(
-    "counts the verification mail a change of email sends to the new address",
+    "counts the delete and change-of-email mails with the others, and a capped one still answers as sent",
+    () => {
+      const { layer, mails } = seam()
+      return Effect.gen(function* () {
+        const cookie = yield* signedIn(mails, "ayu@example.com")
+        const ask = (n: number) =>
+          n % 2 === 0
+            ? askDelete({ cookie, ...ip(n) })
+            : askChange("ayu.lestari@example.com", { cookie, ...ip(n) })
+        for (let n = 1; n <= 6; n++) {
+          assert.strictEqual((yield* ask(n)).status, 200)
+          assert.strictEqual(mails.length, Math.min(1 + n, 5))
+        }
+      }).pipe(Effect.provide(layer))
+    },
+    { timeout: 15_000 }
+  )
+
+  it.effect(
+    "counts the verification mails that changes of email send to one new address, whoever asks",
     () => {
       const { layer, mails } = seam()
       const NEW = "ayu.lestari@example.com"
+      const toNew = () => mails.filter((mail) => mail.to === NEW).length
       return Effect.gen(function* () {
-        yield* signUp("ayu@example.com")
-        const cookie = cookiesFrom(yield* send(linkIn(mails.at(-1))))
-        const toNew = () => mails.filter((mail) => mail.to === NEW).length
-        // Each confirmed request mails the new address a verification link.
-        for (let n = 1; n <= 6; n++) {
-          yield* post(
-            "/change-email",
-            { newEmail: NEW, callbackURL: "/account" },
-            { cookie, ...ip(n) }
-          )
-          yield* send(linkIn(mails.at(-1)), { headers: { cookie } })
-          assert.strictEqual(toNew(), Math.min(n, 5))
+        for (const [at, email] of [
+          "ayu@example.com",
+          "bima@example.com",
+        ].entries()) {
+          const cookie = yield* signedIn(mails, email, ip(100 + at))
+          // Each confirmed request mails the new address a verification link.
+          for (let n = 1; n <= 4; n++) {
+            yield* askChange(NEW, { cookie, ...ip(at * 10 + n) })
+            yield* send(linkIn(mails.at(-1)), { headers: { cookie } })
+            assert.strictEqual(toNew(), Math.min(at * 4 + n, 5))
+          }
         }
       }).pipe(Effect.provide(layer))
     },
