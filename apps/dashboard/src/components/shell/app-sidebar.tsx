@@ -123,7 +123,12 @@ function SidebarLink({ item }: { item: NavItem }) {
   return (
     <Link
       {...item.link}
-      activeOptions={{ includeHash: Boolean(item.link.hash) }}
+      // By its page alone: a link that names a search, as Investor Harbor's
+      // names a stock, stays the active one on any other.
+      activeOptions={{
+        includeHash: Boolean(item.link.hash),
+        includeSearch: false,
+      }}
       title={item.label}
       className={cn(
         "group/nav text-secondary-text nav-wide:justify-start nav-wide:px-2.5 relative flex h-9 items-center justify-center gap-2.5 rounded-sm px-0 text-[13.5px] leading-[18px] font-medium whitespace-nowrap",
