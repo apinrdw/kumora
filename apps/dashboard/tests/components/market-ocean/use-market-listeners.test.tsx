@@ -251,6 +251,32 @@ test("on the live day a newly selected code goes down the page's open socket wit
   await act<void>(() => root.unmount())
 })
 
+test("on the live day a new day reopens the page's socket for a fresh snapshot", async () => {
+  vi.useFakeTimers({ now: NOW })
+  mocks.socket.messages = Stream.never
+  function Harness({ today }: { today: WibDate }) {
+    useMarketListeners({
+      market: "live",
+      clock: { today, clockOffset: 0 },
+      selected: BBCA,
+      watched: NO_CODES,
+      watchlistStores: [],
+      page: { apply: () => undefined, outdated: () => undefined },
+    })
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  await act<void>(() => root.render(<Harness today={TODAY} />))
+  await settle()
+  expect(mocks.socket.opened).toBe(1)
+  await act<void>(() =>
+    root.render(<Harness today={WibDate.make("2026-12-04")} />)
+  )
+  await settle()
+  expect(mocks.socket.opened).toBe(2)
+  await act<void>(() => root.unmount())
+})
+
 test("a 4401 close of the page's live socket sends the visitor to sign in", async () => {
   vi.useFakeTimers({ now: NOW })
   const socket = Effect.runSync(

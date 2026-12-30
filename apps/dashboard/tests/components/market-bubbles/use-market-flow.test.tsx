@@ -7,22 +7,18 @@ import {
   type RecordedBubbles,
   type ViewerDown,
 } from "@workspace/relay"
-import { DateTime, Effect, Option, Queue, Stream } from "effect"
+import { DateTime, Effect, Option } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
-import {
-  useMarketFlow,
-  useMarketFlowListener,
-} from "@/components/market-bubbles/use-market-flow"
+import { useMarketFlowListener } from "@/components/market-bubbles/use-market-flow"
 import type { MarketFlow } from "@/lib/bubbles"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const mocks = vi.hoisted(() => ({
-  socket: { messages: undefined as unknown, opened: 0 },
   bubbles:
     vi.fn<
       (
@@ -35,18 +31,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@workspace/client", async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
   fetchBubbles: (date: string, fresh: boolean) => mocks.bubbles(date, fresh),
-  viewerMessages: () => {
-    mocks.socket.opened++
-    return Stream.map(
-      mocks.socket.messages as Stream.Stream<ViewerDown>,
-      (message) => ({ message })
-    )
-  },
 }))
 
 afterEach(() => {
   vi.useRealTimers()
-  mocks.socket.opened = 0
   mocks.bubbles.mockReset()
 })
 
@@ -115,17 +103,17 @@ const built = (codes: ReadonlyArray<StockCode>) =>
     )
   )
 
-// The hook in a page that gives it `today`, its flow, and `apply` sending a
-// message down its socket.
+// The hook in a page that gives it `today`, its flow, and `apply` handing it
+// a message as the page's socket does.
 const mount = async (today: WibDate) => {
-  const socket = Effect.runSync(Queue.unbounded<ViewerDown>())
-  mocks.socket.messages = Stream.fromQueue(socket)
   const held: {
     flow?: MarketFlow
     apply: (message: ViewerDown) => void
-  } = { apply: (message) => Queue.offerUnsafe(socket, message) }
+  } = { apply: () => undefined }
   function Harness({ day }: { day: WibDate }) {
-    held.flow = useMarketFlow(day, 0).flow
+    const { flow, hear } = useMarketFlowListener({ today: day, clockOffset: 0 })
+    held.flow = flow
+    held.apply = hear
     return null
   }
   const root = createRoot(document.createElement("div"))
@@ -150,67 +138,6 @@ test("a new day starts an empty market flow", async () => {
   await page.show(TUESDAY)
   expect(page.held.flow!.codes.size).toBe(0)
   await page.unmount()
-})
-
-test("its own socket's snapshot drops the backfill the one before it follows", async () => {
-  vi.useFakeTimers({ now: wib("10:00:30") })
-  const socket = Effect.runSync(Queue.unbounded<ViewerDown>())
-  mocks.socket.messages = Stream.fromQueue(socket)
-  const dropped = vi.fn<() => void>()
-  mocks.bubbles.mockReturnValueOnce(
-    Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(dropped)))
-  )
-  mocks.bubbles.mockReturnValue(Effect.succeed(Option.none()))
-  function Harness() {
-    useMarketFlow(MONDAY, 0)
-    return null
-  }
-  const root = createRoot(document.createElement("div"))
-  await act<void>(() => root.render(<Harness />))
-  Queue.offerUnsafe(socket, snapshot())
-  await settle()
-  Queue.offerUnsafe(socket, snapshot())
-  await settle()
-  expect(mocks.bubbles).toHaveBeenCalledTimes(2)
-  expect(dropped).toHaveBeenCalledOnce()
-  await act<void>(() => root.unmount())
-})
-
-test("a new day shows no IHSG until the new day's own Day state", async () => {
-  vi.useFakeTimers({ now: wib("10:00:30") })
-  const socket = Effect.runSync(Queue.unbounded<ViewerDown>())
-  mocks.socket.messages = Stream.fromQueue(socket)
-  mocks.bubbles.mockReturnValue(Effect.succeed(Option.none()))
-  const held: { ihsg?: number | undefined } = {}
-  function Harness({ day }: { day: WibDate }) {
-    held.ihsg = useMarketFlow(day, 0).ihsg
-    return null
-  }
-  const root = createRoot(document.createElement("div"))
-  await act<void>(() => root.render(<Harness day={MONDAY} />))
-  Queue.offerUnsafe(socket, {
-    ...delta([]),
-    dayStates: [
-      {
-        code: StockCode.make("IHSG"),
-        last: 7_200,
-        open: 7_150,
-        high: 7_210,
-        low: 7_140,
-        volume: 0,
-        value: 0,
-        frequency: 0,
-        asOf: DateTime.makeUnsafe(wib("10:00:29")),
-        provenance: "Stockbit",
-      },
-    ],
-  })
-  await settle()
-  expect(held.ihsg).toBe(7_200)
-
-  await act<void>(() => root.render(<Harness day={TUESDAY} />))
-  expect(held.ihsg).toBeUndefined()
-  await act<void>(() => root.unmount())
 })
 
 test("asks the backfill again, past the browser's copy, after the next minute's build", async () => {
@@ -321,7 +248,7 @@ test("stops asking after five fresh backfills in a row that leave it waiting, un
 const hanging = (dropped: () => void) =>
   Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(dropped)))
 
-test("a new day reopens its socket for a fresh snapshot and drops the old day's backfill", async () => {
+test("a new day drops the old day's backfill", async () => {
   vi.useFakeTimers({ now: wib("10:00:30") })
   const dropped = vi.fn<() => void>()
   mocks.bubbles.mockReturnValueOnce(hanging(dropped))
@@ -329,11 +256,9 @@ test("a new day reopens its socket for a fresh snapshot and drops the old day's 
   const page = await mount(MONDAY)
   act(() => page.held.apply(snapshot()))
   await settle()
-  expect(mocks.socket.opened).toBe(1)
 
   await page.show(TUESDAY)
   await settle()
-  expect(mocks.socket.opened).toBe(2)
   expect(dropped).toHaveBeenCalledOnce()
   await page.unmount()
 })
@@ -352,7 +277,7 @@ test("the page going stops the backfill it follows", async () => {
   expect(dropped).toHaveBeenCalledOnce()
 })
 
-test("a listener fed by another socket applies each message and follows the backfill after each snapshot", async () => {
+test("it applies each message and follows the backfill after each snapshot", async () => {
   vi.useFakeTimers({ now: wib("10:00:30") })
   const dropped = vi.fn<() => void>()
   mocks.bubbles.mockReturnValueOnce(hanging(dropped))
@@ -381,6 +306,5 @@ test("a listener fed by another socket applies each message and follows the back
 
   act(() => held.listener!.outdated())
   expect(held.listener!.status).toBe("new-version")
-  expect(mocks.socket.opened).toBe(0)
   await act<void>(() => root.unmount())
 })
