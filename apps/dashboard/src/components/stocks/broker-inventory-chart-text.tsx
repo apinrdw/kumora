@@ -11,7 +11,7 @@ import type { StockCode, WibDate } from "@workspace/relay"
 import { Link } from "@tanstack/react-router"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { Fragment } from "react"
+import { Fragment, memo } from "react"
 
 import { kFocus } from "@/components/k/styles"
 import { netCell } from "@/components/stocks/broker-summary"
@@ -71,8 +71,9 @@ const ohlc = (candles: CandleColumns, k: number) =>
 
 // Each built day's candle, a link to that recorded day in Market Ocean,
 // with its open, high, low and close. Visually hidden but for the one with
-// focus, which shows at the bottom of the plot.
-function Candles({
+// focus, which shows at the bottom of the plot. A memo: the text copy is
+// drawn again for each price the pointer passes, and this is a link a day.
+const Candles = memo(function Candles({
   code,
   days,
   candles,
@@ -108,7 +109,7 @@ function Candles({
       })}
     </ul>
   )
-}
+})
 
 // The runs of gap days.
 function GapDays({

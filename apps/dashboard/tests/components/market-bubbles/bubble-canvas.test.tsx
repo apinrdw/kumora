@@ -25,6 +25,10 @@ const RING = "rgb(1, 2, 3)"
 // What the canvas was last told to stroke, in the ring's colour.
 let rings: Array<{ x: number; y: number; r: number }> = []
 let boxRings = 0
+// Every stroke so far that a blurred shadow was cast from, and the radius of
+// the last circle filled.
+let blurred = 0
+let filled = 0
 // The text it was last told to write, and a glyph's width as it measures one.
 let written: Array<string> = []
 let glyph = 6
@@ -50,7 +54,11 @@ const surfaceContext = () => {
     roundRect: () => {
       boxed = true
     },
+    fill: () => {
+      filled = arc.r
+    },
     stroke: () => {
+      if (Number(held["shadowBlur"] ?? 0) > 0) blurred++
       if (held["strokeStyle"] !== RING) return
       if (boxed) boxRings++
       else rings.push(arc)
@@ -332,6 +340,39 @@ describe("the nodes", () => {
     await draw(MARKET.slice(0, 1))
     expect(host.querySelectorAll("a")).toHaveLength(1)
     expect(label("Financials")).toBeNull()
+  })
+})
+
+describe("the drawing", () => {
+  test("a large bubble's light reaches past its rim, with no blurred stroke", async () => {
+    const codes = Array.from({ length: 100 }, (_, i) =>
+      String.fromCharCode(65, 65 + Math.floor(i / 26), 65 + (i % 26), 65)
+    )
+    const market = codes.map((code, i) => figuresOf(code, 100 + i))
+    const sectors = sectorsOf(codes.map((code) => [code, "Energy"]))
+    await draw(market, { sectors })
+    await frames(400)
+    await draw([...market], { sectors })
+    blurred = 0
+    await frames(60)
+    expect(written).toContain("Energy")
+    // The largest is drawn last.
+    expect(filled).toBeGreaterThan(placeOf(link(codes[99]!)).width / 2 + 1)
+    expect(blurred).toBe(0)
+  })
+
+  test("the canvas takes up the pixel ratio of the screen its window moves to", async () => {
+    expect(surface().width).toBe(800)
+    vi.stubGlobal("devicePixelRatio", 2)
+    await frames(1)
+    expect([surface().width, surface().height]).toEqual([1600, 1200])
+    // No sharper than 2, and back.
+    vi.stubGlobal("devicePixelRatio", 3)
+    await frames(1)
+    expect(surface().width).toBe(1600)
+    vi.stubGlobal("devicePixelRatio", 1)
+    await frames(1)
+    expect(surface().width).toBe(800)
   })
 })
 
