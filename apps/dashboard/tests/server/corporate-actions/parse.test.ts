@@ -11,7 +11,7 @@ import {
   encodeIngestUp,
 } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
-import { DateTime, Deferred, Effect, Fiber, Layer, Scope } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Layer, Logger, Scope } from "effect"
 import { TestClock } from "effect/testing"
 
 import { writeBuiltDay, type DayBuild } from "@/server/broker-totals/db"
@@ -838,6 +838,113 @@ describe("parsing kept corporate-action replies", () => {
         )
       })
   )
+})
+
+// Every warning logged while `test` runs, whole.
+const withWarnings = <A, E, R>(
+  test: (warnings: ReadonlyArray<unknown>) => Effect.Effect<A, E, R>
+) => {
+  const warnings: Array<unknown> = []
+  const capture = Logger.make(({ logLevel, message }) => {
+    if (logLevel === "Warn") warnings.push(message)
+  })
+  return test(warnings).pipe(Effect.provide(Logger.layer([capture])))
+}
+
+describe("a corporate-action reply that can't be read", () => {
+  const AT = "2026-12-23T01:40:01.000Z"
+  const PKPK = stocksplit.data.stocksplit[0]!
+  const BMAS = rightissue.data.rightissue[0]!
+
+  // Each reply, with what its one warning says of it beside its id. The
+  // warnings are compared whole, so none can carry the body.
+  const UNREAD: ReadonlyArray<{
+    readonly name: string
+    readonly type: ReplyType
+    readonly body: string
+    readonly rows: number
+    readonly unread: number
+    readonly first: string
+  }> = [
+    {
+      name: "the recorded split with its old shares as a number",
+      type: "stocksplit",
+      body: JSON.stringify({
+        data: { stocksplit: [{ ...PKPK, stocksplit_old: 1 }] },
+      }),
+      rows: 1,
+      unread: 1,
+      first: 'Expected string\n  at ["stocksplit_old"]',
+    },
+    {
+      name: "two of three rights issues, the first without a price yet",
+      type: "rightissue",
+      body: JSON.stringify({
+        data: {
+          rightissue: [
+            BMAS,
+            { ...BMAS, rightissue_price: 0 },
+            { ...BMAS, company_symbol: 7 },
+          ],
+        },
+      }),
+      rows: 3,
+      unread: 2,
+      first: 'Expected a value greater than 0\n  at ["rightissue_price"]',
+    },
+    {
+      name: "a page of HTML",
+      type: "stocksplit",
+      body: "<!doctype html><title>Sign in</title>",
+      rows: 0,
+      unread: 0,
+      first: "No list at data.stocksplit",
+    },
+    {
+      name: "a null list",
+      type: "reversesplit",
+      body: JSON.stringify({ data: { stock_reverse: null } }),
+      rows: 0,
+      unread: 0,
+      first: "No list at data.stock_reverse",
+    },
+    {
+      name: "a list under another key",
+      type: "rightissue",
+      body: JSON.stringify({ data: { rights: [BMAS] } }),
+      rows: 0,
+      unread: 0,
+      first: "No list at data.rightissue",
+    },
+  ]
+  for (const { name, type, body, ...counted } of UNREAD)
+    it.effect(`${name} logs one warning`, () =>
+      withWarnings((warnings) =>
+        Effect.gen(function* () {
+          const day = yield* tradingDay()
+          const id = Number(yield* day.send(type, body, AT))
+          assert.deepStrictEqual(warnings, [
+            ["Corporate actions not read", { type, id, ...counted }],
+          ])
+        })
+      )
+    )
+
+  for (const [name, type, body] of [
+    ["an empty list", "stocksplit", splitsBody([])],
+    ["a recorded split", "stocksplit", JSON.stringify(stocksplit)],
+    ["a recorded reverse split", "reversesplit", JSON.stringify(reversesplit)],
+    ["the recorded rights issues", "rightissue", JSON.stringify(rightissue)],
+  ] as const)
+    it.effect(`${name} logs none`, () =>
+      withWarnings((warnings) =>
+        Effect.gen(function* () {
+          const day = yield* tradingDay()
+          yield* day.send(type, body, AT)
+          assert.deepStrictEqual(warnings, [])
+        })
+      )
+    )
 })
 
 // One day of RMKE around `close`: YP buys `lots` from AK.
