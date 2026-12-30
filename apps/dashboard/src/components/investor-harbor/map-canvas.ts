@@ -714,13 +714,16 @@ export const mapCanvas = definePrimitive({
         activate()
       },
       blur() {
+        // Once an arrow key's focus of the next node, which follows at once, is
+        // done: at rest in between, a hub's every node was painted twice a key.
         queueMicrotask(() => {
           const on = document.activeElement
           if (!on || on !== drawn?.parts.nodes.get(withFocus ?? ""))
             withFocus = null
+          // A window left keeps its node the document's active element.
+          if (keyed !== withFocus || !document.hasFocus()) keyed = null
+          activate()
         })
-        keyed = null
-        activate()
       },
       // The side panel's node, none once its row is left.
       point(id: string | null) {
