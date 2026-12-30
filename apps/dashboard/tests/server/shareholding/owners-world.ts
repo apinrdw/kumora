@@ -17,6 +17,7 @@ import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import type { Published } from "../disclosures/fake-idx.ts"
 import { editPdf } from "../holdings/pdf-of.ts"
@@ -66,7 +67,13 @@ export const readOf = (
   Effect.flatMap(queryOf(search), (query) =>
     investorHarborRead(query, asOf)
   ).pipe(
-    Effect.provide(Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer))
+    Effect.provide(
+      Layer.mergeAll(
+        w.holdings.layer,
+        memoryBrokerTotalsDb().layer,
+        memoryArchiveDb().layer
+      )
+    )
   )
 
 export const focusOf = Effect.fnUntraced(function* (

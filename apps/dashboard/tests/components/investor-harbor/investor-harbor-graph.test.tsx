@@ -56,6 +56,7 @@ const focus = Effect.runSync(
     custodians: [],
     issuers: [],
     closes: [],
+    splits: [],
     offList: [
       {
         code: StockCode.make("TRUE"),
@@ -991,6 +992,7 @@ describe("InvestorHarborGraph's custodians", () => {
       ],
       issuers: [],
       closes: [],
+      splits: [],
       offList: [],
       offListCut: false,
       registerReport: undefined,
@@ -1407,6 +1409,7 @@ const bsde = Effect.runSync(
     custodians: [],
     issuers: [],
     closes: [],
+    splits: [],
     offList: [],
     offListCut: false,
     registerReport: undefined,
@@ -2024,6 +2027,7 @@ describe("InvestorHarborGraph's dragged nodes", () => {
       custodians: [],
       issuers: [],
       closes: [],
+      splits: [],
       offList: [
         {
           code: StockCode.make("BSDE"),
@@ -3029,6 +3033,7 @@ describe("InvestorHarborGraph on demand", () => {
       custodians: [],
       issuers: [],
       closes: [],
+      splits: [],
       offList: [],
       offListCut: false,
       registerReport: undefined,

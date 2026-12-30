@@ -14,7 +14,7 @@ import {
   type FocusView,
   LEFT_NAME,
 } from "@/lib/investor-harbor"
-import { BAND_TITLE } from "@/lib/investor-harbor-graph"
+import { type Band, BAND_TITLE } from "@/lib/investor-harbor-graph"
 import {
   type ControlBar as Bar,
   type ControlSegment,
@@ -166,7 +166,9 @@ const largestLine = ({ largest }: Bar) =>
     )
   })
 
-// The close the values are at.
+// The close the values are at, and what has none while a split of the stock
+// is held: every stake, or the 1% band's alone once the day's list has the
+// new shares.
 // Decision: a stake is valued at the as-of day's close, and no other
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 const closeLine = (
@@ -175,10 +177,16 @@ const closeLine = (
 ) =>
   Effect.gen(function* () {
     const on = yield* dayDateLabel(day)
-    const close = focus.stocks.closes.get(focus.code)
-    return close === undefined
-      ? `No close on ${on}, so no values.`
-      : `Values at the close of ${on}, ${yield* idr(close)}.`
+    const { closes, prices } = focus.stocks
+    const close = closes.get(focus.code)
+    if (close === undefined) return `No close on ${on}, so no values.`
+    const heldIn = (band: Band) => prices[band].get(focus.code) === "split held"
+    if (heldIn("5%"))
+      return `No values: a split of ${focus.code} is held, not yet applied, so the close of ${on} doesn't fit the shares listed.`
+    const values = `Values at the close of ${on}, ${yield* idr(close)}.`
+    return heldIn("1%")
+      ? `${values} None in the ${BAND_TITLE["1%"]} band: a split of ${focus.code} is held, not yet applied.`
+      : values
   })
 
 export function ControlBar({

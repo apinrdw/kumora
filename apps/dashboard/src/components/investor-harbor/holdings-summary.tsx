@@ -37,6 +37,37 @@ function Figure({
   )
 }
 
+// The close the value is at, or why there is none.
+const valueNote = (
+  { value, unvalued }: Summary,
+  day: WibDate | undefined
+): Effect.Effect<string> => {
+  if (day !== undefined && value !== undefined)
+    return Effect.map(dayDateLabel(day), (on) => `At the close of ${on}`)
+  if (unvalued.splitHeld.length === 0)
+    return Effect.succeed("No close that day")
+  return Effect.succeed(
+    unvalued.noClose.length === 0 ? "Split held" : "No close, or split held"
+  )
+}
+
+// Why some stocks have no value, each reason with its stocks.
+const unvaluedText = Effect.fnUntraced(function* (
+  { noClose, splitHeld }: Summary["unvalued"],
+  on: string
+) {
+  const reasons: Array<string> = []
+  if (noClose.length > 0)
+    reasons.push(
+      `${yield* listed(noClose)} ${noClose.length === 1 ? "has" : "have"} no close ${on}`
+    )
+  if (splitHeld.length > 0)
+    reasons.push(
+      `${splitHeld.length === 1 ? "a split" : "splits"} of ${yield* listed(splitHeld)} ${splitHeld.length === 1 ? "is" : "are"} held, not yet applied`
+    )
+  return reasons.join("; ")
+})
+
 // The value, at the day's close, and the stocks.
 function Figures({
   focus,
@@ -49,10 +80,7 @@ function Figures({
 }) {
   const value =
     summary.value === undefined ? "—" : Effect.runSync(rupiah(summary.value))
-  const at =
-    day === undefined || summary.value === undefined
-      ? "No close that day"
-      : `At the close of ${Effect.runSync(dayDateLabel(day))}`
+  const at = Effect.runSync(valueNote(summary, day))
   const stocks = Effect.runSync(plain(summary.stocks))
   if (focus.kind === "custodian")
     return (
@@ -149,7 +177,7 @@ export function HoldingsSummary({
         // Decision: a stake is valued at the as-of day's close, and no other
         // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
         <p className="text-[12px] text-muted-foreground">
-          {`${summary.without} of ${summary.holdings} holdings ${summary.without === 1 ? "has" : "have"} no value: ${Effect.runSync(listed(summary.unvalued))} ${summary.unvalued.length === 1 ? "has" : "have"} no close ${on}.`}
+          {`${summary.without} of ${summary.holdings} holdings ${summary.without === 1 ? "has" : "have"} no value: ${Effect.runSync(unvaluedText(summary.unvalued, on))}.`}
         </p>
       )}
     </section>

@@ -9,6 +9,7 @@ import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import { type MoveKind, tideShares } from "@/domain/holdings"
+import type { ListedPrice } from "@/domain/share-splits"
 import { throughOf, type Transfer, transferThrough } from "@/lib/daily-holders"
 import type { HolderId, Move, TrendCell } from "@/lib/holder-identity"
 import type {
@@ -51,13 +52,13 @@ export interface MoveLine {
   // On a Transfer, the brokers its shares left and reached; else none.
   readonly transfer: Transfer<BrokerCode | "custodian"> | undefined
   readonly trend: ReadonlyArray<TrendCell>
-  // Its tide shares at the stock's close; undefined without a close, or on a
-  // Transfer. A crossing's is its least.
+  // Its tide shares at the stock's close; undefined without a close, while
+  // its split is held, or on a Transfer. A crossing's is its least.
   readonly value: number | undefined
 }
 
 // Why a stock that moved has no tide.
-export type Untided = "no close" | "transfer only"
+export type Untided = "no close" | "split held" | "transfer only"
 
 // A stock that moved in the period, its holders' moves largest value first.
 export interface StockTide {
@@ -115,14 +116,14 @@ export type UnvaluedLine = Omit<MoveLine, "value">
 // `line` valued at its stock's close.
 const valued = Effect.fnUntraced(function* (
   kind: MoveKind,
-  closes: ReadonlyMap<StockCode, number>,
+  closes: ReadonlyMap<StockCode, ListedPrice>,
   line: UnvaluedLine
 ) {
   const close = closes.get(line.code)
   return {
     ...line,
     value:
-      close === undefined || line.move === "transfer"
+      typeof close !== "number" || line.move === "transfer"
         ? undefined
         : (yield* tideShares(kind, line.move, line.shareChange, line.stake)) *
           close,
@@ -132,8 +133,11 @@ const valued = Effect.fnUntraced(function* (
 const valueOf = ({ value, shareChange }: MoveLine) =>
   Math.abs(value ?? shareChange ?? 0)
 
-// The stocks of `lines`, by stock code, each with its tide.
-const stocksOf = (lines: ReadonlyArray<MoveLine>) =>
+// The stocks of `lines`, by stock code, each with its tide at `closes`.
+const stocksOf = (
+  lines: ReadonlyArray<MoveLine>,
+  closes: ReadonlyMap<StockCode, ListedPrice>
+) =>
   Effect.sync(() => {
     const byCode = new Map<StockCode, Array<MoveLine>>()
     for (const line of lines) {
@@ -145,13 +149,13 @@ const stocksOf = (lines: ReadonlyArray<MoveLine>) =>
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([code, of]): StockTide => {
         const counted = of.filter(({ move }) => move !== "transfer")
-        const priced = counted.every(({ value }) => value !== undefined)
+        const close = closes.get(code) ?? "no close"
         const untided: Untided | undefined =
           counted.length === 0
             ? "transfer only"
-            : priced
+            : typeof close === "number"
               ? undefined
-              : "no close"
+              : close
         return {
           code,
           issuerName: of[0]?.issuerName ?? code,
@@ -194,13 +198,13 @@ export const investorTidesOf = Effect.fnUntraced(function* (
     strip,
   }: Pick<InvestorTides, "kind" | "period" | "against" | "strip">,
   unvalued: ReadonlyArray<UnvaluedLine>,
-  closes: ReadonlyMap<StockCode, number>
+  closes: ReadonlyMap<StockCode, ListedPrice>
 ) {
   const lines = yield* Effect.forEach(unvalued, (line) =>
     valued(kind, closes, line)
   )
   lines.sort((a, b) => a.code.localeCompare(b.code) || stakeOf(b) - stakeOf(a))
-  const stocks = yield* stocksOf(lines)
+  const stocks = yield* stocksOf(lines, closes)
   const tided = stocks.filter(({ tide }) => tide !== undefined)
   // What the tided stocks' lines flowed in (sign 1) or out (-1).
   const flowed = (sign: 1 | -1) =>

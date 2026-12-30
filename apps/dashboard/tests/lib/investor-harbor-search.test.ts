@@ -449,6 +449,7 @@ describe("pickOf", () => {
       custodians: [],
       issuers: [],
       closes: [],
+      splits: [],
       offList: [
         {
           code: StockCode.make("TRUE"),
@@ -543,6 +544,7 @@ describe("pickOf", () => {
         custodians: [],
         issuers: [],
         closes: [],
+        splits: [],
         offList: [],
         offListCut: false,
         registerReport: undefined,

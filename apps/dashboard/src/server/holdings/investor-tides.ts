@@ -4,7 +4,8 @@
 // (derived-moves.ts): a trading day's by Daily holders' rules
 // (above-5-moves.ts), an above-1% month's by Major holders'
 // (above-1-moves.ts). Each period's moves are valued at its day's close, from
-// the broker totals' candles of a built day.
+// the broker totals' candles of a built day, brought back to the shares the
+// period's list counts around a split.
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -15,8 +16,15 @@ import {
   REPORT_THRESHOLD,
   STRIP_PERIODS,
 } from "@/domain/holdings"
+import {
+  holdsNewShares,
+  ListedPrice,
+  listedPrices,
+} from "@/domain/share-splits"
 
+import type { ArchiveDb } from "../archive/archive-db.ts"
 import { BrokerTotalsDb } from "../broker-totals/db.ts"
+import { readSplits } from "../corporate-actions/store.ts"
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
 import { drawable, storedRows } from "./investor-harbor-schema.ts"
@@ -88,13 +96,13 @@ const InvestorTidesRead = Schema.Struct({
   // The period the moves are against; undefined on the first parsed one.
   against: Schema.UndefinedOr(WibDate),
   lines: Schema.Array(DerivedMoveLine),
-  // The selected period's closes of its lines' stocks; a stock without one
+  // The selected period's closes of its lines' stocks, each for a share as
+  // the period's list counts it; a stock without one, or whose split is held,
   // has no tide.
-  closes: Schema.Array(
-    Schema.Struct({ code: StockCode, close: Schema.Number })
-  ),
+  closes: Schema.Array(Schema.Struct({ code: StockCode, close: ListedPrice })),
   // The kind's last STRIP_PERIODS periods with one before, oldest first;
-  // `tide` undefined when no stock of the period has a close.
+  // `tide` undefined when no stock of the period has a close and no
+  // held split.
   strip: Schema.Array(
     Schema.Struct({
       period: WibDate,
@@ -219,6 +227,17 @@ const SHARES_SQL = (lines: string) => `
   )
   GROUP BY data_date, stock_code`
 
+// `read`, or undefined, logged, when it fails.
+const orNone = <A, E, R>(
+  what: "closes" | "splits",
+  read: Effect.Effect<A, E, R>
+) =>
+  Effect.catchCause(read, (cause) =>
+    Effect.logError(`Investor Tides' ${what} not read`, cause).pipe(
+      Effect.as(undefined)
+    )
+  )
+
 // One day's closes of `codes`, through candles_by_day, and only of a built
 // day. A day's codes are a period's movers: a few hundred at most.
 //
@@ -234,14 +253,20 @@ const closesSql = (day: WibDate, codes: ReadonlyArray<StockCode>) => ({
   params: [day, JSON.stringify(codes)],
 })
 
-// Each day's closes of its codes. They are in another database than the
-// holdings: a failed read of them leaves every tide undefined.
+// Each day's closes of its codes, for a share as that day's list counts it:
+// a close of a split's ex-date or later goes back to the old shares until the
+// lists count the new. The closes and the splits are each in another database
+// than the holdings: a failed read of either leaves every tide undefined.
+//
+// Decision: corporate actions adjust on read, to today's basis
+// (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
 const closesOn = Effect.fnUntraced(function* (
   codesByDay: ReadonlyMap<WibDate, ReadonlyArray<StockCode>>
 ) {
   const days = [...codesByDay].filter(([, codes]) => codes.length > 0)
-  if (days.length === 0) return new Map<WibDate, Map<StockCode, number>>()
-  const read = Effect.gen(function* () {
+  const none = new Map<WibDate, ReadonlyMap<StockCode, ListedPrice>>()
+  if (days.length === 0) return none
+  const readCloses = Effect.gen(function* () {
     const { rows } = yield* (yield* BrokerTotalsDb).batch(
       days.map(([day, codes]) => closesSql(day, codes))
     )
@@ -257,13 +282,22 @@ const closesOn = Effect.fnUntraced(function* (
       )
     return closes
   })
-  return yield* read.pipe(
-    Effect.catchCause((cause) =>
-      Effect.logError("Investor Tides' closes not read", cause).pipe(
-        Effect.as(new Map<WibDate, Map<StockCode, number>>())
-      )
-    )
+  const [closes, splits] = yield* Effect.all(
+    [orNone("closes", readCloses), orNone("splits", readSplits)],
+    { concurrency: "unbounded" }
   )
+  if (closes === undefined || splits === undefined) return none
+  // A split whose new shares the oldest list counts changes no close here.
+  // Left out once, or every day would go through all of them.
+  const oldest = [...closes.keys()].sort()[0]
+  if (oldest === undefined) return none
+  const recent = yield* Effect.filter(splits, ({ exDate }) =>
+    Effect.map(holdsNewShares(oldest, exDate), (held) => !held)
+  )
+  const prices = new Map<WibDate, ReadonlyMap<StockCode, ListedPrice>>()
+  for (const [day, on] of closes)
+    prices.set(day, yield* listedPrices(on, day, day, recent))
+  return prices
 })
 
 // The shown periods, and for `asked` (undefined for the newest) its
@@ -360,20 +394,16 @@ const derivedMovesRead = Effect.fnUntraced(function* (
   const closes = yield* closesOn(codesByDay)
   const tideOf = (period: WibDate) => {
     const closesThen = closes.get(period)
-    const priced = shares.filter(
-      ({ data_date, stock_code }) =>
-        data_date === period && closesThen?.has(stock_code)
-    )
-    if (priced.length === 0) return undefined
-    const valued = (pick: (row: typeof SharesRow.Type) => number) =>
-      priced.reduce(
-        (sum, row) => sum + pick(row) * (closesThen?.get(row.stock_code) ?? 0),
-        0
-      )
-    return {
-      in: valued(({ in_shares }) => in_shares),
-      out: valued(({ out_shares }) => out_shares),
+    const tide = { in: 0, out: 0 }
+    let priced = false
+    for (const { data_date, stock_code, in_shares, out_shares } of shares) {
+      const close = closesThen?.get(stock_code)
+      if (data_date !== period || typeof close !== "number") continue
+      priced = true
+      tide.in += in_shares * close
+      tide.out += out_shares * close
     }
+    return priced ? tide : undefined
   }
   const selectedCloses = shown && closes.get(shown.data_date)
   return InvestorTidesRead.make({
@@ -406,7 +436,7 @@ export const investorTidesRead = (
 ): Effect.Effect<
   InvestorTidesRead,
   HoldingsDbError,
-  HoldingsDb | BrokerTotalsDb
+  HoldingsDb | BrokerTotalsDb | ArchiveDb
 > =>
   derivedMovesRead(
     selection.kind,

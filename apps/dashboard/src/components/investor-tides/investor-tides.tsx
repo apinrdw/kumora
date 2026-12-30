@@ -214,6 +214,7 @@ const MOVE_LABEL: Record<MoveLine["move"], string> = {
 
 const UNTIDED: Record<Untided, string> = {
   "no close": "No close",
+  "split held": "Split held",
   "transfer only": "Transfer only",
 }
 
@@ -500,7 +501,7 @@ function Tape({
                   aria-label={`${label}: ${
                     tide
                       ? `in ${idr(tide.in)}, out ${idr(tide.out)}`
-                      : "no closes"
+                      : "no tide"
                   }, ${counts.new + counts.up + counts.down + counts.transfer + counts.offList} holder moves`}
                   onClick={() => onPeriod(period)}
                   className={cn(
@@ -519,7 +520,7 @@ function Tape({
                       <Delta value={tide.in + tide.out} size={rupiahSize} />
                     ) : (
                       <span className="font-normal text-muted-foreground">
-                        No closes
+                        No tide
                       </span>
                     )}
                   </span>

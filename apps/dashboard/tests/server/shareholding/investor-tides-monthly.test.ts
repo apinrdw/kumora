@@ -23,6 +23,7 @@ import {
   type World,
   world,
 } from "./above-5-world.ts"
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { above1Item } from "./fake-idx.ts"
 
@@ -49,7 +50,13 @@ const readOf = (w: World, month?: string) =>
     kind: "monthly",
     month: month === undefined ? undefined : Month.make(month),
   }).pipe(
-    Effect.provide(Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer))
+    Effect.provide(
+      Layer.mergeAll(
+        w.holdings.layer,
+        memoryBrokerTotalsDb().layer,
+        memoryArchiveDb().layer
+      )
+    )
   )
 
 const movesOf = Effect.fnUntraced(function* (w: World, month?: string) {
