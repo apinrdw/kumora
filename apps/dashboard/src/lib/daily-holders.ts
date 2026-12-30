@@ -5,6 +5,7 @@
 import type { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
+import { isRestated } from "@/domain/holdings"
 import { brokerOf } from "@/lib/broker-code"
 import {
   collapseRepeats,
@@ -172,11 +173,27 @@ export const transferThrough = Effect.fnUntraced(function* (
   } satisfies Transfer<BrokerCode | "custodian">
 })
 
+const restated = (before: DailyHolder, now: DailyHolder) =>
+  isRestated(
+    { shares: before.scripless, hundredths: before.percentageHundredths },
+    { shares: now.scripless, hundredths: now.percentageHundredths }
+  )
+
+// The listing a holder's shares and its securities accounts' changed from:
+// the day before's, or its own when they were only restated since.
+const changedFrom = Effect.fnUntraced(function* (
+  now: DailyHolder,
+  before: DailyHolder | undefined
+) {
+  return before && (yield* restated(before, now)) ? now : before
+})
+
 // Decision: a holder matches by key, then as renamed, then as returning
 // (apps/dashboard/docs/adr/0129-a-renamed-or-returning-holder-keeps-its-identity.md)
 const BY_SHARES: MoveRule<DailyHolder> = {
   change: (before, now) => Effect.succeed(now.scripless - before.scripless),
   shares: (holder) => Effect.succeed(holder.scripless),
+  restated,
   renamed: (gone, arrived) =>
     Effect.sync(() => {
       if (gone.scripless === arrived.scripless) return true
@@ -382,7 +399,8 @@ export const dailyHolders = Effect.fnUntraced(function* (
     move,
     renamed,
   }: Listed<DailyHolder>) {
-    const accounts = yield* accountLines(now.accounts, before?.accounts)
+    const from = yield* changedFrom(now, before)
+    const accounts = yield* accountLines(now.accounts, from?.accounts)
     return {
       holder,
       name: now.name,
@@ -396,9 +414,7 @@ export const dailyHolders = Effect.fnUntraced(function* (
       shares: now.scripless,
       // A New holder's whole holding came in.
       shareChange:
-        move === "new"
-          ? now.scripless
-          : before && now.scripless - before.scripless,
+        move === "new" ? now.scripless : from && now.scripless - from.scripless,
       percentageChange:
         before && now.percentageHundredths - before.percentageHundredths,
       move,

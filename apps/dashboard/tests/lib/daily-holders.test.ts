@@ -52,16 +52,18 @@ describe("the Daily holders view model's repeat blocks", () => {
   )
 })
 
-// A holder of `accounts` ([custodian, account name, shares]), its stake
-// fixed: a Transfer never changes it.
+// A holder of `accounts` ([custodian, account name, shares]). Its stake is
+// one fixed %, which neither a Transfer nor a stock split changes, unless
+// given.
 const holding = (
   name: string,
-  accounts: ReadonlyArray<readonly [string, string, number]>
+  accounts: ReadonlyArray<readonly [string, string, number]>,
+  percentageHundredths = 922
 ): Above5Holder => ({
   name,
   key: name,
   scripless: accounts.reduce((sum, [, , shares]) => sum + shares, 0),
-  percentageHundredths: 922,
+  percentageHundredths,
   accounts: accounts.map(([custodian, account, scripless]) => ({
     custodian,
     name: account,
@@ -178,10 +180,14 @@ describe("the Daily holders view model's Transfers", () => {
         const day = yield* twoDays(
           [holding("PT DUA", [[HSBC, "PT DUA", 1_000]])],
           [
-            holding("PT DUA", [
-              [HSBC, "PT DUA", 200],
-              [PROFINDO, "PT DUA", 900],
-            ]),
+            holding(
+              "PT DUA",
+              [
+                [HSBC, "PT DUA", 200],
+                [PROFINDO, "PT DUA", 900],
+              ],
+              1014
+            ),
           ]
         )
         assert.deepInclude(day?.listed[0], {
@@ -190,5 +196,65 @@ describe("the Daily holders view model's Transfers", () => {
           transfer: undefined,
         })
       })
+  )
+})
+
+describe("the Daily holders view model's stock splits", () => {
+  it.effect(
+    "keep a holder Unchanged through a 1:5 split, with no change on its line, accounts or Trend",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* twoDays(
+          [
+            holding("PT EMPAT", [
+              [HSBC, "PT EMPAT", 800],
+              [PROFINDO, "PT EMPAT", 200],
+            ]),
+          ],
+          [
+            holding("PT EMPAT", [
+              [HSBC, "PT EMPAT", 4_000],
+              [PROFINDO, "PT EMPAT", 1_000],
+            ]),
+          ]
+        )
+        const [line] = day?.listed ?? []
+        assert.deepInclude(line, {
+          move: "unchanged",
+          shares: 5_000,
+          shareChange: 0,
+          through: [],
+          transfer: undefined,
+        })
+        assert.deepStrictEqual(
+          line?.accounts.map(({ shares, shareChange }) => [
+            shares,
+            shareChange,
+          ]),
+          [
+            [4_000, 0],
+            [1_000, 0],
+          ]
+        )
+        assert.strictEqual(line?.trend.at(-1), 0)
+        assert.deepStrictEqual(day?.counts, {
+          new: 0,
+          up: 0,
+          down: 0,
+          transfer: 0,
+          offList: 0,
+        })
+      })
+  )
+
+  it.effect("keep a small buy that leaves the % as it was an Up", () =>
+    Effect.gen(function* () {
+      const day = yield* twoDays(
+        [holding("PT LIMA", [[HSBC, "PT LIMA", 100_000]])],
+        [holding("PT LIMA", [[HSBC, "PT LIMA", 101_000]])]
+      )
+      assert.deepInclude(day?.listed[0], { move: "up", shareChange: 1_000 })
+      assert.strictEqual(day?.listed[0]?.trend.at(-1), 1_000)
+    })
   )
 })
