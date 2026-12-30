@@ -43,11 +43,12 @@ import { useHeatmapNotRecorded } from "./use-heatmap"
 import { PhaseLabel } from "./market-conditions"
 import { OrderBookPanel } from "./order-book-panel"
 import type { OrderBookStore } from "./order-book-store"
-import { makeReplayCursor, useReplay, type ReplayCursor } from "./replay-cursor"
-
-// The book frame follows the cursor in quarter seconds, the
-// relay's book delta cadence; finer redraws would show the same frame.
-const BOOK_STEP_MS = 250
+import {
+  REPLAY_STEP_MS,
+  makeReplayCursor,
+  useReplay,
+  type ReplayCursor,
+} from "./replay-cursor"
 
 // Calls `listener` now and whenever `key` of the cursor changes.
 function onCursorKey(
@@ -127,7 +128,11 @@ function followBook(
       }).pipe(Effect.onError(() => Effect.sync(() => asked.delete(minute))))
     )
   }
-  const stop = onCursorKey(cursor, (at) => Math.floor(at / BOOK_STEP_MS), show)
+  const stop = onCursorKey(
+    cursor,
+    (at) => Math.floor(at / REPLAY_STEP_MS),
+    show
+  )
   return () => {
     stop()
     loads.stop()
