@@ -56,7 +56,7 @@ describe("KChip", () => {
     expect(html).toMatch(/^<span class="inline-flex ml-2">/)
     expect(toggle).toContain("rounded-r-none")
     expect(toggle).not.toContain("ml-2")
-    expect(remove).toContain('aria-label="Hapus filter"')
+    expect(remove).toContain('aria-label="Remove filter"')
     expect(remove).toContain("bg-selected border-primary")
   })
 

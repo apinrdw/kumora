@@ -1,4 +1,7 @@
 import { createRouter as createTanStackRouter } from "@tanstack/react-router"
+import { Effect } from "effect"
+
+import { holdPageForReload } from "./lib/page-file"
 import { stringifySearch } from "./lib/search-url"
 import { routeTree } from "./routeTree.gen"
 
@@ -11,6 +14,7 @@ export function getRouter() {
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
   })
+  Effect.runSync(holdPageForReload(router))
 
   return router
 }
