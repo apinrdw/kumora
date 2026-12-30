@@ -117,6 +117,11 @@ describe("a move's step", () => {
           String((failed as { message: string }).message),
           /^Answers after C000: \d+ written, 0 already stored, last put days\/2026-11-09\//
         )
+        assert.propertyVal(
+          (failed as { cause: unknown }).cause,
+          "message",
+          `Writing ${refused} failed: R2 is unavailable`
+        )
         assert.isFalse(days.objects.has(refused))
         const firstTry = days.puts.length
         assert.isAbove(firstTry, 0)

@@ -400,8 +400,9 @@ const TextRows = memo(function TextRows({ scene }: { scene: Scene }) {
             are: a frame lends it one of these and writes its lines
             (map-paint.ts). Rendered for each node, hidden or not, a name was
             11,400 more elements to style at 3,000 nodes, a filter of them
-            103 ms a frame against 64; and one drawn as it first shows has
-            every element of the map styled again, 119 ms. */}
+            103 ms a frame against 64; and one drawn as it first shows had
+            every element of the map styled again, 119 ms, before ui-sdk was
+            patched (`lend` in map-paint.ts). */}
         {Array.from(
           { length: Math.min(SPARES, scene.nodes.length) },
           (_, at) => (

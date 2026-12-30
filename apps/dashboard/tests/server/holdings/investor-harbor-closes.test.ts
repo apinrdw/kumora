@@ -270,6 +270,7 @@ describe("Investor Harbor's closes", () => {
       db.database.prepare("DELETE FROM built_days WHERE day = ?").run(DAY)
       assert.deepStrictEqual((yield* mapOf(ofStock, db.layer)).closes, [])
       const before = yield* mapOf(ofStock, db.layer, PREV)
+      assert(before.closes !== "not read")
       assert.deepStrictEqual(
         before.closes.map(({ close }) => close),
         [100, 200]
@@ -329,32 +330,47 @@ describe("Investor Harbor's closes", () => {
     })
   )
 
-  it.effect("are none when their read fails, and the map is drawn", () =>
-    Effect.gen(function* () {
-      const logged: Array<unknown> = []
-      const read = yield* mapOf(
-        ofStock,
-        Layer.succeed(
-          BrokerTotalsDb,
-          BrokerTotalsDb.of({
-            batch: () =>
-              Effect.fail(new BrokerTotalsDbError({ cause: "D1 is down" })),
-          })
+  // The day is among the newest built ones, or older and read alone.
+  for (const [which, fails] of [
+    ["the newest days'", () => true],
+    ["an older day's alone", (sql: string) => sql.includes("day = ?1")],
+  ] as const)
+    it.effect(`say so when ${which} can't be read, and the map is drawn`, () =>
+      Effect.gen(function* () {
+        const db = yield* built
+        for (const day of ["2026-01-06", "2026-01-07", "2026-01-08"])
+          yield* build(db, day, { AAAA: 120 })
+        const logged: Array<unknown> = []
+        const read = yield* mapOf(
+          ofStock,
+          Layer.effect(
+            BrokerTotalsDb,
+            Effect.map(BrokerTotalsDb, (totals) =>
+              BrokerTotalsDb.of({
+                ...totals,
+                batch: (statements) =>
+                  statements.some(({ sql }) => fails(sql))
+                    ? Effect.fail(
+                        new BrokerTotalsDbError({ cause: "D1 is down" })
+                      )
+                    : totals.batch(statements),
+              })
+            )
+          ).pipe(Layer.provide(db.layer))
+        ).pipe(
+          Effect.provide(
+            Logger.layer([Logger.make(({ message }) => logged.push(message))])
+          )
         )
-      ).pipe(
-        Effect.provide(
-          Logger.layer([Logger.make(({ message }) => logged.push(message))])
+        assert.strictEqual(read.links.length, 2)
+        assert.strictEqual(read.day, DAY)
+        assert.strictEqual(read.closes, "not read")
+        assert.include(
+          JSON.stringify(logged),
+          "Investor Harbor's closes not read"
         )
-      )
-      assert.strictEqual(read.links.length, 2)
-      assert.strictEqual(read.day, DAY)
-      assert.deepStrictEqual(read.closes, [])
-      assert.include(
-        JSON.stringify(logged),
-        "Investor Harbor's closes not read"
-      )
-    })
-  )
+      })
+    )
 
   it.effect("leave out a candle under no stock code", () =>
     Effect.gen(function* () {

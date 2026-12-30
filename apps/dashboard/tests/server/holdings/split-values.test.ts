@@ -162,6 +162,15 @@ const bandsOn = Effect.fnUntraced(function* (day: string) {
   ])
 })
 
+// The split each band's list of STEADY's map as of `day` doesn't count yet.
+const uncountedOn = Effect.fnUntraced(function* (day: string) {
+  const view = yield* investorHarborView(
+    yield* investorHarborRead({ focus: ofStock }, WibDate.make(day))
+  )
+  const { "5%": daily, "1%": monthly } = view.focus?.stocks.uncounted ?? {}
+  return [daily?.get(STEADY), monthly?.get(STEADY)]
+})
+
 // BOUGHT's row of the period `day`, and that period's cell of the strip.
 const tideOn = Effect.fnUntraced(function* (day: string) {
   const view = yield* investorTidesView(
@@ -175,6 +184,7 @@ const tideOn = Effect.fnUntraced(function* (day: string) {
       value === undefined ? undefined : value / BN,
     ]),
     untided: stock?.untided,
+    uncounted: stock?.uncounted,
     strip: view?.strip.find(({ period }) => period === day)?.tide,
   }
 })
@@ -282,6 +292,32 @@ describe("a 1:5 split on Investor Harbor", () => {
     })
   )
 
+  it.effect(
+    "names the split a list doesn't count yet, where it has a value",
+    () =>
+      Effect.gen(function* () {
+        const applied = yield* world(DAYS, [SPLIT])
+        assert.deepStrictEqual(
+          yield* Effect.forEach(DAYS, uncountedOn).pipe(
+            Effect.provide(applied)
+          ),
+          [
+            [undefined, undefined],
+            [EX, EX],
+            [EX, EX],
+            [undefined, EX],
+          ]
+        )
+        const held = yield* world(DAYS, [HELD])
+        for (const on of DAYS)
+          assert.deepStrictEqual(
+            yield* uncountedOn(on).pipe(Effect.provide(held)),
+            [undefined, undefined],
+            on
+          )
+      })
+  )
+
   it.effect("changes nothing by a dismissed split or a rights issue", () =>
     Effect.gen(function* () {
       const layer = yield* world(
@@ -315,6 +351,11 @@ describe("a 1:5 split on Investor Harbor", () => {
         [undefined, 90_000_000],
       ])
       assert.include(logged, "Investor Harbor's splits not read")
+      const read = yield* investorHarborRead(
+        { focus: ofStock },
+        WibDate.make(EX)
+      ).pipe(Effect.provide(layer))
+      assert.strictEqual(read.closes, "not read")
     })
   )
 })
@@ -326,6 +367,7 @@ describe("a 1:5 split on Investor Tides", () => {
       assert.deepStrictEqual(yield* tideOn(EX).pipe(Effect.provide(layer)), {
         lines: [["up", 12_000_000, 60]],
         untided: undefined,
+        uncounted: WibDate.make(EX),
         strip: { in: 60 * BN, out: 0 },
       })
     })
@@ -337,6 +379,7 @@ describe("a 1:5 split on Investor Tides", () => {
       assert.deepStrictEqual(yield* tideOn(EX).pipe(Effect.provide(layer)), {
         lines: [["up", 12_000_000, undefined]],
         untided: "split held",
+        uncounted: undefined,
         strip: undefined,
       })
     })
@@ -350,7 +393,8 @@ describe("a 1:5 split on Investor Tides", () => {
       )
       assert.deepStrictEqual(value, {
         lines: [["up", 12_000_000, undefined]],
-        untided: "no close",
+        untided: "not read",
+        uncounted: undefined,
         strip: undefined,
       })
       assert.include(logged, "Investor Tides' splits not read")

@@ -45,6 +45,7 @@ import {
 } from "@/components/stocks/holder-cells"
 import { useSearchDraft } from "@/components/use-search-draft"
 import { monthOf, type MoveKind, TREND_PERIODS } from "@/domain/holdings"
+import { CLOSES_NOT_READ, uncountedText } from "@/lib/close-texts"
 import { changeText, compactIdr, count, rupiah } from "@/lib/format"
 import {
   brokerTides,
@@ -55,10 +56,10 @@ import {
   type MoveCounts,
   type MoveFilter,
   type MoveLine,
+  type NoTide,
   type StockTide,
   stakeChanges,
   stripScale,
-  type Untided,
   visibleStocks,
 } from "@/lib/investor-tides"
 import { dayDateLabel, monthLabel } from "@/lib/stock-page-display"
@@ -217,7 +218,8 @@ const MOVE_LABEL: Record<MoveLine["move"], string> = {
   "off list": "Off list",
 }
 
-const UNTIDED: Record<Untided, string> = {
+const UNTIDED: Record<NoTide, string> = {
+  "not read": "Closes not read",
   "no close": "No close",
   "split held": "Split held",
   "transfer only": "Transfer only",
@@ -321,6 +323,16 @@ function Intro({
   )
 }
 
+// Why none of `stocks` has a tide; undefined with no stock.
+const noTideText = (stocks: ReadonlyArray<StockTide>) => {
+  const reasons = new Set(stocks.map(({ untided }) => untided))
+  if (reasons.size === 0) return undefined
+  if (reasons.has("not read")) return CLOSES_NOT_READ
+  return reasons.size === 1 && reasons.has("no close")
+    ? "No stock has a close for it, so no tide."
+    : "No stock has a tide."
+}
+
 // The headline's lines: how many moved against which period, then the
 // stocks the tide ran furthest in and out.
 const headline = Effect.fnUntraced(function* (moves: InvestorTides) {
@@ -335,10 +347,10 @@ const headline = Effect.fnUntraced(function* (moves: InvestorTides) {
   const year = period.slice(-4)
   const before = against.endsWith(year) ? against.slice(0, -5) : against
   const first = `${yield* count(moves.lines.length, "holder move", "holder moves")} in ${yield* count(moves.stockCount, "stock", "stocks")}, ${period} vs ${before}`
-  if (moves.tide === undefined)
-    return moves.lines.length === 0
-      ? [first]
-      : [first, "No stock has a close for it, so no tide."]
+  if (moves.tide === undefined) {
+    const none = noTideText(moves.stocks)
+    return none === undefined ? [first] : [first, none]
+  }
   const tided = moves.stocks
     .filter((stock) => stock.tide !== undefined)
     .sort((a, b) => (b.tide ?? 0) - (a.tide ?? 0))
@@ -923,7 +935,7 @@ function UntidedSummary({
 }: Omit<Picking, "picked"> & { stocks: ReadonlyArray<StockTide> }) {
   const untided = stocks.filter((stock) => stock.untided !== undefined)
   if (untided.length === 0) return null
-  const reasons = (Object.keys(UNTIDED) as ReadonlyArray<Untided>)
+  const reasons = (Object.keys(UNTIDED) as ReadonlyArray<NoTide>)
     .map((reason) => ({
       reason,
       count: untided.filter((stock) => stock.untided === reason).length,
@@ -1148,6 +1160,11 @@ function StockRows({
               )}
             </button>
           </div>
+          {stock.uncounted !== undefined && (
+            <p className="mt-1 text-[12px] text-muted-foreground">
+              {Effect.runSync(uncountedText(stock.uncounted))}
+            </p>
+          )}
         </th>
       </tr>
       <BoundedRows rows={stock.lines} bound={bound}>

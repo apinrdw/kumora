@@ -377,7 +377,7 @@ export const startRunOf = <
                   ...record,
                   finishedAt: DateTime.formatIso(yield* DateTime.now),
                   outcome: "failed",
-                  error: "The Workflow refused to start the run.",
+                  error: error.message,
                 })
               })
             : Effect.void

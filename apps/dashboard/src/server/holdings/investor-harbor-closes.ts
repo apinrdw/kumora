@@ -1,7 +1,7 @@
 // Investor Harbor's closes (spec apinrdw/kumora#790, "Rupiah values"): what
 // each stock in view closed at on the day the map is drawn as of, by the
 // broker totals' candles, and the splits its lists may not count yet.
-import { StockCode } from "@workspace/relay"
+import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import type { ShareSplit } from "@/domain/share-splits"
@@ -60,7 +60,7 @@ const closeRows = Effect.fnUntraced(function* (statement: Statement) {
 })
 
 // The closes and the splits are each in another database than the holdings:
-// a failed read of either is logged and leaves the map without values.
+// a failed read of either is logged, and the map is drawn without values.
 const orNone = <A, E, R>(
   what: "closes" | "splits",
   read: Effect.Effect<ReadonlyArray<A>, E, R>
@@ -82,48 +82,51 @@ export const newestCloses = orNone(
 // their read fails.
 export const newestSplits = orNone("splits", readSplits)
 
-// The closes of `read`'s stocks on its day, from `newest`, or read alone when
-// the day is older than every one there: a custodian focus's too, whose
-// selected holder's details value its holding as a stock's or holder's map
-// does. A day `newest` skips, or newer than all of it, isn't built.
-const closesInView = Effect.fnUntraced(function* (
+// The closes of `inView`'s stocks on `day`, from `newest`, or read alone when
+// the day is older than every one there; undefined when that read fails. A day
+// `newest` skips, or newer than all of it, isn't built.
+const closesInView = (
+  day: WibDate,
+  inView: ReadonlySet<unknown>,
+  newest: CloseRows
+) =>
+  Effect.gen(function* () {
+    const rows = newest.every((row) => String(row.day) > day)
+      ? yield* closeRows({ ...DAY_SQL, params: [day] })
+      : newest
+    // Before the decode: most rows are of another day or stock.
+    const closes = yield* storedRows(CloseRow)(
+      rows.filter((row) => row.day === day && inView.has(row.stock_code))
+    )
+    return closes.map(({ stock_code, close }) => ({ code: stock_code, close }))
+  }).pipe((read) => orNone("closes", read), Effect.annotateLogs({ day }))
+
+const NOT_READ = { closes: "not read", splits: [] } as const
+
+// What values `read`'s stakes: its stocks' closes, and the splits of those
+// that have one. Neither without the other: a close alone would value old
+// shares at a new price. A custodian focus has them too, whose selected
+// holder's details value its holding as a stock's or holder's map does.
+export const pricedInView = Effect.fnUntraced(function* (
   {
     day,
     focus,
     links,
     hops,
   }: Pick<InvestorHarborRead, "day" | "focus" | "links" | "hops">,
-  newest: CloseRows | undefined
-): Effect.fn.Return<InvestorHarborRead["closes"], never, BrokerTotalsDb> {
-  if (day === undefined || focus === undefined || newest === undefined)
-    return []
-  const inView = new Set<unknown>([...links, ...hops].map(({ code }) => code))
-  if (inView.size === 0) return []
-  const closes = yield* Effect.gen(function* () {
-    const rows = newest.every((row) => String(row.day) > day)
-      ? yield* closeRows({ ...DAY_SQL, params: [day] })
-      : newest
-    // Before the decode: most rows are of another day or stock.
-    return yield* storedRows(CloseRow)(
-      rows.filter((row) => row.day === day && inView.has(row.stock_code))
-    )
-  }).pipe((read) => orNone("closes", read), Effect.annotateLogs({ day }))
-  return (closes ?? []).map(({ stock_code, close }) => ({
-    code: stock_code,
-    close,
-  }))
-})
-
-// What values `read`'s stakes: its stocks' closes, and the splits of those
-// that have one. Neither without the other: a close alone would value old
-// shares at a new price.
-export const pricedInView = Effect.fnUntraced(function* (
-  read: Parameters<typeof closesInView>[0],
   newest: CloseRows | undefined,
   splits: ReadonlyArray<ShareSplit> | undefined
-) {
-  if (splits === undefined) return { closes: [], splits: [] }
-  const closes = yield* closesInView(read, newest)
+): Effect.fn.Return<
+  Pick<InvestorHarborRead, "closes" | "splits">,
+  never,
+  BrokerTotalsDb
+> {
+  const inView = new Set<unknown>([...links, ...hops].map(({ code }) => code))
+  if (day === undefined || focus === undefined || inView.size === 0)
+    return { closes: [], splits: [] }
+  if (newest === undefined || splits === undefined) return NOT_READ
+  const closes = yield* closesInView(day, inView, newest)
+  if (closes === undefined) return NOT_READ
   const priced = new Set(closes.map(({ code }) => code))
   return { closes, splits: splits.filter(({ code }) => priced.has(code)) }
 })

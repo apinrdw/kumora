@@ -103,6 +103,7 @@ const stock = (lines: ReadonlyArray<MoveLine>): StockTide => ({
   lines,
   tide: undefined,
   untided: undefined,
+  uncounted: undefined,
   crossings: { in: 0, out: 0 },
 })
 

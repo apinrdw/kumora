@@ -2888,6 +2888,12 @@ test.describe("Investor Harbor", () => {
     await expect(band(page, "1% to 5%").first()).toContainText(
       /Rp154\.(19|2)\sB.*205\.59\sM\sshares/
     )
+    // The shares shown times the close aren't the value, so it says why.
+    await expect(
+      page.getByText(
+        "Values at the close of 20 Nov 2026, Rp150. KSEI's list still counts the shares from before the split of 20 Nov 2026."
+      )
+    ).toBeVisible()
 
     seedCorporateActions([{ ...split, status: "held" }])
     await page.reload()

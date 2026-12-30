@@ -152,7 +152,8 @@ const STRIP: InvestorTides["strip"] = [
 
 const daily = (
   lines: ReadonlyArray<UnvaluedLine> = LINES,
-  closes: ReadonlyMap<StockCode, ListedPrice> = CLOSES
+  closes: ReadonlyMap<StockCode, ListedPrice> | "not read" = CLOSES,
+  uncounted: ReadonlyMap<StockCode, WibDate> = new Map()
 ) =>
   Effect.runSync(
     investorTidesOf(
@@ -163,7 +164,8 @@ const daily = (
         strip: STRIP,
       },
       lines,
-      closes
+      closes,
+      uncounted
     )
   )
 
@@ -583,6 +585,47 @@ describe("Investor Tides", () => {
     ])
   })
 
+  test("blames no close for none but the stocks without one", async () => {
+    await render(
+      daily(
+        LINES,
+        new Map<StockCode, ListedPrice>([
+          [StockCode.make("ENRG"), "split held"],
+        ])
+      )
+    )
+    expect(headline()?.[1]).toBe("No stock has a tide.")
+    expect(text()).toContain("No tide: 2 stocks (no close 1, split held 1)")
+  })
+
+  test("says the closes couldn't be read, not that there were none", async () => {
+    await render(daily(LINES, "not read"))
+    expect(headline()).toEqual([
+      "4 holder moves in 2 stocks, 20 Nov 2026 vs 19 Nov",
+      "The closes couldn't be read, so no values.",
+    ])
+    expect(stocks()).toEqual([
+      "ENRGENRG TBKInvestor HarborNo tide · Closes not read",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor HarborNo tide · Closes not read",
+    ])
+    expect(text()).toContain("No tide: 2 stocks (closes not read 2)")
+    expect(text()).not.toMatch(/no close/i)
+  })
+
+  test("says a stock's list counts the shares from before its split", async () => {
+    await render(
+      daily(
+        LINES,
+        CLOSES,
+        new Map([[StockCode.make("ENRG"), WibDate.make("2026-11-19")]])
+      )
+    )
+    expect(stocks()).toEqual([
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naikKSEI's list still counts the shares from before the split of 19 Nov 2026.",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
+    ])
+  })
+
   test("picks a stock from its tide, and again to drop it", async () => {
     await render(MOVES)
     const nsss = () => container.querySelector('tbody[data-stock="NSSS"]')
@@ -808,7 +851,8 @@ const MONTHLY = Effect.runSync(
     new Map([
       [StockCode.make("TLKM"), 3_000],
       [StockCode.make("TRUE"), 50],
-    ])
+    ]),
+    new Map()
   )
 )
 

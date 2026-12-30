@@ -269,10 +269,12 @@ export const InvestorHarborRead = Schema.Struct({
     Schema.Struct({ code: StockCode, issuerName: Schema.String })
   ),
   // The as-of day's close of each stock in view of a stock, holder or
-  // custodian focus; none for a stock with no candle of that day.
-  closes: Schema.Array(
-    Schema.Struct({ code: StockCode, close: Schema.Number })
-  ),
+  // custodian focus; none for a stock with no candle of that day. "not read"
+  // when the read of the closes or of the splits failed.
+  closes: Schema.Union([
+    Schema.Array(Schema.Struct({ code: StockCode, close: Schema.Number })),
+    Schema.Literal("not read"),
+  ]),
   // The applied and held splits of the stocks with a close: the lists count
   // old shares for a while after one (domain/share-splits.ts).
   splits: Schema.Array(ShareSplit),
