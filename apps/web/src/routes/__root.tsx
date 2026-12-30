@@ -1,5 +1,6 @@
 import {
   HeadContent,
+  Link,
   Scripts,
   createRootRoute,
   useRouterState,
@@ -44,9 +45,16 @@ export const Route = createRootRoute({
     ],
   }),
   notFoundComponent: () => (
-    <main className="container mx-auto p-4 pt-16">
-      <h1>404</h1>
-      <p>The requested page could not be found.</p>
+    <main className="text-foil mx-auto flex min-h-svh max-w-[1240px] flex-col items-start gap-4 px-4 py-16 sm:px-6 lg:px-10">
+      <h1 className="text-[clamp(2.4rem,5.4vw,4.4rem)] leading-[0.98] font-[850] tracking-[-0.025em] [font-stretch:112%]">
+        404
+      </h1>
+      <p className="text-[17px] leading-[1.6]">
+        The requested page could not be found.
+      </p>
+      <Link to="/" className="font-[650]">
+        Go to the home page
+      </Link>
     </main>
   ),
   shellComponent: RootDocument,

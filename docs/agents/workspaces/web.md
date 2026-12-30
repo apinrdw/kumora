@@ -12,7 +12,7 @@ Running the site and its probe locally, and checking prerender without a deploy.
   bun /tmp/web-build-config.mjs "$PWD" | bun "$runner"
   ```
 
-  Pass: `[prerender] Prerendered 1 pages:` followed by `[prerender] - /`. Delete `dist/` afterwards. The config reads `COMPATIBILITY_DATE` from `packages/deploy/src/target.ts`.
+  Pass: `[prerender] Prerendered 2 pages:` followed by `[prerender] - /` and `[prerender] - /id`, and `dist/client/id.html` exists. Delete `dist/` afterwards. The config reads `COMPATIBILITY_DATE` from `packages/deploy/src/target.ts`.
 
 - **Newest compatibility date the bundled workerd accepts.** Set `COMPATIBILITY_DATE` to a far-future date, run `bun alchemy dev`, and read "the newest date supported by this server binary" in the error. Put the date back.
 - **A branch's Preview stage.** `bun packages/deploy/src/teardown.ts stage <branch>` from the root prints `stage=<stage>`; the Worker is `kumora-web-<stage>`.
