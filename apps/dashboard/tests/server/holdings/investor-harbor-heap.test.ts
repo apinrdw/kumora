@@ -92,20 +92,26 @@ const isBudgeted = Schema.is(
   Schema.Struct({ sql: Schema.String, rows: Schema.Number })
 )
 
-// A built DAY of a candle of every stock of STOCKS, and of as many codes
-// again past a day's rows at the cap: no parse caps a day's candles.
+// The days built, the map's DAY the oldest read beside it.
+const BUILT = [DAY, "2026-01-06", "2026-01-07"]
+
+// Each day of BUILT with a candle of every stock of STOCKS, and of as many
+// codes again as a day's rows at the cap: no parse caps a day's candles.
 const closes = () => {
   const db = memoryBrokerTotalsDb()
   const candle = db.database.prepare(
     "INSERT INTO candles VALUES (?, ?, 1, 1, 1, 1000, 1, 1, 1)"
   )
   db.database.exec("BEGIN")
-  for (const code of STOCKS) candle.run(code, DAY)
-  for (let at = 0; at < ABOVE_5_DAY_ROWS; at++) candle.run(`T${at}`, DAY)
+  const day = db.database.prepare(
+    "INSERT INTO built_days VALUES (?, 1, '2026-01-05T10:00:00Z', 0)"
+  )
+  for (const built of BUILT) {
+    for (const code of STOCKS) candle.run(code, built)
+    for (let at = 0; at < ABOVE_5_DAY_ROWS; at++) candle.run(`T${at}`, built)
+    day.run(built)
+  }
   db.database.exec("COMMIT")
-  db.database
-    .prepare("INSERT INTO built_days VALUES (?, 1, '2026-01-05T10:00:00Z', 0)")
-    .run(DAY)
   return db
 }
 

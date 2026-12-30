@@ -1,7 +1,7 @@
 // Investor Harbor's view model (spec apinrdw/kumora#733, "View model"): the
 // read turned into what the page shows, the focus's side panel, a section
 // per band, its custodians and a custodian focus's book, and the graph
-// (lib/investor-harbor-graph.ts), or the landing view's stocks.
+// (lib/investor-harbor-graph.ts).
 import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
