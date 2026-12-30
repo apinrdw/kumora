@@ -6,7 +6,6 @@ import { StockCode } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 
-import { Month } from "@/domain/holdings"
 import { RunId } from "@/server/archive/run"
 import { ParseRunResult } from "@/server/holdings/parse-run-result"
 import { stockPage } from "@/server/holdings/stock-page"
@@ -108,17 +107,16 @@ const runRecord = ({ bucket }: World, id: string) =>
     )
   )
 
-const page = ({ holdings }: World, code: string, month?: string) =>
-  stockPage(
-    StockCode.make(code),
-    month === undefined ? undefined : Month.make(month)
-  ).pipe(Effect.provide(holdings.layer))
+const page = ({ holdings }: World, code: string) =>
+  stockPage(StockCode.make(code), undefined).pipe(
+    Effect.provide(holdings.layer)
+  )
 
 // The stock's month of `dataDate` on its stock page; undefined when that
 // month's report has no row for it.
 const read = (w: World, dataDate: string, code: string) =>
-  Effect.map(page(w, code, dataDate.slice(0, 7)), ({ composition }) =>
-    composition?.month.dataDate === dataDate ? composition.month : undefined
+  Effect.map(page(w, code), ({ compositions }) =>
+    compositions.find((month) => month.dataDate === dataDate)
   )
 
 // A stock-month's non-zero shares by `<origin>:<classification>`.

@@ -25,6 +25,7 @@ import { stockPage } from "@/server/holdings/stock-page"
 import { memoryD1 } from "../memory-d1.ts"
 import { seedAbove1AtCap, seedAbove1Churn } from "./above-1-at-cap.ts"
 import { seedAbove5AtCap, seedAbove5Churn } from "./above-5-at-cap.ts"
+import { seedCompositionsAtCap } from "./composition-at-cap.ts"
 import { serverRender } from "./server-render.ts"
 import { workerHoldingsDb } from "./worker-holdings-db.ts"
 
@@ -45,9 +46,11 @@ export interface StockPageSeed {
     readonly holders: number
     readonly churn: boolean
   }
+  // The classification report's months, the stock in every classification.
+  readonly compositions: ReadonlyArray<string>
 }
 
-const { migrations, days, months } = workerData as StockPageSeed
+const { migrations, days, months, compositions } = workerData as StockPageSeed
 const CODE = StockCode.make("CAPS")
 
 const db = memoryD1(migrations)
@@ -56,6 +59,7 @@ if (days.churn)
 else seedAbove5AtCap(db, days.dates, [CODE], days.holders)
 if (months.churn) seedAbove1Churn(db, months.dates, CODE, months.holders)
 else seedAbove1AtCap(db, months.dates, [CODE], months.holders)
+seedCompositionsAtCap(db, compositions, CODE)
 
 // The periods read and the newest one's holders.
 const read = (
@@ -99,6 +103,7 @@ Effect.runFork(
       }
     )
     return [
+      `${page.compositions.length} compositions`,
       `${read(page.dailyHolders, "days")}, ${read(page.majorHolders, "months")}`,
       `daily ${found.get("daily") ?? "none"}, ${found.get("earlier") ?? 0} earlier`,
       `major ${found.get("major") ?? "none"}`,

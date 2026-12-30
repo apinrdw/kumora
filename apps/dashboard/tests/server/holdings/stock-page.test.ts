@@ -8,6 +8,11 @@ import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
 import { KSEI_TYPES, Month } from "@/domain/holdings"
+import {
+  compositionOn,
+  holdingsMonth,
+  holdingsMonths,
+} from "@/lib/holdings-month"
 import { scrip } from "@/lib/stock-composition"
 import { RunId } from "@/server/archive/run"
 import { parseClassificationMonth } from "@/server/holdings/classification"
@@ -87,13 +92,24 @@ const parsed = Effect.gen(function* () {
   return holdings.layer
 })
 
+// The stock's page with the composition its Holdings tab shows for the URL's
+// `month`, which a tab left open since an earlier Release is answered too.
 const read = (code: string, month?: string) =>
   Effect.gen(function* () {
     const layer = yield* parsed
-    return yield* stockPage(
-      StockCode.make(code),
-      month === undefined ? undefined : Month.make(month)
-    ).pipe(Effect.provide(layer))
+    const requested = month === undefined ? undefined : Month.make(month)
+    const page = yield* stockPage(StockCode.make(code), undefined).pipe(
+      Effect.provide(layer)
+    )
+    const composition = yield* compositionOn(
+      page,
+      yield* holdingsMonth(yield* holdingsMonths(page), requested)
+    )
+    const old = yield* stockPage(StockCode.make(code), requested).pipe(
+      Effect.provide(layer)
+    )
+    assert.deepStrictEqual(old.composition, composition)
+    return { ...page, composition }
   })
 
 const sum = (values: ReadonlyArray<number | undefined>) =>
@@ -142,6 +158,61 @@ describe("the stock page read", () => {
           month?.types
             .find(({ type }) => type === "ID")
             ?.classifications.reduce((total, each) => total + each.combined, 0)
+        )
+      })
+  )
+
+  it.effect("reads the composition of every month that has the stock", () =>
+    Effect.gen(function* () {
+      const months = (yield* read("WBSA")).compositions
+      assert.deepStrictEqual(
+        months.map(({ dataDate, split }) => [dataDate, split]),
+        [
+          ["2026-05-29", false],
+          ["2026-09-30", true],
+          ["2026-10-30", true],
+        ]
+      )
+      for (const { dataDate, types, totalScripless } of months)
+        assert.strictEqual(
+          sum(types.map(({ combined }) => combined)),
+          totalScripless,
+          dataDate
+        )
+    })
+  )
+
+  it.effect("sends an old tab's composition as two of the page's months", () =>
+    Effect.gen(function* () {
+      const { compositions, composition } = yield* stockPage(
+        StockCode.make("BBCA"),
+        Month.make("2026-09")
+      ).pipe(Effect.provide(yield* parsed))
+      // The same objects, which the serializers write once.
+      assert.strictEqual(composition?.month, compositions[2])
+      assert.strictEqual(composition?.previous, compositions[1])
+    })
+  )
+
+  it.effect(
+    "reads the holdings by month and stock, never the table whole",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryHoldingsDb()
+        yield* stockPage(StockCode.make("BBCA"), undefined).pipe(
+          Effect.provide(db.layer)
+        )
+        const plan = db.statements
+          .filter(({ sql }) => sql.includes("FROM classification_holding"))
+          .flatMap(({ sql }) =>
+            db.database
+              .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+              .all("BBCA")
+              .map(({ detail }) => String(detail))
+          )
+        assert.include(
+          plan,
+          "SEARCH classification_holding USING PRIMARY KEY (data_date=? AND stock_code=?)"
         )
       })
   )

@@ -18,7 +18,11 @@ import {
 } from "@/domain/holdings"
 
 import { groupBy } from "@/lib/group-by"
-import { atOrBefore, holdingsMonth, holdingsMonths } from "@/lib/holdings-month"
+import {
+  compositionOn,
+  holdingsMonth,
+  holdingsMonths,
+} from "@/lib/holdings-month"
 
 import { HoldingsDb } from "./db.ts"
 import { pageReadFrom } from "./holders-window.ts"
@@ -192,14 +196,12 @@ const StockPage = Schema.Struct({
   // Whether any parsed KSEI report has the stock. A stock KSEI has and no
   // classification report does (unpriced or suspended) has no composition.
   inKsei: Schema.Boolean,
-  // The selected month and the parsed month before it, when the stock has a
-  // row there; undefined when no classification report has the stock.
-  composition: Schema.UndefinedOr(
-    Schema.Struct({
-      month: CompositionMonth,
-      previous: Schema.UndefinedOr(CompositionMonth),
-    })
-  ),
+  // Each of `months` holding the stock, oldest first. The page picks the one
+  // it shows (`compositionOn` in lib/holdings-month.ts), so a month pick reads
+  // nothing.
+  // Decision: the Holdings tab's monthly panels share one month and one origin
+  // (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+  compositions: Schema.Array(CompositionMonth),
   // KSEI's holdings of the stock, one entry per month from its first period
   // end to its last, oldest first.
   series: Schema.Array(SeriesMonth),
@@ -230,34 +232,14 @@ const HoldingRow = Schema.Struct({
 })
 type HoldingRow = typeof HoldingRow.Type
 
-// The newest month holding the stock at or before the requested `YYYY-MM`,
-// else its first, which a request before every monthly report's months
-// resolves to when the classification report opens them; the newest without
-// one. ?1 is the code, ?2 the requested month or null.
-// Decision: the Holdings tab's monthly panels share one month and one origin
-// (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
-const SELECTED = `
-  SELECT COALESCE(
-    (SELECT MAX(m.data_date) FROM classification_month m
-      JOIN classification_stock_month s
-        ON s.data_date = m.data_date AND s.stock_code = ?1
-      WHERE ?2 IS NULL OR substr(m.data_date, 1, 7) <= ?2),
-    (SELECT MIN(s.data_date) FROM classification_stock_month s
-      WHERE s.stock_code = ?1)
-  )`
-
-// The selected month's and the month before it's holdings of the stock.
+// The stock's holdings in every parsed month. ?1 is the code. Months are
+// looked up one by one, since the table's key opens with the month: by the
+// code alone it is read whole.
 const HOLDINGS = `
-  WITH selected(data_date) AS (${SELECTED}),
-  previous(data_date) AS (
-    SELECT MAX(data_date) FROM classification_month
-    WHERE data_date < (SELECT data_date FROM selected)
-  )
   SELECT data_date, classification, origin, shares
   FROM classification_holding
-  WHERE stock_code = ?1 AND data_date IN (
-    SELECT data_date FROM selected UNION ALL SELECT data_date FROM previous
-  )`
+  WHERE stock_code = ?1
+    AND data_date IN (SELECT data_date FROM classification_month)`
 
 const MONTHS = `
   SELECT m.data_date, m.split, s.issuer_name, s.total_scripless, k.listed_shares
@@ -676,9 +658,9 @@ const compositionMonth = Effect.fnUntraced(function* (
   })
 })
 
-// Everything the stock page shows for a code. `month` is the URL's: the
-// composition is of the stock's newest classification month at or before
-// the Holdings month it names (lib/holdings-month.ts), or none.
+// Everything the stock page shows for a code. `month` and `composition` are
+// for a tab left open since an earlier Release, which sends the URL's month
+// and shows the composition answered: apinrdw/kumora#1440 takes both out.
 // One batch, so each month reads whole while a parse run replaces
 // it (apinrdw/kumora#355, #402).
 export const stockPage = Effect.fnUntraced(function* (
@@ -699,7 +681,7 @@ export const stockPage = Effect.fnUntraced(function* (
     above5AccountRows = [],
   ] = (yield* (yield* HoldingsDb).batch([
     { sql: MONTHS, params: [code] },
-    { sql: HOLDINGS, params: [code, month ?? null] },
+    { sql: HOLDINGS, params: [code] },
     { sql: SERIES_MONTHS, params: [code] },
     { sql: SERIES_HOLDINGS, params: [code] },
     { sql: HOLDER_SIZE_MONTHS, params: [code] },
@@ -751,40 +733,22 @@ export const stockPage = Effect.fnUntraced(function* (
       )
     ),
   }
-  const selected = yield* atOrBefore(
-    held,
-    ({ data_date }) => data_date,
-    yield* holdingsMonth(yield* holdingsMonths(reports), month)
-  )
-  const before = months
-    .filter(
-      ({ data_date }) =>
-        selected !== undefined && data_date < selected.data_date
-    )
-    .at(-1)
-  const read = (row: (typeof held)[number]) =>
-    compositionMonth(
-      row.data_date,
-      row.split,
-      row.total_scripless,
-      row.listed_shares ?? undefined,
-      holdings.filter(({ data_date }) => data_date === row.data_date)
-    )
-  const previous = held.find(({ data_date }) => data_date === before?.data_date)
+  const holdingsOf = yield* groupBy(holdings, ({ data_date }) => data_date)
   const page = StockPage.make({
     code,
     issuerName: held.at(-1)?.issuer_name ?? above5Holders.at(-1)?.issuer_name,
     // The series is empty only when no KSEI report has the stock.
     inKsei: series.length > 0,
     ...reports,
-    composition:
-      selected === undefined
-        ? undefined
-        : {
-            month: yield* read(selected),
-            previous:
-              previous === undefined ? undefined : yield* read(previous),
-          },
+    compositions: yield* Effect.forEach(held, (row) =>
+      compositionMonth(
+        row.data_date,
+        row.split,
+        row.total_scripless,
+        row.listed_shares ?? undefined,
+        holdingsOf.get(row.data_date) ?? []
+      )
+    ),
     dailyHolders: yield* above5Days(
       Schema.decodeUnknownSync(Schema.Array(Above5DayRow))(above5DayRows),
       above5Holders,
@@ -795,7 +759,15 @@ export const stockPage = Effect.fnUntraced(function* (
   })
   // After `make`, which copies every array and object it is given: what is
   // shared before it comes out as copies again.
-  return { ...page, dailyHolders: yield* unchangedOnce(page.dailyHolders) }
+  return {
+    ...page,
+    dailyHolders: yield* unchangedOnce(page.dailyHolders),
+    // Two of `compositions`, so sent as references to them.
+    composition: yield* compositionOn(
+      page,
+      yield* holdingsMonth(yield* holdingsMonths(page), month)
+    ),
+  }
 })
 
 const ListRow = Schema.Struct({
