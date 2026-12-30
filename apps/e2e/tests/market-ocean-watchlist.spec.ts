@@ -42,7 +42,10 @@ async function recordSelects(page: Page) {
   return { last: () => selects.at(-1) }
 }
 
-test.use({ storageState: MEMBER.storageState })
+// A failure here keeps its trace on the dev machine too, as every one in CI
+// does: now and then the Watchlist filter's field stays empty after its test
+// typed in it, so far on the dev machine alone (apinrdw/kumora#1229).
+test.use({ storageState: MEMBER.storageState, trace: "retain-on-failure" })
 
 test.beforeEach(({ request }) => storeRecordedCodeList(request))
 
@@ -279,6 +282,8 @@ test("the Watchlist filter narrows the watched books by company name, counts the
 
   const field = watchlist.getByRole("searchbox", { name: "Filter watchlist" })
   await field.fill("bank")
+  // Tells a text that never landed from books that don't follow it.
+  await expect(field).toHaveValue("bank")
   await expect.poll(order).toEqual(["BBCA", "BBRI"])
   await expect(watchlist.getByText("2 of 5")).toBeVisible()
 
