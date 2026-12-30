@@ -990,6 +990,49 @@ describe("Investor Harbor, custodians", () => {
   )
 
   it.effect(
+    "lists a custodian's Off list newest first, then by stock and holder, two holders of a day at the same shares apart",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* parsed
+        const block = w.holdings.database.prepare(
+          "INSERT INTO above_5_holder VALUES (?, ?, ?, 'TBK', ?, ?, 1000, ?)"
+        )
+        const account = w.holdings.database.prepare(
+          `INSERT INTO above_5_account VALUES (?, ?, ?, 1, 'PT ZP', ?, 'local',
+            NULL, NULL, 1000)`
+        )
+        // SATU's and DUA's blocks of BBBB differ by their accounts alone, so
+        // neither repeats the other.
+        for (const [day, code, no, holder, hundredths] of [
+          ["2026-06-25", "AAAA", 1, "LIMA", 500],
+          ["2026-11-19", "BBBB", 1, "SATU", 600],
+          ["2026-11-19", "BBBB", 2, "DUA", 700],
+          ["2026-11-19", "AAAA", 1, "TIGA", 800],
+        ] as const) {
+          block.run(day, code, no, `PT ${holder}`, holder, hundredths)
+          account.run(day, code, no, holder)
+        }
+        addAccount(w, "ENRG", 1, "PT ZP", 1_000)
+        const read = yield* custodianReadOf(w, "NAME:ZP")
+        assert.deepStrictEqual(
+          read.offList.map((left) => [
+            left.code,
+            left.holder,
+            left.percentageHundredths,
+            left.since,
+          ]),
+          [
+            ["AAAA", "TIGA", 800, "2026-11-20"],
+            ["BBBB", "DUA", 700, "2026-11-20"],
+            ["BBBB", "SATU", 600, "2026-11-20"],
+            ["AAAA", "LIMA", 500, "2026-11-19"],
+          ]
+        )
+        assert.isFalse(read.offListCut)
+      })
+  )
+
+  it.effect(
     "holds nothing through an account emptied to zero shares, now or earlier",
     () =>
       Effect.gen(function* () {
