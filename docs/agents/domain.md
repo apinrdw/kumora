@@ -53,7 +53,7 @@ A decision that clears the bar is an ADR, and each line that enacts it carries a
   // (packages/relay/docs/adr/NNNN-token-refusal.md)
   ```
 
-  One decision gets one ADR, with the same pointer at each enacting site. The checker (`scripts/decision-docs.mts`) names the file types whose comments it reads, and it reads `docs/adr/` links in every tracked file. `Decision:` lines in Markdown under `docs/research/` and `docs/runbooks/`, and in D1 migrations (`*.sql`), are dated records and keep their wording.
+  One decision gets one ADR, with the same pointer at each enacting site. Two pointers on one declaration need an empty `//` line between them, or the checker reads one four-line pointer and fails. The checker (`scripts/decision-docs.mts`) names the file types whose comments it reads, and it reads `docs/adr/` links in every tracked file. `Decision:` lines in Markdown under `docs/research/` and `docs/runbooks/`, and in D1 migrations (`*.sql`), are dated records and keep their wording.
 
 - **Writing.** Write the ADR and its pointers in the same commit as the code, without asking first, and list the ADR under the PR body's `Decisions` heading.
 - **Changing.** A refinement, or a new site, edits the ADR in place. A reversal writes a new ADR, sets the old one's `Status` to `superseded by ADR-NNNN`, and moves every pointer to the new one; the checker fails a pointer left behind. When a change makes a why-comment false, update or delete it in the same commit.
