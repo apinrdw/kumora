@@ -226,6 +226,8 @@ test("the Sonar shown again after a rest behind the map never shows an old figur
   await relay.sendStockbit(bookOf(code, 300, 100))
   await withFigures(page, [code])
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}&market=sonar`)
+  // Hydrated: the Sonar's feed is live.
+  await expect(sonar(page)).toHaveAttribute("data-feed", "live")
   await search(page, "OR")
   const row = half(page, "Bid-heavy").locator(`[data-code="${code}"]`)
   await expect(row.getByLabel("Imbalance")).toHaveText("+50%")
@@ -264,6 +266,8 @@ test("the events feed keeps its scroll after a visit to the map, in the Events t
   ] as const) {
     await page.setViewportSize({ width, height: 1080 })
     await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
+    // Hydrated: the Sonar's feed is live.
+    await expect(sonar(page)).toHaveAttribute("data-feed", "live")
     await search(page, "OS")
     await marketBar(page).getByRole("tab", { name: tab }).click()
     const feed = page
