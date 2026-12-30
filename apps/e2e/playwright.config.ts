@@ -198,6 +198,7 @@ const config = defineConfig({
       : []),
     ["./support/source-changes.ts"],
     ["./support/failed-runs.ts"],
+    ["./support/deal-shards.ts"],
   ],
   // No trace by default: with "retain-on-failure" the chromium project took 2.8
   // min at 8 workers, not 2.1, and one of two runs failed two tests.

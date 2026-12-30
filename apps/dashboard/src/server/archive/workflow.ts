@@ -4,6 +4,7 @@
 // one.
 import { Context, Effect, Schema } from "effect"
 
+import { storeFailure } from "../store-failure.ts"
 import type { PageRead, Rows } from "./page-read.ts"
 import type { RETENTION } from "./retention.ts"
 import { RunId, type RunParams } from "./run.ts"
@@ -16,7 +17,13 @@ export class DuplicateRunId extends Schema.TaggedError<DuplicateRunId>()(
 export class WorkflowError extends Schema.TaggedError<WorkflowError>()(
   "WorkflowError",
   { operation: Schema.String, id: RunId, cause: Schema.Defect() }
-) {}
+) {
+  override get message() {
+    return Effect.runSync(
+      storeFailure(`The Workflow's ${this.operation}`, this.cause)
+    )
+  }
+}
 
 // A Workflow instance's status, as `status()` reports it.
 const RunStatus = Schema.Literals([

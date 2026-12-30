@@ -107,11 +107,13 @@ const OTHER_SHA = "0123456789abcdef0123456789abcdef01234567"
 
 const plan = (
   specs: ReadonlyArray<string>,
-  files: Parameters<typeof evidencePlan>[0]["files"] = greenFiles
+  files: Parameters<typeof evidencePlan>[0]["files"] = greenFiles,
+  title?: string
 ) =>
   Effect.flatMap(green, (report) =>
     evidencePlan({
       specs,
+      title,
       pr: PR,
       exitCode: 0,
       report,
@@ -129,6 +131,7 @@ const planAfter = (
   Effect.flatMap(green, (report) =>
     evidencePlan({
       specs: ["web.spec.ts"],
+      title: undefined,
       pr: PR,
       exitCode: 0,
       report,
@@ -138,10 +141,11 @@ const planAfter = (
     })
   )
 
-const redPlan = (specs: ReadonlyArray<string>) =>
+const redPlan = (specs: ReadonlyArray<string>, title?: string) =>
   Effect.flatMap(red, (report) =>
     evidencePlan({
       specs,
+      title,
       pr: PR,
       exitCode: 1,
       report,
@@ -422,6 +426,98 @@ layer(NodeServices.layer)("evidencePlan", (it) => {
     })
   )
 
+  // The report's 11 passed tests count setup and the unpicked specs too.
+  it.effect(
+    "names the title in the comment and counts only the tests shown",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* plan(
+          ["web.spec.ts"],
+          greenFiles,
+          "landing page|probe"
+        )
+        assert.include(
+          onlyComment(post).body,
+          `\n\nOnly the tests of the picked specs that match \`-g\` \`landing page|probe\` ran, and they passed on ${SHA}: 2 passed in 31 s. `
+        )
+        assert.strictEqual(post.status.state, "success")
+        assert.strictEqual(
+          post.status.description,
+          "Picked specs' tests matching a title passed: 2 tests. Videos in the PR comment."
+        )
+      })
+  )
+
+  it.effect("keeps a title with backticks in one code span", () =>
+    Effect.gen(function* () {
+      const post = yield* plan(["web.spec.ts"], greenFiles, "`@name` wins")
+      assert.include(onlyComment(post).body, "`-g` `` `@name` wins `` ran")
+    })
+  )
+
+  it.effect("refuses a picked spec with no test of the title, naming it", () =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.flip(
+        plan(
+          ["web.spec.ts", "apps/e2e/tests/investor-tides.spec.ts"],
+          greenFiles,
+          "landing page"
+        )
+      )
+      assert.instanceOf(refused, EvidenceRefused)
+      assert.include(
+        refused.message,
+        'No test in apps/e2e/tests/investor-tides.spec.ts matches -g "landing page"'
+      )
+      assert.include(refused.message, "nothing was posted")
+      assert.notInclude(refused.message, "Name spec files")
+    })
+  )
+
+  // Playwright exits 1 with this error when the title matches nothing at all.
+  const ranNothing = (message: string) =>
+    Effect.flip(
+      evidencePlan({
+        specs: ["web.spec.ts"],
+        title: "zzz",
+        pr: PR,
+        exitCode: 1,
+        report: {
+          suites: [],
+          errors: [{ message }],
+          stats: { duration: 69, expected: 0 },
+        },
+        files: new Map(),
+        checkout: untouched,
+        dryRun: false,
+      })
+    )
+
+  it.effect("names the title when no test of any picked spec matches", () =>
+    Effect.gen(function* () {
+      const refused = yield* ranNothing("Error: No tests found")
+      assert.instanceOf(refused, EvidenceRefused)
+      assert.include(refused.message, 'No test in web.spec.ts matches -g "zzz"')
+    })
+  )
+
+  it.effect("shows an error that stopped the run, not the title", () =>
+    Effect.gen(function* () {
+      const refused = yield* ranNothing("Error: the web server exited early")
+      assert.include(refused.message, "the web server exited early")
+      assert.notInclude(refused.message, "zzz")
+    })
+  )
+
+  it.effect("shows a failed test before a title that matches nothing", () =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.flip(
+        redPlan(["web.spec.ts", "investor-tides.spec.ts"], "landing page")
+      )
+      assert.include(refused.message, failure)
+    })
+  )
+
   const failure = [
     "web.spec.ts › GET / serves the landing page",
     `  video: ${results}/web-GET-serves-the-landing-page-chromium/video.webm`,
@@ -456,6 +552,7 @@ layer(NodeServices.layer)("evidencePlan", (it) => {
         const refused = yield* Effect.flip(
           evidencePlan({
             specs: ["web.spec.ts"],
+            title: undefined,
             pr: PR,
             exitCode: 1,
             report: {

@@ -171,6 +171,14 @@ const BOOLEAN_TEXT = new Map([
   ["1", "TRUE"],
 ])
 
+// A value's text, undefined when it states none: a blank number or shared
+// string, which Number("") would read as 0 or as the file's first string. A
+// text formula's result may be empty.
+const statedText = (type: string, text: string | undefined) =>
+  Effect.sync(() =>
+    (type === "n" || type === "s") && text?.trim() === "" ? undefined : text
+  )
+
 // One cell's value, undefined when it holds none: a shared string (`t="s"`),
 // text (`t="str"`, or `t="inlineStr"` from its <is>), a number (`t="n"`, or
 // no type), a boolean (`t="b"`) as its text, `TRUE` or `FALSE`, or an error
@@ -192,7 +200,7 @@ const cellValue = Effect.fnUntraced(function* (
   const name = type === "inlineStr" ? "is" : "v"
   const element = elements(content, name).next().value
   if (element === null) return yield* neverClosed(name)
-  const text = element?.content
+  const text = yield* statedText(type, element?.content)
   if (text === undefined) {
     if (content.trim() === "") return undefined
     return yield* unreadable(

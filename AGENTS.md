@@ -32,13 +32,15 @@ A PR that changes `apps/extension` bumps `version` in its `package.json`, the ow
 
 `vp` (Vite+) is the CLI for package work, and pnpm resolves packages underneath it (`docs/adr/0021-vp-is-the-cli-pnpm-resolves-underneath-turbo-still-runs-the-tasks.md`): `vp install`, `vp add`, `vp exec`, `vp dlx`, and `vp run <script>` for a root `package.json` script (`vp run check`, `vp run dev`). Bare `vp dev`, `vp build` and `vp test` are Vite+'s own commands, not the repo's scripts. Call pnpm and turbo themselves as `vp exec pnpm` and `vp exec turbo`: a global pnpm of another version, which a bare turbo also spawns, stops with a version error (`pmOnFail` in `pnpm-workspace.yaml`). The lockfile, `pnpm-workspace.yaml` and the catalog stay pnpm's, and turbo still runs the tasks.
 
-### Vendored references
+### Effect and Alchemy sources
 
-`repos/effect` and `repos/alchemy` are read-only `git subtree --squash` copies of the installed Effect and Alchemy versions.
+The installed packages carry their own source, at the versions the `pnpm-workspace.yaml` catalog pins. In a fresh worktree, run `vp install` first.
 
-- Read `repos/effect/LLMS.md` before writing Effect code. Consult `repos/alchemy` for Alchemy resources and props.
-- Never edit `repos/`, and never import from it. Lint rejects the import.
-- The `effect` and `alchemy` versions live once, in the `pnpm-workspace.yaml` catalog. A PR that bumps either also runs `git subtree pull --prefix repos/<name> <url> <tag> --squash` to the matching tag. Alchemy's subtree brings back its `submodules/*` entries, which break the Workers Builds clone: drop them with `git rm --cached`; `scripts/check-no-gitlinks.mts` fails until you do.
+- **Effect:** read `node_modules/effect/AGENTS.md` before writing Effect code. It links into `ai-docs/` beside it, and the source is `node_modules/effect/src`.
+- **Alchemy:** for resources and props, read `apps/dashboard/node_modules/@alchemy.run/cloudflare/src` and `apps/dashboard/node_modules/alchemy/src`. Its other packages, `sql` and `cloudflare-runtime` among them, are at `node_modules/.pnpm/node_modules/@alchemy.run/<package>/src`.
+- **Searching:** give `rg` one of these paths. It skips `node_modules` otherwise.
+- **Never edit an installed file.** It is a hard link into the pnpm store, so the edit reaches every worktree on the machine.
+- **What npm leaves out** (Effect's long guides, migration docs and tests; Alchemy's website, examples and tests): clone the pinned tag into your scratch folder, never the checkout: `git clone --depth 1 --branch effect@<version> https://github.com/Effect-TS/effect.git`, or `--branch v<version> https://github.com/alchemy-run/alchemy.git`.
 - After any filtered `vp add --filter <pkg>`, run a full `vp install`: a filtered add links only that package and the root, which leaves the other workspaces unresolved.
 
 ### ui-sdk
@@ -80,7 +82,7 @@ List each ADR the PR adds, edits or supersedes, by title and path, under a `Deci
 
 Outside a spec run, a change to `.github/`, `.githooks/`, `.claude/hooks/` or `scripts/` gets one `/mattpocock-skills:code-review` pass before handback.
 
-A PR that touches `apps/{web,dashboard,extension,e2e}` or `packages/` needs two checks beside `ci.yml`'s jobs: `e2e`, which runs the whole Playwright suite (a Release bump may take its base's result), and its `e2e-evidence` status. After opening one, run `vp run e2e:evidence <spec...>` naming the specs that show the change, which records and posts their video. Run it again after every later push to the PR; in a spec run, only when **Order** says. When nothing visible changed, open the PR as a draft instead, add the `no-e2e-evidence` label, then mark it ready: a ready PR without the label goes red at once. Rules: `docs/agents/workspaces/e2e.md`.
+A PR that touches `apps/{web,dashboard,extension,e2e}` or `packages/` needs two checks beside `ci.yml`'s jobs: `e2e`, which runs the whole Playwright suite (a Release bump may take its base's result), and its `e2e-evidence` status. After opening one, run `vp run e2e:evidence <spec...>` naming the specs that show the change, which records and posts their video. When a few tests of a long spec show it, add `-g "<title>"` to record those alone; the title must match a test in every spec the PR changed. Run it again after every later push to the PR; in a spec run, only when **Order** says. When nothing visible changed, open the PR as a draft instead, add the `no-e2e-evidence` label, then mark it ready: a ready PR without the label goes red at once. Rules: `docs/agents/workspaces/e2e.md`.
 
 ### Merging a PR
 
@@ -187,7 +189,7 @@ Oxlint and Oxfmt through `vp lint` and `vp fmt`, configured once in the `lint` a
 - Types are checked by tsrs, not `tsc` (`docs/adr/0023-types-are-checked-by-tsrs-through-vp-check-with-type-aware-lint-on.md`). `vp check` runs format, lint and types together, as CI's root `vp-check` task does.
 - After making code changes, run `vp lint --fix`, then `vp fmt`. `--fix` applies only safe fixes; do not add `--fix-suggestions` or `--fix-dangerously`.
 - Before finishing, run `vp lint --deny-warnings --format=agent` and `vp fmt --check`. Both must exit 0; warnings count as failures. `.githooks/pre-commit` runs before each commit.
-- `vp` applies only the root config, never the vendored configs under `repos/`, which both tools ignore, as they do generated files (`routeTree.gen.ts`). `vp fmt` formats every file type it supports, Markdown, JSON and YAML included; `fmt.ignorePatterns` keeps machine-written files out, and a `prettier-ignore` range keeps fallow's managed block below as fallow writes it. Do not add inline ignore comments to silence a rule; fix the code or raise it.
+- `vp` applies only the root config, and both tools ignore generated files (`routeTree.gen.ts`). `vp fmt` formats every file type it supports, Markdown, JSON and YAML included; `fmt.ignorePatterns` keeps machine-written files out, and a `prettier-ignore` range keeps fallow's managed block below as fallow writes it. Do not add inline ignore comments to silence a rule; fix the code or raise it.
 
 ---
 

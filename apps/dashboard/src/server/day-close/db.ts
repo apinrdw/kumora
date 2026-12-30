@@ -17,11 +17,16 @@ import {
   type D1Batch,
   type Statement,
 } from "../d1.ts"
+import { storeFailure } from "../store-failure.ts"
 
 export class DayCloseDbError extends Schema.TaggedError<DayCloseDbError>()(
   "DayCloseDbError",
   { cause: Schema.Defect() }
-) {}
+) {
+  override get message() {
+    return Effect.runSync(storeFailure("DayCloseDb", this.cause))
+  }
+}
 
 export class DayCloseDb extends Context.Service<
   DayCloseDb,
