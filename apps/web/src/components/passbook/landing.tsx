@@ -69,8 +69,8 @@ export function Landing({ lang }: { lang: Lang }) {
             <img
               src="/kumora-wordmark.png"
               alt="KUMORA AI"
-              width={640}
-              height={204}
+              width={420}
+              height={134}
               className="h-11 w-auto sm:h-14"
             />
             <span className="text-foil-dim border-foil-dim/30 border-l pl-4 text-[12px] leading-[1.3] font-[650] tracking-[0.14em] uppercase [font-stretch:80%] max-md:hidden">
