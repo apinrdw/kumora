@@ -19,7 +19,7 @@ import { placeOf } from "@/lib/investor-harbor-ids"
 import type { BrokerTotalsDb } from "../broker-totals/db.ts"
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
-import { closesInView } from "./investor-harbor-closes.ts"
+import { closesInView, newestCloses } from "./investor-harbor-closes.ts"
 import {
   custodianLinks,
   custodianNames,
@@ -629,9 +629,10 @@ const holdingsRead = Effect.fnUntraced(function* (
 })
 
 // The map of `query` as of the latest trading day, with the closes of its
-// stocks on that day. `day` draws it as of an earlier one instead: the page
-// never asks for one (ADR 0189), but the read is the same, as a custodian
-// focus pins the day its spellings are of, and the tests' worlds pin theirs.
+// stocks on that day, read beside it. `day` draws it as of an earlier one
+// instead: the page never asks for one (ADR 0189), but the read is the same,
+// as a custodian focus pins the day its spellings are of, and the tests'
+// worlds pin theirs.
 export const investorHarborRead = Effect.fnUntraced(function* (
   query: InvestorHarborQuery,
   day?: WibDate
@@ -640,10 +641,16 @@ export const investorHarborRead = Effect.fnUntraced(function* (
   HoldingsDbError,
   HoldingsDb | BrokerTotalsDb
 > {
-  const read = yield* holdingsRead(query, day)
+  const [read, newest] = yield* Effect.all(
+    [
+      holdingsRead(query, day),
+      query.focus === undefined ? Effect.undefined : newestCloses,
+    ],
+    { concurrency: "unbounded" }
+  )
   return InvestorHarborRead.make({
     ...read,
-    closes: yield* closesInView(read),
+    closes: yield* closesInView(read, newest),
   })
 })
 
