@@ -45,7 +45,7 @@ const ALERT_MARK: Record<
 // How many of `rows` are Big trades, and how many there are, for a
 // header's counts.
 export function RowCounts({ rows }: { rows: ReadonlyArray<CodeSweep> }) {
-  const big = rows.filter((row) => Effect.runSync(isBigSweep(row.sweep)))
+  const big = rows.filter((row) => isBigSweep(row.sweep))
   return (
     <>
       <span aria-label="Big sweeps shown">
@@ -70,7 +70,7 @@ const CodeSweepRow = memo(function CodeSweepRow({
 }) {
   const { code, sweep, level, alert } = row
   const side = SIDE[sweep.side]
-  const big = Effect.runSync(isBigSweep(sweep))
+  const big = isBigSweep(sweep)
   const mark = alert && ALERT_MARK[alert]
   return (
     <li>

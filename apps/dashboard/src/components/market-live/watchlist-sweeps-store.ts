@@ -88,16 +88,17 @@ interface Read {
 }
 
 // A day load's sweeps by minute.
-const byMinute = Effect.fnUntraced(function* (sweeps: ReadonlyArray<Sweep>) {
-  const minutes = new Map<number, Array<Sweep>>()
-  for (const sweep of sweeps) {
-    const minute = yield* sweepMinute(sweep)
-    const held = minutes.get(minute)
-    if (held === undefined) minutes.set(minute, [sweep])
-    else held.push(sweep)
-  }
-  return minutes
-})
+const byMinute = (sweeps: ReadonlyArray<Sweep>) =>
+  Effect.sync(() => {
+    const minutes = new Map<number, Array<Sweep>>()
+    for (const sweep of sweeps) {
+      const minute = sweepMinute(sweep)
+      const held = minutes.get(minute)
+      if (held === undefined) minutes.set(minute, [sweep])
+      else held.push(sweep)
+    }
+    return minutes
+  })
 
 // Watchlist sweeps (spec apinrdw/kumora#996), outside React like the
 // standout store. Each watched code joins its day load and the deltas as
@@ -237,8 +238,7 @@ export const makeWatchlistSweepsStore = (
           if (sided(sweep)) {
             const entry = { code, sweep }
             move(orders.get(false)!, entry)
-            if (Effect.runSync(isBigSweep(sweep)))
-              move(orders.get(true)!, entry)
+            if (isBigSweep(sweep)) move(orders.get(true)!, entry)
           }
     }
     // The sweeps of `held`'s minute the list shows: the carried copy wins.
