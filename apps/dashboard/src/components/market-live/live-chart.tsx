@@ -1,4 +1,5 @@
 import { ClientOnly } from "@tanstack/react-router"
+import { clientRuntime } from "@workspace/client"
 import {
   Suspense,
   lazy,
@@ -15,6 +16,7 @@ import { ChartCredit } from "@/components/k/chart-credit"
 import { KStatusPill } from "@/components/k/status-pill"
 import { Delta } from "@/components/k/delta"
 import { CHANGE_TONE, direction, plain, price, shares } from "@/lib/format"
+import { loadChartFile } from "@/lib/chart-file"
 import { lastCloseAt } from "@/lib/recorded-day"
 
 import type { CandleStore } from "./candle-store"
@@ -35,7 +37,9 @@ import type { SweepStore } from "./sweep-store"
 
 // Decision: Lightweight Charts runs only in the browser, in its own chunk
 // (apps/dashboard/docs/adr/0025-lightweight-charts-runs-only-in-the-browser.md)
-const ChartCanvas = lazy(() => import("./chart-canvas"))
+const ChartCanvas = lazy(() =>
+  clientRuntime.runPromise(loadChartFile(() => import("./chart-canvas")))
+)
 
 const CHART_HEIGHT = "h-[420px] lg:h-auto lg:min-h-[420px] lg:flex-1"
 
