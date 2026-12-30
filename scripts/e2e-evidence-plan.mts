@@ -518,7 +518,7 @@ export const evidencePlan = Effect.fn("evidencePlan")(function* (
       ].join("\n"),
     })
   // With a title the count is of the tests shown: the report's own counts the
-  // setup tests too, which match no title.
+  // setup tests too, which run whatever the title.
   const count =
     title === undefined
       ? report.stats.expected
