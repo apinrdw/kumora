@@ -93,6 +93,17 @@ export const makeReplayCursor = (day: ReplayDay) =>
     }
   })
 
+// The instant a page's sweeps are read at: the end of the second a recorded
+// day's cursor is in, so a sweep shows for the whole second it happened in
+// and Play builds the lists again once a second; live, the end of time. The
+// log, its tooltip, the bubbles and the watchlist's sweeps all read this one,
+// so none shows a sweep that another leaves out. Plain, as a
+// `useSyncExternalStore` snapshot.
+export const sweepsUntil = (cursor: ReplayCursor | undefined) =>
+  cursor === undefined
+    ? Number.POSITIVE_INFINITY
+    : Math.floor(cursor.state().at / 1_000) * 1_000 + 999
+
 // One figure of the cursor, re-rendering only when it changes: select a
 // coarse one (the minute, the second) where the finest isn't needed.
 export function useReplay<A>(
