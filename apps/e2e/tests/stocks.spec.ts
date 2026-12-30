@@ -937,7 +937,7 @@ test.describe.serial("the stock page", () => {
         const response = await page.goto(`${DASHBOARD}${url}`)
         expect(response?.status()).toBe(404)
         await expect(
-          page.getByRole("heading", { name: "Halaman tidak ditemukan" })
+          page.getByRole("heading", { name: "Page not found" })
         ).toBeVisible()
       }
     })

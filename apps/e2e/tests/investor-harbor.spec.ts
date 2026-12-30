@@ -147,7 +147,7 @@ test.describe("Investor Harbor", () => {
   test("opens BBCA's map from the nav, in place of the bare URL", async ({
     page,
   }) => {
-    await page.goto(`${DASHBOARD}/`)
+    await page.goto(`${DASHBOARD}/account`)
     await page.getByRole("link", { name: "Investor Harbor" }).first().click()
     await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=BBCA`)
     await expect(page).toHaveTitle("Investor Harbor · KUMORA Terminal")
@@ -158,7 +158,7 @@ test.describe("Investor Harbor", () => {
     ).toHaveCount(0)
     // The bare URL is replaced, not kept behind it.
     await page.goBack()
-    await expect(page).toHaveURL(`${DASHBOARD}/`)
+    await expect(page).toHaveURL(`${DASHBOARD}/account`)
   })
 
   test("searches a stock and lists its two bands", async ({ page }) => {
@@ -948,7 +948,7 @@ test.describe("Investor Harbor", () => {
   test("opens a link naming another day on the latest, its focus and filters kept, in place", async ({
     page,
   }) => {
-    await page.goto(`${DASHBOARD}/`)
+    await page.goto(`${DASHBOARD}/account`)
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-06-25&offList=hide`)
     await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=TRUE&offList=hide`)
     await expect(asOf(page)).toHaveText([
@@ -965,7 +965,7 @@ test.describe("Investor Harbor", () => {
     ).toHaveCount(0)
     // The link's own entry is replaced, not kept behind the latest's.
     await page.goBack()
-    await expect(page).toHaveURL(`${DASHBOARD}/`)
+    await expect(page).toHaveURL(`${DASHBOARD}/account`)
   })
 
   test("opens from the stock page's Major holders and Daily holders", async ({

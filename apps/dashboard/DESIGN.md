@@ -314,7 +314,7 @@ Precise and quiet.
 
 ### Navigation
 
-- **Sidebar:** grouped links with 10px uppercase group labels; 36px items, secondary text, muted 18px icons. Hover fills Raised. Active fills Selected, makes the text semibold primary text and turns the icon Teal. Items can carry a small teal pill badge, a count, or an amber dot. The foot shows the market-hours box and the decision-support disclaimer.
+- **Sidebar:** grouped links with 10px uppercase group labels; 36px items, secondary text, muted 18px icons. Hover fills Raised. Active fills Selected, makes the text semibold primary text and turns the icon Teal. Items can carry a small teal pill badge, a count, or an amber dot. The foot shows the decision-support disclaimer.
 - **Header:** breadcrumbs (last crumb semibold primary text), stock search, WIB clock.
 - **Mobile:** a bottom nav replaces the rail below 768px.
 

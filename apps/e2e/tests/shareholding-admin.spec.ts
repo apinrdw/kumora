@@ -187,7 +187,7 @@ test.describe("a member", () => {
     const response = await page.goto(SHAREHOLDING)
     expect(response?.status()).toBe(404)
     await expect(
-      page.getByRole("heading", { name: "Halaman tidak ditemukan" })
+      page.getByRole("heading", { name: "Page not found" })
     ).toBeVisible()
     await expect(
       page.getByRole("link", { name: "Shareholding archive" })
@@ -204,7 +204,7 @@ test.describe.serial("an admin's last archive run", () => {
     page,
   }) => {
     await seedLatestRun(COMPLETE)
-    await page.goto(DASHBOARD)
+    await page.goto(`${DASHBOARD}/account`)
     await page.getByRole("link", { name: "Shareholding archive" }).click()
     await expect(page).toHaveURL(SHAREHOLDING)
     await expect(page).toHaveTitle("Shareholding archive · KUMORA Terminal")

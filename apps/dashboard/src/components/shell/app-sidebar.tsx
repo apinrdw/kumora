@@ -78,21 +78,11 @@ export function AppSidebar({ viewer }: { viewer: Viewer }) {
 
       <CollapseToggle collapsed={collapsed} />
 
-      <div className="bg-canvas nav-wide:flex mx-2.5 mb-2 hidden items-center justify-between gap-2 rounded-sm border border-border px-2.5 py-2">
-        <span className="num inline-flex items-center gap-1.5 text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
-          <i aria-hidden className="bg-up size-1.5 rounded-full" />
-          Market open
-        </span>
-        <span className="num text-[11px] text-muted-foreground">
-          JK 09.00–15.50
-        </span>
-      </div>
-
       <div className="border-t border-sidebar-border">
         <UserMenu viewer={viewer} variant="rail" />
       </div>
       <p className="nav-wide:block hidden px-3 pb-3 text-[11px] leading-4 text-muted-foreground">
-        Analisis AI adalah dukungan keputusan, bukan saran investasi individual.
+        AI analysis is decision support, not individual investment advice.
       </p>
     </nav>
   )

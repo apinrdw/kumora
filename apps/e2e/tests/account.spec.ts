@@ -3,7 +3,13 @@ import type { Page } from "@playwright/test"
 import { expect, newClientContext, test } from "../support/test"
 
 import { ADMIN, DASHBOARD } from "../support/accounts"
-import { accountMenu, signIn, signInUrl, signUp } from "../support/flows"
+import {
+  accountMenu,
+  expectHome,
+  signIn,
+  signInUrl,
+  signUp,
+} from "../support/flows"
 import { deleteLink, verificationLink } from "../support/mail"
 
 const ACCOUNT = `${DASHBOARD}/account`
@@ -31,7 +37,7 @@ const signUpToAccount = (page: Page, owner: ReturnType<typeof newOwner>) =>
     await page.goto(`${DASHBOARD}/sign-up`)
     await signUp(page, owner)
     await page.goto(await verificationLink(owner.email, since))
-    await expect(page).toHaveURL(`${DASHBOARD}/`)
+    await expectHome(page)
     // The page has just loaded: retry until hydration lets the menu open.
     const item = page.getByRole("menuitem", { name: "Account" })
     await expect(async () => {
@@ -46,20 +52,13 @@ const signUpToAccount = (page: Page, owner: ReturnType<typeof newOwner>) =>
     await expect(details.getByText("Password", { exact: true })).toBeVisible()
   })
 
-test("an account renames itself, changes its password and ends a session", async ({
+test("an account changes its password, which signs its other browser out", async ({
   browser,
 }) => {
-  const owner = newOwner("sessions")
+  const owner = newOwner("password")
   const first = await (await newClientContext(browser)).newPage()
   const second = await (await newClientContext(browser)).newPage()
   await signUpToAccount(first, owner)
-
-  await test.step("rename", async () => {
-    await first.getByLabel("Display name").fill("Owen Renamed")
-    await first.getByRole("button", { name: "Save name" }).click()
-    await expect(first.getByRole("status")).toHaveText("Name saved.")
-    await expect(accountMenu(first, "Owen Renamed")).toBeVisible()
-  })
 
   await test.step("change the password, which signs the other browser out", async () => {
     await second.goto(signInUrl("/account"))
@@ -82,8 +81,30 @@ test("an account renames itself, changes its password and ends a session", async
     await expect(second).toHaveURL(signInUrl("/account"))
   })
 
-  await test.step("end the other browser's session", async () => {
+  await test.step("sign the other browser in with the new password", async () => {
     await signIn(second, { ...owner, password: "a new passphrase" })
+    await expect(second).toHaveURL(ACCOUNT)
+  })
+})
+
+test("an account renames itself and ends another browser's session", async ({
+  browser,
+}) => {
+  const owner = newOwner("sessions")
+  const first = await (await newClientContext(browser)).newPage()
+  const second = await (await newClientContext(browser)).newPage()
+  await signUpToAccount(first, owner)
+
+  await test.step("rename", async () => {
+    await first.getByLabel("Display name").fill("Owen Renamed")
+    await first.getByRole("button", { name: "Save name" }).click()
+    await expect(first.getByRole("status")).toHaveText("Name saved.")
+    await expect(accountMenu(first, "Owen Renamed")).toBeVisible()
+  })
+
+  await test.step("end the other browser's session", async () => {
+    await second.goto(signInUrl("/account"))
+    await signIn(second, owner)
     await expect(second).toHaveURL(ACCOUNT)
 
     await first.reload()

@@ -72,7 +72,7 @@ test.describe("Investor Tides", () => {
       NSSS: 90,
       TRUE: 150,
     })
-    await page.goto(`${DASHBOARD}/`)
+    await page.goto(`${DASHBOARD}/account`)
     await page.getByRole("link", { name: "Investor Tides" }).first().click()
     await expect(page).toHaveURL(INVESTOR_TIDES)
     await expect(page).toHaveTitle("Investor Tides · KUMORA Terminal")

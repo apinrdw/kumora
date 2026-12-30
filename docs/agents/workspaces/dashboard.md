@@ -3,7 +3,7 @@
 Driving the shell in a real browser.
 
 - **Stop servers by port with `fuser -k 3001/tcp`.** A `pkill -f` pattern that also appears later in the same shell command kills that shell, with exit 144.
-- **Every page sits behind the sign-in gate.** Signed out, `curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' <url>/` answers `307 …/sign-in?redirect=%2F`; that is the quickest check that a stage serves the gate (a Preview too). Signed in, `/` is still the not-found page inside the shell.
+- **Every page sits behind the sign-in gate.** Signed out, `curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' <url>/` answers `307 …/sign-in?redirect=%2F`; that is the quickest check that a stage serves the gate (a Preview too). Signed in, `/` redirects to `/market-ocean`; an unknown path is the not-found page inside the shell.
 - **The Test stage needs `ADMIN_EMAILS` in the process environment.** `ALCHEMY_STAGE=test ADMIN_EMAILS=admin@example.com bun alchemy dev` runs with no Cloudflare or Infisical credential; `vp run test:e2e` sets it for you. The Dev stage (`vp run dev`) reads it from Infisical `staging` and fails until it is there.
 - **Mail lands as `.eml` files** under `apps/dashboard/.alchemy/local/email`, newest last; the links in them are the only way to verify an account locally.
 - **Turnstile's iframe isn't reachable by selector.** On 2026-11-07, `iframe[src*="challenges.cloudflare.com"]` matched nothing on `/sign-up` (probably a shadow root, not confirmed); check instead that the form's request to `/api/auth/sign-up/email` carries an `x-captcha-response` header (Turnstile's test keys pass every token).
