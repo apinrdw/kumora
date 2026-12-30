@@ -837,10 +837,11 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
 
   // The order book and Day state fall back to Ajaib while Stockbit's freshness
   // isn't live: delayed falls over as stale does.
-  const stockbitLive = Effect.map(
-    market.conditions,
-    (conditions) => conditions.feeds.Stockbit === "live"
-  )
+  const conditionsNow = Effect.map(market.conditions, (conditions) => ({
+    conditions,
+    live: conditions.feeds.Stockbit === "live",
+  }))
+  const stockbitLive = Effect.map(conditionsNow, ({ live }) => live)
   // The market conditions viewers were last sent, encoded.
   let sentConditions = ""
   let checking = false
@@ -1157,8 +1158,11 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   })
 
   // A code's scanner figures, for a snapshot and a delta.
-  const figuresOf = Effect.fnUntraced(function* (code: StockCode) {
-    const prices = yield* dayStates.pricesOf(code, yield* stockbitLive)
+  const figuresOf = Effect.fnUntraced(function* (
+    code: StockCode,
+    live: boolean
+  ) {
+    const prices = yield* dayStates.pricesOf(code, live)
     return {
       code,
       last: prices.last,
@@ -1181,11 +1185,13 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // a viewer other figures drops the code, so the next delta sends it to all.
   const sentFigures = new Map<StockCode, string>()
   // Every code with readings' figures, each trade past its merge window
-  // settled first, so today's value counts it.
-  const currentFigures = Effect.gen(function* () {
+  // settled first, so today's value counts it. `live` is one read of the
+  // market conditions for all codes: working them out sorts each feed's
+  // recent lags, too much to repeat for each of 900 codes.
+  const currentFigures = Effect.fnUntraced(function* (live: boolean) {
     yield* candles.settledBefore
     return yield* Effect.forEach(yield* readings.all, ({ code }) =>
-      figuresOf(code)
+      figuresOf(code, live)
     )
   })
   // Each input has one source: last price and previous close
@@ -1193,9 +1199,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // value the bubbles' day sums; the readings carry only their book's.
   // Decision: each delta sends every code whose figures differ from those sent
   // (apps/dashboard/docs/adr/0114-each-delta-sends-every-code-whose-figures-differ.md)
-  const changedFigures = Effect.gen(function* () {
+  const changedFigures = Effect.fnUntraced(function* (live: boolean) {
     const changed: Array<Effect.Success<ReturnType<typeof figuresOf>>> = []
-    for (const figures of yield* currentFigures) {
+    for (const figures of yield* currentFigures(live)) {
       const key = yield* figuresKey(figures)
       if (sentFigures.get(figures.code) === key) continue
       sentFigures.set(figures.code, key)
@@ -1206,7 +1212,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // Whether a delta would carry figures: a trade settling past its merge
   // window changes a code's value with no frame to schedule one.
   const figuresPending = Effect.gen(function* () {
-    for (const figures of yield* currentFigures)
+    for (const figures of yield* currentFigures(yield* stockbitLive))
       if (sentFigures.get(figures.code) !== (yield* figuresKey(figures)))
         return true
     return false
@@ -1228,12 +1234,13 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     // Kept before they are sent: a snapshot between the two then carries
     // them, and the page joins the delta's copy once.
     standouts = yield* keptStandouts(standouts, changed.standoutSweeps)
-    const live = yield* stockbitLive
+    // Read once: the clock moves while a delta is made, and a second read
+    // could send some codes from the other feed.
+    const { conditions, live } = yield* conditionsNow
     const changedBooks = yield* books.takeChanged(live)
     for (const book of changedBooks)
       yield* bookChunks.record(book, yield* recordedBooks.has(book.code))
     const states = yield* dayStates.takeChanged(live, watched)
-    const conditions = yield* market.conditions
     const bookReadings = yield* readings.read(changedBooks, conditions.phase)
     yield* sessionBooks.served(changedBooks, conditions.phase)
     yield* readLedger(changedBooks, conditions)
@@ -1265,7 +1272,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         bookFigures: bookFigures.changed,
         droppedBookFigures: bookFigures.dropped,
         bookReadings,
-        scannerFigures: yield* changedFigures,
+        scannerFigures: yield* changedFigures(live),
         bookEvents: yield* bookEvents.takeDelta,
         orderFlowEvents: yield* orderFlowEvents.takeDelta,
         dayStates: states,
@@ -2000,10 +2007,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   })
 
   // The batch that makes a walk day buildable sets its seal for now, unless
-  // one is due already. Without N the day can't be, so it isn't scanned.
+  // one is due already.
   const walkSealDue = Effect.gen(function* () {
     if (sealed || source !== "walk") return
-    if ((yield* store.fact(Fact.brokerCodesN)) === undefined) return
     if (!(yield* buildable)) return
     const now = yield* DateTime.now
     const set = yield* wakes.deadline("seal")
@@ -2324,7 +2330,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       const { selected, watchlist } = yield* decodeViewerUp(text)
       yield* liveDay
       yield* correctedBubbles
-      const live = yield* stockbitLive
+      const { conditions, live } = yield* conditionsNow
       const orderBook = yield* books.bookOf(selected, live)
       // The selected code first: on-demand.ts reads it back as the selection.
       const watching = [...new Set([selected, ...watchlist])]
@@ -2343,7 +2349,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       const selectedEvents = yield* bookEvents.ofCode(selected)
       const newestOrderFlow = yield* orderFlowEvents.newest
       const selectedOrderFlow = yield* orderFlowEvents.ofCode(selected)
-      const scannerFigures = yield* currentFigures
+      const scannerFigures = yield* currentFigures(live)
       for (const figures of scannerFigures)
         if (sentFigures.get(figures.code) !== (yield* figuresKey(figures)))
           sentFigures.delete(figures.code)
@@ -2356,7 +2362,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         footprints: yield* candles.footprintsOf(selected),
         ...(orderBook === undefined ? {} : { orderBook }),
         ...(states.length === 0 ? {} : { dayStates: states }),
-        conditions: yield* market.conditions,
+        conditions,
         ...(indicative.length === 0 ? {} : { indicative }),
         ...(yield* nonEmpty({
           sweepAlerts: yield* keptAlerts.on(snapshotTape),
@@ -2725,8 +2731,6 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
                         })
                       ),
                     alongside: sweepBrokers.recompute,
-                    // Broker totals before sweep brokers: its scan is the one
-                    // sweep brokers' check reads.
                     written: (corrected) =>
                       walkSealDue.pipe(
                         Effect.andThen(

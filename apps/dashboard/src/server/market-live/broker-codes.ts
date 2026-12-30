@@ -1454,12 +1454,16 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
   }))
 
   // The day's missing count when its broker totals can build, from one
-  // scan: N known and at most 1 in MISSING_ALLOWANCE of 1..N missing.
-  const buildable = Effect.map(status(Number.MAX_SAFE_INTEGER), (day) =>
-    day.n !== null && day.missingCount * MISSING_ALLOWANCE <= Number(day.n)
-      ? Option.some(day.missingCount)
+  // scan: N known and at most 1 in MISSING_ALLOWANCE of 1..N missing. A day
+  // without N is not scanned: every batch of a walk asks, and N comes last.
+  const buildable = Effect.gen(function* () {
+    const n = yield* fact(Fact.brokerCodesN)
+    if (n === undefined) return Option.none<number>()
+    const { missingCount } = yield* status(Number.MAX_SAFE_INTEGER)
+    return missingCount * MISSING_ALLOWANCE <= Number(n)
+      ? Option.some(missingCount)
       : Option.none<number>()
-  )
+  })
 
   // A held trade's fields are the tape's, else its walk row's: the
   // tape can gain a trade after a walk row was stored for it, and walk rows

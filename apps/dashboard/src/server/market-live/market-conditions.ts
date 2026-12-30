@@ -110,9 +110,10 @@ export const makeMarketConditions = Effect.fnUntraced(function* (
       : ((yield* current(ajaib)) ?? (yield* current(stockbit)))
   })
 
-  // Every code's indicative price that changed since the last call.
+  // Every code's indicative price that changed since the last call, from the
+  // feed the last read of `conditions` found in use: the delta that carries
+  // them reads those first, once for all of it.
   const indicativeChanges = Effect.gen(function* () {
-    yield* conditions
     const changed: Array<IndicativePrice> = []
     for (const code of dirty) {
       const current = yield* indicativeOf(code)
