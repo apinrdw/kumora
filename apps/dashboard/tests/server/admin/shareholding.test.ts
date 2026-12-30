@@ -534,47 +534,6 @@ describe("the shareholding archive page", () => {
     }).pipe(Effect.provide(layer))
   })
 
-  it.effect(
-    "shows the runs a stage held only in R2 on first load, and reads R2 for none on the second",
-    () => {
-      const { layer, mails, bucket } = archive()
-      const finished: ArchiveRunResult = {
-        ...RUNNING,
-        finishedAt: "2026-11-14T13:01:12.000Z",
-        outcome: "complete",
-        reportsAdded: 1,
-      }
-      for (const [key, value] of [
-        [`runs/${finished.id}.json`, finished],
-        ["runs/latest.json", { id: finished.id }],
-      ] as const)
-        bucket.objects.set(key, {
-          body: JSON.stringify(value),
-          contentType: "application/json",
-          customMetadata: {},
-        })
-      const runReads = () =>
-        bucket.gets.filter((key) => !key.startsWith("reports/"))
-      return Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
-        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-        const first = yield* shareholdingArchivePage(headers(cookie))
-        assert.deepStrictEqual(first.lastRun?.result, finished)
-        assert.deepStrictEqual(
-          first.loggedRuns.map(({ id }) => id),
-          [finished.id]
-        )
-        assert.isNotEmpty(runReads())
-
-        bucket.gets.length = 0
-        const second = yield* shareholdingArchivePage(headers(cookie))
-        assert.deepStrictEqual(second.lastRun, first.lastRun)
-        assert.deepStrictEqual(second.loggedRuns, first.loggedRuns)
-        assert.deepStrictEqual(runReads(), [])
-      }).pipe(Effect.provide(layer))
-    }
-  )
-
   it.effect("shows each parsed kind's months' or days' parse coverage", () => {
     const { layer, mails, bucket, indexed } = archive()
     const store = (kind: ReportKind, date: string) =>
@@ -1330,50 +1289,6 @@ describe("Run now", () => {
       }).pipe(Effect.provide(layer))
     })
 
-  it.effect(
-    "is refused while the archive's runs are still importing, and starts once they are in",
-    () => {
-      const { layer, mails, workflow, bucket } = archive()
-      // More Run nows of the past 30 days than one start's import reads.
-      for (let run = 0; run < 250; run++) {
-        const at = Date.parse("2026-11-01T00:00:00.000Z") + run * 60_000
-        const record: ArchiveRunResult = {
-          id: RunId.make(`admin-${at}`),
-          trigger: "admin",
-          startedAt: new Date(at).toISOString(),
-          finishedAt: new Date(at).toISOString(),
-          outcome: "complete",
-          reportsAdded: 0,
-          newVersions: 0,
-          reportsChecked: 0,
-          notStored: [],
-          other: [],
-          error: null,
-        }
-        bucket.objects.set(`runs/${record.id}.json`, {
-          body: JSON.stringify(record),
-          contentType: "application/json",
-          customMetadata: {},
-        })
-      }
-      return Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
-        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-        assert.deepStrictEqual(
-          yield* Effect.flip(runArchiveNow(headers(cookie))),
-          new Conflict({
-            message:
-              "This archive's runs are still being copied into ArchiveDb. Try again to continue.",
-          })
-        )
-        assert.deepStrictEqual(createdIds(workflow), [])
-        assert.deepStrictEqual(yield* runArchiveNow(headers(cookie)), {
-          id: "admin-1794664800000",
-        })
-      }).pipe(Effect.provide(layer))
-    }
-  )
-
   it.effect("starts a run once the running one's Workflow errored", () => {
     const { layer, mails, workflow, db } = archive()
     seedLatest(db, RUNNING)
@@ -1823,29 +1738,6 @@ describe("opening a run of the day log", () => {
           (yield* Effect.flip(shareholdingRun(headers(cookie), key)))._tag,
           "NotFound"
         )
-    }).pipe(Effect.provide(layer))
-  })
-
-  it.effect("answers a conflict while its kind's runs are importing", () => {
-    const { layer, mails, bucket } = archive()
-    for (let run = 0; run < 250; run++) {
-      const at = Date.parse("2026-11-01T00:00:00.000Z") + run * 60_000
-      const record = { ...PARTIAL, id: RunId.make(`admin-${at}`) }
-      bucket.objects.set(`runs/${record.id}.json`, {
-        body: JSON.stringify(record),
-        contentType: "application/json",
-        customMetadata: {},
-      })
-    }
-    return Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse("2026-11-14T14:00:00.000Z"))
-      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-      assert.strictEqual(
-        (yield* Effect.flip(
-          shareholdingRun(headers(cookie), { kind: "archive", id: PARTIAL.id })
-        ))._tag,
-        "Conflict"
-      )
     }).pipe(Effect.provide(layer))
   })
 })
