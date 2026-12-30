@@ -264,7 +264,7 @@ export const makeSweepStore = (code: StockCode) =>
         emit({
           _tag: "Selected",
           id,
-          minute: Effect.runSync(sweepMinute(sweep)),
+          minute: sweepMinute(sweep),
           from,
         })
       },
@@ -274,7 +274,7 @@ export const makeSweepStore = (code: StockCode) =>
         asking = false
         const byMinute = new Map<number, Array<Sweep>>()
         for (const sweep of answer.sweeps) {
-          const minute = Effect.runSync(sweepMinute(sweep))
+          const minute = sweepMinute(sweep)
           const sweeps = byMinute.get(minute)
           if (sweeps === undefined) byMinute.set(minute, [sweep])
           else sweeps.push(sweep)

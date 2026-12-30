@@ -148,21 +148,19 @@ describe("bubbles", () => {
           last: OrderNumber.make(1010),
           value: (1000 * 1 + 1010 * 3) * 100,
         }
-        expect(yield* sweepPrice(walked)).toBe(1007.5)
+        expect(sweepPrice(walked)).toBe(1007.5)
         // Where the cursor line draws its second: the minute's centre plus
         // the fraction of the minute.
         const times = [at("09:00:00") / 1000]
         for (const wib of ["09:00:00", "09:00:50", "09:00:59"])
-          expect(yield* bubbleOffset(sweep(`${wib}.400`, "buy", 1), 60)).toBe(
+          expect(bubbleOffset(sweep(`${wib}.400`, "buy", 1), 60)).toBe(
             (yield* cursorLogical(times, at(wib))) * 60
           )
-        expect(yield* bubbleOffset(sweep("09:00:50.400", "buy", 1), 60)).toBe(
-          50
-        )
-        expect(yield* bubbleRadius(400)).toBe(5)
-        expect(yield* bubbleRadius(1600)).toBe(10)
-        expect(yield* bubbleRadius(1)).toBe(1.5)
-        expect(yield* bubbleRadius(10_000_000)).toBe(24)
+        expect(bubbleOffset(sweep("09:00:50.400", "buy", 1), 60)).toBe(50)
+        expect(bubbleRadius(400)).toBe(5)
+        expect(bubbleRadius(1600)).toBe(10)
+        expect(bubbleRadius(1)).toBe(1.5)
+        expect(bubbleRadius(10_000_000)).toBe(24)
       })
   )
 })
