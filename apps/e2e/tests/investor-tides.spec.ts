@@ -4,6 +4,7 @@ import { expect, test } from "../support/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { seedCloses } from "../support/broker-totals"
+import { seedCorporateActions } from "../support/corporate-actions"
 
 const INVESTOR_TIDES = `${DASHBOARD}/investor-tides`
 
@@ -72,6 +73,19 @@ test.describe("Investor Tides", () => {
       NSSS: 90,
       TRUE: 150,
     })
+    // BIKE's is the new price of a 1:5 split, whose new shares KSEI's list of
+    // that day doesn't count yet. No other spec values BIKE.
+    seedCorporateActions([
+      {
+        code: "BIKE",
+        kind: "split",
+        exDate: "2026-11-19",
+        oldShares: 1,
+        newShares: 5,
+        status: "applied",
+        factor: 0.2,
+      },
+    ])
     await page.goto(`${DASHBOARD}/account`)
     await page.getByRole("link", { name: "Investor Tides" }).first().click()
     await expect(page).toHaveURL(INVESTOR_TIDES)
@@ -111,6 +125,12 @@ test.describe("Investor Tides", () => {
         .locator("th[scope=rowgroup] a")
         .first()
     ).toBeVisible()
+    await expect(
+      table(page).getByText(/^KSEI's list still counts the shares/)
+    ).toHaveText([
+      "KSEI's list still counts the shares from before the split of 19 Nov 2026.",
+    ])
+    await expect(stock(page, "BIKE")).toContainText("before the split of")
 
     // A ranked tide picks its stock, which the URL keeps.
     await clickUntil(rankedTide(page, "ENRG"), () =>

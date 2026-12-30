@@ -326,12 +326,14 @@ const holderNode = (holder: HolderKey, name: string) =>
   bare("holder", holder, name, { holder })
 
 // What the read says of the stocks in view, by code: each one's issuer name,
-// its close of the as-of day, and that close for a share as each band's list
-// counts it, which a split sets apart (domain/share-splits.ts).
+// its close of the as-of day, that close for a share as each band's list
+// counts it, and the ex-date of the split that sets the two apart
+// (domain/share-splits.ts).
 export interface Stocks {
   readonly issuers: ReadonlyMap<StockCode, string>
-  readonly closes: ReadonlyMap<StockCode, number>
+  readonly closes: ReadonlyMap<StockCode, number> | "not read"
   readonly prices: Readonly<Record<Band, ReadonlyMap<StockCode, ListedPrice>>>
+  readonly uncounted: Readonly<Record<Band, ReadonlyMap<StockCode, WibDate>>>
 }
 
 // A holding's node at its other end: a holder of a stock, or a stock of a

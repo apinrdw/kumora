@@ -60,6 +60,10 @@ export interface MoveLine {
 // Why a stock that moved has no tide.
 export type Untided = "no close" | "split held" | "transfer only"
 
+// What a page says of a stock with no tide: its reason, or that the closes
+// couldn't be read, when it may well have had one.
+export type NoTide = Untided | "not read"
+
 // A stock that moved in the period, its holders' moves largest value first.
 export interface StockTide {
   readonly code: StockCode
@@ -67,7 +71,10 @@ export interface StockTide {
   readonly lines: ReadonlyArray<MoveLine>
   // The sum of its lines' values; undefined when `untided` says why.
   readonly tide: number | undefined
-  readonly untided: Untided | undefined
+  readonly untided: NoTide | undefined
+  // The ex-date of the split whose new shares the period's list doesn't count
+  // yet, so the lots times the day's close don't give the values.
+  readonly uncounted: WibDate | undefined
   readonly crossings: { readonly in: number; readonly out: number }
 }
 
@@ -113,13 +120,20 @@ const derivedLine = Effect.fnUntraced(function* (line: DerivedMoveLine) {
 // A line before it is valued.
 export type UnvaluedLine = Omit<MoveLine, "value">
 
+// The period's closes, each for a share as its list counts it; "not read"
+// when they couldn't be.
+type Closes = ReadonlyMap<StockCode, ListedPrice> | "not read"
+
+const closeOf = (closes: Closes, code: StockCode) =>
+  closes === "not read" ? closes : (closes.get(code) ?? "no close")
+
 // `line` valued at its stock's close.
 const valued = Effect.fnUntraced(function* (
   kind: MoveKind,
-  closes: ReadonlyMap<StockCode, ListedPrice>,
+  closes: Closes,
   line: UnvaluedLine
 ) {
-  const close = closes.get(line.code)
+  const close = closeOf(closes, line.code)
   return {
     ...line,
     value:
@@ -133,10 +147,12 @@ const valued = Effect.fnUntraced(function* (
 const valueOf = ({ value, shareChange }: MoveLine) =>
   Math.abs(value ?? shareChange ?? 0)
 
-// The stocks of `lines`, by stock code, each with its tide at `closes`.
+// The stocks of `lines`, by stock code, each with its tide at `closes` and
+// its split in `uncounted`.
 const stocksOf = (
   lines: ReadonlyArray<MoveLine>,
-  closes: ReadonlyMap<StockCode, ListedPrice>
+  closes: Closes,
+  uncounted: ReadonlyMap<StockCode, WibDate>
 ) =>
   Effect.sync(() => {
     const byCode = new Map<StockCode, Array<MoveLine>>()
@@ -149,8 +165,8 @@ const stocksOf = (
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([code, of]): StockTide => {
         const counted = of.filter(({ move }) => move !== "transfer")
-        const close = closes.get(code) ?? "no close"
-        const untided: Untided | undefined =
+        const close = closeOf(closes, code)
+        const untided: NoTide | undefined =
           counted.length === 0
             ? "transfer only"
             : typeof close === "number"
@@ -165,6 +181,7 @@ const stocksOf = (
               ? counted.reduce((sum, { value }) => sum + (value ?? 0), 0)
               : undefined,
           untided,
+          uncounted: uncounted.get(code),
           crossings: {
             in: of.filter(({ move }) => move === "new").length,
             out: of.filter(({ move }) => move === "off list").length,
@@ -182,14 +199,23 @@ export const investorTidesView = Effect.fnUntraced(function* (
 ): Effect.fn.Return<InvestorTides | undefined> {
   const { period, strip, against, kind } = read
   if (period === undefined) return undefined
+  const closes = read.closes === "not read" ? [] : read.closes
   return yield* investorTidesOf(
     { kind, period, against, strip },
     yield* Effect.forEach(read.lines, derivedLine),
-    new Map(read.closes.map(({ code, close }) => [code, close]))
+    read.closes === "not read"
+      ? read.closes
+      : new Map(closes.map(({ code, close }) => [code, close])),
+    new Map(
+      closes.flatMap(({ code, uncounted }) =>
+        uncounted === undefined ? [] : [[code, uncounted]]
+      )
+    )
   )
 })
 
-// A period's lines, valued at `closes`, as the page shows them.
+// A period's lines, valued at `closes`, as the page shows them, `uncounted`
+// the splits its list doesn't count yet.
 export const investorTidesOf = Effect.fnUntraced(function* (
   {
     kind,
@@ -198,13 +224,14 @@ export const investorTidesOf = Effect.fnUntraced(function* (
     strip,
   }: Pick<InvestorTides, "kind" | "period" | "against" | "strip">,
   unvalued: ReadonlyArray<UnvaluedLine>,
-  closes: ReadonlyMap<StockCode, ListedPrice>
+  closes: Closes,
+  uncounted: ReadonlyMap<StockCode, WibDate>
 ) {
   const lines = yield* Effect.forEach(unvalued, (line) =>
     valued(kind, closes, line)
   )
   lines.sort((a, b) => a.code.localeCompare(b.code) || stakeOf(b) - stakeOf(a))
-  const stocks = yield* stocksOf(lines, closes)
+  const stocks = yield* stocksOf(lines, closes, uncounted)
   const tided = stocks.filter(({ tide }) => tide !== undefined)
   // What the tided stocks' lines flowed in (sign 1) or out (-1).
   const flowed = (sign: 1 | -1) =>
