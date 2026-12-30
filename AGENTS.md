@@ -116,6 +116,6 @@ Oxlint and Oxfmt through `vp lint` and `vp fmt`, configured once in the `lint` a
 
 Fallow audits the changed code before each `git commit` and `git push`, and a `fail` verdict blocks the command. Only findings your change introduces count (`introduced: true`). In Claude Code, `.claude/hooks/fallow-gate.sh` runs the audit. No other harness has a hook here, so run it yourself before each commit and push: `vp exec fallow audit --format json --quiet --explain --gate-marker agent`. On `fail`, fix the findings and try again. A JSON runtime error (`{ "error": true, ... }`) doesn't block.
 
-Call fallow as `vp exec fallow`, the pinned version; its config is `.fallowrc.jsonc`. Before you delete something "unused", run `vp exec fallow dead-code` with `--trace <file>:<export>`, `--trace-file <path>` or `--trace-dependency <name>`. Before a PR, run `vp exec fallow audit --base origin/staging`.
+Call fallow as `vp exec fallow`, the pinned version; its config is `.fallowrc.jsonc`. Before you delete something "unused", run `vp exec fallow dead-code` with `--trace <file>:<export>`, `--trace-file <path>` or `--trace-dependency <name>`. Before a PR, run `vp exec fallow audit --base origin/staging`. `vp exec fallow --help` opens with the command for each other task.
 
 <!-- fallow:setup-hooks:end -->
