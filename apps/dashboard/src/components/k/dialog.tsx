@@ -56,7 +56,7 @@ function Body({
   title,
   description,
   confirmLabel,
-  cancelLabel = "Batal",
+  cancelLabel = "Cancel",
   onConfirm,
   onOpenChange,
   loading,

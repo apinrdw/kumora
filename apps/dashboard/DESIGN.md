@@ -320,11 +320,11 @@ Precise and quiet.
 
 ### Status Pill (signature)
 
-The freshness pill beside every live-looking value: 22px, fully rounded, Raised fill, an uppercase 11px label with a 6px dot in the current color. LIVE is Up green, DELAYED and STALE Amber, EOD and RECORDED Blue, UNAVAILABLE Down red, and DATA DEMO a dashed Neutral gray. It can carry a detail ("DELAYED · 17m"), a source ("· extension") and the WIB time, and its tooltip states the reason and definition.
+The freshness pill beside every live-looking value: 22px, fully rounded, Raised fill, an uppercase 11px label with a 6px dot in the current color. LIVE is Up green, DELAYED and STALE Amber, EOD and RECORDED Blue, UNAVAILABLE Down red, and DEMO DATA a dashed Neutral gray. It can carry a detail ("DELAYED · 17m"), a source ("· extension") and the WIB time, and its tooltip states the reason and definition.
 
 ### Provenance Line and Delta (signature)
 
-`KSourceLine` sets the "source · per 14.45 WIB" line in 12px muted text under any live value. `Delta` renders a change, a figure's move from an earlier value of itself, as ▲ (up) or ▼ (down) before its unsigned size, in Up green or Down red, plus a screen-reader word, and "—" for no value: "▲ 1.35%", "▼ 200" lots, "▲ Rp1.2 B" of tide. A zero change is a muted "0.00%" with no triangle, and a change in a percentage is written in %, never pp or pts. Text outside a component (canvas labels, tooltip strings) writes it through `changeText`. A balance, one side minus the other at one time (a broker's net, Delta, CVD, Buy/Sell delta %, Imbalance), keeps its + or − sign and never takes a triangle (ADR 0168).
+`KSourceLine` sets the "source · as of 14:45 WIB" line in 12px muted text under any live value. `Delta` renders a change, a figure's move from an earlier value of itself, as ▲ (up) or ▼ (down) before its unsigned size, in Up green or Down red, plus a screen-reader word, and "—" for no value: "▲ 1.35%", "▼ 200" lots, "▲ Rp1.2 B" of tide. A zero change is a muted "0.00%" with no triangle, and a change in a percentage is written in %, never pp or pts. Text outside a component (canvas labels, tooltip strings) writes it through `changeText`. A balance, one side minus the other at one time (a broker's net, Delta, CVD, Buy/Sell delta %, Imbalance), keeps its + or − sign and never takes a triangle (ADR 0168).
 
 ### Data Table
 

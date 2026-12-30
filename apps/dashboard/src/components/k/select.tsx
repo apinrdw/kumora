@@ -50,7 +50,7 @@ export function KSelect<TValue extends string>({
   value,
   defaultValue,
   onValueChange,
-  placeholder = "Pilih…",
+  placeholder = "Select…",
   hint,
   error,
   disabled,
