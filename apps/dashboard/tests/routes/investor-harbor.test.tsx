@@ -63,6 +63,7 @@ const holderRead = (key: HolderKey): InvestorHarborRead => ({
   custodians: [],
   issuers: [],
   closes: [],
+  splits: [],
   offList: [],
   offListCut: false,
   registerReport: undefined,

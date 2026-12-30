@@ -14,6 +14,7 @@ import { deriveMoveMonth } from "@/server/holdings/above-1-moves"
 import { deriveMoveDay } from "@/server/holdings/above-5-moves"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { retainedHeap } from "../../support/retained-heap.ts"
 import {
@@ -92,7 +93,13 @@ describe("Investor Tides' Daily derivation and read", () => {
         db.statements.length = 0
         const before = yield* retainedHeap
         const read = yield* investorTidesRead({ kind: "daily", day }).pipe(
-          Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
+          Effect.provide(
+            Layer.mergeAll(
+              db.layer,
+              memoryBrokerTotalsDb().layer,
+              memoryArchiveDb().layer
+            )
+          )
         )
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
         assert.strictEqual(read.lines.length, LINES)
@@ -133,7 +140,13 @@ describe("Investor Tides' Monthly derivation and read", () => {
           kind: "monthly",
           month: Month.make(month.slice(0, 7)),
         }).pipe(
-          Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
+          Effect.provide(
+            Layer.mergeAll(
+              db.layer,
+              memoryBrokerTotalsDb().layer,
+              memoryArchiveDb().layer
+            )
+          )
         )
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
         assert.strictEqual(read.lines.length, MONTH_LINES)

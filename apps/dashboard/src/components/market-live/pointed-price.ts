@@ -8,7 +8,6 @@ import type {
   IPrimitivePaneRenderer,
   ISeriesApi,
   ISeriesPrimitive,
-  MouseEventParams,
   SeriesType,
   Time,
 } from "lightweight-charts"
@@ -16,6 +15,7 @@ import type {
 import { drawnRowAt, ticksPerRow } from "@/lib/day-profiles"
 import { snapToTick } from "@/lib/price-axis"
 
+import { subscribeHover } from "./chart-hover"
 import { priceScaleOf, topView } from "./pane-drawing"
 
 // Draws the band on `series` while `shown` says so, and tells `pointed` the
@@ -46,18 +46,14 @@ export const attachPointedPrice = ({
     // On the columns too, unlike picking a minute or an object.
     // Decision: a strip's chart is only as wide as the plot left of it
     // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
-    const moved = ({
-      point,
-      paneIndex,
-      sourceEvent,
-    }: MouseEventParams<Time>) => {
-      if (point === undefined) y = undefined
-      // The library also reports the crosshair the footprint chart's pointer
-      // sets here, with no event, each time this chart's data changes.
-      else if (sourceEvent !== undefined)
-        y = paneIndex === series.getPane().paneIndex() ? point.y : undefined
-    }
-    chart.subscribeCrosshairMove(moved)
+    const unhover = Effect.runSync(
+      subscribeHover({
+        chart,
+        hovered: ({ point, paneIndex }) => {
+          y = paneIndex === series.getPane().paneIndex() ? point?.y : undefined
+        },
+      })
+    )
 
     const priceAt = () => {
       const value =
@@ -102,7 +98,7 @@ export const attachPointedPrice = ({
     const band: ISeriesPrimitive<Time> = { paneViews: () => views }
     series.attachPrimitive(band)
     return () => {
-      chart.unsubscribeCrosshairMove(moved)
+      unhover()
       series.detachPrimitive(band)
     }
   })

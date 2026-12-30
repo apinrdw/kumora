@@ -50,9 +50,12 @@ test.describe("signed in", () => {
     await expect(chart).toContainText("One-minute candles: 1")
     await expect(chart).toContainText("9,275")
     await expect(chart.locator("canvas").first()).toBeVisible()
-    await expect(
-      chart.getByRole("link", { name: "TradingView Lightweight Charts™" })
-    ).toHaveAttribute("href", "https://www.tradingview.com/")
+    const credit = chart.getByRole("link", {
+      name: "TradingView Lightweight Charts™",
+    })
+    await expect(credit).toHaveAttribute("href", "https://www.tradingview.com/")
+    // `--text-muted` in apps/dashboard/src/styles.css, the credit's own colour.
+    await expect(credit).toHaveCSS("color", "rgb(131, 154, 174)")
 
     // A delta: the next minute opens its own candle.
     await relay.sendAjaib([tradeAt(2, 9300, 1)])
@@ -309,9 +312,10 @@ test.describe("signed in", () => {
         return Math.abs(one.from - dragged1.from - (two.from - dragged2.from))
       })
       .toBeLessThan(0.05)
+    // The drag ended over its price scale, so the pointer is on no minute.
+    await expect(ladder).toHaveCount(0)
 
-    // The wheel zooms the footprint chart alone, over its plot: the drag
-    // ended over its price scale.
+    // The wheel zooms the footprint chart alone, over its plot.
     await page.mouse.move(box2.x + box2.width / 2, y2)
     const before1 = await range(candleChart)
     await page.mouse.wheel(0, -600)
@@ -334,7 +338,7 @@ test.describe("signed in", () => {
     relay.close()
   })
 
-  test("a new minute scrolls the candle chart on and leaves the footprint chart where it was dragged, the pointer resting on the candle chart", async ({
+  test("a new minute scrolls the candle chart on and leaves the footprint chart where it was dragged, with no ladder, the pointer resting on the candle chart", async ({
     page,
   }) => {
     const relay = await openIngest()
@@ -394,7 +398,7 @@ test.describe("signed in", () => {
     const [, opened2] = await settled()
 
     // The footprint chart dragged back, its newest minute out of view; then the
-    // pointer rests on the candle chart.
+    // pointer rests on the candle chart, on the minute 8 before that one.
     const box1 = (await candleChart.boundingBox())!
     const box2 = (await footprintChart.boundingBox())!
     await page.mouse.move(box2.x + box2.width / 2, box2.y + 120)
@@ -406,8 +410,13 @@ test.describe("signed in", () => {
     await expect
       .poll(async () => (await range(footprintChart)).from)
       .toBeLessThan(opened2.from - 1)
-    await page.mouse.move(box1.x + box1.width / 2, box1.y + box1.height * 0.4)
     const [rested1, rested2] = await settled()
+    const bars = rested1.to - rested1.from + 1
+    await page.mouse.move(
+      box1.x +
+        ((opened2.to - 8 - rested1.from + 0.5) / bars) * (box1.width - 72),
+      box1.y + box1.height * 0.4
+    )
 
     // A minute after every one drawn: the candle chart scrolls on a bar by
     // itself.
@@ -416,6 +425,14 @@ test.describe("signed in", () => {
       .poll(async () => (await range(candleChart)).from)
       .toBeCloseTo(rested1.from + 1, 1)
     expect((await settled())[1]).toEqual(rested2)
+    // The footprint chart's header goes on to that minute, not to the pointed
+    // one.
+    await expect(
+      page.getByRole("group", { name: "Footprint minute" })
+    ).toContainText(wibTime(now + 2 * 60_000).slice(0, 5))
+    await expect(
+      page.getByRole("tooltip", { name: "Footprint ladder" })
+    ).toHaveCount(0)
     relay.close()
   })
 

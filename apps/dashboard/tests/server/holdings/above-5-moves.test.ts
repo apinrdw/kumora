@@ -11,6 +11,7 @@ import { investorTidesView } from "@/lib/investor-tides"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { stockPage } from "@/server/holdings/stock-page"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { datesOf } from "./above-5-at-cap.ts"
 import {
@@ -79,7 +80,13 @@ describe("Investor Tides' Daily derivation", () => {
             panel: panel?.listed.map(({ name, trend }) => ({ name, trend })),
           }
         }).pipe(
-          Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
+          Effect.provide(
+            Layer.mergeAll(
+              db.layer,
+              memoryBrokerTotalsDb().layer,
+              memoryArchiveDb().layer
+            )
+          )
         )
         assert.deepStrictEqual(trends.panel, [
           {
@@ -112,7 +119,13 @@ describe("Investor Tides' Daily derivation", () => {
           .run(dates[1] ?? "")
         return { derived, again: yield* staleMoveDays() }
       }).pipe(
-        Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
+        Effect.provide(
+          Layer.mergeAll(
+            db.layer,
+            memoryBrokerTotalsDb().layer,
+            memoryArchiveDb().layer
+          )
+        )
       )
       assert.deepStrictEqual(stale, {
         derived: [],
@@ -156,7 +169,13 @@ describe("Investor Tides' Daily derivation", () => {
           })
         )
       }).pipe(
-        Effect.provide(Layer.merge(db.layer, memoryBrokerTotalsDb().layer))
+        Effect.provide(
+          Layer.mergeAll(
+            db.layer,
+            memoryBrokerTotalsDb().layer,
+            memoryArchiveDb().layer
+          )
+        )
       )
       assert.deepInclude(view?.lines[0], {
         name: "HAMKA",

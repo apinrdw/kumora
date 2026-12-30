@@ -29,8 +29,8 @@ export function databaseId(resource: string): string | undefined {
 
 // Alchemy keeps each local D1 in a Durable Object named by the database id,
 // so its file is workerd's idFromName: an HMAC-SHA256 keyed by the hash of
-// the namespace's unique key (repos/alchemy, cloudflare-runtime D1.ts and
-// D1.worker.ts).
+// the namespace's unique key (@alchemy.run/cloudflare-runtime,
+// src/core/bindings/d1/D1.ts and D1.worker.ts).
 export function databaseFile(id: string) {
   const key = createHash("sha256")
     .update("cloudflare-runtime-D1DatabaseObject")

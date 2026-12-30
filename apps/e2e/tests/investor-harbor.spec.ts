@@ -4,6 +4,7 @@ import { expect, newClientContext, test } from "../support/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { seedCloses } from "../support/broker-totals"
+import { seedCorporateActions } from "../support/corporate-actions"
 
 const INVESTOR_HARBOR = `${DASHBOARD}/investor-harbor`
 
@@ -128,9 +129,9 @@ async function pick(page: Page, typed: string, option: Locator) {
   await option.click()
 }
 
-// In order, on the config's one worker for this spec: the last test seeds
-// closes, and the maps before it show no values. Not serial, so CI's shards can
-// split it.
+// In order, on the config's one worker for this spec: the last two tests
+// seed closes, the last a split too, and the maps before them show no values.
+// Not serial, so CI's shards can split it.
 // Decision: tests, not files, run in parallel; a sequence is one group or has one worker
 // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
 test.describe("Investor Harbor", () => {
@@ -2863,5 +2864,39 @@ test.describe("Investor Harbor", () => {
     )
     await expect(band(page, "1% to 5%").nth(1)).toContainText(/TLKM.*shares/)
     await expect(band(page, "1% to 5%").nth(1)).not.toContainText("Rp")
+  })
+
+  test("values the old shares a list counts at their new ones after a split, and says when it is held", async ({
+    page,
+  }) => {
+    // The new price of a 1:5 split whose ex-date is the map's own day.
+    const split = {
+      code: "TRUE",
+      kind: "split",
+      exDate: "2026-11-20",
+      oldShares: 1,
+      newShares: 5,
+    } as const
+    seedCloses("2026-11-20", { TRUE: 150 })
+    seedCorporateActions([{ ...split, status: "applied", factor: 0.2 }])
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
+    // Five times what the same close is worth with no split.
+    await expect(band(page, "5% and above").first()).toContainText(
+      /Rp3,000\sB.*4\sB\sshares/
+    )
+    await expect(band(page, "1% to 5%").first()).toContainText(
+      /Rp154\.(19|2)\sB.*205\.59\sM\sshares/
+    )
+
+    seedCorporateActions([{ ...split, status: "held" }])
+    await page.reload()
+    await expect(
+      page.getByText(
+        "No values: a split of TRUE is held, not yet applied, so the close of 20 Nov 2026 doesn't fit the shares listed."
+      )
+    ).toBeVisible()
+    await expect(band(page, "5% and above").first()).not.toContainText("Rp")
+    await expect(band(page, "1% to 5%").first()).not.toContainText("Rp")
   })
 })

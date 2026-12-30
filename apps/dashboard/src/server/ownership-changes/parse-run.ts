@@ -516,9 +516,8 @@ export const ownershipChangeRun = Effect.fn("Ownership-change parse run")(
           ? step.success
           : yield* waitingRead(
               change,
-              // Only a store fails the step, and HoldingsDb's and
-              // ArchiveDb's errors carry no message of their own.
-              step.failure.message || "A store couldn't be reached",
+              // Only a store fails the step, so its message names the store.
+              step.failure.message,
               false
             )
       )

@@ -10,10 +10,10 @@ import { unavailableAttachmentRead } from "@/server/disclosures/disclosure-index
 import { lastDisclosureRun } from "@/server/disclosures/runs"
 import {
   attemptFailed,
-  refusalOf,
   storeAttachment,
 } from "@/server/disclosures/store-attachment"
 import { readPage } from "@/server/archive/page-read"
+import { runError } from "@/server/archive/run"
 
 import { authorizeArchive, importingAsConflict } from "./archive-access.ts"
 import { DISCLOSURES_PATH, runInProgress } from "./disclosures.ts"
@@ -63,8 +63,8 @@ export const retryUnavailableAttachment = Effect.fn(
       message: "This attachment is no longer unavailable.",
     })
   return yield* storeAttachment(attachment).pipe(
-    Effect.catchTag("BucketError", (error) =>
-      Effect.flatMap(refusalOf(error), (reason) =>
+    Effect.catchTag("BucketError", ({ message }) =>
+      Effect.flatMap(runError(message), (reason) =>
         attemptFailed(attachment, reason)
       )
     ),

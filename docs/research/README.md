@@ -1,6 +1,6 @@
 # Research
 
-Findings from research tickets, one file per question. Each records what was true when it was written; check the code and the vendored references before you act on one.
+Findings from research tickets, one file per question. Each records what was true when it was written; check the code and the installed packages before you act on one. A `repos/effect` or `repos/alchemy` path in one is that package's source at the version it names, which the checkout no longer holds; **Effect and Alchemy sources** in `AGENTS.md` says where to read it now.
 
 ## Broker data
 

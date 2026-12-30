@@ -50,6 +50,7 @@ describe("the Playwright config", () => {
       "list",
       "./support/source-changes.ts",
       "./support/failed-runs.ts",
+      "./support/deal-shards.ts",
     ]
     expect(await reportersUnder("")).toEqual(own)
     expect(await reportersUnder("report.json")).toEqual(

@@ -1,7 +1,7 @@
 // Fails when a branch changes, renames or deletes a D1 migration that a
 // deployed stage may have applied. Alchemy hashes each applied migration and
 // refuses the deploy when one changed, even in a comment ("rewritten" history
-// in repos/alchemy/packages/sql/src/Migrations/Registry.ts), and nothing local
+// in @alchemy.run/sql, src/Migrations/Registry.ts), and nothing local
 // fails with it. Two stages apply a branch's migrations: Staging applied every
 // migration on the base branch, and a Preview applied every one its branch
 // pushed. Spec #479 edited one its Preview had applied and broke every

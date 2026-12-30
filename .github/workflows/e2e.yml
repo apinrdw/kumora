@@ -160,7 +160,8 @@ jobs:
       # of its own. relay-load times the CPU, so it runs after cold-day, never
       # beside it.
       # A shard gets a share of the tests, not of their time, so the counts come
-      # from CI's timings. A full run of this and ci.yml starts 22
+      # from CI's timings. trading-day's are dealt in turn
+      # (apps/e2e/support/deal-shards.ts), the others' in runs of neighbours. A full run of this and ci.yml starts 22
       # jobs, 20 after its first minute, so two fill the account's 40: a shard
       # more here makes the second wait (apinrdw/kumora#1185).
       matrix:

@@ -4,6 +4,10 @@ import { testUrl } from "../support/accounts"
 
 const WEB = testUrl("web")
 
+// Foil (`--foil` in apps/web/src/styles.css), the ink for type set on the
+// blue cloth, 9 to 1 against it.
+const FOIL = "rgb(233, 238, 248)"
+
 test("GET / serves the landing page", async ({ page }) => {
   const response = await page.goto(`${WEB}/`)
   expect(response?.status()).toBe(200)
@@ -24,6 +28,23 @@ test("GET / serves the landing page", async ({ page }) => {
   const ocean = page.getByRole("definition").first()
   await ocean.scrollIntoViewIfNeeded()
   await expect(ocean).toContainText("On recorded days")
+  await expect(
+    page.getByRole("link", { name: "Baca dalam Bahasa Indonesia" })
+  ).toHaveCSS("color", FOIL)
+})
+
+test("a page that doesn't exist answers 404, readable on the cloth, with one link home", async ({
+  page,
+}) => {
+  const response = await page.goto(`${WEB}/no-such-page`)
+  expect(response?.status()).toBe(404)
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("color", FOIL)
+  await expect(page.getByText("could not be found")).toHaveCSS("color", FOIL)
+  const links = page.getByRole("link")
+  await expect(links).toHaveCount(1)
+  await expect(links).toHaveCSS("color", FOIL)
+  await links.click()
+  await expect(page).toHaveURL(`${WEB}/`)
 })
 
 test("GET /id serves the Indonesian landing page", async ({ page }) => {

@@ -61,4 +61,4 @@ The script needs Pillow built with libimagequant (`python3-pil` on Debian and Ub
 
 ## License
 
-[MIT](LICENSE). The vendored copies under `repos/` keep their own licenses.
+[MIT](LICENSE).

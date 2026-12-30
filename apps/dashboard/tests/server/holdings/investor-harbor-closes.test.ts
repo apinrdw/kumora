@@ -13,6 +13,7 @@ import {
 import { investorHarborView } from "@/lib/investor-harbor"
 import { nodeDetailsOf } from "@/lib/investor-harbor-details"
 import { nodeId } from "@/lib/investor-harbor-ids"
+import { ArchiveDb } from "@/server/archive/archive-db"
 import {
   BrokerTotalsDb,
   BrokerTotalsDbError,
@@ -21,6 +22,7 @@ import {
 import { HoldingsDb } from "@/server/holdings/db"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import {
   memoryBrokerTotalsDb,
   type MemoryBrokerTotalsDb,
@@ -107,7 +109,11 @@ const mapOf = (
       focus,
     },
     day === undefined ? undefined : WibDate.make(day)
-  ).pipe(Effect.provide(Layer.merge(holdings().layer, totals)))
+  ).pipe(
+    Effect.provide(
+      Layer.mergeAll(holdings().layer, totals, memoryArchiveDb().layer)
+    )
+  )
 
 const ofStock = { kind: "stock", code: AAAA } as const
 
@@ -116,7 +122,7 @@ const ofCustodian = {
   id: CustodianId.make("NAME:CUSTODIAN HUB"),
 } as const
 
-// `focus`'s map with each batch of either database held open for a second,
+// `focus`'s map with each batch of any database held open for a second,
 // and the seconds it took: its trips in turn.
 const tripsOf = Effect.fnUntraced(function* (
   focus: InvestorHarborQuery["focus"],
@@ -125,6 +131,9 @@ const tripsOf = Effect.fnUntraced(function* (
 ) {
   const holdingsDb = yield* HoldingsDb.pipe(Effect.provide(holdings().layer))
   const totalsDb = yield* BrokerTotalsDb.pipe(Effect.provide(totals))
+  const archiveDb = yield* ArchiveDb.pipe(
+    Effect.provide(memoryArchiveDb().layer)
+  )
   const map = yield* investorHarborRead(
     { focus },
     day === undefined ? undefined : WibDate.make(day)
@@ -144,6 +153,13 @@ const tripsOf = Effect.fnUntraced(function* (
           Effect.delay(totalsDb.batch(statements), "1 second"),
       })
     ),
+    Effect.provideService(
+      ArchiveDb,
+      ArchiveDb.of({
+        batch: (statements) =>
+          Effect.delay(archiveDb.batch(statements), "1 second"),
+      })
+    ),
     Effect.forkChild
   )
   const start = yield* Clock.currentTimeMillis
@@ -153,7 +169,7 @@ const tripsOf = Effect.fnUntraced(function* (
 })
 
 describe("Investor Harbor's closes", () => {
-  it.effect("are read beside the map, in no trip of their own", () =>
+  it.effect("and splits are read beside the map, in no trip of their own", () =>
     Effect.gen(function* () {
       const { layer } = yield* built
       const stock = yield* tripsOf(ofStock, layer)

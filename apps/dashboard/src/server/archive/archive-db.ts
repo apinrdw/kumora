@@ -7,11 +7,16 @@ import { WorkerEnv } from "@workspace/server"
 import { Context, Effect, Layer, Schema } from "effect"
 
 import { d1Batch, type D1Binding, type Statement } from "../d1.ts"
+import { storeFailure } from "../store-failure.ts"
 
 export class ArchiveDbError extends Schema.TaggedError<ArchiveDbError>()(
   "ArchiveDbError",
   { cause: Schema.Defect() }
-) {}
+) {
+  override get message() {
+    return Effect.runSync(storeFailure("ArchiveDb", this.cause))
+  }
+}
 
 export class ArchiveDb extends Context.Service<
   ArchiveDb,

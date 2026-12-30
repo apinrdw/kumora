@@ -8,6 +8,7 @@ import { ownerRowText } from "@/lib/investor-harbor-owners"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { fixture } from "../register-reports/world.ts"
 import {
@@ -334,9 +335,10 @@ describe("Investor Harbor, one one-word owner in two stocks", () => {
         focus: { kind: "holder", key: BUDI, of: code("TRUE") },
       }).pipe(
         Effect.provide(
-          Layer.merge(
+          Layer.mergeAll(
             (yield* budi).holdings.layer,
-            memoryBrokerTotalsDb().layer
+            memoryBrokerTotalsDb().layer,
+            memoryArchiveDb().layer
           )
         )
       )

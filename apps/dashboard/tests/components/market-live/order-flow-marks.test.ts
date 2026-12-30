@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // The charts' order flow marks (spec apinrdw/kumora#605, "Order flow events:
 // on the page"), on a fake chart drawing time points 10 px apart from x 50,
 // a price's y 1,500 less the price, that answers as Lightweight Charts 5.2.1
@@ -83,6 +84,8 @@ const drawn = (
   const times = [...bars, ...blank.map(seconds)].sort((a, b) => a - b)
   let primitive: ISeriesPrimitive<Time> | undefined
   let hover: ((parameter: MouseEventParams<Time>) => void) | undefined
+  // Its left and top at 0.
+  const element = document.createElement("div")
   const chart = {
     timeScale: () => ({
       options: () => ({ barSpacing: 10 }),
@@ -97,9 +100,7 @@ const drawn = (
       hover = handler
     },
     unsubscribeCrosshairMove: () => {},
-    chartElement: () => ({
-      getBoundingClientRect: () => ({ left: 0, top: 0 }),
-    }),
+    chartElement: () => element,
   } as unknown as IChartApi
   const series = {
     attachPrimitive: (each: ISeriesPrimitive<Time>) => {
@@ -144,7 +145,11 @@ const drawn = (
       draw({ context, horizontalPixelRatio: 1, verticalPixelRatio: 1 }),
   } as never)
   const pointAt = (x: number, y: number) =>
-    ({ point: { x, y }, paneIndex: 0 }) as unknown as MouseEventParams<Time>
+    ({
+      point: { x, y },
+      paneIndex: 0,
+      sourceEvent: {},
+    }) as unknown as MouseEventParams<Time>
   return { dataset: marks.dataset, tip, hover: hover!, attached, pointAt }
 }
 
@@ -242,6 +247,15 @@ describe("the charts' order flow marks", () => {
     chart.hover(chart.pointAt(x! + 40, y!))
     expect(chart.tip.get(), "a hover leaves a pinned one").toBeDefined()
     expect(chart.attached.click(chart.pointAt(x! + 40, y!))).toBe(false)
+  })
+
+  it("shows no tooltip for the other chart's pointer, whose crosshair comes with no event", () => {
+    const buy = event("09:00:00", "buy")
+    const chart = drawn(candles, [buy], keyOf(buy))
+    const [x, y] = pickedAt(chart.dataset)
+    const { sourceEvent: _, ...crosshair } = chart.pointAt(x!, y!)
+    chart.hover(crosshair)
+    expect(chart.tip.get()).toBeUndefined()
   })
 
   it("hides a mark's tooltip once the cursor moves back before its event", () => {
