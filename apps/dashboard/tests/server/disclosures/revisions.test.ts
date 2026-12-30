@@ -7,7 +7,6 @@ import { WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import { CATEGORY_RULES } from "@/server/disclosures/disclosure-category"
-import { MAX_RECHECK_DAYS } from "@/server/disclosures/archive-run"
 import {
   mainAttachmentsOf,
   storedAttachmentsOf,
@@ -542,101 +541,54 @@ describe("a superseded revision's waiting attachment", () => {
   )
 })
 
-// `day` complete, as a run before revisions left it: never checked for
-// them.
-const seedCheckedBefore = (db: MemoryArchiveDb, day: string) => {
-  db.database
-    .prepare(
-      "INSERT INTO disclosure_day (day, listed_at, complete_at) VALUES (?, ?, ?) " +
-        "ON CONFLICT (day) DO UPDATE SET complete_at = excluded.complete_at, " +
-        "revisions_checked_at = NULL"
-    )
-    .run(day, `${day}T20:00:00.000Z`, `${day}T21:00:00.000Z`)
-}
+describe("the days a run lists again for revisions", () => {
+  it.effect("are the 7 recent ones, each on every run", () =>
+    Effect.gen(function* () {
+      const { idx, db, run } = world()
+      const recent = Array.from({ length: 7 }, (_, index): Published => ({
+        stamp: `202611${20 + index}090000`,
+        number: `Peng-${index}/BEI.PP1/11-2026`,
+        files: [`peng${index}.pdf`],
+      }))
+      for (const published of recent) publish(idx, published)
+      yield* run()
 
-describe("an older complete day", () => {
-  it.effect(
-    "from 2026-04-01 on is listed once more for revisions, newest first, a bounded number a run, then never again",
-    () =>
-      Effect.gen(function* () {
-        const { idx, db, run } = world()
-        const days = [
-          "2026-03-31",
-          "2026-04-01",
-          "2026-04-02",
-          "2026-06-15",
-          "2026-11-18",
-          "2026-11-19",
-        ]
-        for (const day of days) seedCheckedBefore(db, day)
-        const seeded = new Set(days.map((day) => day.replaceAll("-", "")))
-        const listed = () => [
-          ...new Set(
-            idx.requests
-              .map((url) => new URL(url))
-              .filter((url) => url.pathname.endsWith("/GetAnnouncement"))
-              .map((url) => url.searchParams.get("dateFrom") ?? "")
-              .filter((date) => seeded.has(date))
-          ),
-        ]
-
-        yield* run()
-        const firstRun = listed()
-        idx.requests.length = 0
-        yield* run(LATER)
-        const secondRun = listed()
-        idx.requests.length = 0
-        yield* run(LATER_STILL)
-
-        const checkedDays = days
-          .slice(1)
-          .reverse()
-          .map((day) => day.replaceAll("-", ""))
-        assert.deepStrictEqual(firstRun, checkedDays.slice(0, MAX_RECHECK_DAYS))
+      for (const [at, round] of [
+        [LATER, 2],
+        [LATER_STILL, 3],
+      ] as const) {
+        for (const [index, published] of recent.entries())
+          relist(idx, { ...published, files: [`peng${index}_r${round}.pdf`] })
+        const result = yield* run(at)
         assert.deepStrictEqual(
-          secondRun,
-          checkedDays.slice(MAX_RECHECK_DAYS, 2 * MAX_RECHECK_DAYS)
+          recent.map((published) => versionOf(db, published, "id")?.revision),
+          recent.map(() => round)
         )
-        assert.deepStrictEqual(listed(), [])
-        assert.deepStrictEqual(
-          db.database
-            .prepare(
-              "SELECT day FROM disclosure_day " +
-                "WHERE revisions_checked_at IS NULL ORDER BY day"
-            )
-            .all(),
-          [{ day: "2026-03-31" }]
-        )
-      }),
-    { timeout: 30_000 }
+        assert.strictEqual(result.revisionsAdded, 2 * recent.length)
+      }
+    })
   )
 
-  it.effect(
-    "listed again stores the revisions found, and leaves its run complete",
-    () =>
-      Effect.gen(function* () {
-        const { idx, db, run } = world()
-        const june: Published = {
-          stamp: "20260615090000",
-          number: "Peng-JTO-00076/BEI.PP1/06-2026",
-          files: ["jto.pdf"],
-          title: "Pengumuman Bursa",
-        }
-        publish(idx, june)
-        yield* run(new Date("2026-06-15T03:00:00Z"))
-        seedCheckedBefore(db, "2026-06-15")
-        relist(idx, { ...june, files: ["jto_r.pdf"] }, ["id", "en"], june)
+  it.effect("are no older complete ones", () =>
+    Effect.gen(function* () {
+      const { idx, db, run } = world()
+      const older = ["2026-04-01", "2026-06-15", "2026-11-19"]
+      for (const day of older)
+        db.database
+          .prepare(
+            "INSERT INTO disclosure_day (day, listed_at, complete_at) VALUES (?, ?, ?)"
+          )
+          .run(day, `${day}T20:00:00.000Z`, `${day}T21:00:00.000Z`)
 
-        const result = yield* run()
+      yield* run()
 
-        assert.strictEqual(versionOf(db, june, "id")?.revision, 2)
-        assert.deepInclude(result, {
-          revisionsAdded: 2,
-          entriesSkipped: 0,
-          unlistedDays: [],
-        })
-        assert.notInclude(result.backfillDays, WibDate.make("2026-06-15"))
-      }),
-    { timeout: 30_000 }
+      const listed = idx.requests
+        .map((url) => new URL(url))
+        .filter((url) => url.pathname.endsWith("/GetAnnouncement"))
+        .map((url) => url.searchParams.get("dateFrom"))
+      assert.include(listed, "20261120")
+      for (const day of older)
+        assert.notInclude(listed, day.replaceAll("-", ""))
+    })
   )
 })
