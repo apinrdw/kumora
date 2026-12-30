@@ -6,6 +6,7 @@ import { join, resolve } from "node:path"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
 
+import DealShards from "./deal-shards"
 import { PROJECTS_SWITCH } from "./projects"
 import { SWITCH, TRADING_DAY_SPECS } from "./video"
 
@@ -50,6 +51,62 @@ const dealt = async (project: string) => {
 
 // Each listing takes 1 to 2 s, and CI's cores are slower.
 const LISTINGS = { timeout: 120_000 }
+
+// What the reporter leaves of a run of `projects`, three tests each, on shard
+// `shard`, and whether it took the sharding over from Playwright.
+type Deal = Parameters<DealShards["preprocess"]>[0]
+const dealtHere = async (
+  projects: Readonly<Record<string, ReadonlyArray<string>>>,
+  shard: { current: number; total: number } | null
+) => {
+  const left = new Set<unknown>()
+  let taken = false
+  const suites = Object.entries(projects).map(([name, dependencies]) => {
+    const tests = [1, 2, 3].map((n) => `${name} ${n}`)
+    for (const test of tests) left.add(test)
+    return { project: () => ({ name, dependencies }), allTests: () => tests }
+  })
+  await new DealShards().preprocess({
+    config: { shard },
+    suite: { suites },
+    testRun: {
+      exclude: (test: unknown) => left.delete(test),
+      skipSharding: () => {
+        taken = true
+      },
+    },
+  } as unknown as Deal)
+  return { left: [...left], taken }
+}
+
+describe("a run's deal", () => {
+  const alone = { setup: [], "trading-day": ["setup"] }
+
+  it("keeps setup whole and every nth trading-day test", async () => {
+    expect(await dealtHere(alone, { current: 1, total: 2 })).toEqual({
+      left: ["setup 1", "setup 2", "setup 3", "trading-day 1", "trading-day 3"],
+      taken: true,
+    })
+  })
+
+  it.each([
+    ["has no shard", alone, null],
+    [
+      "runs another project beside trading-day",
+      { ...alone, chromium: ["setup"] },
+      { current: 1, total: 2 },
+    ],
+    [
+      "runs trading-day only because another project waits on it",
+      { ...alone, "cold-day": ["setup", "trading-day"] },
+      { current: 1, total: 2 },
+    ],
+  ])("is Playwright's when it %s", async (_, projects, shard) => {
+    const { left, taken } = await dealtHere(projects, shard)
+    expect(taken).toBe(false)
+    expect(left).toHaveLength(3 * Object.keys(projects).length)
+  })
+})
 
 describe("CI's shards of the e2e suite", () => {
   it(

@@ -11,6 +11,7 @@ import {
   onlyFiles,
   onlyProjects,
   PROJECTS_SWITCH,
+  TRADING_DAY,
 } from "./support/projects"
 import {
   BROKER_INVENTORY,
@@ -98,7 +99,7 @@ const projects = [
   // Decision: specs that send trades share today's trading day, so run serially
   // (apps/e2e/docs/adr/0001-trading-day-specs-run-one-at-a-time.md)
   {
-    name: "trading-day",
+    name: TRADING_DAY,
     dependencies: ["setup"],
     testMatch: TRADING_DAY_SPECS,
     workers: 1,
@@ -113,7 +114,7 @@ const projects = [
   // window.
   {
     name: "cold-day",
-    dependencies: ["setup", ...afterChromium, "trading-day"],
+    dependencies: ["setup", ...afterChromium, TRADING_DAY],
     testMatch: COLD_DAY_SPEC,
     ...(recorded.coldDay ? { use: { video } } : {}),
   },
@@ -198,6 +199,7 @@ const config = defineConfig({
       : []),
     ["./support/source-changes.ts"],
     ["./support/failed-runs.ts"],
+    ["./support/deal-shards.ts"],
   ],
   // No trace by default: with "retain-on-failure" the chromium project took 2.8
   // min at 8 workers, not 2.1, and one of two runs failed two tests.
