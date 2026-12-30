@@ -9,6 +9,8 @@ import { BrokerCode, InvestorType, StockCode, WibDate } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
 import { Context, DateTime, Effect, Layer, Schema } from "effect"
 
+import type { InventoryWindow, RangePreset } from "@/lib/inventory-view"
+
 import { d1Batch, type D1Batch, type Statement } from "../d1.ts"
 import { monthRows } from "../holdings/month-replace.ts"
 import { storeFailure } from "../store-failure.ts"
@@ -231,32 +233,25 @@ const TotalRow = Schema.Struct({
   sellFreq: Schema.Number,
 })
 
-const decodeRange = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    builtDays: Schema.Array(BuiltDayRow),
-    candles: Schema.Array(CandleRow),
-    totals: Schema.Array(TotalRow),
-  })
-)
+const SpanRow = Schema.Struct({
+  earliest: Schema.NullOr(WibDate),
+  newest: Schema.NullOr(WibDate),
+})
+const decodeSpan = Schema.decodeUnknownEffect(SpanRow)
 
-const decodeSpan = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    earliest: Schema.NullOr(WibDate),
-    newest: Schema.NullOr(WibDate),
-  })
-)
+// The first and the newest built day at or before ?1. Each is a subquery of
+// its own, which reads one row: MIN and MAX in one SELECT read every built
+// day.
+const SPAN_SQL =
+  "SELECT (SELECT MIN(day) FROM built_days WHERE day <= ?1) AS earliest, " +
+  "(SELECT MAX(day) FROM built_days WHERE day <= ?1) AS newest"
 
 // The first and the newest built day at or before `upTo`; both null before
 // any build.
 export const readBuiltSpan = Effect.fnUntraced(function* (upTo: WibDate) {
   const {
     rows: [[span]],
-  } = yield* (yield* BrokerTotalsDb).batch([
-    {
-      sql: "SELECT MIN(day) AS earliest, MAX(day) AS newest FROM built_days WHERE day <= ?",
-      params: [upTo],
-    },
-  ])
+  } = yield* (yield* BrokerTotalsDb).batch([{ sql: SPAN_SQL, params: [upTo] }])
   return yield* decodeSpan(span).pipe(Effect.orDie)
 })
 
@@ -285,103 +280,121 @@ export const readBuiltDays = Effect.gen(function* () {
   return yield* decodeBuiltDays(days).pipe(Effect.orDie)
 })
 
-// A day of the range is read only when it has a built-days row.
-const BUILT_IN_RANGE =
-  "day BETWEEN ? AND ? AND day IN (SELECT day FROM built_days WHERE day BETWEEN ? AND ?)"
+const decodeRange = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    span: SpanRow,
+    builtDays: Schema.Array(BuiltDayRow),
+    candles: Schema.Array(CandleRow),
+    totals: Schema.Array(TotalRow),
+  })
+)
 
-// The range read is one batch of three key-range reads, so a day
-// rebuilt meanwhile reads whole or as a gap, never half. See
-// apinrdw/kumora#419.
+// How far back from its last day each preset, and a Custom range at most,
+// is read, as SQLite date modifiers.
 //
-// The built days of from..to, each in day order, with `code`'s candles and
-// totals on them.
-export const readBrokerTotals = Effect.fnUntraced(function* (
+// The spans of months go back 4 days more, and the caller trims them to the
+// range `rangeStart` or `customWindow` gives. Where the month moved back to
+// is shorter, SQLite rolls the date forward into the next one, by at most 3
+// days, and `shiftDay` clamps it to the month's end: 3 months before 31 May
+// is 3 March to one and 28 February to the other. Two weeks and the year's
+// start move no month, so they are read as they are.
+const MOVED_BACK: Record<RangePreset | "custom", string> = {
+  "2W": "'-13 days'",
+  "1M": "'-1 months', '-4 days'",
+  "3M": "'-3 months', '-4 days'",
+  "6M": "'-6 months', '-4 days'",
+  YTD: "'start of year'",
+  "1Y": "'-1 years', '-4 days'",
+  custom: "'-2 years', '-4 days'",
+}
+
+// The range read is one batch, so it waits for one trip to the database, and
+// a day rebuilt meanwhile reads whole or as a gap, never half. See
+// apinrdw/kumora#419. The range ends at the newest built day, which its
+// statements therefore find for themselves.
+//
+// The built span as of `today`, and the built days of `window`, each in day
+// order, with `code`'s candles and totals on them: up to 5 days more than the
+// window at its start, for the caller to trim.
+export const readBuiltRange = Effect.fnUntraced(function* (
   code: StockCode,
-  from: WibDate,
-  to: WibDate
+  window: InventoryWindow,
+  today: WibDate
 ) {
-  const range = [from, to, from, to]
+  const custom = "from" in window
+  const back = MOVED_BACK[custom ? "custom" : window.range]
+  // ?1 today, ?2 the last day asked for, ?3 a Custom From, empty for a preset
+  // and so before every day. Before any build the ends are null, and no day is
+  // between them.
+  const params = custom ? [today, window.to, window.from] : [today, today, ""]
+  const ends =
+    "WITH newest AS (SELECT MAX(day) AS day FROM built_days WHERE day <= ?1), " +
+    "ends AS (SELECT MIN(?2, day) AS last FROM newest), " +
+    `range AS (SELECT MAX(?3, date(last, ${back})) AS first, last FROM ends) `
+  const inRange =
+    "day BETWEEN (SELECT first FROM range) AND (SELECT last FROM range)"
+  // A day of the range is read only when it has a built-days row.
+  const built = `day IN (SELECT day FROM built_days WHERE ${inRange})`
   const {
-    rows: [builtDays, candles, totals],
+    rows: [[span], builtDays, candles, totals],
   } = yield* (yield* BrokerTotalsDb).batch([
+    { sql: SPAN_SQL, params: [today] },
     {
-      sql: "SELECT day, build_version AS buildVersion, built_at AS builtAt, missing_trades AS missingTrades FROM built_days WHERE day BETWEEN ? AND ? ORDER BY day",
-      params: [from, to],
+      sql: `${ends}SELECT day, build_version AS buildVersion, built_at AS builtAt, missing_trades AS missingTrades FROM built_days WHERE ${inRange} ORDER BY day`,
+      params,
     },
     {
-      sql: `SELECT day, open, high, low, close, volume, value, trades FROM candles WHERE code = ? AND ${BUILT_IN_RANGE} ORDER BY day`,
-      params: [code, ...range],
+      sql: `${ends}SELECT day, open, high, low, close, volume, value, trades FROM candles WHERE code = ?4 AND ${built} ORDER BY day`,
+      params: [...params, code],
     },
     {
-      sql: `SELECT day, broker, investor_type AS investorType, buy_lots AS buyLots, buy_value AS buyValue, sell_lots AS sellLots, sell_value AS sellValue, buy_freq AS buyFreq, sell_freq AS sellFreq FROM totals WHERE code = ? AND ${BUILT_IN_RANGE} ORDER BY day, broker, investor_type`,
-      params: [code, ...range],
+      sql: `${ends}SELECT day, broker, investor_type AS investorType, buy_lots AS buyLots, buy_value AS buyValue, sell_lots AS sellLots, sell_value AS sellValue, buy_freq AS buyFreq, sell_freq AS sellFreq FROM totals WHERE code = ?4 AND ${built} ORDER BY day, broker, investor_type`,
+      params: [...params, code],
     },
   ])
-  return yield* decodeRange({ builtDays, candles, totals }).pipe(Effect.orDie)
+  return yield* decodeRange({ span, builtDays, candles, totals }).pipe(
+    Effect.orDie
+  )
 })
 
-// One day's summed totals and whether it is built, as readDayTotals reads
-// them, with each row's key a stock code or a broker code.
 const DayTotalFields = {
   investorType: InvestorType,
   buyValue: Schema.Number,
   sellValue: Schema.Number,
 }
-const BuiltDay = Schema.Array(Schema.Struct({ day: WibDate }))
-
-const decodeDayByCode = Schema.decodeUnknownEffect(
+const decodeDayTotals = Schema.decodeUnknownEffect(
   Schema.Struct({
-    builtDays: BuiltDay,
-    totals: Schema.Array(Schema.Struct({ key: StockCode, ...DayTotalFields })),
-  })
-)
-const decodeDayByBroker = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    builtDays: BuiltDay,
-    totals: Schema.Array(Schema.Struct({ key: BrokerCode, ...DayTotalFields })),
+    builtDays: Schema.Array(Schema.Struct({ day: WibDate })),
+    byCode: Schema.Array(Schema.Struct({ code: StockCode, ...DayTotalFields })),
+    byBroker: Schema.Array(
+      Schema.Struct({ broker: BrokerCode, ...DayTotalFields })
+    ),
   })
 )
 
-// One day's totals summed over every row of `column` and investor type, in
-// one batch, so a day rebuilt meanwhile reads whole or as a gap: none
-// unless `day` is a built day. `column` is a column name, never input.
-const readDayTotals = Effect.fnUntraced(function* (
-  day: WibDate,
-  column: "code" | "broker"
-) {
+// The totals of day ?1 summed by `column` and investor type; no rows unless
+// it is a built day. It reads by totals_by_day.
+const daySumsSql = (column: "code" | "broker") =>
+  `SELECT ${column}, investor_type AS investorType, SUM(buy_value) AS buyValue, SUM(sell_value) AS sellValue FROM totals WHERE day = ?1 AND day IN (SELECT day FROM built_days WHERE day = ?1) GROUP BY ${column}, investor_type ORDER BY ${column}, investor_type`
+
+// The whole market's day of broker totals: a row per code and investor type,
+// and a row per broker code and investor type over every stock code; undefined
+// unless `day` is a built day. One batch, so it waits for one trip, and both
+// sums are of one build: a day rebuilt meanwhile reads whole or as a gap.
+export const readDayTotals = Effect.fnUntraced(function* (day: WibDate) {
   const {
-    rows: [builtDays, totals],
+    rows: [builtDays, byCode, byBroker],
   } = yield* (yield* BrokerTotalsDb).batch([
     { sql: "SELECT day FROM built_days WHERE day = ?", params: [day] },
-    {
-      sql: `SELECT ${column} AS key, investor_type AS investorType, SUM(buy_value) AS buyValue, SUM(sell_value) AS sellValue FROM totals WHERE day = ? AND day IN (SELECT day FROM built_days WHERE day = ?) GROUP BY ${column}, investor_type ORDER BY ${column}, investor_type`,
-      params: [day, day],
-    },
+    { sql: daySumsSql("code"), params: [day] },
+    { sql: daySumsSql("broker"), params: [day] },
   ])
-  return { builtDays, totals }
-})
-
-// The whole market's day of broker totals, one row per code and investor
-// type; undefined unless `day` is a built day. It reads by totals_by_day.
-export const readDayTotalsByCode = Effect.fnUntraced(function* (day: WibDate) {
-  const read = yield* decodeDayByCode(yield* readDayTotals(day, "code")).pipe(
+  const read = yield* decodeDayTotals({ builtDays, byCode, byBroker }).pipe(
     Effect.orDie
   )
-  if (read.builtDays.length === 0) return undefined
-  return read.totals.map(({ key, ...total }) => ({ code: key, ...total }))
-})
-
-// The whole market's day of broker totals, one row per broker code and
-// investor type over every stock code; undefined unless `day` is a built
-// day. It reads by totals_by_day.
-export const readDayTotalsByBroker = Effect.fnUntraced(function* (
-  day: WibDate
-) {
-  const read = yield* decodeDayByBroker(
-    yield* readDayTotals(day, "broker")
-  ).pipe(Effect.orDie)
-  if (read.builtDays.length === 0) return undefined
-  return read.totals.map(({ key, ...total }) => ({ broker: key, ...total }))
+  return read.builtDays.length === 0
+    ? undefined
+    : { byCode: read.byCode, byBroker: read.byBroker }
 })
 
 const decodeStockTotals = Schema.decodeUnknownEffect(

@@ -49,10 +49,10 @@ export const accountPage = Effect.fn("accountPage")(function* (
   if (session === null || account._tag === "SignedOut")
     return yield* refusal("sign-in", href)
 
-  const [stored, providers] = yield* Effect.all([
-    auth.sessionsOf(session.user.id),
-    auth.providersOf(session.user.id),
-  ])
+  const [stored, providers] = yield* Effect.all(
+    [auth.sessionsOf(session.user.id), auth.providersOf(session.user.id)],
+    { concurrency: "unbounded" }
+  )
   const rows = yield* Effect.forEach(stored, (each) =>
     Effect.map(device(each.userAgent), (named): SessionRow => ({
       id: each.id,

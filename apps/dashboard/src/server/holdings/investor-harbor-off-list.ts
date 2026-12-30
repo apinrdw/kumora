@@ -2,7 +2,7 @@
 // earlier holdings in neither band now, each at its key's summed last
 // stake (`investor-harbor-holders.ts`).
 import { StockCode, WibDate } from "@workspace/relay"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Struct } from "effect"
 
 import { HolderKey } from "@/domain/holdings"
 import { placeOf } from "@/lib/investor-harbor-ids"
@@ -129,10 +129,12 @@ const THROUGH = `${PERIODS},
       AND data_date < (SELECT day FROM asof) AND scripless > 0
       AND ${drawable({ code: "stock_code" })}
   ),
+  -- CROSS JOIN starts from the custodian's accounts: with the index alone,
+  -- SQLite starts from every holder of the day.
   through_now AS MATERIALIZED (
     SELECT DISTINCT holder.stock_code, holder.holder_key
-    FROM above_5_account AS account JOIN above_5_holder AS holder
-      USING (data_date, stock_code, no)
+    FROM above_5_account AS account INDEXED BY above_5_account_by_custodian
+      CROSS JOIN above_5_holder AS holder USING (data_date, stock_code, no)
     WHERE account.custodian IN (SELECT value FROM json_each(?2))
       AND account.data_date = (SELECT day FROM asof)
       AND account.scripless > 0
@@ -211,6 +213,89 @@ const isKept = (alias: string, day: string) =>
     SELECT data_date, stock_code FROM kept
   )`
 
+// The columns of each part of a custodian's Off list.
+const PARTS = {
+  cut: ["cut"],
+  holdings: ["stock_code", "holder_key", "last_day", "left_on"],
+  blocks: [
+    "stock_code",
+    "data_date",
+    "no",
+    "issuer_name",
+    "holder_name",
+    "holder_key",
+    "scripless",
+    "percentage_hundredths",
+  ],
+  accounts: [
+    "stock_code",
+    "data_date",
+    "no",
+    "ordinal",
+    "custodian",
+    "account_name",
+    "origin",
+    "domicile",
+    "scripless",
+  ],
+} as const
+type Part = keyof typeof PARTS
+
+const PART_COLUMNS = new Set<string>(Object.values(PARTS).flat())
+
+// The rows of `from` as the part `part`: null in each column of another part.
+const partOf = (part: Part, from: string) => {
+  const own = new Set<string>(PARTS[part])
+  const columns = [...PART_COLUMNS].map((column) =>
+    own.has(column) ? column : `NULL AS ${column}`
+  )
+  return `SELECT '${part}' AS part, ${columns.join(", ")} FROM (${from})`
+}
+
+// Whether it was cut, its holdings, their blocks and their accounts, in one
+// statement: a statement each works `THROUGH` out again, nearly all of what
+// they read. A UNION ALL promises no order, so the outer ORDER BY repeats each
+// part's: the columns a part lacks are null in it, and order nothing.
+const THROUGH_PARTS = `${THROUGH}
+  ${[
+    partOf(
+      "cut",
+      cutOf(
+        "read_days",
+        `blocks_upto > ${OFF_LIST_ROWS} OR accounts_upto > ${OFF_LIST_ROWS}`
+      )
+    ),
+    partOf(
+      "holdings",
+      `SELECT last_through.stock_code, holder_key, last_day,
+      (SELECT MIN(data_date) FROM above_5_day
+        WHERE data_date > last_through.last_day) AS left_on
+    FROM last_through
+    WHERE ${isKept("last_through", "last_day")}
+    ORDER BY last_day DESC, last_through.stock_code, holder_key
+    LIMIT ${OFF_LIST_ROWS}`
+    ),
+    partOf(
+      "blocks",
+      `SELECT stock_code, data_date, no, issuer_name, holder_name, holder_key,
+      scripless, percentage_hundredths
+    FROM candidates JOIN above_5_holder USING (data_date, stock_code, no)
+    WHERE ${isKept("candidates", "data_date")}
+    ORDER BY stock_code, data_date, no
+    LIMIT ${OFF_LIST_ROWS}`
+    ),
+    partOf(
+      "accounts",
+      `SELECT stock_code, data_date, no, ordinal, custodian, account_name,
+      origin, domicile, scripless
+    FROM candidates JOIN above_5_account USING (data_date, stock_code, no)
+    WHERE ${isKept("candidates", "data_date")}
+    ORDER BY stock_code, data_date, no, ordinal
+    LIMIT ${OFF_LIST_ROWS}`
+    ),
+  ].join("\n  UNION ALL\n  ")}
+  ORDER BY part, last_day DESC, stock_code, data_date, no, ordinal, holder_key`
+
 // Decision: Investor Harbor matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-investor-harbor-matches-holders-across-stocks-and-reports-by-holder-key.md)
 export const OFF_LIST: Record<Focus["kind"], ReadonlyArray<Budgeted>> = {
@@ -223,49 +308,13 @@ export const OFF_LIST: Record<Focus["kind"], ReadonlyArray<Budgeted>> = {
       AND ${identityKey("holder")} = ?2`,
     by: "holder",
   }),
-  custodian: [
-    {
-      sql: `${THROUGH} ${cutOf(
-        "read_days",
-        `blocks_upto > ${OFF_LIST_ROWS} OR accounts_upto > ${OFF_LIST_ROWS}`
-      )}`,
-      rows: 1,
-    },
-    {
-      sql: `${THROUGH}
-  SELECT last_through.stock_code, holder_key, last_day,
-    (SELECT MIN(data_date) FROM above_5_day
-      WHERE data_date > last_through.last_day) AS left_on
-  FROM last_through
-  WHERE ${isKept("last_through", "last_day")}
-  ORDER BY last_day DESC, last_through.stock_code, holder_key
-  LIMIT ${OFF_LIST_ROWS}`,
-      rows: OFF_LIST_ROWS,
-    },
-    {
-      sql: `${THROUGH}
-  SELECT stock_code, data_date, no, issuer_name, holder_name, holder_key,
-    scripless, percentage_hundredths
-  FROM candidates JOIN above_5_holder USING (data_date, stock_code, no)
-  WHERE ${isKept("candidates", "data_date")}
-  ORDER BY stock_code, data_date, no
-  LIMIT ${OFF_LIST_ROWS}`,
-      rows: OFF_LIST_ROWS,
-    },
-    {
-      sql: `${THROUGH}
-  SELECT stock_code, data_date, no, custodian, account_name, origin,
-    domicile, scripless
-  FROM candidates JOIN above_5_account USING (data_date, stock_code, no)
-  WHERE ${isKept("candidates", "data_date")}
-  ORDER BY stock_code, data_date, no, ordinal
-  LIMIT ${OFF_LIST_ROWS}`,
-      rows: OFF_LIST_ROWS,
-    },
-  ],
+  custodian: [{ sql: THROUGH_PARTS, rows: 1 + 3 * OFF_LIST_ROWS }],
 }
 
 const CutRow = Schema.Struct({ cut: Schema.Number })
+
+const wasCut = (rows: ReadonlyArray<Record<string, unknown>>) =>
+  Effect.map(decodeRows(CutRow)(rows), ([flag]) => flag?.cut === 1)
 
 const OffListRow = Schema.Struct({
   ...LeavingRow.fields,
@@ -358,16 +407,29 @@ const lastDays = Effect.fnUntraced(function* (
   return days
 })
 
+// The rows of one part of `THROUGH_PARTS`, its own columns alone: `storedRows`
+// drops a row whose `holder_key` is null, as every account's is there.
+const rowsOf = (
+  rows: ReadonlyArray<Record<string, unknown>>,
+  part: Part
+): Effect.Effect<ReadonlyArray<Record<string, unknown>>> =>
+  Effect.sync(() =>
+    rows
+      .filter((row) => row["part"] === part)
+      .map((row) => Struct.pick(row, PARTS[part]))
+  )
+
 // A custodian focus's leavings: each holding through it before, at its
 // key's summed stake of its last day through it, whole days that fit.
 const throughRead = Effect.fnUntraced(function* (
-  holdingRows: ReadonlyArray<Record<string, unknown>>,
-  blockRows: ReadonlyArray<Record<string, unknown>>,
-  accountRows: ReadonlyArray<Record<string, unknown>>,
-  cut: boolean
+  rows: ReadonlyArray<Record<string, unknown>>
 ) {
-  const read = yield* storedRows(ThroughRow)(holdingRows)
-  const days = yield* lastDays(blockRows, accountRows)
+  const cut = yield* wasCut(yield* rowsOf(rows, "cut"))
+  const read = yield* storedRows(ThroughRow)(yield* rowsOf(rows, "holdings"))
+  const days = yield* lastDays(
+    yield* rowsOf(rows, "blocks"),
+    yield* rowsOf(rows, "accounts")
+  )
   const out = new Map<string, InvestorHarborOffList>()
   const issuers: Array<readonly [StockCode, string]> = []
   for (const holding of read) {
@@ -389,19 +451,17 @@ const throughRead = Effect.fnUntraced(function* (
   return { leavings: out, issuers, cut } satisfies OffListRead
 })
 
-// The focus's Off list statements' rows, read: whether it was cut, then
-// its rows.
+// The focus's Off list statements' rows, read: a custodian's in one
+// (`THROUGH_PARTS`), another focus's whether it was cut, then its rows.
 export const offListRead = Effect.fnUntraced(function* (
   focus: Focus,
-  [cutRows = [], first = [], blocks = [], accounts = []]: ReadonlyArray<
+  [first = [], lines = []]: ReadonlyArray<
     ReadonlyArray<Record<string, unknown>>
   >
 ) {
-  const [flag] = yield* decodeRows(CutRow)(cutRows)
-  const cut = flag?.cut === 1
   return focus.kind === "custodian"
-    ? yield* throughRead(first, blocks, accounts, cut)
-    : yield* linesRead(first, cut)
+    ? yield* throughRead(first)
+    : yield* linesRead(lines, yield* wasCut(first))
 })
 
 // The focus's Off list: its leavings in neither band now. A holding in

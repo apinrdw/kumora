@@ -20,7 +20,6 @@ import { WorkerEnv } from "@workspace/server"
 import { Clock, DateTime, Effect, Fiber, Layer, Option, Scope } from "effect"
 import { TestClock } from "effect/testing"
 
-import { readBrokerTotals } from "@/server/broker-totals/db"
 import {
   makeTradingDay,
   type Peer,
@@ -33,6 +32,7 @@ import type {
   TabRequest,
 } from "../../../../extension/src/worker/broker.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db"
+import { readBrokerTotals } from "../broker-totals/two-step-read"
 import { stockbitTrade } from "./day-harness"
 import { runningTradeBatch } from "./protobuf"
 import { memorySql } from "./sql"
