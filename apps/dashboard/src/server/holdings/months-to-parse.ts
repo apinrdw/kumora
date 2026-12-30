@@ -2,9 +2,9 @@
 // when its newest archived version (by fetched-at) or the parser's version
 // differs from the version its parsed holdings came from, or when it has
 // none, unless a parse run already read that version with that parser and
-// parsed nothing from it. Every parse run's reconcile uses it
-// (parse-steps.ts); the parse coverage (parse-coverage.ts) shows the same
-// states, from the report index.
+// parsed nothing from it, which only a run an admin starts reads again.
+// Every parse run's reconcile uses it (parse-steps.ts); the parse coverage
+// (parse-coverage.ts) shows the same states, from the report index.
 import { Effect, Schema } from "effect"
 
 import { ArchiveBucket } from "../archive/bucket.ts"
@@ -145,7 +145,7 @@ export const recordUnparsed = Effect.fnUntraced(function* (
 // What a parse run's read of the month's newest version `sha256` found, when
 // it was by the current parser: undefined when no run has read that version
 // with it.
-// Decision: a rejected report waits for a new version
+// Decision: a rejected report waits for a new version or an admin's run
 // (apps/dashboard/docs/adr/0165-a-rejected-report-waits-for-a-new-version.md)
 export const unparsedNow = Effect.fnUntraced(function* (
   unparsed: UnparsedMonth | undefined,

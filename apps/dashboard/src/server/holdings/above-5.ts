@@ -50,7 +50,8 @@ import {
 } from "./xlsx.ts"
 
 // Bumped whenever parsing changes what it stores, the holder key included:
-// the above-5% parse run then parses every day again.
+// the above-5% parse run then parses every day again. Not for a fix that
+// only stops a rejection: an admin's run reads a rejected report again.
 export const ABOVE_5_PARSER_VERSION = 2
 
 class Above5Unreadable extends Schema.TaggedError<Above5Unreadable>()(

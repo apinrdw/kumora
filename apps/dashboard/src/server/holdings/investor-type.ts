@@ -24,7 +24,8 @@ import {
 } from "./xlsx.ts"
 
 // Bumped whenever parsing changes what it stores: the investor-type parse
-// run then parses every month again.
+// run then parses every month again. Not for a fix that only stops a
+// rejection: an admin's run reads a rejected report again.
 export const PARSER_VERSION = 1
 
 class InvestorTypeUnreadable extends Schema.TaggedError<InvestorTypeUnreadable>()(
