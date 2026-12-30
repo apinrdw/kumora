@@ -10,7 +10,7 @@ import { StockCodePicker } from "@/components/market-live/stock-code-picker"
 import { BrokerInventory } from "@/components/stocks/broker-inventory"
 import { StockHeader } from "@/components/stocks/stock-header"
 import { holdingsTab, insiderTab } from "@/components/stocks/stock-tabs"
-import { useStockList } from "@/components/stocks/use-stock-list"
+import { useStockListOnDemand } from "@/components/stocks/use-stock-list"
 import { PageKey } from "@/domain/ownership-changes"
 import { headerQuote } from "@/lib/broker-inventory"
 import { rememberStock } from "@/lib/last-stock"
@@ -213,7 +213,7 @@ function StockPageView() {
   const scale = Effect.runSync(scaleOf({ scale: search.scale }))
   const segment = Effect.runSync(summarySegmentOf({ segment: search.segment }))
   const range = Effect.runSync(inventoryWindow(search))
-  const list = useStockList(`/stocks/${code}`)
+  const [list, loadList] = useStockListOnDemand()
   // Bare /stocks opens it next time.
   useEffect(() => {
     clientRuntime.runFork(rememberStock(code))
@@ -251,6 +251,7 @@ function StockPageView() {
             label="Stock"
             placeholder="Switch stock"
             className="w-full sm:w-72"
+            onFocus={() => loadList(`/stocks/${code}`)}
             onPick={(picked) =>
               void navigate({
                 to: "/stocks/$code",

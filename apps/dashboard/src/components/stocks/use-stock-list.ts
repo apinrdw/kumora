@@ -1,7 +1,7 @@
 import { isRedirect } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
-import { Effect, Fiber } from "effect"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { Effect } from "effect"
+import { useCallback, useRef, useState } from "react"
 
 import { signInAgain } from "@/components/sign-in-again"
 import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
@@ -32,27 +32,9 @@ export const loadStockList = (href: string) =>
     )
   )
 
-// The stock page picker's stocks, loaded once the page opens. A failed load
-// keeps the picker loading; the page itself still shows.
-export function useStockList(href: string): StockCodeList {
-  const [list, setList] = useState<StockCodeList>(LOADING)
-  useEffect(() => {
-    const fiber = clientRuntime.runFork(
-      loadStockList(href).pipe(
-        Effect.tap((loaded) => Effect.sync(() => setList(loaded))),
-        Effect.ignore
-      )
-    )
-    return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
-    }
-  }, [href])
-  return list
-}
-
-// The Shell's stock search list: none until `load` is first called, then
-// kept for every page. A failed load stays loading, and the next `load` asks
-// again.
+// A stock search's list: none until `load` is first called, then kept while
+// the caller stays on screen: the Shell's on every page, the Stock page's from
+// stock to stock. A failed load stays loading, and the next `load` asks again.
 export function useStockListOnDemand(): [
   StockCodeList,
   (href: string) => void,
