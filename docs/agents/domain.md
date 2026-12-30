@@ -4,7 +4,7 @@ How the engineering skills should consume this repo's domain documentation when 
 
 ## Before exploring, read these
 
-- **`GLOSSARY-MAP.md`** at the repo root: it points at one `GLOSSARY.md` per context. Read each one relevant to the topic.
+- **`GLOSSARY-MAP.md`** at the repo root: it points at one `GLOSSARY.md` per context. Look up each term you touch in the ones relevant to the topic, not the whole file: `rg '^\*\*' <glossary>` lists its terms, and `rg -i -A 2 '^\*\*<term>' <glossary>` prints an entry.
 - **`Decision:` pointers** in the files you are about to change (`rg 'Decision:' <path>`), and the ADRs they name. They hold the choices a change could quietly undo.
 
 If a context's `GLOSSARY.md` doesn't exist yet, **proceed silently**. Don't flag its absence; don't suggest creating it upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates it lazily when a term actually gets resolved.

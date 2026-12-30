@@ -15,7 +15,8 @@
   // manifest (apps/extension/manifest.ts). .github/workflows/release.yml runs
   // judge-release-tag.mts and await-production-builds.mts by path, and ci.yml,
   // e2e.yml and unit-tests-cache.yml judge-suite-reuse.mts. The Investor Harbor
-  // bench's index.html loads its page.
+  // bench's index.html loads its page. oracle-gaps runs the relay's oracle and
+  // its Vitest config by path (packages/relay/AGENTS.md).
   "entry": [
     "packages/deploy/src/deploy.ts",
     "scripts/judge-release-tag.mts",
@@ -28,6 +29,8 @@
     "apps/extension/src/content/broker.ts",
     "apps/extension/src/content/page.ts",
     "apps/extension/src/options/main.tsx",
+    "packages/relay/tests/schedule.oracle.ts",
+    "packages/relay/vitest.oracle.config.ts",
   ],
   // The Workers runtime calls a Durable Object's handlers; no module does
   // (apps/dashboard/src/server/market-live/trading-day-object.ts).

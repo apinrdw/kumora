@@ -4,8 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "vitest run",
-    "test:oracles": "vitest run --config vitest.oracle.config.ts"
+    "test": "vitest run"
   },
   "exports": {
     ".": "./src/index.ts"
