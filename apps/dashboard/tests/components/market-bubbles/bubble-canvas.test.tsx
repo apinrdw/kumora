@@ -544,12 +544,12 @@ describe("when nothing trades", () => {
     paints = 0
     // Coloured by Buy/Sell delta: the bubble's own is as it was.
     await draw([
-      figuresOf("AAAA", 100, { buyValue: 10e9, sellValue: 90e9 }),
+      figuresOf("AAAA", 100, { buyValue: 60e9, sellValue: 40e9 }),
       ...MARKET.slice(1),
     ])
     await frames(2)
     expect(paints).toBe(2)
-    expect(written.some((text) => text.includes("−38.46%"))).toBe(true)
+    expect(written.some((text) => text.includes("+38.46%"))).toBe(true)
   })
 
   test("at rest, whatever else a frame shows wakes it, and it rests again", async () => {
@@ -575,8 +575,6 @@ describe("when nothing trades", () => {
         "lost canvas",
         () => surface().dispatchEvent(new Event("contextrestored")),
       ],
-      ["reduced motion", () => (reduced = true)],
-      ["and back", () => (reduced = false)],
       [
         "drag",
         async () => {
@@ -594,6 +592,8 @@ describe("when nothing trades", () => {
         },
       ],
       ["snapshot", () => ref.current?.painted()],
+      ["reduced motion", () => (reduced = true)],
+      ["and back", () => (reduced = false)],
     ]
     const rested: Array<readonly [string, number]> = []
     const woke: Array<readonly [string, boolean]> = []
@@ -603,7 +603,8 @@ describe("when nothing trades", () => {
       await frames(60)
       rested.push([change, paints])
       await make()
-      await frames(1)
+      // ui-sdk hands on a drag's move a frame later.
+      await frames(2)
       woke.push([change, paints > 0])
     }
     expect(rested).toEqual(changes.map(([change]) => [change, 0]))

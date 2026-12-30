@@ -122,8 +122,9 @@ const SETTLE_HEAT = 0.2
 const SETTLE_HEAT_OF_CHANGE = 5
 // Pairs of bubbles this near, in px, may touch within one step.
 const SETTLE_REACH = 4
-// A pack relaxes by about half of what is left: packed again until no sector
-// moves this far, in px, and no more often than this.
+// A sector this near its place, in px, is there. A pack relaxes by about half of
+// what is left: packed again until no sector moves further, and no more often
+// than this.
 const PACKED = 0.5
 const PACKS = 12
 // Joining bubbles start on a spiral round their sector's centre.
@@ -563,6 +564,17 @@ export const makeBubblePhysics = Effect.sync(() => {
       return list
     })
 
+  // Whether a sector is still on its way to where the last pack put it. A pack
+  // goes on moving the sectors by a hair with the same figures: that counts only
+  // once it adds up.
+  // Decision: the bubble map comes to rest when nothing changes
+  // (apps/dashboard/docs/adr/0207-the-bubble-map-comes-to-rest-when-nothing-changes.md)
+  const adrift = () => {
+    for (const { x, y, tx, ty } of anchors.values())
+      if (Math.hypot(tx - x, ty - y) > PACKED) return true
+    return false
+  }
+
   const shown: ReadonlyMap<StockCode, Body> = bodies
-  return { bodies: shown, retarget, release, step, rest }
+  return { bodies: shown, retarget, release, step, rest, adrift }
 })

@@ -2,8 +2,9 @@
 // frame, and over it a link per bubble and a button per sector label, which the
 // pointer goes through. They are one tab stop, named and placed only as a
 // recompute comes; a frame writes nothing but the canvas, and not that while it
-// is off the screen. Under reduced motion each recompute draws a settled layout,
-// no frame moves it but a drag, and one that would show nothing new is not drawn.
+// is off the screen. Some time after the last change the map rests: no frame moves
+// or paints it until the next. Under reduced motion a recompute draws a settled
+// layout, no frame moves it but a drag, and it rests from the frame after.
 // Decision: the bubble map is a canvas with ui-sdk nodes over it
 // (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 import {
@@ -75,6 +76,11 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 // How far off the screen, in px, the canvas is still painted, so that a scroll
 // brings a picture of now.
 const NEAR = 200
+// The frames made after the last change, ten seconds of them at 60 a second: the
+// bubbles are where they go by then, and some would tremble there for ever.
+// Decision: the bubble map comes to rest when nothing changes
+// (apps/dashboard/docs/adr/0207-the-bubble-map-comes-to-rest-when-nothing-changes.md)
+const FRAMES_TO_REST = 600
 const NO_SIZE: Room = { width: 0, height: 0 }
 const NOTHING: Picture = { targets: [], labels: new Map(), view: DEFAULT_VIEW }
 
@@ -115,6 +121,31 @@ const nameLink = Effect.fnUntraced(function* (
   const text = link.querySelector("title")?.firstChild
   if (text) text.nodeValue = yield* bubbleName(figures, view)
 })
+
+// Whether two recomputes draw the same map, as those of a market in which nothing
+// trades do.
+const drawAlike = (a: Picture, b: Picture) =>
+  Effect.sync(
+    () =>
+      a.view.size === b.view.size &&
+      a.targets.length === b.targets.length &&
+      a.labels.size === b.labels.size &&
+      a.targets.every((one, at) => {
+        const other = b.targets[at]!
+        return (
+          one.code === other.code &&
+          one.sector === other.sector &&
+          one.tone === other.tone &&
+          one.figures.size === other.figures.size &&
+          one.labels.metric === other.labels.metric &&
+          one.labels.size === other.labels.size
+        )
+      }) &&
+      [...a.labels].every(([sector, one]) => {
+        const other = b.labels.get(sector)
+        return one.figures === other?.figures && one.sign === other.sign
+      })
+  )
 
 // The largest and the smallest of the bubbles.
 const extremes = (targets: ReadonlyArray<BubbleTarget>) =>
@@ -176,6 +207,10 @@ export const bubbleMap = definePrimitive({
     const bodies: ReadonlyMap<string, Body> = physics.bodies
     let room = NO_SIZE
     let picture = NOTHING
+    // The first of the recomputes that draw the map as `picture` does.
+    let drawn = NOTHING
+    // How many drags have let a bubble go.
+    let releases = 0
     let ends = Effect.runSync(extremes([]))
     // Where the last frame put the sector labels.
     let boxes: ReadonlyArray<LabelBox> = []
@@ -304,7 +339,10 @@ export const bubbleMap = definePrimitive({
         active: () => staying(context.store.get().active),
         labelAt: (x, y) => Effect.runSync(labelUnder(boxes, x, y)),
         changed: activate,
-        dropped: (code, drag) => Effect.runSync(physics.release(code, drag)),
+        dropped: (code, drag) => {
+          releases++
+          Effect.runSync(physics.release(code, drag))
+        },
         pick: open,
         pickSector: (sector) => context.options().onPickSector?.(sector),
       })
@@ -365,6 +403,7 @@ export const bubbleMap = definePrimitive({
       // Takes up a recompute as rendered.
       draw(next: Picture) {
         picture = next
+        if (!Effect.runSync(drawAlike(drawn, next))) drawn = next
         ends = Effect.runSync(extremes(next.targets))
         name()
         retarget()
@@ -403,6 +442,8 @@ export const bubbleMap = definePrimitive({
           room = { width: surface.clientWidth, height: surface.clientHeight }
           Effect.runSync(painter.resize(room))
           retarget()
+          // A resize clears the canvas, and is told after the frame's own paint.
+          makeFrame()
         }
         let tick = 0
         // Whether the last frame was a settled layout's, and the bubble it held:
@@ -422,6 +463,14 @@ export const bubbleMap = definePrimitive({
           last = now
           return !same
         }
+        // The frames since the last change, and whether they are enough to rest.
+        // A sector on its way isn't left there: the next change would send it on.
+        let quiet = 0
+        const rests = (news: boolean, still: boolean) => {
+          const moving = !still && physics.adrift()
+          quiet = news || moving ? 0 : quiet + 1
+          return quiet >= (still ? 1 : FRAMES_TO_REST)
+        }
         const makeFrame = (shown = false) => {
           const { active } = context.store.get()
           const { query = "", selected } = context.options()
@@ -429,13 +478,14 @@ export const bubbleMap = definePrimitive({
           const held = pointer.held()
           const seen = shown || isSeen()
           const news = changed([
-            picture,
+            drawn,
             room,
             active,
             withFocus,
             held?.code,
             held?.x,
             held?.y,
+            releases,
             query,
             selected,
             reduced,
@@ -443,7 +493,7 @@ export const bubbleMap = definePrimitive({
             window.devicePixelRatio,
             painter.arrivals(),
           ])
-          if (reduced && !news) return
+          if (rests(news, reduced) && !shown) return
           const stepped = Effect.runSync(
             (reduced ? physics.rest : physics.step)(room, {
               hovered: active ?? undefined,
