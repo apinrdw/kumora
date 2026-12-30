@@ -1,4 +1,4 @@
-// Market Ocean Bubbles' header strip (spec apinrdw/kumora#427, "The header
+// Market Ocean's header strip (spec apinrdw/kumora#427, "The header
 // strip"): the day's regular-board value and frequency over every code, the
 // Breadth groups, and IHSG's change.
 import { StockCode, type RecordedDay, type WibDate } from "@workspace/relay"

@@ -10,8 +10,7 @@ const REFRESH_MS = 1000
 /**
  * The market's figures each second, and the market's clock: `clockOffset`
  * ms ahead of the browser's. None while there is no `flow` to read. Market
- * Ocean Bubbles' header strip reads it, and Market Ocean reads it once for
- * its header and its Breadth pane.
+ * Ocean reads it once for its header and its Breadth pane.
  */
 export function useStripNow(flow: MarketFlow | undefined, clockOffset: number) {
   const [held, setHeld] = useState<{ figures: MarketStrip; now: number }>()

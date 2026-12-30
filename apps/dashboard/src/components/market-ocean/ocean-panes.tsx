@@ -21,8 +21,7 @@ import { ihsgChange } from "@/lib/market-strip"
 
 // IHSG's last and change from its Day state: live, or the recorded day's at
 // the cursor; a dash until it comes. An index frame carries no change, so it
-// is taken against the newest sealed day before `date`, the shown day, as
-// Market Ocean Bubbles' strip does.
+// is taken against the newest sealed day before `date`, the shown day.
 function IhsgFigure({
   store,
   sealedDays,
@@ -62,8 +61,8 @@ function IhsgFigure({
   )
 }
 
-// The market phase, as Market Ocean Bubbles' strip shows it, once a viewer
-// socket has told it: none on a past day, which opens none.
+// The market phase, once a viewer socket has told it: none on a past day,
+// which opens none.
 function StripPhase() {
   const phase = useMarketPhase()
   return phase === undefined ? null : (
