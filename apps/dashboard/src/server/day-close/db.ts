@@ -135,26 +135,23 @@ const ROW_COLUMNS =
 //
 // The newest day with a Day close, and the newest one before it with its
 // IHSG close, for IHSG's change; none before the first seal that wrote one.
+// One batch, so it waits for one trip: the rows' statement finds the newest
+// day for itself.
 export const readLatestDayClose = Effect.gen(function* () {
-  const db = yield* DayCloseDb
   const {
-    rows: [days = []],
-  } = yield* db.batch([
+    rows: [days = [], rows = []],
+  } = yield* (yield* DayCloseDb).batch([
     {
       sql: "SELECT day, ihsg_close AS ihsgClose FROM sealed_days ORDER BY day DESC LIMIT 2",
+      params: [],
+    },
+    {
+      sql: `SELECT ${ROW_COLUMNS} FROM day_close WHERE day = (SELECT MAX(day) FROM sealed_days)`,
       params: [],
     },
   ])
   const [newest, before] = yield* decodeRows(SealedDayRow)(days)
   if (newest === undefined) return undefined
-  const {
-    rows: [rows = []],
-  } = yield* db.batch([
-    {
-      sql: `SELECT ${ROW_COLUMNS} FROM day_close WHERE day = ?`,
-      params: [newest.day],
-    },
-  ])
   const closes = yield* decodeRows(DayCloseRow)(rows)
   return {
     day: newest.day,

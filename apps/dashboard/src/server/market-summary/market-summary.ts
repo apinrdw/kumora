@@ -20,10 +20,7 @@ import { Auth } from "@/server/auth/auth"
 import { decide } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
-import {
-  readDayTotalsByBroker,
-  readDayTotalsByCode,
-} from "@/server/broker-totals/db"
+import { readDayTotals } from "@/server/broker-totals/db"
 import { RECONCILE_UTC_HOUR } from "@/server/broker-totals/schedule"
 import { readLatestDayClose } from "@/server/day-close/db"
 import { askUnbuildable } from "@/server/market-live/day-calls"
@@ -139,33 +136,41 @@ export const marketSummaryRead = Effect.fnUntraced(function* (
   )
   // Asked at most once a read, for both broker parts.
   const unbuildable = yield* Effect.cached(dayUnbuildable(latest.day))
+  // Read once, for both broker parts.
+  const dayTotals = yield* Effect.cached(readDayTotals(latest.day))
   const [ihsg, breadth, todayPending, sectors, foreignFlow, topBrokers] =
-    yield* Effect.all([
-      ihsgOf(latest.day, latest.ihsgClose, latest.before),
-      breadthOf(latest.closes),
-      pendingToday(today, latest.day),
-      Effect.flatMap(readSectorMap, (map) =>
-        sectorsOf(latest.closes, (code) => map.sectors[code]?.sector)
-      ),
-      brokerTotalsPart(
-        latest.day,
-        now,
-        Effect.flatMap(readDayTotalsByCode(latest.day), (totals) =>
-          totals === undefined
-            ? Effect.undefined
-            : foreignFlowOf(totals, listedCodes)
+    // Side by side, so the sector map and the broker totals are one wait.
+    yield* Effect.all(
+      [
+        ihsgOf(latest.day, latest.ihsgClose, latest.before),
+        breadthOf(latest.closes),
+        pendingToday(today, latest.day),
+        Effect.flatMap(readSectorMap, (map) =>
+          sectorsOf(latest.closes, (code) => map.sectors[code]?.sector)
         ),
-        unbuildable
-      ),
-      brokerTotalsPart(
-        latest.day,
-        now,
-        Effect.flatMap(readDayTotalsByBroker(latest.day), (totals) =>
-          totals === undefined ? Effect.undefined : topBrokersOf(totals)
+        brokerTotalsPart(
+          latest.day,
+          now,
+          Effect.flatMap(dayTotals, (totals) =>
+            totals === undefined
+              ? Effect.undefined
+              : foreignFlowOf(totals.byCode, listedCodes)
+          ),
+          unbuildable
         ),
-        unbuildable
-      ),
-    ])
+        brokerTotalsPart(
+          latest.day,
+          now,
+          Effect.flatMap(dayTotals, (totals) =>
+            totals === undefined
+              ? Effect.undefined
+              : topBrokersOf(totals.byBroker)
+          ),
+          unbuildable
+        ),
+      ],
+      { concurrency: "unbounded" }
+    )
   const building =
     foreignFlow.state === "building" || topBrokers.state === "building"
   return {
