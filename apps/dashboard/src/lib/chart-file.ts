@@ -24,10 +24,10 @@ const firstReload = (error: Error) =>
   }).pipe(Effect.orElseSucceed(() => false))
 
 /**
- * Loads a chart's file, for React's `lazy`. A page open across a Release asks
- * for a file the Release removed: the page reloads once for it, and the load
- * stays pending, so the chart's fallback shows until the page goes. A file
- * still missing after that fails.
+ * Loads a chart's file, for React's `lazy`, or a Stock page tab's. A page open
+ * across a Release asks for a file the Release removed: the page reloads once
+ * for it, and the load stays pending, so what is on screen stays until the page
+ * goes. A file still missing after that fails.
  *
  * Not the router's `lazyRouteComponent`, which shows the error page until its
  * reload lands and has React log an error each time a chart loads.

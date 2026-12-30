@@ -374,6 +374,10 @@ const ABOVE_1_MONTHS = {
   },
 } as const
 
+// The files of the two tabs that load when they open, as the dev server names
+// them.
+const TAB_FILES = /\/stocks\/(holdings-tab|insider-panels)\.tsx/
+
 const panel = (page: Page) =>
   page.getByRole("region", { name: "Shareholders composition" })
 
@@ -639,6 +643,90 @@ test.describe.serial("the stock page", () => {
       await expect(panel(page)).toContainText("Retail")
       await expect(panel(page)).toContainText("65.79%")
       await expect(panel(page)).toContainText("Changes are from Sep 2026.")
+    })
+
+    test("opens each tab by link, drawn by the server, and by click, with no empty frame and no console error", async ({
+      page,
+    }) => {
+      const errors: Array<string> = []
+      page.on("console", (message) => {
+        // An unloaded resource, such as a code's missing logo, is an answer.
+        if (message.text().startsWith("Failed to load resource")) return
+        if (message.type() === "error") errors.push(message.text())
+      })
+      page.on("pageerror", (error) => errors.push(error.message))
+      const tabs = [
+        { name: "Broker inventory", search: "", region: "Broker inventory" },
+        { name: "Holdings", search: "?tab=holdings", region: "Major holders" },
+        {
+          name: "Insider",
+          search: "?tab=ownership-changes",
+          region: "Insider",
+        },
+      ]
+      const shows = async ({ name, region }: (typeof tabs)[number]) => {
+        await expect(
+          page.getByRole("tab", { name, exact: true })
+        ).toHaveAttribute("aria-selected", "true")
+        await expect(
+          page.getByRole("region", { name: region, exact: true })
+        ).toBeVisible()
+      }
+
+      // By link. The tab's file is held back at first, so what shows is the
+      // server's HTML, and it stays while the file is on its way.
+      let held = Promise.resolve()
+      await page.route(TAB_FILES, async (route) => {
+        await held
+        await route.fallback()
+      })
+      for (const tab of tabs) {
+        let release = () => {}
+        held = new Promise((resolve) => {
+          release = resolve
+        })
+        const asked =
+          tab.search === "" ? undefined : page.waitForRequest(TAB_FILES)
+        await page.goto(`${DASHBOARD}/stocks/BBCA${tab.search}`, {
+          waitUntil: "commit",
+        })
+        await asked
+        await shows(tab)
+        release()
+        await page.waitForLoadState("networkidle")
+        await shows(tab)
+      }
+
+      // By click, from a page that has loaded neither tab's file. Each frame
+      // shows a tab's region.
+      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.waitForLoadState("networkidle")
+      await page.evaluate(() => {
+        const seen = { empty: 0, frames: 0 }
+        Object.assign(window, { seenFrames: seen })
+        const look = () => {
+          seen.frames += 1
+          const regions = document.querySelectorAll(
+            '[role="tablist"][aria-label="Stock views"] ~ *'
+          )
+          if (![...regions].some(({ clientHeight }) => clientHeight > 0))
+            seen.empty += 1
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      })
+      for (const tab of [...tabs.slice(1), ...tabs]) {
+        await page.getByRole("tab", { name: tab.name, exact: true }).click()
+        await shows(tab)
+      }
+      const seen = await page.evaluate(
+        () =>
+          (window as unknown as { seenFrames: Record<string, number> })
+            .seenFrames
+      )
+      expect(seen.frames).toBeGreaterThan(0)
+      expect(seen.empty).toBe(0)
+      expect(errors).toEqual([])
     })
 
     test("switches month and origin in the URL, and keeps them on reload", async ({

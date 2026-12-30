@@ -15,6 +15,7 @@ Sites:
 - `apps/dashboard/src/lib/stock-search.ts`
 - `apps/dashboard/src/lib/holdings-month.ts`
 - `apps/dashboard/src/routes/_app/stocks.$code.tsx`
+- `apps/dashboard/src/components/stocks/holdings-tab.tsx`
 - `apps/dashboard/src/server/holdings/stock-page.ts`
 - `apps/dashboard/src/components/investor-tides/investor-tides.tsx`
 
