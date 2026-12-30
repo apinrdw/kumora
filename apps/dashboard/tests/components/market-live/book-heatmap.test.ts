@@ -178,12 +178,8 @@ describe("the book heatmap on the candle chart", () => {
         ).toBe(190)
         // A sweep bubble: its minute's centre plus its offset
         // (sweep-bubbles.ts).
-        expect(100 + (yield* bubbleOffset(sweepAt("09:00:30"), SPACING))).toBe(
-          130
-        )
-        expect(160 + (yield* bubbleOffset(sweepAt("09:01:30"), SPACING))).toBe(
-          190
-        )
+        expect(100 + bubbleOffset(sweepAt("09:00:30"), SPACING)).toBe(130)
+        expect(160 + bubbleOffset(sweepAt("09:01:30"), SPACING)).toBe(190)
       })
   )
 

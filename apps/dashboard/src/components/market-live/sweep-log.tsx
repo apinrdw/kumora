@@ -537,7 +537,7 @@ export function SweepLog({
       if (sweep.side === "buy") buy += 1
       else if (sweep.side === "sell") sell += 1
       else continue
-      if (Effect.runSync(isBigSweep(sweep))) big += 1
+      if (isBigSweep(sweep)) big += 1
     }
     return { buy, sell, big }
   }, [view.kept, view.at])
