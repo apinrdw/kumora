@@ -6,7 +6,7 @@ import { loadServerFn } from "@workspace/server/loader"
 import { Effect, Exit } from "effect"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 
-import { orSignInAgain } from "@/components/market-live/sign-in-again"
+import { orSignInAgain } from "@/components/sign-in-again"
 import type {
   RetryOutcome,
   UnavailableAttachmentRef,

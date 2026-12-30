@@ -23,7 +23,7 @@ import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
 import { dayLabel } from "@/lib/format"
 
-import { signInAgain } from "./sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 
 const NO_DAYS: ReadonlyArray<RecordedDay> = []
 

@@ -9,7 +9,7 @@ import { Effect, Fiber, Option } from "effect"
 import { useEffect, useMemo, useSyncExternalStore } from "react"
 
 import { makeHeatmapStore, type HeatmapStore } from "./heatmap-store"
-import { loadedOrSignIn } from "./sign-in-again"
+import { loadedOrSignIn } from "@/components/sign-in-again"
 
 // The selected code's heatmap store for the recorded `day`, or `today` live.
 // A recorded day's is seeded once, whole, by its heatmap GET. Live, the GET

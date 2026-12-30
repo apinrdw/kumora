@@ -10,7 +10,7 @@ import { useEffect, useEffectEvent, useState } from "react"
 
 import { nameOf } from "@/components/admin/disclosures/category-name"
 import { KBadge, KButton, type KBadgeTone } from "@/components/k"
-import { orSignInAgain } from "@/components/market-live/sign-in-again"
+import { orSignInAgain } from "@/components/sign-in-again"
 import { OpenInvestorHarborLink } from "@/components/stocks/holder-cells"
 import { plain, price } from "@/lib/format"
 import type { DisclosureKey } from "@/server/disclosures/key"

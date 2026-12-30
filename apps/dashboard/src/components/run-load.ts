@@ -2,7 +2,7 @@ import { clientRuntime } from "@workspace/client"
 import { Effect, Fiber, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 
-import { signInAgain } from "./market-live/sign-in-again"
+import { signInAgain } from "./sign-in-again"
 
 // The loads one effect started, each stopped when the effect cleans up; a
 // 401 sends the visitor to sign in.

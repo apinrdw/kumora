@@ -46,7 +46,7 @@ import { makeBookEventStore, type BookEventStore } from "./book-event-store"
 import { EventName } from "./event-mark"
 import { useMarketPhase } from "./market-conditions"
 import type { ReplayCursor } from "./replay-cursor"
-import { loadedOrSignIn } from "./sign-in-again"
+import { loadedOrSignIn } from "@/components/sign-in-again"
 
 // The ladder marks a level's book events for 2 minutes. See spec
 // apinrdw/kumora#517, "Book events".

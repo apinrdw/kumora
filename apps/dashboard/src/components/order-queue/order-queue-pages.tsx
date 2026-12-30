@@ -17,7 +17,7 @@ import type { HttpClient } from "effect/http/HttpClient"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { KButton } from "@/components/k"
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 
 // Asks for the page after `cursor`, an order's full exchange order number.
 type NextPage = (

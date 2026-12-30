@@ -28,7 +28,7 @@ import {
 
 import { KButton, KIconButton } from "@/components/k/button"
 import { KSkeleton } from "@/components/k/skeleton"
-import { orSignInAgain } from "@/components/market-live/sign-in-again"
+import { orSignInAgain } from "@/components/sign-in-again"
 import {
   day,
   PLAIN_TRIGGER,

@@ -5,7 +5,7 @@ import { Effect, Fiber } from "effect"
 import type { WibDate } from "@workspace/relay"
 import { useEffect, useMemo, useState } from "react"
 
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 import type { FocusList } from "@/lib/investor-harbor-find"
 import type { InvestorHarborRead } from "@/server/holdings/investor-harbor-schema"
 import { investorHarborSearchListFn } from "@/server/stocks/stocks.functions"

@@ -3,7 +3,7 @@ import type { ListedCode, WibDate } from "@workspace/relay"
 import { Duration, Effect, Fiber, Option, Schedule } from "effect"
 import { useEffect, useState } from "react"
 
-import { signInAgain } from "./sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 
 // The page's stock code list: loading (no answer yet), the day's list, or
 // none (the Worker answered that it has none: the relay sends it when it
