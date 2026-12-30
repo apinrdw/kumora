@@ -60,7 +60,7 @@ One token per Infisical environment, stored at `/` of that environment. A new to
 | Entire Account  | Email Sending: Write                                                                                               | yes    | no        |
 | Zone `pusat.ai` | Zone: Read                                                                                                         | yes    | no        |
 
-The first two rows are Alchemy's 9-permission CI policy, with which deploy and destroy worked as observed 2026-11-05. `apps/dashboard/alchemy.run.ts` needs the rest: Production and Staging each create a Turnstile widget, and Production alone looks up the `pusat.ai` zone and owns its mail sending subdomain, so its deploy fails without them. Previews use `staging`'s token and need nothing more.
+The first two rows are Alchemy's 9-permission CI policy, with which deploy and destroy worked as observed 2026-11-05. `apps/dashboard/alchemy.run.ts` needs the rest: Production and Staging each create a Turnstile widget, and Production alone looks up the `pusat.ai` zone and owns its mail sending subdomain. A deploy fails without a permission it needs. Previews use `staging`'s token and need nothing more.
 
 As observed 2026-11-07 on the token's edit-policy screen, Email Sending is an account-level permission that a zone-scoped policy doesn't offer, zone permissions appear only in a zone-scoped policy, and searching for "Turnstile" finds its group. The names above are Alchemy's (`src/ApiToken/PermissionGroups.ts` in `@alchemy.run/cloudflare`); the screen's own row names are unverified, and it may say Edit for Write.
 
