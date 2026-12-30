@@ -1,4 +1,4 @@
-import { clientRuntime, fetchRecordedHeatmap } from "@workspace/client"
+import { fetchRecordedHeatmap } from "@workspace/client"
 import {
   INDEX_CODES,
   type RecordedHeatmap,
@@ -8,6 +8,7 @@ import {
 import { Effect, Fiber, Option } from "effect"
 import { useEffect, useMemo, useSyncExternalStore } from "react"
 
+import { marketRuntime } from "@/components/market-runtime"
 import { makeHeatmapStore, type HeatmapStore } from "./heatmap-store"
 import { loadedOrSignIn } from "./sign-in-again"
 
@@ -35,7 +36,7 @@ export function useHeatmap(
     const fibers: Array<Fiber.Fiber<unknown>> = []
     const load = (seed: (answer: RecordedHeatmap) => void) =>
       fibers.push(
-        clientRuntime.runFork(
+        marketRuntime.runFork(
           loadedOrSignIn(
             fetchRecordedHeatmap(date, code).pipe(
               Effect.tap((answer) =>
@@ -62,7 +63,7 @@ export function useHeatmap(
     } else load(store.seed)
     return () => {
       stop?.()
-      for (const fiber of fibers) clientRuntime.runFork(Fiber.interrupt(fiber))
+      for (const fiber of fibers) marketRuntime.runFork(Fiber.interrupt(fiber))
     }
   }, [store, date, code, live])
   return store

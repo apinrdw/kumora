@@ -3,7 +3,6 @@
 // events the ladder marks. Live from the viewer socket, or a recorded day's
 // from its GET, dimmed past the cursor.
 import {
-  clientRuntime,
   fetchRecordedBookEvents,
   fetchRecordedOrderFlowEvents,
 } from "@workspace/client"
@@ -27,6 +26,7 @@ import {
   type RefObject,
 } from "react"
 
+import { marketRuntime } from "@/components/market-runtime"
 import {
   BOOK_EVENTS_FROM,
   BOOK_EVENT_MARKS,
@@ -62,7 +62,7 @@ export function useBookEvents(code: StockCode, day: WibDate | undefined) {
   const store = useMemo(() => Effect.runSync(makeBookEventStore(code)), [code])
   useEffect(() => {
     if (day === undefined || INDEX_CODES.includes(code)) return
-    const fiber = clientRuntime.runFork(
+    const fiber = marketRuntime.runFork(
       Effect.all(
         [
           loadedOrSignIn(
@@ -89,7 +89,7 @@ export function useBookEvents(code: StockCode, day: WibDate | undefined) {
         { concurrency: 2 }
       )
     )
-    return () => void clientRuntime.runFork(Fiber.interrupt(fiber))
+    return () => void marketRuntime.runFork(Fiber.interrupt(fiber))
   }, [store, code, day])
   return store
 }

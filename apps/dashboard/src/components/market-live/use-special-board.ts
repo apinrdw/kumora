@@ -1,7 +1,9 @@
-import { clientRuntime, fetchSpecialBoard } from "@workspace/client"
+import { fetchSpecialBoard } from "@workspace/client"
 import type { StockCode } from "@workspace/relay"
 import { Effect, Fiber } from "effect"
 import { useEffect, useState } from "react"
+
+import { marketRuntime } from "@/components/market-runtime"
 
 const NONE: ReadonlySet<StockCode> = new Set()
 
@@ -11,7 +13,7 @@ const NONE: ReadonlySet<StockCode> = new Set()
 export function useSpecialBoard(): ReadonlySet<StockCode> {
   const [board, setBoard] = useState(NONE)
   useEffect(() => {
-    const fiber = clientRuntime.runFork(
+    const fiber = marketRuntime.runFork(
       fetchSpecialBoard.pipe(
         Effect.flatMap(({ codes }) =>
           Effect.sync(() => setBoard(new Set(codes)))
@@ -25,7 +27,7 @@ export function useSpecialBoard(): ReadonlySet<StockCode> {
       )
     )
     return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
+      marketRuntime.runFork(Fiber.interrupt(fiber))
     }
   }, [])
   return board

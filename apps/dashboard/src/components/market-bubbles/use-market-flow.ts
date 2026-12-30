@@ -1,4 +1,4 @@
-import { clientRuntime, fetchBubbles } from "@workspace/client"
+import { fetchBubbles } from "@workspace/client"
 import {
   FLUSH_PAST_MINUTE,
   MINUTE_MS,
@@ -8,6 +8,7 @@ import {
 import { Clock, Duration, Effect, Fiber, Option, Schedule } from "effect"
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { marketRuntime } from "@/components/market-runtime"
 import { signInAgain } from "@/components/market-live/sign-in-again"
 import type { ListenerStatus } from "@/components/market-live/use-viewer-socket"
 import {
@@ -122,14 +123,14 @@ export function useMarketFlowListener({ today, clockOffset }: MarketClock) {
     let backfill: Fiber.Fiber<void, unknown> | undefined
     const drop = () => {
       if (backfill !== undefined)
-        clientRuntime.runFork(Fiber.interrupt(backfill))
+        marketRuntime.runFork(Fiber.interrupt(backfill))
     }
     heard.current = (message) => {
-      clientRuntime.runSync(applyMessage(flow, message))
+      marketRuntime.runSync(applyMessage(flow, message))
       if (message._tag === "Delta") return
       setStatus("live")
       drop()
-      backfill = clientRuntime.runFork(followBackfill(flow, today, clockOffset))
+      backfill = marketRuntime.runFork(followBackfill(flow, today, clockOffset))
     }
     return () => {
       heard.current = () => undefined

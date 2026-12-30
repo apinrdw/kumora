@@ -50,6 +50,15 @@ const libraryFiles = [
   },
 ]
 
+// Calls that do nothing but build a value, which Rolldown can't tell by
+// itself: it keeps each one at a module's top, though no page reads the
+// result, and the packages' protocols are full of them. `Schema` covers every
+// call on it, so a check whose result nobody reads (a bare
+// `Schema.decodeSync(...)(...)`) is dropped too: use its result. Never add
+// `Effect`: that drops a bare `Effect.runSync(...)`. `Effect.fnUntraced` goes by
+// its last name, since Rolldown doesn't match the dotted one.
+const pureCalls = ["Schema", "fnUntraced"]
+
 const config = defineConfig({
   resolve: { tsconfigPaths: true },
   // Crawl every route up front: deps reached only from lazily loaded routes are
@@ -67,6 +76,7 @@ const config = defineConfig({
     client: {
       build: {
         rolldownOptions: {
+          treeshake: { manualPureFunctions: pureCalls },
           output: { codeSplitting: { groups: libraryFiles } },
         },
       },

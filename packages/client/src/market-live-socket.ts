@@ -15,11 +15,7 @@ import {
 } from "effect"
 import * as Socket from "effect/socket/Socket"
 
-// The viewer socket closed with 4401: the page sends the visitor to sign in.
-export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
-  "SignInRequired",
-  {}
-) {}
+import { SignInRequired } from "./sign-in-required.ts"
 
 // The viewer socket closed with 4426: the page runs an older protocol version
 // than the Worker, and must reload.

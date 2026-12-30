@@ -1,4 +1,4 @@
-import { clientRuntime, viewerMessages, type Answered } from "@workspace/client"
+import { viewerMessages, type Answered } from "@workspace/client"
 import {
   IHSG,
   MarketLivePath,
@@ -8,8 +8,10 @@ import {
   type ViewerUp,
 } from "@workspace/relay"
 import { Effect, Fiber, Stream, SubscriptionRef } from "effect"
+import * as Socket from "effect/socket/Socket"
 import { useEffect, useRef, useState } from "react"
 
+import { marketRuntime } from "@/components/market-runtime"
 import {
   applyConditions,
   conditionsReconnecting,
@@ -67,7 +69,7 @@ export function useViewerSocket(
   )
   useEffect(() => {
     if (selection === undefined) return
-    clientRuntime.runFork(
+    marketRuntime.runFork(
       Effect.flatMap(selectOf(selection), (up) =>
         SubscriptionRef.set(select, up)
       )
@@ -91,7 +93,7 @@ export function useViewerSocket(
       select,
       onReconnecting: conditionsReconnecting,
     })
-    const fiber = clientRuntime.runFork(
+    const fiber = marketRuntime.runFork(
       Stream.runForEach(messages, ({ message, answered }) =>
         applyConditions(message).pipe(
           Effect.andThen(Effect.sync(() => heard.current(message, answered)))
@@ -101,11 +103,12 @@ export function useViewerSocket(
           SignInRequired: () => signInAgain,
           NewVersion: () => Effect.sync(() => outdated.current()),
         }),
+        Effect.provide(Socket.layerWebSocketConstructorGlobal),
         Effect.annotateLogs("connection", reopenOn)
       )
     )
     return () => {
-      clientRuntime.runFork(
+      marketRuntime.runFork(
         Fiber.interrupt(fiber).pipe(Effect.andThen(resetConditions))
       )
     }

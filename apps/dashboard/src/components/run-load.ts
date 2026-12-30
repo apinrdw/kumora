@@ -1,7 +1,7 @@
-import { clientRuntime } from "@workspace/client"
 import { Effect, Fiber, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 
+import { marketRuntime as clientRuntime } from "./market-runtime"
 import { signInAgain } from "./market-live/sign-in-again"
 
 // The loads one effect started, each stopped when the effect cleans up; a

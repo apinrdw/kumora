@@ -9,16 +9,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ui-sdk/react/select"
-import {
-  clientRuntime,
-  fetchDayStrip,
-  type clientLayer,
-} from "@workspace/client"
+import { fetchDayStrip } from "@workspace/client"
 import type { RecordedDay, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect, Fiber, type Layer } from "effect"
 import { useEffect, useRef, useState } from "react"
 
+import { marketRuntime, type marketLayer } from "@/components/market-runtime"
 import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
 import { dayLabel } from "@/lib/format"
@@ -45,11 +42,11 @@ const stripLoad = (
 
 // Runs `effect` until the effect hook's cleanup.
 const fork = (
-  effect: Effect.Effect<void, never, Layer.Success<typeof clientLayer>>
+  effect: Effect.Effect<void, never, Layer.Success<typeof marketLayer>>
 ) => {
-  const fiber = clientRuntime.runFork(effect)
+  const fiber = marketRuntime.runFork(effect)
   return () => {
-    clientRuntime.runFork(Fiber.interrupt(fiber))
+    marketRuntime.runFork(Fiber.interrupt(fiber))
   }
 }
 
