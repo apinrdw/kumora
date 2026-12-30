@@ -12,6 +12,7 @@ export interface SeededCorporateAction {
   readonly exercisePrice?: number
   readonly status: "applied" | "held" | "dismissed"
   readonly factor?: number
+  readonly factorBasis?: "terms" | "close"
 }
 
 export const seedCorporateActions = (
@@ -21,12 +22,13 @@ export const seedCorporateActions = (
   // Named by the fields above; one a row leaves out, or sets to undefined,
   // is NULL: node:sqlite refuses to bind undefined on some Node versions.
   const insert = db.database.prepare(
-    "INSERT INTO corporate_action (code, kind, ex_date, old_shares, new_shares, exercise_price, status, factor, source) VALUES (:code, :kind, :exDate, :oldShares, :newShares, :exercisePrice, :status, :factor, 'seed')"
+    "INSERT INTO corporate_action (code, kind, ex_date, old_shares, new_shares, exercise_price, status, factor, factor_basis, source) VALUES (:code, :kind, :exDate, :oldShares, :newShares, :exercisePrice, :status, :factor, :factorBasis, 'seed')"
   )
   for (const action of actions)
     insert.run({
       ...action,
       exercisePrice: action.exercisePrice ?? null,
       factor: action.factor ?? null,
+      factorBasis: action.factorBasis ?? null,
     })
 }
