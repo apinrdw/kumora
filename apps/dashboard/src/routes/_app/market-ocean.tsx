@@ -4,6 +4,7 @@ import { loadServerFn, runLoader } from "@workspace/server/loader"
 import { Effect } from "effect"
 import { useCallback } from "react"
 
+import { KToaster } from "@/components/k/toast"
 import { DayStrip, useRecordedDays } from "@/components/market-live/day-strip"
 import { shownDay } from "@/components/market-live/selected-code-day"
 import { MarketOceanDay } from "@/components/market-ocean/ocean-day"
@@ -69,20 +70,25 @@ function MarketOceanPage() {
   const days = useRecordedDays(today, closed?.day)
   const shown = Effect.runSync(shownDay(day, closed, today))
   return (
-    code !== undefined && (
-      // Fresh stores and sockets for each mount: a day shown live, at
-      // today's close or recorded. Nothing in it outlives the day mode.
-      <MarketOceanDay
-        key={shown.mount}
-        route={route}
-        selected={code}
-        day={shown.shown}
-        clock={{ today, clockOffset }}
-        market={shown.market}
-        days={<DayStrip shown={day} days={days} wide />}
-        sealedDays={days}
-        closed={shown.closed}
-      />
-    )
+    <>
+      {code !== undefined && (
+        // Fresh stores and sockets for each mount: a day shown live, at
+        // today's close or recorded. Nothing in it outlives the day mode.
+        <MarketOceanDay
+          key={shown.mount}
+          route={route}
+          selected={code}
+          day={shown.shown}
+          clock={{ today, clockOffset }}
+          market={shown.market}
+          days={<DayStrip shown={day} days={days} wide />}
+          sealedDays={days}
+          closed={shown.closed}
+        />
+      )}
+      {/* Outside the day's mount, so an alert's toast stays on screen when
+          the day changes. */}
+      <KToaster />
+    </>
   )
 }
