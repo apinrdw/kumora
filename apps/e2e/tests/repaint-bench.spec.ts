@@ -10,7 +10,7 @@ import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { VKTR_OPEN, vktrBook, vktrOpenTape } from "../support/busy-open"
-import { marketNow, wibTime } from "../support/clock"
+import { marketNow, untilMinuteHasRoom, wibTime } from "../support/clock"
 import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
 import { stockbitTradeToday } from "../support/stockbit"
 import { expect, test } from "../support/test"
@@ -121,6 +121,10 @@ test("both charts repaint within 16 ms at p95 on VKTR's open at 4× CPU slowdown
 }) => {
   test.setTimeout(180_000)
   const code = freshCode("VK")
+  // The page must open, and the books land, in the tape's last minute: the
+  // chart shades only a minute with a candle, and no book is recorded before a
+  // page views the code (apinrdw/kumora#640).
+  await page.waitForTimeout(untilMinuteHasRoom((BOOK_SECONDS + 5) * 1_000))
   const now = marketNow()
   const tape = vktrOpenTape(code, freshTradeNumbers(), now)
   const relay = await openIngest()

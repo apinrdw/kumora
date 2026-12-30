@@ -1,9 +1,10 @@
 // The row budgets' day object in workerd, where every SQL cursor counts the
 // rows Cloudflare bills (docs/research/do-sql-billing.md on branch
-// research/do-sql-billing, "How the counters work"). The layer bundles
+// research/do-sql-billing, "How the counters work"). It bundles
 // billing/worker.ts, runs it in the installed workerd on a temporary disk
-// beside alchemy's local R2 (the one `alchemy dev` runs), builds the busy day
-// (billing/busy-day.ts) once, and stops workerd when the tests are done.
+// beside alchemy's local R2 (the one `alchemy dev` runs). BuiltDay builds the
+// busy day (billing/busy-day.ts) once, and each BusyDay is a workerd of its
+// own on a copy of it, stopped when its tests are done.
 import { request as httpRequest } from "node:http"
 
 import { NodeServices } from "@effect/platform-node"
@@ -98,9 +99,6 @@ const Moved = Schema.Struct({
 
 const decodeMoved = Schema.decodeUnknownEffect(Schema.fromJsonString(Moved))
 const decodeBilled = Schema.decodeUnknownEffect(Schema.fromJsonString(Billed))
-const decodeBuilt = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Struct({ ms: Schema.Number }))
-)
 
 // The local R2 worker's one module, as alchemy ships it.
 const R2_MODULE = "r2/R2Bucket.worker.mjs"
@@ -146,11 +144,77 @@ class WorkerdRefused extends Schema.TaggedError<WorkerdRefused>()(
   { path: Schema.String, status: Schema.Number, body: Schema.String }
 ) {}
 
+// workerd on `dir`, which holds the bundle in `out` and the day object's
+// storage in `dodata`, beside an R2 of its own with nothing in it. Answers a
+// route's body once workerd listens, and is stopped with the scope.
+const serveDay = Effect.fnUntraced(function* (dir: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(path.join(dir, "r2data"))
+  yield* fs.makeDirectory(path.join(dir, "r2"))
+  const r2Worker = yield* Effect.promise(() =>
+    loadInternalWorker(
+      "#cloudflare-runtime-core-worker/bindings/r2-bucket/R2Bucket.worker"
+    )
+  )
+  yield* fs.writeFileString(
+    path.join(dir, R2_MODULE),
+    r2Worker.modules[r2Worker.main]!
+  )
+  const port = yield* freePort
+  yield* fs.writeFileString(path.join(dir, "config.capnp"), config(port))
+  yield* serveWorkerd(dir)
+  const request = (route: string, init?: RequestInit) =>
+    Effect.tryPromise(() => fetch(`http://127.0.0.1:${port}${route}`, init))
+  // workerd takes a moment to listen. The worker serves no `/`, and its 404
+  // leaves the day unopened: any route it serves would start the day, whose
+  // first start bills rows of its own.
+  yield* request("/").pipe(
+    Effect.flatMap((response) => Effect.promise(() => response.text())),
+    Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 100 })
+  )
+  const ask = Effect.fnUntraced(function* (route: string, init?: RequestInit) {
+    const response = yield* request(route, init)
+    const body = yield* Effect.promise(() => response.text())
+    if (!response.ok)
+      return yield* new WorkerdRefused({
+        path: route,
+        status: response.status,
+        body,
+      })
+    return body
+  })
+  return { port, ask }
+})
+
+// The worker's bundle and the busy day's storage, built once and left on disk
+// with no workerd running, for each BusyDay to copy.
+export class BuiltDay extends Context.Service<
+  BuiltDay,
+  { readonly dir: string }
+>()("BuiltDay") {
+  static readonly layer = Layer.effect(
+    BuiltDay,
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "built-day-" })
+      yield* bundleWorker("billing/worker.ts", path.join(dir, "out"))
+      yield* fs.makeDirectory(path.join(dir, "dodata"))
+      // Stopped before anyone copies its storage.
+      yield* Effect.scoped(
+        Effect.flatMap(serveDay(dir), ({ ask }) =>
+          ask("/build", { method: "POST" })
+        )
+      )
+      return { dir }
+    }).pipe(Effect.orDie)
+  ).pipe(Layer.provide(NodeServices.layer))
+}
+
 export class BusyDay extends Context.Service<
   BusyDay,
   {
-    // How long building the busy day took, in ms.
-    readonly builtInMs: number
     readonly billed: (
       operation: OperationName
     ) => Effect.Effect<typeof Billed.Type>
@@ -166,50 +230,12 @@ export class BusyDay extends Context.Service<
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+      const built = yield* BuiltDay
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: "row-budgets-" })
-      yield* bundleWorker("billing/worker.ts", path.join(dir, "out"))
-      yield* fs.makeDirectory(path.join(dir, "dodata"))
-      yield* fs.makeDirectory(path.join(dir, "r2data"))
-      yield* fs.makeDirectory(path.join(dir, "r2"))
-      const r2Worker = yield* Effect.promise(() =>
-        loadInternalWorker(
-          "#cloudflare-runtime-core-worker/bindings/r2-bucket/R2Bucket.worker"
-        )
-      )
-      yield* fs.writeFileString(
-        path.join(dir, R2_MODULE),
-        r2Worker.modules[r2Worker.main]!
-      )
-      const port = yield* freePort
-      yield* fs.writeFileString(path.join(dir, "config.capnp"), config(port))
-      yield* serveWorkerd(dir)
-      const ask = Effect.fnUntraced(function* (
-        route: string,
-        init?: RequestInit
-      ) {
-        const response = yield* Effect.tryPromise(() =>
-          fetch(`http://127.0.0.1:${port}${route}`, init)
-        )
-        const body = yield* Effect.promise(() => response.text())
-        if (!response.ok)
-          return yield* new WorkerdRefused({
-            path: route,
-            status: response.status,
-            body,
-          })
-        return body
-      })
-      // workerd takes a moment to listen.
-      const built = yield* ask("/build", { method: "POST" }).pipe(
-        Effect.retry({
-          while: (error) => !(error instanceof WorkerdRefused),
-          schedule: Schedule.spaced("100 millis"),
-          times: 100,
-        }),
-        Effect.flatMap(decodeBuilt)
-      )
+      for (const part of ["out", "dodata"])
+        yield* fs.copy(path.join(built.dir, part), path.join(dir, part))
+      const { port, ask } = yield* serveDay(dir)
       return {
-        builtInMs: built.ms,
         moved: ask("/moved", { method: "POST" }).pipe(
           Effect.flatMap(decodeMoved),
           Effect.orDie
