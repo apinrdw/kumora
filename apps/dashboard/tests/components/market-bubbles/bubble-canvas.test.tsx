@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { StockCode, type SectorName } from "@workspace/relay"
+import { Effect } from "effect"
 import { act, createRef } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -10,6 +11,19 @@ import {
 } from "@/components/market-bubbles/bubble-canvas"
 import type { BubbleFigures } from "@/lib/bubbles"
 import { DEFAULT_VIEW } from "@/lib/market-bubbles-search"
+
+// How far to the right of its pack the next one puts every sector, in px.
+let shift = 0
+vi.mock(import("@/lib/bubble-sectors"), async (load) => {
+  const real = await load()
+  return {
+    ...real,
+    packSectors: (...given) =>
+      Effect.map(real.packSectors(...given), (circles) =>
+        circles.map((circle) => ({ ...circle, x: circle.x + shift }))
+      ),
+  }
+})
 
 Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
@@ -257,6 +271,7 @@ const focus = (el: HTMLElement) => act(async () => el.focus())
 beforeEach(async () => {
   vi.stubGlobal("open", openTab)
   reduced = false
+  shift = 0
   glyph = 6
   fonts = new EventTarget()
   Object.defineProperty(document, "fonts", { value: fonts, configurable: true })
@@ -484,6 +499,154 @@ describe("off the screen", () => {
       expect(paints).toBe(1)
     }
   )
+})
+
+// Seconds in which nothing trades: each brings a recompute of the same figures.
+const closedSeconds = async (
+  count: number,
+  bubbles: ReadonlyArray<BubbleFigures> = MARKET,
+  more: Partial<Parameters<typeof BubbleCanvas>[0]> = {}
+) => {
+  for (let second = 0; second < count; second++) {
+    await draw(
+      bubbles.map((bubble) => ({ ...bubble })),
+      more
+    )
+    await frames(60)
+  }
+}
+
+describe("when nothing trades", () => {
+  test("it paints for ten seconds, then nothing, until a new figure", async () => {
+    await draw([figuresOf("AAAA", 90), ...MARKET.slice(1)])
+    await frames(1)
+    await draw()
+    paints = 0
+    await closedSeconds(9)
+    expect(paints).toBe(540)
+    await closedSeconds(3)
+    paints = 0
+    await closedSeconds(5)
+    expect(paints).toBe(0)
+    // A trade: DDDD grows, and is still growing some frames later.
+    const more = { search: "DDDD" }
+    const before = placeOf(link("DDDD")).width / 2
+    await draw([...MARKET.slice(0, 3), figuresOf("DDDD", 80)], more)
+    await frames(2)
+    expect(paints).toBe(2)
+    expect(rings[0]!.r).toBeGreaterThan(before)
+    await frames(60)
+    expect(paints).toBe(62)
+  })
+
+  test("a figure that changes a sector's label alone shows within two frames", async () => {
+    await closedSeconds(12)
+    paints = 0
+    // Coloured by Buy/Sell delta: the bubble's own is as it was.
+    await draw([
+      figuresOf("AAAA", 100, { buyValue: 60e9, sellValue: 40e9 }),
+      ...MARKET.slice(1),
+    ])
+    await frames(2)
+    expect(paints).toBe(2)
+    expect(written.some((text) => text.includes("+38.46%"))).toBe(true)
+  })
+
+  test("at rest, whatever else a frame shows wakes it, and it rests again", async () => {
+    // The same props: only new ones are a recompute.
+    const ref = createRef<BubbleMapHandle>()
+    let props = { ref, sectors: sectorsOf(SECTORS), view: DEFAULT_VIEW }
+    const show = (more: Partial<Parameters<typeof BubbleCanvas>[0]>) => {
+      props = { ...props, ...more } as typeof props
+      return draw(MARKET, props)
+    }
+    await show({})
+    const at = placeOf(link("AAAA"))
+    const far = { x: at.x + 60, y: at.y + 60 }
+    const changes: ReadonlyArray<readonly [string, () => unknown]> = [
+      ["search", () => show({ search: "AAAA" })],
+      ["selected", () => show({ selected: StockCode.make("CCCC") })],
+      ["a label's focus", () => focus(label("Energy"))],
+      ["hover", () => point("pointermove", at, { buttons: 0 })],
+      ["resize", () => resized()],
+      ["ratio", () => vi.stubGlobal("devicePixelRatio", 2)],
+      ["font", () => fonts.dispatchEvent(new Event("loadingdone"))],
+      [
+        "lost canvas",
+        () => surface().dispatchEvent(new Event("contextrestored")),
+      ],
+      [
+        "drag",
+        async () => {
+          await point("pointerdown", at)
+          await point("pointermove", far)
+        },
+      ],
+      ["release", () => point("pointerup", far)],
+      [
+        "a drag and its release within a frame",
+        async () => {
+          await point("pointerdown", at, TOUCH)
+          await point("pointermove", far, TOUCH)
+          await point("pointerup", far, TOUCH)
+        },
+      ],
+      ["snapshot", () => ref.current?.painted()],
+      ["reduced motion", () => (reduced = true)],
+      ["and back", () => (reduced = false)],
+    ]
+    const rested: Array<readonly [string, number]> = []
+    const woke: Array<readonly [string, boolean]> = []
+    for (const [change, make] of changes) {
+      await frames(700)
+      paints = 0
+      await frames(60)
+      rested.push([change, paints])
+      await make()
+      // ui-sdk hands on a drag's move a frame later.
+      await frames(2)
+      woke.push([change, paints > 0])
+    }
+    expect(rested).toEqual(changes.map(([change]) => [change, 0]))
+    expect(woke).toEqual(changes.map(([change]) => [change, true]))
+  })
+
+  test("after a minute's rest a hover leaves the bubbles where they are", async () => {
+    const more = { search: "AAAA" }
+    await closedSeconds(72, MARKET, more)
+    const before = rings[0]!
+    await point("pointermove", before, { buttons: 0 })
+    await frames(180)
+    const after = rings.at(-1)!
+    expect(after.r).toBeGreaterThan(before.r)
+    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(2)
+  })
+
+  test("a pack that moves the sectors under rest has them get there, unless by a hair", async () => {
+    const more = { search: "AAAA" }
+    await closedSeconds(12, MARKET, more)
+    const before = rings[0]!
+    paints = 0
+    shift = 0.3
+    await draw([...MARKET], more)
+    await frames(60)
+    expect(paints).toBe(0)
+    shift = 40
+    await draw([...MARKET], more)
+    await frames(1_000)
+    expect(rings[0]!.x - before.x).toBeGreaterThan(35)
+    paints = 0
+    await frames(60)
+    expect(paints).toBe(0)
+  })
+
+  test("a resize paints the canvas it cleared before that frame shows", async () => {
+    await frames(700)
+    paints = 0
+    // The observer is told after the frame's own callbacks.
+    resized()
+    expect(paints).toBe(1)
+  })
 })
 
 describe("the bubbles' lines", () => {

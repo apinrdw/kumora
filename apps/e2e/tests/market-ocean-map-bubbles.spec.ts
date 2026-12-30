@@ -650,6 +650,40 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
   expect(eased).toBeGreaterThan(5)
 })
 
+test("with nothing trading the map comes to rest, and a hover moves it again", async ({
+  page,
+}) => {
+  await page.setViewportSize(WIDE)
+  // As under reduced motion above: a sector shown alone, over the whole day.
+  const sector = "Properties & Real Estate"
+  const codes = Array.from({ length: 8 }, () => freshCode("BN"))
+  seedStockSectors(Object.fromEntries(codes.map((code) => [code, sector])))
+  await page.goto(pageAt(`sector=${encodeURIComponent(sector)}&window=D`))
+  await mapLive(page)
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const time = wibTime(marketNow())
+  const trade = (seq: number, ticker: string, lot: number) =>
+    stockbitTradeToday({ seq: base + seq, time, ticker, price: 50_000, lot })
+  await relay.sendStockbit(
+    codes.map((code, at) => trade(at + 1, code, 500 * (at + 1)))
+  )
+  relay.close()
+  const bubble = bubbleOf(page, codes[0]!)
+  await expect(bubble).toBeVisible()
+
+  // About ten seconds after the last change, more on a busy machine.
+  await expect
+    .poll(() => picturesDuring(page, () => Promise.resolve()), {
+      timeout: 20_000,
+    })
+    .toBe(1)
+  const at = await settledAt(bubble)
+  const hovered = await picturesDuring(page, () => page.mouse.move(at.x, at.y))
+  expect(hovered).toBeGreaterThan(5)
+  await expect(tipOf(page, codes[0]!)).toBeVisible()
+})
+
 // Two codes with "BF", the second the larger, sent to the live map of `sector`,
 // which no other test seeds, shown alone.
 async function showTwo(page: Page, sector: string) {
