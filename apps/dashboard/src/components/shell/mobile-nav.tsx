@@ -25,7 +25,12 @@ export function MobileNav({ features }: { features: ReadonlyArray<Feature> }) {
           <Link
             key={item.label}
             {...item.link}
-            activeOptions={{ includeHash: Boolean(item.link.hash) }}
+            // By its page alone: a link that names a search, as Investor Harbor's
+            // names a stock, stays the active one on any other.
+            activeOptions={{
+              includeHash: Boolean(item.link.hash),
+              includeSearch: false,
+            }}
             className="flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground data-[status=active]:text-primary"
           >
             <Icon aria-hidden className="size-5" />
