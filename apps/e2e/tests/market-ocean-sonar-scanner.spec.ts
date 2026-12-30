@@ -89,7 +89,7 @@ test("the scanner loads in Market Ocean's Sonar pane and covers codes by the val
     [rich]: { previousValue: 2e9 },
     [thin]: { previousValue: 500e6 },
   })
-  await page.goto(`${DASHBOARD}/account`)
+  await page.goto(DASHBOARD)
   await page
     .getByRole("navigation")
     .getByRole("link", { name: "Market Ocean" })
