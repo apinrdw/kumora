@@ -6,7 +6,8 @@ import { Effect } from "effect"
 import type { WibDate } from "./schedule.ts"
 
 // The tick table is Peraturan II-A VI.5.2 as amended by
-// Kep-00158/BEI/10-2026, in force from 2026-10-20 with no end date. VI.5.4
+// Kep-00158/BEI/10-2026, in force from 2026-10-20 with no end date;
+// Kep-00186/BEI/12-2026 keeps it. VI.5.4
 // makes the tick follow each order's own price, so one book straddling a band
 // edge uses two ticks, and a spread or gap across it counts each price on its
 // own. Each band runs from its `from` to the next band's.
@@ -54,13 +55,14 @@ interface LimitBand {
   readonly down: number | undefined
 }
 
-// From 2027-01-01 the permanent II-A VI.7.1.1 table (±35/25/20%) applies; a
-// new Kep extending the transition needs a change here. Days before
+// From 2027-07-01 the permanent II-A VI.7.1.1 table (±35/25/20%) applies; a
+// new Kep extending the transition again needs a change here. Days before
 // 2026-10-20 use the transition too: the limits only flag a code at its limit.
 // The regular boards' limits are Kep-00158/BEI/10-2026 (in force
-// 2026-10-20): the lower limit is 7% from Rp15 and Rp1 below it until
-// 2026-12-31. See spec apinrdw/kumora#517, "Ticks, limits and excluded codes".
-const TRANSITION_ENDS = "2026-12-31"
+// 2026-10-20): the lower limit is 7% from Rp15 and Rp1 below it, until
+// 2027-06-30 since Kep-00186/BEI/12-2026 extended it. See spec
+// apinrdw/kumora#517, "Ticks, limits and excluded codes".
+const TRANSITION_ENDS = "2027-06-30"
 const TRANSITION: ReadonlyArray<LimitBand> = [
   { through: 10, up: undefined, down: undefined },
   { through: 14, up: 35, down: undefined },

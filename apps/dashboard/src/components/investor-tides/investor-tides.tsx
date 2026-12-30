@@ -38,6 +38,7 @@ import {
   ThroughChips,
   Trend,
 } from "@/components/stocks/holder-cells"
+import { useSearchDraft } from "@/components/use-search-draft"
 import { monthOf, type MoveKind, TREND_PERIODS } from "@/domain/holdings"
 import { changeText, compactIdr, count, rupiah } from "@/lib/format"
 import {
@@ -253,10 +254,15 @@ const rowsId = (code: StockCode) => `tide-${code}`
 
 export function InvestorTidesPage(props: InvestorTidesPageProps) {
   const { kind, moves, onKind } = props
+  // Kept here: Tides goes away for a kind with no parsed period, and would
+  // take the text along.
+  const [search, setSearch] = useSearchDraft(props.search, props.onSearch)
   return (
     <div className="flex flex-col gap-4">
       <Intro kind={kind} moves={moves} onKind={onKind} />
-      {moves && <Tides {...props} moves={moves} />}
+      {moves && (
+        <Tides {...props} moves={moves} search={search} onSearch={setSearch} />
+      )}
     </div>
   )
 }

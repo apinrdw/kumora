@@ -30,6 +30,10 @@ export interface MoveRule<H> {
   readonly change: (before: H, now: H) => Effect.Effect<number>
   // What a trend's bar counts.
   readonly shares: (holder: H) => Effect.Effect<number>
+  // Whether a holder's shares were restated since `before`, by a stock split
+  // or the like: it is unchanged, and its trend's bar counts none. Without it
+  // none is.
+  readonly restated?: (before: H, now: H) => Effect.Effect<boolean>
   // Whether a holder gone since the period before and one new in this
   // period, neither matched by key, are one holder renamed. Without it a
   // holder matches by key only.
@@ -180,7 +184,11 @@ const settle = <H extends { readonly key: string }>(
     })
   })
 
-// A holder's move by `rule`: a Transfer only when its total is unchanged.
+const isRestatedBy = <H>(rule: MoveRule<H>, before: H, now: H) =>
+  rule.restated?.(before, now) ?? Effect.succeed(false)
+
+// A holder's move by `rule`: none when its shares were restated, and a
+// Transfer only when its total is unchanged.
 //
 // Decision: a Transfer is shares crossing brokers with the total unchanged
 // (apps/dashboard/docs/adr/0135-a-transfer-is-shares-crossing-brokers-with-the-total-unchanged.md)
@@ -189,6 +197,7 @@ const moveOf = Effect.fnUntraced(function* <H>(
   now: H,
   rule: MoveRule<H>
 ): Effect.fn.Return<"up" | "down" | "transfer" | "unchanged"> {
+  if (yield* isRestatedBy(rule, before, now)) return "unchanged"
   const change = yield* rule.change(before, now)
   if (change !== 0) return change > 0 ? "up" : "down"
   return rule.transferred !== undefined &&
@@ -305,8 +314,8 @@ export const earlierHolders = <H>(
 
 // A trend's period: the change in shares on the period before, "in" where
 // the holder entered the list and "out" where it left, "transfer" where
-// its shares moved elsewhere unchanged, null where none is known (not
-// listed, or no comparable period before).
+// its shares moved elsewhere unchanged, 0 where they were restated, null
+// where none is known (not listed, or no comparable period before).
 export type TrendCell = number | "in" | "out" | "transfer" | null
 
 // `holder`'s trend over the TREND_PERIODS periods ending at `index` of
@@ -327,6 +336,7 @@ export const trendOf = Effect.fnUntraced(function* <H>(
           : null
       if (listed.before === undefined) return "in"
       if (listed.move === "transfer") return "transfer"
+      if (yield* isRestatedBy(rule, listed.before, listed.now)) return 0
       return (
         (yield* rule.shares(listed.now)) - (yield* rule.shares(listed.before))
       )

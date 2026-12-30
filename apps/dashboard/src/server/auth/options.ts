@@ -588,7 +588,7 @@ export function authOptions(input: AuthOptionsInput) {
     // Per IP, counted in D1 so every isolate shares the count. Set explicitly:
     // Better Auth turns the limiter on only when NODE_ENV is production. Paths
     // not named here keep Better Auth's defaults, which include 3 per 10 s on
-    // change-password and change-email.
+    // change-password.
     rateLimit: {
       enabled: true,
       storage: "database",
@@ -599,6 +599,8 @@ export function authOptions(input: AuthOptionsInput) {
         "/sign-up/*": { window: HOUR, max: 5 },
         "/send-verification-email": { window: HOUR, max: 3 },
         "/request-password-reset": { window: HOUR, max: 3 },
+        "/change-email": { window: HOUR, max: 3 },
+        "/delete-user": { window: HOUR, max: 3 },
       },
     },
     advanced: {

@@ -7,7 +7,7 @@ import { Effect, Schema } from "effect"
 import { shiftDay } from "../lib/broker-inventory.ts"
 import { groupBy } from "../lib/group-by.ts"
 import type { Move } from "../lib/holder-identity.ts"
-import type { HolderKey } from "./holdings.ts"
+import { type HolderKey, isRestated } from "./holdings.ts"
 
 // What the holder did, as its Daily holders line says.
 export const KseiMoveKind = Schema.Literals([
@@ -36,15 +36,17 @@ export interface KseiLine {
   readonly heldAbout: number | null
 }
 
-// A line that is a KSEI move: not a stock split or the like, which changes
-// the shares by over 1% and leaves the percentage as it was. No trade does
-// that at 5% or more.
-export const isKseiMove = (line: KseiLine) =>
-  Effect.sync(() => {
-    const { change, heldAbout, stakeBefore, stakeNow } = line
-    if (heldAbout === null || stakeBefore !== stakeNow) return true
-    return Math.abs(change) <= (heldAbout - change) / 100
-  })
+// A line that is a KSEI move: not a stock split or the like (isRestated). A
+// day derived before Daily holder moves left those out still stores them.
+export const isKseiMove = Effect.fnUntraced(function* (line: KseiLine) {
+  const { change, heldAbout, stakeBefore, stakeNow } = line
+  if (heldAbout === null || stakeBefore === null || stakeNow === null)
+    return true
+  return !(yield* isRestated(
+    { shares: heldAbout - change, hundredths: stakeBefore },
+    { shares: heldAbout, hundredths: stakeNow }
+  ))
+})
 
 export const TransactionKind = Schema.Literals(["buy", "sell", "other"])
 

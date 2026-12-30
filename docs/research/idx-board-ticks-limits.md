@@ -12,8 +12,8 @@ Research for [#488](https://github.com/apinrdw/kumora/issues/488), part of the m
 
   The page's own list of board members (`/secondary/get/SpecialMonitoringEffects/MonitoringEffectsHistorical`) agrees with it, so the radar can use either one as a check on the other. The `PapanPencatatan` field in `GetCompanyProfiles` (the #410 sector source) is **stale** for at least one code. Do not use it.
 
-- **Tick sizes:** Peraturan II-A, section VI.5.2 (Kep-00158/BEI/10-2026). The table matches the map's note: Rp1 below Rp200, Rp2 from Rp200, Rp5 from Rp500, Rp10 from Rp2,000, Rp25 from Rp5,000. It has no end date. VI.5.4 says the tick follows the price of each order in real time, so one book can use two tick sizes when it straddles a band edge.
-- **Price limits now:** Kep-00158/BEI/10-2026, issued and in force on 2026-10-20, replaced Kep-00157 (2026-10-19) after one day. Until 2026-12-31:
+- **Tick sizes:** Peraturan II-A, section VI.5.2 (Kep-00158/BEI/10-2026, kept by Kep-00186/BEI/12-2026). The table matches the map's note: Rp1 below Rp200, Rp2 from Rp200, Rp5 from Rp500, Rp10 from Rp2,000, Rp25 from Rp5,000. It has no end date. VI.5.4 says the tick follows the price of each order in real time, so one book can use two tick sizes when it straddles a band edge.
+- **Price limits now:** Kep-00158/BEI/10-2026, issued and in force on 2026-10-20, replaced Kep-00157 (2026-10-19) after one day. Kep-00186/BEI/12-2026, issued on 2026-12-23 and in force from 2027-01-01, keeps the same limits until 2027-06-30:
 
   | Reference price | Upper (ARA) | Lower (ARB) |
   | --------------- | ----------- | ----------- |
@@ -25,7 +25,7 @@ Research for [#488](https://github.com/apinrdw/kumora/issues/488), part of the m
 
   The press reported "7% for everything above Rp10". The decree itself gives the Rp11–14 band a Rp1 lower limit. Special Monitoring Board codes follow their own rule (Peraturan II-X): ±Rp1 for Rp1–10 and ±10% above Rp10. The 7% change does not touch them.
 
-- **From 2027-01-01**, unless IDX extends the transition, the permanent II-A table VI.7.1.1 applies. It is symmetric: ±35% for Rp11–200, ±25% for >Rp200–5,000, ±20% above Rp5,000, and ±Rp1 for Rp1–10.
+- **From 2027-07-01**, unless IDX extends the transition again, the permanent II-A table VI.7.1.1 applies. It is symmetric: ±35% for Rp11–200, ±25% for >Rp200–5,000, ±20% above Rp5,000, and ±Rp1 for Rp1–10.
 - **Minimum price:** Rp1 on the regular, cash and negotiated markets (II-A VI.6 and VII.3; II-X II.1.4). There is no end date.
 - **Relay frames:** no frame the relay receives carries a code's notation or its listing board. The `board` and `market_board` fields that it decodes are the _market_ (RG regular, TN cash, NG negotiated), which is a different thing. The radar has to join the IDX list.
 - **Recommendation:** a Production-only daily cron reads the special-notation API and stores `code -> notations`. The tick and limit tables are code constants, each carrying a `Decision:` comment that cites its decree and its end date. Rp1–10 codes need no list, because the radar can judge them from the live previous close.
@@ -89,9 +89,9 @@ Source: Peraturan II-A, Lampiran Kep-00157/BEI/10-2026 as amended by Kep-00158/B
 
 ## Auto-rejection limits
 
-### Now (2026-10-20 to 2026-12-31)
+### Now (2026-10-20 to 2027-06-30)
 
-Source: Kep-00158/BEI/10-2026, issued and in force on 2026-10-20, points 2 and 3. It revoked Kep-00157 of 2026-10-19 (point 4). The reference price (Acuan Harga, VI.7.3) is the previous close, the theoretical price after a corporate action, the IPO price on a listing day, or an appraiser's fair value.
+Source: Kep-00158/BEI/10-2026, issued and in force on 2026-10-20, points 2 and 3. It revoked Kep-00157 of 2026-10-19 (point 4). Kep-00186/BEI/12-2026, issued on 2026-12-23 and in force from 2027-01-01, repeats the table (point 3), moves its end to 2027-06-30 (point 2) and revokes Kep-00158 (point 4). The reference price (Acuan Harga, VI.7.3) is the previous close, the theoretical price after a corporate action, the IPO price on a listing day, or an appraiser's fair value.
 
 | Reference price | Rejected if above | Rejected if below |
 | --------------- | ----------------- | ----------------- |
@@ -105,9 +105,9 @@ There is also an absolute floor: any price below Rp1 is rejected (VI.7.1.1.1 and
 
 Press coverage (CNBC Indonesia, Bisnis, Kontan, 2026-10-19 and 2026-10-20) describes "7% for all prices above Rp10" and cites only Kep-00157. The Rp11–14 carve-out comes from Kep-00158 a day later. At those prices 7% is less than one tick, so it makes sense. Take the decree over the press.
 
-The decree is temporary. It cites OJK's letters S-135/D.04/2026 and S-136/D.04/2026 under POJK 13/2023, the rule for a market that fluctuates significantly. Point 2 says the permanent percentages of VI.7.1.1 are "belum diberlakukan sampai dengan 31 Desember 2026". IDX can extend or change this with a new Kep, as it did twice in October. Watch `GetTradingRegulations` for a newer II-A entry.
+The decree is temporary. It cites OJK's letters S-135/D.04/2026 and S-136/D.04/2026 under POJK 13/2023, the rule for a market that fluctuates significantly. Point 2 of Kep-00158 said the permanent percentages of VI.7.1.1 are "belum diberlakukan sampai dengan 31 Desember 2026", and Kep-00186 moved that to 30 June 2027. IDX can extend or change this with a new Kep, as it did twice in October and again in December. Watch `GetTradingRegulations` for a newer II-A entry.
 
-### Permanent table (from 2027-01-01 unless extended)
+### Permanent table (from 2027-07-01 unless extended again)
 
 II-A VI.7.1.1.2–5: ±Rp1 for Rp1–10, ±35% for Rp11–200, ±25% for >Rp200–5,000, and ±20% above Rp5,000.
 
@@ -127,7 +127,7 @@ Warrants (VI.7.1.3) have their own percentages: 50% for Rp10–200, 40% for >Rp2
 
 1. **Board list.** A Production-only daily cron, gated like the other IDX crons in `apps/dashboard/alchemy.run.ts`, reads the special-notation URL once after the evening close. Keep `code`, the notation letters and `Date`. Validate before replacing: the response must parse, and the `X` count must not fall to zero or drop sharply from yesterday's. Otherwise keep yesterday's list. Serve it as a cached `code -> notations` map, or join it into the code list the trading-day object serves. The radar excludes `X` codes and can show the notation's meaning in the readout's "no readings" reason.
 2. **Rp1–10 codes.** No list is needed. Use the live previous close or last price from `liveprice`. On 2026-11-17, five codes closed at Rp10 or below.
-3. **Ticks and limits.** Encode them as pure functions in a shared package: `tickAt(price)` and `limitsFor(reference, board, date)`. Each table carries a `Decision:` comment that cites the Kep number and its validity window. The limits function switches on the date, so the 2027-01-01 change needs no deploy if IDX lets the transition lapse. A new Kep needs a code change. That is acceptable at a few changes a year, and a source-of-truth check (below) catches it.
+3. **Ticks and limits.** Encode them as pure functions in a shared package: `tickAt(price)` and `limitsFor(reference, board, date)`. Each table carries a `Decision:` comment that cites the Kep number and its validity window. The limits function switches on the date, so the 2027-07-01 change needs no deploy if IDX lets the transition lapse. A new Kep needs a code change. That is acceptable at a few changes a year, and a source-of-truth check (below) catches it.
 4. **Drift check.** Optionally, a cheap weekly job can read `GetTradingRegulations` and alert when the newest II-A or II-X `NumberOfDecree` differs from the one the code cites.
 
 ## Open risks and unknowns

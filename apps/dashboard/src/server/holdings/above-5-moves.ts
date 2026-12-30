@@ -174,10 +174,11 @@ const DAILY: MovesSource<StockRows> = {
   // Bumped whenever deriving changes what it stores: the run then derives
   // every day again.
   // 2: a holder move may be a Transfer.
+  // 3: a stock split or the like is no holder move.
   //
   // Decision: a Transfer is shares crossing brokers with the total unchanged
   // (apps/dashboard/docs/adr/0135-a-transfer-is-shares-crossing-brokers-with-the-total-unchanged.md)
-  version: 2,
+  version: 3,
   window: DAILY_WINDOW,
   lines: "above_5_move",
   derived: "above_5_move_day",
