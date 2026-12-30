@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { BrokerCode, type InvestorType, WibDate } from "@workspace/relay"
+import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import {
@@ -30,63 +30,7 @@ import {
 } from "@/lib/inventory-view"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 
-type Row = readonly [
-  day: number,
-  broker: string,
-  investorType: InvestorType,
-  buyLots: number,
-  sellLots: number,
-  price?: number,
-  buyFreq?: number,
-  sellFreq?: number,
-]
-
-// A read over `days`, each built unless named in `gaps`. A row's lots are
-// at its price, 1,000 a share unless it names one, so a lot's value is
-// 100 times the price. Its trades bought and sold in are 0 unless it names
-// them.
-const read = (
-  days: ReadonlyArray<string>,
-  gaps: ReadonlyArray<string>,
-  rows: ReadonlyArray<Row>
-): BrokerInventoryRead => {
-  // A read holds only its own days' rows.
-  rows = rows.filter(([day]) => day < days.length)
-  const brokers = [...new Set(rows.map(([, broker]) => broker))].sort()
-  return {
-    from: WibDate.make(days[0] ?? "2026-11-02"),
-    to: WibDate.make(days.at(-1) ?? "2026-11-02"),
-    earliest: WibDate.make(days[0] ?? "2026-11-02"),
-    pending: undefined,
-    days: days.map((day) => WibDate.make(day)),
-    built: days.map((day) => !gaps.includes(day)),
-    missingTrades: days.map(() => 0),
-    candles: {
-      day: [],
-      open: [],
-      high: [],
-      low: [],
-      close: [],
-      volume: [],
-      value: [],
-      trades: [],
-    },
-    brokers: brokers.map((broker) => BrokerCode.make(broker)),
-    totals: {
-      day: rows.map(([day]) => day),
-      broker: rows.map(([, broker]) => brokers.indexOf(broker)),
-      investorType: rows.map(([, , type]) => type),
-      buyLots: rows.map(([, , , buy]) => buy),
-      buyValue: rows.map(([, , , buy, , price = 1000]) => buy * price * 100),
-      sellLots: rows.map(([, , , , sell]) => sell),
-      sellValue: rows.map(([, , , , sell, price = 1000]) => sell * price * 100),
-      buyFreq: rows.map(([, , , , , , buyFreq = 0]) => buyFreq),
-      sellFreq: rows.map(([, , , , , , , sellFreq = 0]) => sellFreq),
-    },
-    averageFactor: days.map(() => 1),
-    exDates: [],
-  }
-}
+import { inventoryRead as read, type Row } from "../support/inventory-read"
 
 const LOTS = { measure: "lots", investor: "all" } as const
 const VALUE = { measure: "value", investor: "all" } as const
