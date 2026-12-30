@@ -4,7 +4,6 @@
 // last row as Stockbit sent it, shown or left out as unreadable.
 // Decision: nothing is worked out past an Order queue row that doesn't read
 // (packages/relay/docs/adr/0034-nothing-is-worked-out-past-an-order-queue-row-that-doesn-t-read.md)
-import { clientRuntime } from "@workspace/client"
 import {
   joinOrderQueuePage,
   type FetchedOrderQueue,
@@ -16,6 +15,7 @@ import { Effect, Fiber, Option, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { marketRuntime } from "@/components/market-runtime"
 import { KButton } from "@/components/k/button"
 import { signInAgain } from "@/components/sign-in-again"
 
@@ -88,7 +88,7 @@ export function useOrderQueuePages(
         phase: "idle",
       }))
     // A 401 sends the visitor to sign in; any other failure is shown.
-    const fiber = clientRuntime.runFork(
+    const fiber = marketRuntime.runFork(
       nextPage(cursor).pipe(
         Effect.matchEffect({
           onFailure: (error) =>
@@ -103,7 +103,7 @@ export function useOrderQueuePages(
       )
     )
     return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
+      marketRuntime.runFork(Fiber.interrupt(fiber))
     }
   }, [loading, first, cursor, nextPage])
 

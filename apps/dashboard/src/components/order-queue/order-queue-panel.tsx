@@ -1,5 +1,4 @@
 import { IconRefresh, IconX } from "@tabler/icons-react"
-import { clientRuntime } from "@workspace/client"
 import type {
   FetchedOrderQueue,
   OrderQueueAnswer,
@@ -19,6 +18,7 @@ import {
   type ReactNode,
 } from "react"
 
+import { marketRuntime } from "@/components/market-runtime"
 import { KButton, KIconButton } from "@/components/k/button"
 import { SortButton } from "@/components/k/data-table"
 import { signInAgain } from "@/components/sign-in-again"
@@ -90,7 +90,7 @@ function useOrderQueue(code: StockCode, price: number, load: OrderQueueLoad) {
     const settle = (shown: Shown) =>
       Effect.sync(() => setAnswered({ request, asked, shown }))
     // A 401 sends the visitor to sign in; any other failure is shown.
-    const fiber = clientRuntime.runFork(
+    const fiber = marketRuntime.runFork(
       request.load(request.code, request.price).pipe(
         Effect.matchEffect({
           onFailure: (error) =>
@@ -108,7 +108,7 @@ function useOrderQueue(code: StockCode, price: number, load: OrderQueueLoad) {
       )
     )
     return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
+      marketRuntime.runFork(Fiber.interrupt(fiber))
     }
   }, [request, asked])
   const refresh = useCallback(() => setAsked((count) => count + 1), [])

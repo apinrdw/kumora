@@ -1,8 +1,8 @@
-import { clientRuntime } from "@workspace/client"
 import { Effect, Fiber, Predicate, Schedule } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import { isHttpClientError } from "effect/http/HttpClientError"
 
+import { marketRuntime } from "./market-runtime"
 import { signInAgain } from "./sign-in-again"
 
 type Load = Effect.Effect<void, unknown, HttpClient>
@@ -61,7 +61,7 @@ export function makeLoads() {
         sessionEnded = Predicate.isTagged("SignInRequired"),
       }: LoadOptions = {}
     ) => {
-      const fiber = clientRuntime.runFork(
+      const fiber = marketRuntime.runFork(
         load.pipe(
           Effect.catchIf(sessionEnded, () => signInAgain),
           Effect.catchCause((cause) =>
@@ -73,7 +73,7 @@ export function makeLoads() {
       fiber.addObserver(() => fibers.delete(fiber))
     },
     stop: () => {
-      clientRuntime.runFork(Fiber.interruptAll([...fibers]))
+      marketRuntime.runFork(Fiber.interruptAll([...fibers]))
     },
   }
 }
