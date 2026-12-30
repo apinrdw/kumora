@@ -45,7 +45,7 @@ export const Route = createRootRoute({
     ],
   }),
   notFoundComponent: () => (
-    <main className="text-foil mx-auto flex max-w-[1240px] flex-col items-start gap-4 px-4 py-16 sm:px-6 lg:px-10">
+    <main className="text-foil mx-auto flex min-h-svh max-w-[1240px] flex-col items-start gap-4 px-4 py-16 sm:px-6 lg:px-10">
       <h1 className="text-[clamp(2.4rem,5.4vw,4.4rem)] leading-[0.98] font-[850] tracking-[-0.025em] [font-stretch:112%]">
         404
       </h1>
