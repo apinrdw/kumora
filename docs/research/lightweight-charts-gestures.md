@@ -57,6 +57,7 @@ The sideways wheel in a pan, the stretched price axis that ends one, the pinch t
 - **A gesture reports its range within its own event,** and a zoom reports two: the new spacing about the right edge, then about its point. With no automatic price axis and no crosshair showing, it reports one, in the next paint.
 - **In `subscribeSizeChange`** `timeScale().width()` is the new width already, but coordinates and ranges are the old plot's until the paint.
 - **The visible range is the whole plot's,** the bars under what you draw over it included.
+- **A new bar scrolls the chart on** while the last bar is in the plot (7117 to 7143). In a blank bar's place, such as a relay gap's, it does so only with `allowShiftVisibleRangeOnWhitespaceReplacement`, which both Market Ocean charts turn on. A chart that fell behind stays behind: its last bar is out of the plot.
 - **`subscribeCrosshairMove` tells three things.** A pointer moved on a plot: the event has a `point` and a `sourceEvent`. The pointer left: neither. The chart moved under a resting pointer, or under a crosshair set from code: a `point` and no `sourceEvent`.
 - **A mouse's drag that ends off its plot** reports nothing as the button comes up, or after. The crosshair stays at the plot's edge, as if the pointer rested there.
 - **Hear a hover through `chart-hover.ts`,** which tells a chart's own pointer from the crosshair the other chart's pointer sets on it, and that it left after such a drag.

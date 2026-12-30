@@ -257,6 +257,9 @@ export default function ChartCanvas({
         timeVisible: true,
         secondsVisible: false,
         rightOffset: 4,
+        // A candle that takes a relay gap's blank minute scrolls the chart on,
+        // as one in a minute of its own does.
+        allowShiftVisibleRangeOnWhitespaceReplacement: true,
         tickMarkFormatter: tickMark,
         barSpacing: zoom.barSpacing ?? BAR_SPACING_DEFAULT,
       },

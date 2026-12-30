@@ -565,7 +565,7 @@ describe("the footprint chart's own refit moves the footprint chart alone", () =
       return { from: 26, to: 35 }
     },
     "a recorded day's cursor moving to another minute": ({ pair }) => {
-      pair.showUpTo(30 * 60_000)
+      pair.showUpTo(() => 30 * 60_000)
       return { from: 21, to: 30 }
     },
     "a new width": () => {
@@ -614,7 +614,7 @@ describe("the footprint chart zoomed to 6 minutes", () => {
       return { from: 28, to: 33 }
     },
     "shows a recorded day's cursor at 6 minutes": ({ pair }) => {
-      pair.showUpTo(30 * 60_000)
+      pair.showUpTo(() => 30 * 60_000)
       return { from: 25, to: 30 }
     },
     "keeps 6 minutes through a new width": () => {
@@ -758,7 +758,7 @@ describe("a picked event lands both charts on its minute", () => {
 
     // Its code's minutes arrive, and it asks for its opening window.
     minutes = MINUTES
-    pair.showUpTo(69 * 60_000)
+    pair.showUpTo(() => 69 * 60_000)
     vi.advanceTimersToNextFrame()
     footprint.paint()
 
@@ -795,7 +795,7 @@ describe("a picked event lands both charts on its minute", () => {
         windowMinutes: () => undefined,
       })
     )
-    pair.showUpTo(69 * 60_000)
+    pair.showUpTo(() => 69 * 60_000)
     for (let frames = 0; frames < 2; frames++) {
       vi.advanceTimersToNextFrame()
       next.candles.paint()
@@ -970,6 +970,19 @@ describe("a candle chart with a strip", () => {
   })
 })
 
+// A live day's newest minute can turn in the frame between the two.
+describe("a window up to a minute", () => {
+  it("ends on the minute it is up to as it moves, not as it was asked for", () => {
+    const { pair, footprint, frame } = paired()
+    let newest = 30 * 60_000
+    pair.showUpTo(() => newest)
+    newest = 31 * 60_000
+    frame()
+
+    expect(footprint.range()).toEqual({ from: 22, to: 31 })
+  })
+})
+
 describe("a picked sweep's jump still waiting", () => {
   it("gives way to the footprint chart's opening window", () => {
     const pair = Effect.runSync(makeChartPair())
@@ -985,7 +998,7 @@ describe("a picked sweep's jump still waiting", () => {
     pair.jumpTo(30 * 60_000)
 
     minutes = MINUTES
-    pair.showUpTo(69 * 60_000)
+    pair.showUpTo(() => 69 * 60_000)
     vi.advanceTimersToNextFrame()
     footprint.paint()
 

@@ -852,6 +852,8 @@ export default function FootprintCanvas({
         borderColor: palette.border,
         timeVisible: true,
         secondsVisible: false,
+        // As on the candle chart (chart-canvas.tsx).
+        allowShiftVisibleRangeOnWhitespaceReplacement: true,
         tickMarkFormatter: tickMark,
       },
       localization: { locale: "en-US", timeFormatter: crosshairTime },
@@ -1024,8 +1026,15 @@ export default function FootprintCanvas({
       mark("vwapPoints", chosen.vwap ? points : 0)
       header.show(columns.filter((column) => !column.later).at(-1))
     }
-    // The window up to the cursor's minute (live: the last ones).
-    const showWindow = () => pair.showUpTo(shownMinute)
+    // The window up to the cursor's minute. Live, up to the newest candle, not
+    // a relay gap's blank minutes after it: the chart scrolls on to new minutes
+    // only while that candle shows.
+    const showWindow = () =>
+      pair.showUpTo(() =>
+        cursor === undefined
+          ? (columns.at(-1)?.minute ?? shownMinute)
+          : shownMinute
+      )
     redraw()
     showWindow()
     redrawNow.current = redraw
