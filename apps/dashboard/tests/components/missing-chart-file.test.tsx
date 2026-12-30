@@ -5,26 +5,29 @@ import { act, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import type * as ChartFile from "@/lib/chart-file"
+
 import { mountAt } from "../support/render-at"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-// Each canvas's file as a browser finds it once a Release removed it. Vitest
-// rewords an error thrown by a mock's factory, so reading the file's component
-// throws the browser's own words instead.
-const { gone } = vi.hoisted(() => ({
-  gone: (file: string) => ({
-    get default(): never {
-      throw new TypeError(
-        `Failed to fetch dynamically imported module: https://kumora.test/assets/${file}.js`
-      )
-    },
-  }),
-}))
-vi.mock("@/components/market-live/chart-canvas", () => gone("chart"))
-vi.mock("@/components/market-live/footprint-canvas", () => gone("footprint"))
-vi.mock("@/components/stocks/broker-inventory-canvas", () => gone("inventory"))
+// Each chart's file as a browser finds it once a Release removed it: its import
+// rejects in Chromium's words. A mocked file can't, since Vitest rewords what
+// its factory throws, so the real loader gets an import that does.
+vi.mock("@/lib/chart-file", async (importOriginal) => {
+  const { loadChartFile } = await importOriginal<typeof ChartFile>()
+  return {
+    loadChartFile: () =>
+      loadChartFile(() =>
+        Promise.reject(
+          new TypeError(
+            "Failed to fetch dynamically imported module: https://kumora.test/assets/chart.js"
+          )
+        )
+      ),
+  }
+})
 
 const BBCA = StockCode.make("BBCA")
 const DAY = WibDate.make("2026-11-10")
@@ -130,7 +133,8 @@ test.each([
 ])(
   "the %s reloads the page once when a Release removed its file, and not again for the same file",
   async (_name, chart) => {
-    await openPage(chart)
+    // Nor does the error show while the page waits to reload.
+    expect(await openPage(chart)).not.toContain("Something went wrong!")
     expect(reload).toHaveBeenCalledTimes(1)
 
     // The reloaded page, its file still missing.
