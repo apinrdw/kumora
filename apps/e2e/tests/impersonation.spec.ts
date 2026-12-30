@@ -1,6 +1,6 @@
 import { expect, newClientContext, test } from "../support/test"
 
-import { ADMIN, DASHBOARD, MEMBER } from "../support/accounts"
+import { ADMIN, DASHBOARD, HOME, MEMBER } from "../support/accounts"
 import { signUp } from "../support/flows"
 
 const USERS = `${DASHBOARD}/admin/users`
@@ -18,7 +18,7 @@ test("an admin views the dashboard as a member, read-only, and stops", async ({
       .getByRole("button", { name: `Actions for ${MEMBER.email}` })
       .click()
     await page.getByRole("menuitem", { name: "Impersonate" }).click()
-    await expect(page).toHaveURL(`${DASHBOARD}/`)
+    await expect(page).toHaveURL(HOME)
     await expect(banner).toHaveText(`Viewing as ${MEMBER.email}·Stop`)
   })
 

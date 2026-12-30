@@ -1,33 +1,49 @@
+import type { Page } from "@playwright/test"
+
 import { expect, test } from "../support/test"
 
-import { DASHBOARD, MEMBER } from "../support/accounts"
+import { DASHBOARD, HOME, MEMBER } from "../support/accounts"
 import { accountMenu } from "../support/flows"
 
 test.use({ storageState: MEMBER.storageState })
 
-test("/ renders the shell around the not-found page with no console errors", async ({
-  page,
-}) => {
+/** The console errors and uncaught errors `page` reports from here on. */
+function errorsOf(page: Page) {
   const errors: string[] = []
   page.on("console", (message) => {
-    // With no pages yet, `/` itself answers 404, which the browser logs.
-    if (message.location().url === `${DASHBOARD}/`) return
     if (message.type() === "error") errors.push(message.text())
   })
   page.on("pageerror", (error) => errors.push(error.message))
+  return errors
+}
 
-  const response = await page.goto(`${DASHBOARD}/`, {
-    waitUntil: "networkidle",
-  })
+test("the home opens Market Ocean with no console errors", async ({ page }) => {
+  const errors = errorsOf(page)
+
+  await page.goto(`${DASHBOARD}/`)
+
+  await expect(page).toHaveURL(HOME)
+  await expect(page).toHaveTitle("Market Ocean · KUMORA Terminal")
+  await expect(page.getByText("WIB", { exact: true })).toBeVisible()
+  await expect(accountMenu(page, MEMBER.name)).toBeVisible()
+  // The page's own requests are answered, so a failed one has been logged.
+  await page.waitForLoadState("networkidle")
+  expect(errors).toEqual([])
+})
+
+test("an unknown address answers 404 in the shell, with a link home", async ({
+  page,
+}) => {
+  const response = await page.goto(`${DASHBOARD}/no-such-page`)
 
   expect(response?.status()).toBe(404)
   await expect(page).toHaveTitle("KUMORA Terminal")
   await expect(
-    page.getByRole("heading", { name: "Halaman tidak ditemukan" })
+    page.getByRole("heading", { name: "Page not found" })
   ).toBeVisible()
-  await expect(page.getByText("WIB", { exact: true })).toBeVisible()
   await expect(accountMenu(page, MEMBER.name)).toBeVisible()
-  expect(errors).toEqual([])
+  await page.getByRole("link", { name: "Go to the home page" }).click()
+  await expect(page).toHaveURL(HOME)
 })
 
 test("the sidebar's links aren't underlined, and Collapse holds it to the icon rail across a reload", async ({

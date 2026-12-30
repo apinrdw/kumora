@@ -1,6 +1,6 @@
 import { expect, newClientContext, test as setup } from "../support/test"
 
-import { DASHBOARD, SHARED_ACCOUNTS } from "../support/accounts"
+import { DASHBOARD, HOME, SHARED_ACCOUNTS } from "../support/accounts"
 import { accountMenu, signUp } from "../support/flows"
 import { verificationLink } from "../support/mail"
 import { fromCloudflare } from "../support/turnstile"
@@ -17,7 +17,7 @@ for (const account of SHARED_ACCOUNTS) {
     await widget
 
     await page.goto(await verificationLink(account.email, since))
-    await expect(page).toHaveURL(`${DASHBOARD}/`)
+    await expect(page).toHaveURL(HOME)
     await expect(accountMenu(page, account.name)).toBeVisible()
 
     await context.storageState({ path: account.storageState })

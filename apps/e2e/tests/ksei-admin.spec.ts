@@ -151,7 +151,7 @@ test.describe("a member", () => {
     const response = await page.goto(KSEI)
     expect(response?.status()).toBe(404)
     await expect(
-      page.getByRole("heading", { name: "Halaman tidak ditemukan" })
+      page.getByRole("heading", { name: "Page not found" })
     ).toBeVisible()
     await expect(page.getByRole("link", { name: "KSEI archive" })).toHaveCount(
       0
@@ -413,7 +413,7 @@ test.describe.serial("an admin's KSEI archive", () => {
     page,
   }) => {
     await seedLatestKseiRun(COMPLETE)
-    await page.goto(DASHBOARD)
+    await page.goto(`${DASHBOARD}/account`)
     await page.getByRole("link", { name: "KSEI archive" }).click()
     await expect(page).toHaveURL(KSEI)
     await expect(page).toHaveTitle("KSEI archive · KUMORA Terminal")

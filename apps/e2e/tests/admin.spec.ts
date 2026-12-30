@@ -11,7 +11,7 @@ test.describe("a member", () => {
     const response = await page.goto(USERS)
     expect(response?.status()).toBe(404)
     await expect(
-      page.getByRole("heading", { name: "Halaman tidak ditemukan" })
+      page.getByRole("heading", { name: "Page not found" })
     ).toBeVisible()
     await expect(page.getByRole("link", { name: "Accounts" })).toHaveCount(0)
   })
