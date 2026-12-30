@@ -4,9 +4,12 @@ import * as Effect from "effect/Effect"
 import { readFileSync } from "node:fs"
 
 import { sha256Hex } from "../../dashboard/src/server/archive/hash.ts"
+import { KSEI_PARSER_VERSION } from "../../dashboard/src/server/holdings/ksei.ts"
 import { recordKey, reportKey } from "../../dashboard/src/server/ksei/keys.ts"
 
+import type { ParseRunResult } from "../../dashboard/src/server/holdings/parse-run-result.ts"
 import type { KseiRunResult } from "../../dashboard/src/server/ksei/run-result.ts"
+import { writeTo } from "./local-d1"
 import { seedSizedReport, storeIndexedReport } from "./report-index"
 import { seedRunRow } from "./runs"
 
@@ -54,6 +57,7 @@ export async function seedKseiReport(
  * `BalanceposEfek20261030.zip`, as a KSEI archive run would: the zip under
  * its SHA-256, then a record whose key the KSEI parse run reads. `filename`,
  * whose period end it is stored under, is the fixture's own unless given.
+ * Returns the stored version.
  */
 export async function seedKseiHoldingsFixture(
   fixture: string,
@@ -96,4 +100,44 @@ export async function seedKseiHoldingsFixture(
     recordKey: keys.record,
     record: JSON.stringify({ filename, sha256: keys.sha256 }),
   })
+  return { periodEnd, sha256: keys.sha256 }
+}
+
+/**
+ * Leaves the stored version of a holdings report as a scheduled KSEI parse
+ * run does whose parser, at today's version, rejected it for `message`, and
+ * makes that run the last one.
+ */
+export function seedRejectedKseiHoldings(
+  {
+    periodEnd,
+    sha256,
+  }: { readonly periodEnd: string; readonly sha256: string },
+  message: string
+) {
+  const run: typeof ParseRunResult.Encoded = {
+    id: "cron-2026-11-14",
+    trigger: "cron",
+    startedAt: "2026-11-14T04:00:00.000Z",
+    finishedAt: "2026-11-14T04:00:20.000Z",
+    outcome: "partial",
+    monthsParsed: 0,
+    parseFailures: [{ date: periodEnd, message }],
+    error: null,
+  }
+  writeTo("HoldingsDb", (db) => {
+    db.prepare(
+      "INSERT OR REPLACE INTO unparsed_month (month_table, date, sha256, " +
+        "parser_version, outcome, message, run, read_at) " +
+        "VALUES ('ksei_month', ?, ?, ?, 'rejected', ?, ?, ?)"
+    ).run(
+      periodEnd,
+      sha256,
+      KSEI_PARSER_VERSION,
+      message,
+      run.id,
+      run.startedAt
+    )
+  })
+  seedRunRow("ksei", "parse-securities-holdings", run, { latest: true })
 }
