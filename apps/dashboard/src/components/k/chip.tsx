@@ -88,7 +88,7 @@ export function KChip(props: KChipProps) {
       {toggle}
       <button
         type="button"
-        aria-label="Hapus filter"
+        aria-label="Remove filter"
         onClick={onRemove}
         disabled={disabled}
         className={cn(

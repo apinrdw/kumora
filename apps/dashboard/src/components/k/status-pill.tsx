@@ -34,7 +34,7 @@ const FRESHNESS = {
     className: "text-down",
   },
   demo: {
-    label: "DATA DEMO",
+    label: "DEMO DATA",
     def: "Synthetic demo data, not market data.",
     className: "border-dashed border-neutral text-neutral",
   },

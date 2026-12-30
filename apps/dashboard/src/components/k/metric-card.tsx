@@ -80,7 +80,7 @@ function MetricChange({
   if (value !== null) return null
   return (
     <div className="text-xs leading-[18px] text-muted-foreground">
-      Belum ada data yang cukup untuk periode ini.
+      Not enough data for this period yet.
     </div>
   )
 }

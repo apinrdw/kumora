@@ -30,7 +30,7 @@ describe("KDialog inline", () => {
     expect(html).toMatch(/<h2[^>]*>Hapus watchlist\?<\/h2>/)
     expect(html).toMatch(/<p[^>]*>Ini tidak bisa dibatalkan\.<\/p>/)
     expect(html).toContain("text-info")
-    expect(html).toContain(">Batal<")
+    expect(html).toContain(">Cancel<")
     expect(html.match(/<button/g)).toHaveLength(1)
   })
 
