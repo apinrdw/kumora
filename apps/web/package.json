@@ -5,7 +5,6 @@
   "private": true,
   "scripts": {
     "dev": "bun alchemy dev",
-    "generate-routes": "tsr generate",
     "test": "vitest run"
   },
   "dependencies": {
@@ -14,7 +13,6 @@
     "@fontsource-variable/doto": "5.3.0",
     "@tailwindcss/vite": "^4",
     "@tanstack/react-router": "^1.170.46",
-    "@tanstack/react-router-devtools": "^1.167.4",
     "@tanstack/react-start": "^1.169.7",
     "@workspace/client": "workspace:*",
     "@workspace/deploy": "workspace:*",
@@ -29,8 +27,6 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261104.1",
     "@effect/vitest": "catalog:",
-    "@tanstack/devtools-vite": "^0.8.7",
-    "@tanstack/router-cli": "^1.167.41",
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
