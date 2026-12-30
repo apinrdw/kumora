@@ -209,3 +209,85 @@ test("Investor Tides keeps every letter typed faster than the gate answers, and 
   expect(page.href()).toBe("/investor-tides?q=TRIMEGAH")
   expect(mocks.gate.mock.calls).toEqual([["/investor-tides?q=TRIMEGAH"]])
 })
+
+test("Investor Tides filters by each letter at once, before the address follows", async () => {
+  const page = await open("/investor-tides")
+  expect(page.stocks()).toEqual(["ENRG", "NSSS"])
+  await page.type("PARADISO")
+  expect(page.stocks()).toEqual(["NSSS"])
+  await wait(299)
+  expect(page.href()).toBe("/investor-tides")
+  await wait(1)
+  expect(page.href()).toBe("/investor-tides?q=PARADISO")
+})
+
+test("a stock picked within the 300 ms doesn't write the old text back", async () => {
+  const page = await open("/investor-tides?q=T")
+  await page.typeLetters("RIMEGAH")
+  await page.click('button[aria-label^="ENRG tide "]')
+  // The pick's own navigation settles before the search is sent.
+  await wait(GATE_MS + 50)
+  expect(page.box().value).toBe("TRIMEGAH")
+  await wait(1_000)
+  expect(page.box().value).toBe("TRIMEGAH")
+  expect(page.router.state.location.search).toMatchObject({
+    q: "TRIMEGAH",
+    stock: "ENRG",
+  })
+})
+
+test("a stock link clicked within the 300 ms opens the stock, more typed while its page loads or not", async () => {
+  for (const more of ["", " RESOURCES"]) {
+    const page = await open("/investor-tides")
+    await page.type("PARADISO")
+    await page.click('tbody[data-stock="NSSS"] a[href^="/stocks/"]')
+    await page.type(`PARADISO${more}`)
+    // Past the search's pause, the stock's page still loading.
+    await wait(400)
+    expect(page.heading()).toBe("Investor Tides")
+    await wait(1_000)
+    expect(page.heading()).toBe("The stock's page")
+    expect(page.router.state.location.pathname).toBe("/stocks/NSSS")
+    expect(mocks.gate).toHaveBeenCalledTimes(1)
+    await close?.()
+    close = undefined
+  }
+})
+
+test("a member who turns back before the stock's page opens gets the search in the address", async () => {
+  const page = await open("/investor-tides")
+  await page.type("PARADISO")
+  await page.click('tbody[data-stock="NSSS"] a[href^="/stocks/"]')
+  await wait(200)
+  await act(async () => page.router.history.back())
+  await wait(1_000)
+  expect(page.box().value).toBe("PARADISO")
+  expect(page.href()).toBe("/investor-tides?q=PARADISO")
+})
+
+test("a box nobody types in follows the address", async () => {
+  const page = await open("/investor-tides?q=TRIMEGAH")
+  await act(
+    async () => void page.router.navigate({ to: "/investor-tides" as never })
+  )
+  await wait(1_000)
+  expect(page.box().value).toBe("")
+  expect(page.stocks()).toEqual(["ENRG", "NSSS"])
+  expect(page.href()).toBe("/investor-tides")
+})
+
+test("only the accounts' box cuts the spaces around its search, and it keeps them on screen", async () => {
+  const accounts = await open("/admin/users")
+  await accounts.typeLetters(" mira ")
+  await wait(1_000)
+  expect(accounts.box().value).toBe(" mira ")
+  expect(accounts.router.state.location.search).toEqual({ q: "mira" })
+  expect(mocks.gate).toHaveBeenCalledTimes(1)
+  await close?.()
+
+  const tides = await open("/investor-tides")
+  await tides.typeLetters("pt ")
+  await wait(1_000)
+  expect(tides.box().value).toBe("pt ")
+  expect(tides.router.state.location.search).toMatchObject({ q: "pt " })
+})
