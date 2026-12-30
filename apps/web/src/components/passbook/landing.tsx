@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 
 import { cn } from "@/lib/cn"
-import { COPY, type Lang } from "@/lib/copy"
+import { COPY, HOME, type Lang } from "@/lib/copy"
 
 import { Ledger } from "./ledger"
 import { Saldo } from "./saldo"
@@ -81,7 +81,7 @@ export function Landing({ lang }: { lang: Lang }) {
           </div>
           <nav className="flex items-center text-[14px]">
             <Link
-              to={other === "id" ? "/id" : "/"}
+              to={HOME[other]}
               hrefLang={other}
               lang={other}
               aria-label={copy.switchLabel}
