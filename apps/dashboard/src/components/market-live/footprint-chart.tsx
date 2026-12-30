@@ -1,7 +1,14 @@
 import { MINUTE_MS } from "@workspace/relay"
-import { ClientOnly, lazyRouteComponent } from "@tanstack/react-router"
+import { ClientOnly } from "@tanstack/react-router"
+import { clientRuntime } from "@workspace/client"
 import { Effect } from "effect"
-import { Suspense, useCallback, useState, useSyncExternalStore } from "react"
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useState,
+  useSyncExternalStore,
+} from "react"
 
 import {
   FOOTPRINT_MODES,
@@ -9,6 +16,7 @@ import {
   type ChartSettings,
   type FootprintMode,
 } from "@/lib/chart-settings"
+import { loadChartFile } from "@/lib/chart-file"
 import { footprintSummary } from "@/lib/footprint"
 import { cn } from "@workspace/ui/lib/utils"
 
@@ -25,10 +33,9 @@ import { useChartSettings } from "./use-chart-settings"
 
 // Decision: Lightweight Charts runs only in the browser, in its own chunk
 // (apps/dashboard/docs/adr/0025-lightweight-charts-runs-only-in-the-browser.md)
-//
-// The router's lazy component, not React's: a file a Release removed reloads
-// the page once, as a page's own file does, instead of ending on an error.
-const FootprintCanvas = lazyRouteComponent(() => import("./footprint-canvas"))
+const FootprintCanvas = lazy(() =>
+  clientRuntime.runPromise(loadChartFile(() => import("./footprint-canvas")))
+)
 
 const CHART_HEIGHT = "h-[420px] lg:h-auto lg:min-h-[420px] lg:flex-1"
 

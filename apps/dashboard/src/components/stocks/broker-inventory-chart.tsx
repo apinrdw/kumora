@@ -14,9 +14,10 @@
 // This is the chart's frame and its text copy; the canvas inside is
 // `broker-inventory-canvas.tsx`, drawn only in the browser.
 import type { StockCode, WibDate } from "@workspace/relay"
-import { ClientOnly, lazyRouteComponent } from "@tanstack/react-router"
+import { ClientOnly } from "@tanstack/react-router"
+import { clientRuntime } from "@workspace/client"
 import { Effect } from "effect"
-import { Suspense, useState } from "react"
+import { Suspense, lazy, useState } from "react"
 
 import { BrokerInventoryChartText } from "@/components/stocks/broker-inventory-chart-text"
 import type {
@@ -26,6 +27,7 @@ import type {
   LineKey,
   NetAxis,
 } from "@/lib/broker-inventory"
+import { loadChartFile } from "@/lib/chart-file"
 import { viewInRange } from "@/lib/days-in-view"
 import type {
   BrokerInventoryRead,
@@ -34,11 +36,10 @@ import type {
 
 // Decision: Lightweight Charts runs only in the browser, in its own chunk
 // (apps/dashboard/docs/adr/0025-lightweight-charts-runs-only-in-the-browser.md)
-//
-// The router's lazy component, not React's: a file a Release removed reloads
-// the page once, as a page's own file does, instead of ending on an error.
-const BrokerInventoryCanvas = lazyRouteComponent(
-  () => import("@/components/stocks/broker-inventory-canvas")
+const BrokerInventoryCanvas = lazy(() =>
+  clientRuntime.runPromise(
+    loadChartFile(() => import("@/components/stocks/broker-inventory-canvas"))
+  )
 )
 
 // One plotted line: its running net per axis day.
