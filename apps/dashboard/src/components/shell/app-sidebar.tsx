@@ -42,10 +42,10 @@ export function AppSidebar({ viewer }: { viewer: Viewer }) {
       data-collapsed={collapsed || undefined}
       className="nav-wide:w-[244px] sticky top-(--banner-h,0px) hidden h-[calc(100svh-var(--banner-h,0px))] w-16 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex"
     >
-      {/* An <a>, not a Link: with no routes yet, `/` is not a typed target. As
-          tall as the header beside it, whose border its own goes on. */}
-      <a
-        href="/"
+      {/* As tall as the header beside it, whose border its own goes on. */}
+      <Link
+        to="/"
+        activeOptions={{ exact: true }}
         className="nav-wide:justify-start nav-wide:px-4 flex h-(--header-h) items-center justify-center gap-2.5 border-b border-sidebar-border px-0"
       >
         <img
@@ -61,7 +61,7 @@ export function AppSidebar({ viewer }: { viewer: Viewer }) {
             IDX
           </span>
         </span>
-      </a>
+      </Link>
 
       <div className="nav-wide:px-2.5 flex-1 overflow-y-auto px-1.5 py-3">
         {Effect.runSync(visibleNav(NAV, viewer.features)).map((group) => (
