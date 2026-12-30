@@ -27,6 +27,7 @@ import {
   type KeptSweep,
 } from "@/lib/sweeps"
 
+import { subscribeHover } from "./chart-hover"
 import type { ChartStrip } from "./chart-strip"
 import type { ReplayCursor } from "./replay-cursor"
 import type { SweepStore } from "./sweep-store"
@@ -393,7 +394,7 @@ export function attachSweepBubbles({
     })
     return id
   }
-  chart.subscribeCrosshairMove(tip)
+  const unhover = Effect.runSync(subscribeHover({ chart, hovered: tip }))
   return {
     // A click or a tap on a bubble selects its sweep and shows its tooltip
     // (a tap has no hover); says whether it was on one.
@@ -404,7 +405,7 @@ export function attachSweepBubbles({
     },
     detach: () => {
       cancelAnimationFrame(frame)
-      chart.unsubscribeCrosshairMove(tip)
+      unhover()
       stopStore()
       stopCursor?.()
       series.detachPrimitive(bubbles)

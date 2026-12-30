@@ -280,6 +280,25 @@ await rule(
 )
 
 await rule(
+  "with another button held the main one drags all the same, and makes no pointer event",
+  [
+    ["alone", ["pans 40", "pointerdown mousedown pointerup mouseup"], []],
+    ["the right one held", ["pans 40", "mousedown mouseup"], ["right"]],
+  ],
+  async ({ does, run, mouse, drag, at }, held) => {
+    await mouse.move(...at.plot)
+    for (const button of held) await mouse.down({ button })
+    await run(() => {
+      window.heard = []
+      for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup"])
+        window.addEventListener(type, () => heard.push(type), true)
+    })
+    const did = await does(() => drag("mouse", at.plot, [20], [40], [80]))
+    return [did, await run(() => heard.join(" "))]
+  }
+)
+
+await rule(
   "a press is a click or a tap under 5 px, across and down together, and a drag from there",
   [
     ["the mouse, 4 px", "click 0", "mouse", [3, 1]],
@@ -1315,6 +1334,32 @@ await rule(
       ),
       "the chart moves once more": await told(() => scroll(-15)),
     }
+  }
+)
+
+await rule(
+  "a mouse's drag that ends off its plot leaves the crosshair at the plot's edge, and nothing reports that the pointer left",
+  [
+    ["on the price axis", ["no event", 741], "price"],
+    ["on the time axis", ["no event", 400], "time"],
+    ["off the chart", ["no event", 741], "off"],
+    ["on the plot", ["neither", null], "plot"],
+  ],
+  async ({ mouse, run, press, at }, end) => {
+    await press("mouse", at.plot, [20], [40])
+    await mouse.move(...at[end])
+    await run(() => void crosshair.splice(0))
+    await mouse.up()
+    await mouse.move(...at.own)
+    return run(async () => {
+      const left = crosshair.splice(0)
+      chart.timeScale().scrollToPosition(-20, false)
+      await painted()
+      return [
+        left.map((p) => (p.point ? "point" : "neither")).join() || "no event",
+        crosshair.at(-1)?.point.x ?? null,
+      ]
+    })
   }
 )
 
