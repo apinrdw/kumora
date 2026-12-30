@@ -97,8 +97,8 @@ const shown = (sweep: KeptSweep, threshold: number) =>
 // fixed line for now.
 const BIG_TRADE_IDR = 1_000_000_000
 
-export const isBigSweep = (sweep: Sweep) =>
-  Effect.sync(() => sweep.value >= BIG_TRADE_IDR)
+// Plain, not an Effect: see `sweepPrice`.
+export const isBigSweep = (sweep: Sweep) => sweep.value >= BIG_TRADE_IDR
 
 // One row of the sweep log: the kept sweep and whether it is a big trade.
 // Its first trade's number is the id its row and its bubble share.
@@ -120,8 +120,7 @@ export const logRows = Effect.fnUntraced(function* (
   for (let index = upTo.length - 1; index >= 0; index--) {
     const sweep = upTo[index]!
     if (!(yield* shown(sweep, options.threshold))) continue
-    const big = yield* isBigSweep(sweep)
-    rows.push({ ...sweep, big })
+    rows.push({ ...sweep, big: isBigSweep(sweep) })
   }
   return rows
 })
@@ -395,28 +394,34 @@ export const arrivingNote = (
       : `Codes incomplete: ${counted}`
   })
 
+// A bubble's figures, from here down and `isBigSweep`, are plain functions,
+// not Effects: `bubblesOf` (sweep-bubbles.ts) asks for all five of every sweep
+// of the day on each sweep message. Measured 2026-12-30 on the dev machine for
+// 15,000 sweeps, a busy code's day, bundled as the page ships: median 1.2 ms
+// plain, 6.8 ms with an Effect per figure (3 and 9.6 ms in Vitest). The Effect
+// around its loop stays.
+
 // A sweep's average price: its value over its shares.
 export const sweepPrice = (sweep: Sweep) =>
-  Effect.sync(() => sweep.value / (sweep.lots * SHARES_PER_LOT))
+  sweep.value / (sweep.lots * SHARES_PER_LOT)
 
 // The start of a sweep's minute, in epoch ms: its candle's.
 export const sweepMinute = (sweep: Sweep) =>
-  Effect.sync(
-    () => Math.floor(DateTime.toEpochMillis(sweep.time) / MINUTE_MS) * MINUTE_MS
-  )
+  Math.floor(DateTime.toEpochMillis(sweep.time) / MINUTE_MS) * MINUTE_MS
 
 // How far a bubble sits from its minute's centre, in pixels at `barSpacing`:
 // its second's share of the minute, as the cursor line places that second
 // (lib/replay.ts `cursorLogical`, cursor-line.ts).
-export const bubbleOffset = (sweep: Sweep, barSpacing: number) =>
-  Effect.sync(() => {
-    const second = Math.floor(
-      (DateTime.toEpochMillis(sweep.time) % MINUTE_MS) / 1000
-    )
-    return (second / 60) * barSpacing
-  })
+export const bubbleOffset = (sweep: Sweep, barSpacing: number) => {
+  const second = Math.floor(
+    (DateTime.toEpochMillis(sweep.time) % MINUTE_MS) / 1000
+  )
+  return (second / 60) * barSpacing
+}
+
+export const BUBBLE_RADIUS_MAX = 24
 
 // A bubble's radius in CSS pixels: its area grows with lots, clamped so a
 // 1-lot sweep stays visible and a block doesn't cover the chart.
 export const bubbleRadius = (lots: number) =>
-  Effect.sync(() => Math.max(1.5, Math.min(24, 0.25 * Math.sqrt(lots))))
+  Math.max(1.5, Math.min(BUBBLE_RADIUS_MAX, 0.25 * Math.sqrt(lots)))
