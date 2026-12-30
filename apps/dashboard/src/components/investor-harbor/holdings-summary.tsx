@@ -6,6 +6,7 @@ import { Effect } from "effect"
 import type { ReactNode } from "react"
 
 import { percentOf } from "@/components/stocks/holder-cells"
+import { CLOSES_NOT_READ, uncountedText } from "@/lib/close-texts"
 import { count, listed, plain, rupiah } from "@/lib/format"
 import type { FocusView } from "@/lib/investor-harbor"
 import {
@@ -44,6 +45,7 @@ const valueNote = (
 ): Effect.Effect<string> => {
   if (day !== undefined && value !== undefined)
     return Effect.map(dayDateLabel(day), (on) => `At the close of ${on}`)
+  if (unvalued === "not read") return Effect.succeed("Closes not read")
   if (unvalued.splitHeld.length === 0)
     return Effect.succeed("No close that day")
   return Effect.succeed(
@@ -51,11 +53,13 @@ const valueNote = (
   )
 }
 
-// Why some stocks have no value, each reason with its stocks.
+// Why some holdings have no value, each reason with its stocks.
 const unvaluedText = Effect.fnUntraced(function* (
-  { noClose, splitHeld }: Summary["unvalued"],
+  { holdings, without, unvalued }: Summary,
   on: string
 ) {
+  if (unvalued === "not read") return CLOSES_NOT_READ
+  const { noClose, splitHeld } = unvalued
   const reasons: Array<string> = []
   if (noClose.length > 0)
     reasons.push(
@@ -65,7 +69,7 @@ const unvaluedText = Effect.fnUntraced(function* (
     reasons.push(
       `${splitHeld.length === 1 ? "a split" : "splits"} of ${yield* listed(splitHeld)} ${splitHeld.length === 1 ? "is" : "are"} held, not yet applied`
     )
-  return reasons.join("; ")
+  return `${without} of ${holdings} holdings ${without === 1 ? "has" : "have"} no value: ${reasons.join("; ")}.`
 })
 
 // The value, at the day's close, and the stocks.
@@ -177,9 +181,14 @@ export function HoldingsSummary({
         // Decision: a stake is valued at the as-of day's close, and no other
         // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
         <p className="text-[12px] text-muted-foreground">
-          {`${summary.without} of ${summary.holdings} holdings ${summary.without === 1 ? "has" : "have"} no value: ${Effect.runSync(unvaluedText(summary.unvalued, on))}.`}
+          {Effect.runSync(unvaluedText(summary, on))}
         </p>
       )}
+      {summary.uncounted.map(([code, exDate]) => (
+        <p key={code} className="text-[12px] text-muted-foreground">
+          {Effect.runSync(uncountedText(exDate, code))}
+        </p>
+      ))}
     </section>
   )
 }

@@ -16,6 +16,7 @@ import {
 } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
 
+import { storeFailure } from "../store-failure.ts"
 import { adminAnswer, adminGate, methodRefused, refused } from "./admin-gate.ts"
 import { answerKey, dayKeys, putObject, type DayBucket } from "./cold-bucket.ts"
 import { dayVolumesAnswer } from "./volume-baselines.ts"
@@ -37,7 +38,11 @@ export interface ListedDayBucket extends DayBucket {
 class StoredCandlesUnread extends Schema.TaggedError<StoredCandlesUnread>()(
   "StoredCandlesUnread",
   { key: Schema.String, cause: Schema.Defect() }
-) {}
+) {
+  override get message() {
+    return Effect.runSync(storeFailure(`Reading ${this.key}`, this.cause))
+  }
+}
 
 const SUFFIX = ".json.gz"
 const decodeCode = Schema.decodeUnknownOption(StockCode)

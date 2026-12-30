@@ -11,7 +11,7 @@ import {
   type BookFigures,
 } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
-import { Effect } from "effect"
+import { Cause, Effect, Logger } from "effect"
 import { gzipSync } from "node:zlib"
 import { TestClock } from "effect/testing"
 
@@ -410,18 +410,30 @@ describe("today's volume baselines", () => {
         query.includes("INTO facts") && bindings[0] === "volume-baselines",
     ],
   ] as const)
-    it.effect(`storage refusing ${what} is tried again a minute on`, () =>
-      Effect.gen(function* () {
-        const asked: Array<string> = []
-        const live = yield* today(
-          refusingOnce(memorySql(), refuses),
-          earlier(SIX_DAYS, asked)
-        )
-        assert.isUndefined((yield* live.untr)?.baselineVolume)
-        yield* TestClock.adjust("1 minute")
-        yield* TestClock.adjust("1 second")
-        assert.strictEqual((yield* live.untr)?.baselineVolume, 55)
-      })
+    it.effect(
+      `storage refusing ${what} is logged with why, and tried again a minute on`,
+      () => {
+        const causes: Array<string> = []
+        const capture = Logger.make(({ cause }) => {
+          if (cause.reasons.length > 0) causes.push(Cause.pretty(cause))
+        })
+        return Effect.gen(function* () {
+          const asked: Array<string> = []
+          const live = yield* today(
+            refusingOnce(memorySql(), refuses),
+            earlier(SIX_DAYS, asked)
+          )
+          assert.isUndefined((yield* live.untr)?.baselineVolume)
+          assert.lengthOf(causes, 1)
+          assert.include(
+            causes[0],
+            "Storing the volume baselines failed: no such table: refused_once"
+          )
+          yield* TestClock.adjust("1 minute")
+          yield* TestClock.adjust("1 second")
+          assert.strictEqual((yield* live.untr)?.baselineVolume, 55)
+        }).pipe(Effect.provide(Logger.layer([capture])))
+      }
     )
 
   it.effect(

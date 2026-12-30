@@ -135,7 +135,7 @@ describe("Investor Tides' closes", () => {
     })
   )
 
-  it.effect("are none when their read fails, and the page reads", () =>
+  it.effect("say so when they can't be read, and the page reads", () =>
     Effect.gen(function* () {
       const logged: Array<unknown> = []
       const read = yield* readWith(
@@ -152,8 +152,16 @@ describe("Investor Tides' closes", () => {
         )
       )
       assert.lengthOf(read.lines, 4)
-      assert.deepStrictEqual(read.closes, [])
+      assert.strictEqual(read.closes, "not read")
       assert.include(JSON.stringify(logged), "Investor Tides' closes not read")
+      const view = yield* investorTidesView(read)
+      assert.deepStrictEqual(
+        view?.stocks.map(({ tide, untided }) => [tide, untided]),
+        [
+          [undefined, "not read"],
+          [undefined, "not read"],
+        ]
+      )
     })
   )
 })
