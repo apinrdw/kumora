@@ -4,7 +4,6 @@
 import { DateTime, Effect } from "effect"
 import { HttpClient, type HttpClientError } from "effect/http"
 
-import type { BucketError } from "../archive/bucket.ts"
 import { runError } from "../archive/run.ts"
 import { type AttachmentFile, heldFile, storeFile } from "./attachment-file.ts"
 import {
@@ -39,16 +38,6 @@ const downloadFailure = Effect.fnUntraced(function* (
   const { status } = error.reason.response
   return { message: yield* runError(`IDX answered ${status}`), status }
 })
-
-// A store's failure as the index and a run's record keep it.
-export const storeFailure = (call: string, cause: unknown) =>
-  runError(
-    `${call} failed: ${cause instanceof Error ? cause.message : String(cause)}`
-  )
-
-// How the bucket refused a file.
-export const refusalOf = ({ operation, cause }: BucketError) =>
-  storeFailure(`The bucket's ${operation}`, cause)
 
 // What a `files:` step, or an admin's retry (../admin/disclosure-retry.ts), did
 // with one attachment.

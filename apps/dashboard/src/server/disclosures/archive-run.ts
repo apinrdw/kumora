@@ -107,9 +107,7 @@ import { writeDisclosureRun } from "./runs.ts"
 import {
   DOWNLOAD_TIMEOUT,
   type FileOutcome,
-  refusalOf,
   storeAttachment,
-  storeFailure,
 } from "./store-attachment.ts"
 
 type DisclosureRun = Run<DisclosureTrigger>
@@ -627,8 +625,8 @@ const completeDays = Effect.fnUntraced(function* (
   return complete
 })
 
-// Why an attachment couldn't be stored. A store's own error has no message,
-// and the runtime keeps no more than the message of a step's error.
+// Why an attachment couldn't be stored: the store's error, its message cut
+// (runError) as the index and the run's record keep it.
 class AttachmentNotStored extends Schema.TaggedError<AttachmentNotStored>()(
   "AttachmentNotStored",
   { message: Schema.String, cause: Schema.Defect() }
@@ -643,14 +641,14 @@ const storeFile = Effect.fnUntraced(function* (attachment: WaitingAttachment) {
   return yield* storeAttachment(attachment).pipe(
     Effect.catchTag("BucketError", (error) =>
       Effect.gen(function* () {
-        const message = yield* refusalOf(error)
+        const message = yield* runError(error.message)
         yield* markStorageFailed(attachment, yield* nowIso, message)
         return yield* new AttachmentNotStored({ message, cause: error.cause })
       })
     ),
-    Effect.catchTag("ArchiveDbError", ({ cause }) =>
-      Effect.flatMap(storeFailure("ArchiveDb", cause), (message) =>
-        Effect.fail(new AttachmentNotStored({ message, cause }))
+    Effect.catchTag("ArchiveDbError", (error) =>
+      Effect.flatMap(runError(error.message), (message) =>
+        Effect.fail(new AttachmentNotStored({ message, cause: error.cause }))
       )
     )
   )

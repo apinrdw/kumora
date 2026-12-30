@@ -230,7 +230,8 @@ const rowStock = Effect.fnUntraced(function* (
 // stock-month per stock below it, and its holdings.
 const parseSheet = Effect.fnUntraced(function* (bytes: Uint8Array) {
   let layout: Layout | undefined
-  let stockCount = 0
+  // Each stock's row.
+  const listed = new Map<string, number>()
   const stocks = yield* monthRows("classification_stock_month", [
     "stock_code",
     "issuer_name",
@@ -251,8 +252,13 @@ const parseSheet = Effect.fnUntraced(function* (bytes: Uint8Array) {
       const named = yield* rowStock(rowNumber, cells, layout)
       if (named === undefined) return
       const { stock, issuer } = named
-      if (stockCount === MAX_STOCKS) return yield* unreadable(TOO_MANY_STOCKS)
-      stockCount++
+      const before = listed.get(stock)
+      if (before !== undefined)
+        return yield* unreadable(
+          `Row ${rowNumber} lists ${stock} again, after row ${before}`
+        )
+      if (listed.size === MAX_STOCKS) return yield* unreadable(TOO_MANY_STOCKS)
+      listed.set(stock, rowNumber)
       const where = `${stock} (row ${rowNumber})`
       const total = yield* shareCount(
         cells.get(layout.total),
@@ -271,10 +277,10 @@ const parseSheet = Effect.fnUntraced(function* (bytes: Uint8Array) {
   )
   if (layout === undefined)
     return yield* unreadable("No header row names SHARE CODE")
-  if (stockCount === 0) return yield* unreadable("The report has no stocks")
+  if (listed.size === 0) return yield* unreadable("The report has no stocks")
   return {
     split: layout.split,
-    stockCount,
+    stockCount: listed.size,
     tables: [yield* holdings.gathered, yield* stocks.gathered],
   }
 })
