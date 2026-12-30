@@ -17,6 +17,7 @@ import {
   SplitOrigin,
 } from "@/domain/holdings"
 
+import { groupBy } from "@/lib/group-by"
 import { atOrBefore, holdingsMonth, holdingsMonths } from "@/lib/holdings-month"
 
 import { HoldingsDb } from "./db.ts"
@@ -496,6 +497,44 @@ export const above5Days = (
     }))
   })
 
+// Compares by the schema's fields. `Equal.equals` keeps a hash of every object
+// it meets and the result of every pair, as long as the page lives.
+const isSameHolder = Schema.toEquivalence(Above5Holder)
+
+// `days` with each holder that is as the day before listed it given as that
+// day's object, and a day whose holders all are given that day's list: the
+// serializers write an object they meet again as a reference to the first, so
+// a holder is sent once until it changes. No reader may change one in place,
+// since other days hold it too.
+//
+// A holder is compared with one holder alone, the day before's of its key: of
+// a key's several blocks, its first with that day's first and so on. A day can
+// have 8,000 blocks (ADR 0045), and each against each took 24 s and 2 GB.
+// Paired so, two equal blocks of one day also stay two objects.
+const unchangedOnce = Effect.fnUntraced(function* (
+  days: ReadonlyArray<DailyHoldersDay>
+) {
+  const shared: Array<DailyHoldersDay> = []
+  let before: DailyHoldersDay["holders"] = []
+  for (const day of days) {
+    const earlier = yield* groupBy(before, ({ key }) => key)
+    const met = new Map<string, number>()
+    const holders = day.holders.map((holder) => {
+      const nth = met.get(holder.key) ?? 0
+      met.set(holder.key, nth + 1)
+      const was = earlier.get(holder.key)?.[nth]
+      return was !== undefined && isSameHolder(was, holder) ? was : holder
+    })
+    if (
+      holders.length !== before.length ||
+      holders.some((holder, at) => holder !== before[at])
+    )
+      before = holders
+    shared.push({ ...day, holders: before })
+  }
+  return shared
+})
+
 // A new record of each of the 9 KSEI investor types holding `none`.
 const noneOfEachType = <A>(none: A) =>
   Effect.sync(
@@ -732,7 +771,7 @@ export const stockPage = Effect.fnUntraced(function* (
       holdings.filter(({ data_date }) => data_date === row.data_date)
     )
   const previous = held.find(({ data_date }) => data_date === before?.data_date)
-  return StockPage.make({
+  const page = StockPage.make({
     code,
     issuerName: held.at(-1)?.issuer_name ?? above5Holders.at(-1)?.issuer_name,
     // The series is empty only when no KSEI report has the stock.
@@ -754,6 +793,9 @@ export const stockPage = Effect.fnUntraced(function* (
       )
     ),
   })
+  // After `make`, which copies every array and object it is given: what is
+  // shared before it comes out as copies again.
+  return { ...page, dailyHolders: yield* unchangedOnce(page.dailyHolders) }
 })
 
 const ListRow = Schema.Struct({
