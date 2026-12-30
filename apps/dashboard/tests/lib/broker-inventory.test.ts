@@ -9,7 +9,7 @@ import {
   plottedLines,
   plottedValues,
   plotRow,
-  runningNets,
+  netsThrough,
   summaryColumns,
   brokersToDate,
   avgLines,
@@ -30,7 +30,11 @@ import {
 } from "@/lib/inventory-view"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 
-import { inventoryRead as read, type Row } from "../support/inventory-read"
+import {
+  inventoryRead as read,
+  type Row,
+  seededRead,
+} from "../support/inventory-read"
 
 const LOTS = { measure: "lots", investor: "all" } as const
 const VALUE = { measure: "value", investor: "all" } as const
@@ -514,22 +518,61 @@ describe("the Broker summary's columns", () => {
     ]
   )
 
+  // Each pair's running net through `day`, as the Broker inventory tab reads
+  // it from the sums it already has.
+  const netsOn = Effect.fnUntraced(function* (
+    of: BrokerInventoryRead,
+    lens: Lens,
+    day: number
+  ) {
+    const pairs = yield* brokerSummary(of, lens)
+    return yield* netsThrough(yield* brokersToDate(of, lens, pairs), day)
+  })
+
   it.effect(
     "gives each pair its running net from the range's start through the marked day, as the old legend did",
     () =>
       Effect.gen(function* () {
-        const through = yield* runningNets(week, LOTS, 3)
+        const through = yield* netsOn(week, LOTS, 3)
         expect(Object.fromEntries(through)).toStrictEqual({
           "AA.F": -40,
           "YP.D": -15,
           "PD.F": 5,
         })
         // In value, 1,000 a share: 100,000 a lot.
-        const value = yield* runningNets(week, VALUE, 0)
+        const value = yield* netsOn(week, VALUE, 0)
         expect(Object.fromEntries(value)).toStrictEqual({
           "YP.D": 1_000_000,
           "AA.F": -4_000_000,
         })
+      })
+  )
+
+  it.effect(
+    "gives each pair the net a Broker summary from the range's start sums, on every day under every filter, and none before its first trade",
+    () =>
+      Effect.gen(function* () {
+        const of = seededRead()
+        let absent = 0
+        for (const measure of ["lots", "value"] as const)
+          for (const investor of ["all", "foreign", "domestic"] as const) {
+            const lens = { measure, investor }
+            const pairs = yield* brokerSummary(of, lens)
+            // A plotted broker code alone has no pair, so no running net.
+            const toDate = yield* brokersToDate(of, lens, [
+              ...pairs,
+              ...lines("AA"),
+            ])
+            for (let day = 0; day < of.days.length; day++) {
+              const summed = yield* brokerSummary(of, lens, [0, day])
+              const nets = yield* netsThrough(toDate, day)
+              expect(Object.fromEntries(nets)).toStrictEqual(
+                Object.fromEntries(summed.map(({ key, net }) => [key, net]))
+              )
+              absent += pairs.length - nets.size
+            }
+          }
+        expect(absent).toBeGreaterThan(0)
       })
   )
 
@@ -540,7 +583,7 @@ describe("the Broker summary's columns", () => {
         // Friday's rows: only AA traded.
         const friday = yield* brokerSummary(week, LOTS, [4, 4])
         const rows = [...friday, ...(yield* brokerSummary(week, LOTS, [1, 1]))]
-        const running = yield* runningNets(week, LOTS, 4)
+        const running = yield* netsOn(week, LOTS, 4)
         const keys = (dir: "asc" | "desc") =>
           pinSummary(
             { rows, range: rows },
