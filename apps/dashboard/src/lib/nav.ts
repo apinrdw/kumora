@@ -15,6 +15,8 @@ import { Effect } from "effect"
 
 import type { Feature } from "@/server/auth/policy"
 
+import { DEFAULT_STOCK } from "./investor-harbor-search"
+
 export type NavItem = {
   label: string
   shortLabel: string
@@ -64,7 +66,9 @@ export const NAV: ReadonlyArray<NavGroup> = [
         label: "Investor Harbor",
         shortLabel: "Harbor",
         icon: IconAffiliate,
-        link: { to: "/investor-harbor" },
+        // Names its stock: without one the page redirects, and a redirect asks
+        // the sign-in gate again.
+        link: { to: "/investor-harbor", search: { stock: DEFAULT_STOCK } },
         feature: "stocks",
       },
     ],
