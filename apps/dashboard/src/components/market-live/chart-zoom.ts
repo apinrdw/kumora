@@ -84,9 +84,8 @@ export const watchZoom = ({
 
   // Each pointer's gesture, from where the axes were when it went down.
   let pressed: { spacing: number; height: number | undefined } | undefined
-  const press = (event: PointerEvent) => {
-    if (event.button === 0)
-      pressed = { spacing: spacing(), height: priceHeight() }
+  const press = ({ button }: MouseEvent) => {
+    if (button === 0) pressed = { spacing: spacing(), height: priceHeight() }
   }
   const release = () => {
     if (pressed === undefined) return
@@ -130,14 +129,25 @@ export const watchZoom = ({
   const heard = new AbortController()
   // In the capture phase: before the chart's own handlers zoom it.
   const capturing = { passive: true, capture: true, signal: heard.signal }
-  element.addEventListener("pointerdown", press, capturing)
   element.addEventListener("wheel", wheel, capturing)
   element.addEventListener("dblclick", doubleClick, { signal: heard.signal })
-  // A press anywhere ends a wheel's zoom first: a click that jumps the chart
-  // right after the wheel fits it to the zoom the wheel left.
-  window.addEventListener("pointerdown", wheelOver, capturing)
+  // The mouse's events as well as the pointer's: the main button, which drags
+  // the chart, makes no pointer event while another is held.
+  for (const down of ["pointerdown", "mousedown"] as const) {
+    element.addEventListener(down, press, capturing)
+    // A press anywhere ends a wheel's zoom first: a click that jumps the chart
+    // right after the wheel fits it to the zoom the wheel left.
+    window.addEventListener(down, wheelOver, capturing)
+  }
   window.addEventListener("pointerup", release, capturing)
   window.addEventListener("pointercancel", release, capturing)
+  window.addEventListener(
+    "mouseup",
+    ({ button }) => {
+      if (button === 0) release()
+    },
+    capturing
+  )
   return () => {
     heard.abort()
     clearTimeout(wheelTimer)
