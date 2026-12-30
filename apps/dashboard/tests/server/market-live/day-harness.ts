@@ -530,14 +530,6 @@ export const tradingDay = Effect.fnUntraced(function* (
   }
 })
 
-// What a day sealed before order flow shipped holds: no footprint table, and
-// no mark that its rows were built.
-export const sealedBeforeOrderFlow = (sql: Sql) =>
-  Effect.sync(() => {
-    sql.exec("DROP TABLE footprints")
-    sql.exec("DELETE FROM facts WHERE key = 'order-flow-built'")
-  })
-
 // What a day whose codes landed before sweep brokers shipped holds: no sweep
 // brokers rows, and no mark that they were built.
 export const codesBeforeSweepBrokers = (sql: Sql) =>
