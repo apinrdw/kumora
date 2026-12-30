@@ -29,7 +29,7 @@ import recordedPrice from "./fixtures/ajaib-price-2026-11-06.json"
 import recordedTrades from "./fixtures/ajaib-trades-2026-11-09.json"
 import recordedIhsg from "./fixtures/stockbit-ihsg-liveprice.json"
 import recordedLivePrice from "./fixtures/stockbit-liveprice-2026-11-09.json"
-import { bothEverySecond } from "./lagged"
+import { ajaibBefore, bothEverySecond } from "./lagged"
 import {
   doubleField,
   messageField,
@@ -739,6 +739,38 @@ describe("Day state", () => {
           ["Ajaib", 2910],
           ["Stockbit", 2920],
         ])
+      })
+  )
+
+  it.effect(
+    "while Stockbit is delayed, Ajaib's copy of its trade that changes only the feeds sends no Day state",
+    () =>
+      Effect.gen(function* () {
+        const { relay, viewer } = yield* tradingDay()
+        const feed = yield* relay()
+        yield* feed.ajaib([
+          ajaibPrice({
+            ticker: "BBCA",
+            price: 9000,
+            change: 0,
+            pctChange: 0,
+            close: 9000,
+            wib: "09:50:00",
+          }),
+        ])
+        const page = yield* viewer("BBCA", [])
+        // Stockbit's trades are 50001 to 50010.
+        yield* bothEverySecond(
+          { stockbit: feed.stockbitTrades, ajaib: feed.ajaib },
+          { first: 50_001, seconds: 10, lags: { Stockbit: 6_000, Ajaib: 0 } }
+        )
+        const before = yield* received(page)
+        const last = before.filter((message) => message.dayStates).at(-1)!
+        assert.strictEqual(statesOf(last).BBCA?.provenance, "Ajaib")
+
+        yield* feed.ajaib([ajaibBefore(50_010, yield* DateTime.now, 0)])
+        yield* TestClock.adjust("250 millis")
+        assert.deepStrictEqual((yield* received(page)).slice(before.length), [])
       })
   )
 
