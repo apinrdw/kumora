@@ -148,7 +148,7 @@ A cloth-and-paper palette: one saturated cobalt for the cover and the form, one 
 
 ### Secondary
 
-- **Teller Violet** (stamp): rubber stamp ink (RECORDED, BIG TRADE, NET BUYER), the focus ring, the input caret, and the text selection tint (28%). It is the only accent allowed to touch interaction.
+- **Teller Violet** (stamp): rubber stamp ink (RECORDED, BIG TRADE, NET BUYER), the focus ring on paper, the input caret, and the text selection tint (28%). It is the only accent allowed to touch interaction.
 
 ### Tertiary
 
@@ -234,7 +234,7 @@ Tactile and stationery-plain: a cobalt key with foil lettering.
 
 - **Shape:** gently squared (3px), 48px minimum height, 20px side padding.
 - **Primary:** cloth background, foil text, Archivo 750 at 15px, wdth 92, 0.02em tracking.
-- **Hover / Focus:** background lifts to a lighter cobalt; focus is the global 2px violet ring at 3px offset. Active presses down 2px and the lip collapses (150ms ease-out).
+- **Hover / Focus:** background lifts to a lighter cobalt; focus is the 2px violet ring at 3px offset. Active presses down 2px and the lip collapses (150ms ease-out).
 - **Disabled / Sending:** label changes to the sending copy, 80% opacity, progress cursor.
 
 ### Inputs / Fields
@@ -245,7 +245,7 @@ Tactile and stationery-plain: a cobalt key with foil lettering.
 
 ### Navigation
 
-Foil on cloth, top right: the language switch (Archivo 650 at 14px, not underlined). The sign-in link for people already let in is hidden for now.
+Foil on cloth, top right: the language switch (Archivo 650 at 14px, not underlined). A focused link's ring, 2px at 3px offset, takes the link's own ink, so it is foil here: violet is only 1.4 to 1 on the cloth. The sign-in link for people already let in is hidden for now.
 
 ### Sheet
 

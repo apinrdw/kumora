@@ -16,7 +16,7 @@ import {
 } from "@/components/account/account-section"
 import { ArchiveCard } from "@/components/admin/archive/archive-card"
 import { nameOf } from "@/components/admin/disclosures/category-name"
-import { kFocus } from "@/components/k"
+import { kFocus } from "@/components/k/styles"
 import { callOutcome } from "@/components/admin/archive/call-outcome"
 import { plain } from "@/lib/format"
 import { setCategoryParsingFn } from "@/server/admin/disclosures.functions"

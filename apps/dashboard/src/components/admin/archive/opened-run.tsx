@@ -7,7 +7,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Cause, Effect, Fiber } from "effect"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 
-import { KButton } from "@/components/k"
+import { KButton } from "@/components/k/button"
 import { kFocus } from "@/components/k/styles"
 import { signInAgain } from "@/components/sign-in-again"
 import type { DayLogRun } from "@/lib/day-log"

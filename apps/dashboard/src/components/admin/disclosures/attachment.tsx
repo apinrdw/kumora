@@ -6,7 +6,8 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
 import { RUN_IN_PROGRESS } from "@/components/admin/archive/run-archive-button"
-import { KButton, kFocus } from "@/components/k"
+import { KButton } from "@/components/k/button"
+import { kFocus } from "@/components/k/styles"
 import type { UnavailableAttachmentRef } from "@/server/admin/disclosure-retry"
 import { attachmentUrl } from "@/server/disclosures/key"
 

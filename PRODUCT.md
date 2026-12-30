@@ -37,7 +37,7 @@ The broker apps IDX traders already use (Stockbit, Ajaib) show prices, a tape an
 
 ## Capabilities and Constraints
 
-- Monorepo: `apps/dashboard` (the terminal), `apps/web` (public site), `apps/extension` (the owner's relay, an unpacked Chrome MV3 extension), `packages/ui` (shared shadcn/ui components and Tailwind styles). TanStack Start on Cloudflare Workers, deployed by Alchemy.
+- Monorepo: `apps/dashboard` (the terminal), `apps/web` (public site), `apps/extension` (the owner's relay, an unpacked Chrome MV3 extension), `packages/ui` (shadcn/ui components, and the Tailwind styles the terminal and the relay share; the public site has its own). TanStack Start on Cloudflare Workers, deployed by Alchemy.
 - Access is planned by waitlist. Visitors take a queue number on the public site (`apps/web`); the plan is to invite them by email in queue order, and an invited visitor then signs up in the dashboard (email or Google).
 - Every dashboard page passes the sign-in gate: a session of a verified, unsuspended account. Only verified accounts see market data. Roles: member (every page but admin) and admin.
 - Market data comes from the owner's signed-in broker tabs through the relay; a feed is unavailable when its broker tab is closed. Freshness, feed lag and relay gaps are real states the UI must show honestly.

@@ -1,6 +1,27 @@
-@import "@workspace/ui/globals.css";
-@import "@fontsource-variable/archivo/wdth.css";
-@import "@fontsource-variable/doto";
+/* The landing's own styles, not the terminal's (packages/ui/src/styles/globals.css),
+   which are over five times the size. A shared component drawn here needs that
+   file's tokens and ui-sdk styles first. */
+@import "tailwindcss" source(none);
+@source "./";
+
+/* Latin alone: each package's own stylesheet adds a file for every script. */
+@font-face {
+  font-family: "Archivo Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url("@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2")
+    format("woff2-variations");
+}
+@font-face {
+  font-family: "Doto Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/doto/files/doto-latin-wght-normal.woff2")
+    format("woff2-variations");
+}
 
 /* The Market Passbook: the page is an open bank passbook lying on its cobalt
    cloth cover. Paper is pale green security stock; the ledger is dot-matrix
@@ -75,6 +96,20 @@
   :focus-visible {
     outline: 2px solid var(--stamp);
     outline-offset: 3px;
+  }
+  /* Violet is 1.4 to 1 on the cloth, so a link's ring takes the link's ink. */
+  a:focus-visible {
+    outline-color: currentColor;
+  }
+  a,
+  button,
+  input,
+  label {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
   }
 }
 
