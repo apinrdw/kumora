@@ -1813,12 +1813,9 @@ test.describe("the Disclosure list", () => {
     ])
     await page.goto(LIST)
     const stock = page.getByRole("textbox", { name: "Stock code" })
-    // Typed before the page hydrates, a code is lost: typed until it holds.
-    await expect(async () => {
-      await stock.fill("e2lb")
-      await stock.press("Enter")
-      await expect(page).toHaveURL(/stockCode=E2LB/, { timeout: 1000 })
-    }).toPass()
+    await stock.fill("e2lb")
+    await stock.press("Enter")
+    await expect(page).toHaveURL(/stockCode=E2LB/)
     await expect(opener(page)).toHaveCount(3)
 
     await page.getByRole("combobox", { name: "Category" }).click()
@@ -1866,12 +1863,9 @@ test.describe("the Disclosure list", () => {
     ])
     await page.goto(LIST)
     const stock = page.getByRole("textbox", { name: "Stock code" })
-    // Typed before the page hydrates, a code is lost: typed until it holds.
-    await expect(async () => {
-      await stock.fill("E2LT")
-      await stock.press("Enter")
-      await expect(page).toHaveURL(/stockCode=E2LT/, { timeout: 1000 })
-    }).toPass()
+    await stock.fill("E2LT")
+    await stock.press("Enter")
+    await expect(page).toHaveURL(/stockCode=E2LT/)
     await expect(opener(page)).toHaveCount(3)
 
     const title = page.getByRole("textbox", { name: "Title" })
