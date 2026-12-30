@@ -7,6 +7,7 @@ import {
   INGEST_TOKEN_MESSAGE_LIMIT,
   IngestCloseCode,
   READING_PHASES,
+  RunningTrade,
   TradeNumberOrder,
   VIEWER_MESSAGE_LIMIT,
   ViewerCloseCode,
@@ -34,7 +35,6 @@ import {
   type OrderBook,
   type RecordedDay,
   type RecordedResource,
-  type RunningTrade,
   type StandoutSweep,
   type TradeNumber,
   type WatchedBook,
@@ -57,6 +57,7 @@ import {
   Scheduler,
   Scope,
   Semaphore,
+  Struct,
 } from "effect"
 
 import { tradePosition } from "../../lib/trade-position.ts"
@@ -303,6 +304,12 @@ const merge = (held: RunningTrade, arriving: RunningTrade) =>
       ),
     }
   })
+
+// Whether two copies of a trade show the same to a viewer: every field but the
+// feeds that saw it, which no page reads.
+const showsSame = Schema.toEquivalence(
+  RunningTrade.mapFields(Struct.omit(["feeds"]))
+)
 
 // Decision: auction matches and the negotiated board record no trade side
 // (apps/dashboard/docs/adr/0108-auction-matches-and-the-negotiated-board-carry-no-side.md)
@@ -875,7 +882,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
 
   // A copy of a trade the day holds, merged into the tape row at `slot`, or
   // into the candle book's copy once the tape evicted it. A copy that adds
-  // no feed and no side changes nothing.
+  // no feed and no side changes nothing. One that changes only the feeds is
+  // kept and stored but sends viewers nothing: a trade still waiting for its
+  // delta goes out as merged.
   const mergeInto = Effect.fnUntraced(function* (
     held: RunningTrade,
     arriving: RunningTrade,
@@ -884,12 +893,14 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     const merged = yield* settleSide(yield* merge(held, arriving))
     if (merged.feeds.length === held.feeds.length && merged.side === held.side)
       return
+    const shown = !showsSame(held, merged)
     if (slot !== undefined) {
       tape[slot] = merged
-      pending.set(merged.tradeNumber, merged)
+      if (shown || pending.has(merged.tradeNumber))
+        pending.set(merged.tradeNumber, merged)
     }
     yield* candles.trade(held, merged)
-    yield* dayStates.trade(held, merged)
+    if (shown) yield* dayStates.trade(held, merged)
     yield* ledger.trade(held, merged)
   })
 
