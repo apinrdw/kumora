@@ -79,13 +79,13 @@ export function Landing({ lang }: { lang: Lang }) {
               smart money
             </span>
           </div>
-          <nav className="text-foil flex items-center text-[14px]">
+          <nav className="flex items-center text-[14px]">
             <Link
               to={other === "id" ? "/id" : "/"}
               hrefLang={other}
               lang={other}
               aria-label={copy.switchLabel}
-              className="font-[650]"
+              className="text-foil font-[650]"
             >
               {copy.switchTo}
             </Link>

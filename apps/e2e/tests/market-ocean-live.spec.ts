@@ -50,9 +50,12 @@ test.describe("signed in", () => {
     await expect(chart).toContainText("One-minute candles: 1")
     await expect(chart).toContainText("9,275")
     await expect(chart.locator("canvas").first()).toBeVisible()
-    await expect(
-      chart.getByRole("link", { name: "TradingView Lightweight Charts™" })
-    ).toHaveAttribute("href", "https://www.tradingview.com/")
+    const credit = chart.getByRole("link", {
+      name: "TradingView Lightweight Charts™",
+    })
+    await expect(credit).toHaveAttribute("href", "https://www.tradingview.com/")
+    // `--text-muted` in apps/dashboard/src/styles.css, the credit's own colour.
+    await expect(credit).toHaveCSS("color", "rgb(131, 154, 174)")
 
     // A delta: the next minute opens its own candle.
     await relay.sendAjaib([tradeAt(2, 9300, 1)])
