@@ -131,37 +131,15 @@ function SidebarLink({ item }: { item: NavItem }) {
       }}
       title={item.label}
       className={cn(
-        "group/nav text-secondary-text nav-wide:justify-start nav-wide:px-2.5 relative flex h-9 items-center justify-center gap-2.5 rounded-sm px-0 text-[13.5px] leading-[18px] font-medium whitespace-nowrap",
+        "group/nav text-secondary-text nav-wide:justify-start nav-wide:px-2.5 flex h-9 items-center justify-center gap-2.5 rounded-sm px-0 text-[13.5px] leading-[18px] font-medium whitespace-nowrap",
         "hover:bg-elevated hover:text-foreground",
-        !item.alias &&
-          "data-[status=active]:bg-selected data-[status=active]:font-semibold data-[status=active]:text-foreground"
+        "data-[status=active]:bg-selected data-[status=active]:font-semibold data-[status=active]:text-foreground"
       )}
     >
-      <Icon
-        className={cn(
-          "size-[18px] text-muted-foreground group-hover/nav:text-foreground",
-          !item.alias && "group-data-[status=active]/nav:text-primary"
-        )}
-      />
+      <Icon className="size-[18px] text-muted-foreground group-hover/nav:text-foreground group-data-[status=active]/nav:text-primary" />
       <span className="nav-wide:inline hidden flex-1 text-left">
         {item.label}
       </span>
-      {item.badge?.kind === "pill" && (
-        <span className="num nav-wide:inline hidden rounded-xs bg-primary/12 px-1.5 py-px text-[9px] font-semibold tracking-[0.12em] text-primary uppercase">
-          {item.badge.text}
-        </span>
-      )}
-      {item.badge?.kind === "count" && (
-        <span className="num nav-wide:inline hidden text-[11px] text-muted-foreground">
-          {item.badge.value}
-        </span>
-      )}
-      {item.badge?.kind === "dot" && (
-        <span
-          aria-label={item.badge.label}
-          className="bg-warning max-nav-wide:absolute max-nav-wide:top-2 max-nav-wide:right-3 size-1.5 rounded-full"
-        />
-      )}
     </Link>
   )
 }
