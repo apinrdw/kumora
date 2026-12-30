@@ -77,7 +77,7 @@ Ramadan weeks, which ran shorter hours, read as regular days.
 */
 import { oracleProperty, differs, pass } from "@tanstack/oracles"
 import type { ConstructedHistory, Observation } from "@tanstack/oracles"
-import { DateTime, Effect, Option, Result } from "effect"
+import { DateTime, Effect, Option, Result, Scheduler } from "effect"
 import fc from "fast-check"
 
 import {
@@ -411,7 +411,10 @@ const DATE_STATES = [
   "unbaked year",
 ]
 
-// ---- The driver: production's answer as data, or its failure's tag.
+// ---- The driver: production's answer as data, or its failure's tag. Effect's
+// scheduler yields after 2,048 operations, by a timer, so a search that never
+// ends would read as one that waits on the clock. Without the yields the gap
+// check counts its work and rejects it.
 
 type Answer =
   | { readonly ok: unknown }
@@ -423,7 +426,11 @@ const answer = <A, E extends { readonly _tag: string }>(
   view: (value: A) => unknown
 ): Answer => {
   try {
-    const result = Effect.runSync(Effect.result(effect()))
+    const result = Effect.runSync(
+      Effect.result(effect()).pipe(
+        Effect.provideService(Scheduler.PreventSchedulerYield, true)
+      )
+    )
     return Result.isSuccess(result)
       ? { ok: view(result.success) }
       : { error: result.failure._tag }
