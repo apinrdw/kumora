@@ -31,6 +31,8 @@ let blurred = 0
 let filled = 0
 // How often it was painted.
 let paints = 0
+// The logos on it.
+let logosDrawn = 0
 // The text it was last told to write, and a glyph's width as it measures one.
 let written: Array<string> = []
 let glyph = 6
@@ -44,6 +46,7 @@ const surfaceContext = () => {
     strokeStyle: "",
     clearRect: () => {
       paints++
+      logosDrawn = 0
       rings = []
       boxRings = 0
       written = []
@@ -68,6 +71,9 @@ const surfaceContext = () => {
     },
     fillText: (text: string) => {
       written.push(text)
+    },
+    drawImage: () => {
+      logosDrawn++
     },
     measureText: (text: string) => ({ width: text.length * glyph }),
     createRadialGradient: () => ({ addColorStop: () => undefined }),
@@ -120,6 +126,9 @@ const openTab = vi.fn<typeof window.open>()
 
 // Whether the person asks for reduced motion.
 let reduced = false
+
+// Tells the map's ResizeObserver that the canvas has another size.
+let resized = () => {}
 
 // Tells the map's IntersectionObserver whether the canvas is near the screen.
 let tellNear = (_near: boolean) => {}
@@ -252,6 +261,18 @@ beforeEach(async () => {
   fonts = new EventTarget()
   Object.defineProperty(document, "fonts", { value: fonts, configurable: true })
   canvasAt = { x: FRAME.left, y: FRAME.top }
+  resized = () => {}
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly told: () => void) {}
+      observe(on: Element) {
+        if (on === host.querySelector("canvas")) resized = this.told
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  )
   vi.stubGlobal(
     "IntersectionObserver",
     class {
@@ -412,6 +433,57 @@ describe("off the screen", () => {
     await frames(10)
     expect(paints).toBe(11)
   })
+
+  test("its links and labels still go where the bubbles are, and the search counts them", async () => {
+    scrollAway()
+    await draw(MARKET, { search: "DD" })
+    await frames(10)
+    expect(surface().dataset["matches"]).toBe("1")
+    const before = placeOf(link("DDDD"))
+    // DDDD grows, and takes its sector's label with it to a new one.
+    const market = [...MARKET.slice(0, 3), figuresOf("DDDD", 80)]
+    const more = {
+      search: "A",
+      sectors: sectorsOf([...SECTORS, ["DDDD", "Technology"]]),
+    }
+    await draw(market, more)
+    paints = 0
+    await frames(400)
+    await draw([...market], more)
+    expect(paints).toBe(0)
+    expect(surface().dataset["matches"]).toBe("1")
+    const after = placeOf(link("DDDD"))
+    expect(after.width).toBeGreaterThan(before.width)
+    const labelled = placeOf(label("Technology"))
+    expect(Math.abs(labelled.x - after.x)).toBeLessThan(2)
+    expect(labelled.y).toBeLessThan(after.y - after.height / 2)
+  })
+
+  // The Snapshot button, pressed by a key with the map scrolled away.
+  test.each([
+    ["moving", false],
+    ["under reduced motion", true],
+  ])(
+    "what a snapshot reads is painted for it, once: %s",
+    async (_motion, still) => {
+      reduced = still
+      const ref = createRef<BubbleMapHandle>()
+      await draw(MARKET, { ref })
+      scrollAway()
+      await frames(1)
+      // DDDD leaves unseen, and has shrunk out by the time it is asked for.
+      await draw(MARKET.slice(0, 3), { ref })
+      await frames(100)
+      expect(written).toContain("DDDD")
+      paints = 0
+      expect(ref.current?.painted()).toBe(surface())
+      expect(paints).toBe(1)
+      expect(written).toContain("AAAA")
+      expect(written).not.toContain("DDDD")
+      await frames(10)
+      expect(paints).toBe(1)
+    }
+  )
 })
 
 describe("the bubbles' lines", () => {
@@ -988,6 +1060,95 @@ describe("under reduced motion", () => {
     await frames(2)
     expect(paints).toBe(1)
     expect(written).not.toContain("DDDD")
+  })
+
+  test("back on the screen, it shows what changed meanwhile in the first frame, once", async () => {
+    scrollAway()
+    await draw(MARKET.slice(0, 3))
+    await frames(10)
+    expect(written).toContain("DDDD")
+    paints = 0
+    canvasAt = { x: FRAME.left, y: FRAME.top }
+    await frames(1)
+    expect(written).not.toContain("DDDD")
+    tellNear(true)
+    await frames(10)
+    expect(paints).toBe(1)
+  })
+
+  test("the search, the selected code, a label's focus, a resize and the setting each paint it once, with no recompute", async () => {
+    // The same props: only new ones are a recompute.
+    const same = { sectors: sectorsOf(SECTORS), view: DEFAULT_VIEW }
+    await draw(MARKET, same)
+    await frames(1)
+    const changes: ReadonlyArray<readonly [string, () => unknown]> = [
+      ["search", () => draw(MARKET, { ...same, search: "AAAA" })],
+      [
+        "selected",
+        () =>
+          draw(MARKET, {
+            ...same,
+            search: "AAAA",
+            selected: StockCode.make("CCCC"),
+          }),
+      ],
+      ["focus", () => focus(label("Energy"))],
+      ["resize", () => resized()],
+    ]
+    const painted: Array<readonly [string, number]> = []
+    for (const [change, make] of changes) {
+      paints = 0
+      await make()
+      await frames(10)
+      painted.push([change, paints])
+    }
+    expect(painted).toEqual(changes.map(([change]) => [change, 1]))
+    reduced = false
+    await frames(3)
+    reduced = true
+    paints = 0
+    await frames(10)
+    expect(paints).toBe(1)
+  })
+
+  test("a font, a lost canvas and another screen's ratio, which no recompute tells of, each paint it once", async () => {
+    await frames(1)
+    for (const arrive of [
+      () => fonts.dispatchEvent(new Event("loadingdone")),
+      () => surface().dispatchEvent(new Event("contextrestored")),
+      () => vi.stubGlobal("devicePixelRatio", 2),
+    ]) {
+      paints = 0
+      arrive()
+      await frames(10)
+      expect(paints).toBe(1)
+    }
+  })
+
+  test("a logo that loads late is painted once it has", async () => {
+    const loading: Array<EventTarget> = []
+    vi.stubGlobal(
+      "Image",
+      class extends EventTarget {
+        complete = false
+        naturalWidth = 0
+        constructor() {
+          super()
+          loading.push(this)
+        }
+      }
+    )
+    // A code this map has not asked a logo for.
+    await draw([figuresOf("EEEE", 200), ...MARKET])
+    await frames(10)
+    expect(loading).toHaveLength(1)
+    expect(logosDrawn).toBe(0)
+    paints = 0
+    Object.assign(loading[0]!, { complete: true, naturalWidth: 64 })
+    loading[0]!.dispatchEvent(new Event("load"))
+    await frames(10)
+    expect(paints).toBe(1)
+    expect(logosDrawn).toBe(1)
   })
 
   test("a code that joins is there at once, at its size", async () => {

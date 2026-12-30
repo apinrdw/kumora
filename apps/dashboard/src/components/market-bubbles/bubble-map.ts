@@ -1,8 +1,9 @@
 // Market Ocean Bubbles' map (spec apinrdw/kumora#780): the canvas painted each
 // frame, and over it a link per bubble and a button per sector label, which the
 // pointer goes through. They are one tab stop, named and placed only as a
-// recompute comes; a frame writes nothing but the canvas. Under reduced motion
-// each recompute draws a settled layout, and no frame moves it but a drag.
+// recompute comes; a frame writes nothing but the canvas, and not that while it
+// is off the screen. Under reduced motion each recompute draws a settled layout,
+// no frame moves it but a drag, and one that would show nothing new is not drawn.
 // Decision: the bubble map is a canvas with ui-sdk nodes over it
 // (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 import {
@@ -71,6 +72,9 @@ type NodeProps =
   | { readonly kind: "label"; readonly value: SectorName }
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
+// How far off the screen, in px, the canvas is still painted, so that a scroll
+// brings a picture of now.
+const NEAR = 200
 const NO_SIZE: Room = { width: 0, height: 0 }
 const NOTHING: Picture = { targets: [], labels: new Map(), view: DEFAULT_VIEW }
 
@@ -84,6 +88,12 @@ const placeLink = (link: Element, { x, y, targetR: r }: Body) =>
         [x - r, y - r, x + r, y + r].map(Math.round).join(" ")
       )
   )
+
+const isNear = (surface: HTMLElement) =>
+  Effect.sync(() => {
+    const { top, bottom } = surface.getBoundingClientRect()
+    return bottom > -NEAR && top < window.innerHeight + NEAR
+  })
 
 const middleOf = ({ left, top, right, bottom }: LabelBox) =>
   Effect.sync((): Point => ({ x: (left + right) / 2, y: (top + bottom) / 2 }))
@@ -167,7 +177,7 @@ export const bubbleMap = definePrimitive({
     let room = NO_SIZE
     let picture = NOTHING
     let ends = Effect.runSync(extremes([]))
-    // Where the last frame drew the sector labels.
+    // Where the last frame put the sector labels.
     let boxes: ReadonlyArray<LabelBox> = []
     const nodes = new Map<string, HTMLElement>()
     // The node with the focus.
@@ -175,8 +185,9 @@ export const bubbleMap = definePrimitive({
     // The node whose next focus no key moves: the one it is handed on to, or
     // that the window gets it back on.
     let unmoved: HTMLElement | null = null
-    // Draws a frame now, on the canvas there is.
-    let drawNow: (() => void) | undefined
+    // Makes a frame now, on the canvas there is; `shown` paints it wherever the
+    // canvas is.
+    let drawNow: ((shown?: boolean) => void) | undefined
     let reducedMotion = () => false
     // Where the bubbles and labels the last recompute dropped were drawn:
     // settling deletes them before the focus is handed on.
@@ -374,7 +385,13 @@ export const bubbleMap = definePrimitive({
         const found = Effect.runSync(largestMatch(picture.targets, query))
         return found && nodes.get(found.code)
       },
-      // Paints `surface` each frame, until the returned cleanup.
+      // The canvas, painted as the map is now, off the screen too.
+      painted() {
+        drawNow?.(true)
+        const surface = context.element("surface")
+        return surface instanceof HTMLCanvasElement ? surface : undefined
+      },
+      // Paints `surface` as frames need it, until the returned cleanup.
       run(surface: HTMLElement) {
         if (!(surface instanceof HTMLCanvasElement)) return undefined
         const context2d = surface.getContext("2d")
@@ -392,10 +409,41 @@ export const bubbleMap = definePrimitive({
         // a change moves bubbles with no recompute to place them.
         let wasReduced = false
         let wasHeld: StockCode | undefined
-        const paint = () => {
+        // Whether the canvas is near the screen, as the observer last told. It
+        // tells of a jump only once the frame that made it has shown, so a canvas
+        // it left off the screen is looked for each frame.
+        let near = true
+        const isSeen = () => near || Effect.runSync(isNear(surface))
+        // All that the last frame showed but the bubbles' own motion, and whether
+        // that has changed: whatever else a frame comes to show belongs here.
+        let last: ReadonlyArray<unknown> = []
+        const changed = (now: ReadonlyArray<unknown>) => {
+          const same = now.every((one, at) => one === last[at])
+          last = now
+          return !same
+        }
+        const makeFrame = (shown = false) => {
           const { active } = context.store.get()
+          const { query = "", selected } = context.options()
           const reduced = reducedMotion()
           const held = pointer.held()
+          const seen = shown || isSeen()
+          const news = changed([
+            picture,
+            room,
+            active,
+            withFocus,
+            held?.code,
+            held?.x,
+            held?.y,
+            query,
+            selected,
+            reduced,
+            seen,
+            window.devicePixelRatio,
+            painter.arrivals(),
+          ])
+          if (reduced && !news) return
           const stepped = Effect.runSync(
             (reduced ? physics.rest : physics.step)(room, {
               hovered: active ?? undefined,
@@ -404,37 +452,48 @@ export const bubbleMap = definePrimitive({
           )
           if (stepped === undefined) return
           stepped.sort((a, b) => a.r - b.r)
-          const { query = "", selected } = context.options()
           const matches = Effect.runSync(searchMatch(query))
-          boxes = Effect.runSync(
-            painter.paint({
-              bodies: stepped,
-              labels: picture.labels,
-              active: active ?? undefined,
-              focusRing: focusRing(),
-              matches,
-              selected,
-            })
-          )
-          if (tick++ % 10 === 0)
+          const { labels } = picture
+          boxes = Effect.runSync(painter.place(stepped, labels))
+          if (seen)
+            Effect.runSync(
+              painter.paint({
+                bodies: stepped,
+                labels,
+                boxes,
+                active: active ?? undefined,
+                focusRing: focusRing(),
+                matches,
+                selected,
+              })
+            )
+          if (reduced || tick++ % 10 === 0)
             Effect.runSync(expose(surface, stepped, matches))
           if (reduced && (!wasReduced || held?.code !== wasHeld)) place()
           wasReduced = reduced
           wasHeld = held?.code
         }
-        drawNow = paint
+        drawNow = makeFrame
         resize()
         const observer = new ResizeObserver(resize)
         observer.observe(surface)
+        const watcher = new IntersectionObserver(
+          (entries) => {
+            near = entries.at(-1)?.isIntersecting ?? true
+          },
+          { rootMargin: `${NEAR}px` }
+        )
+        watcher.observe(surface)
         let frame = 0
         const loop = () => {
           frame = requestAnimationFrame(loop)
-          paint()
+          makeFrame()
         }
         frame = requestAnimationFrame(loop)
         return () => {
           cancelAnimationFrame(frame)
           observer.disconnect()
+          watcher.disconnect()
           Effect.runSync(painter.dispose)
           drawNow = undefined
         }

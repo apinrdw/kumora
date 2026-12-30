@@ -17,12 +17,13 @@ import {
 import { liftedCircle, type Body, type Room } from "./bubble-physics"
 import type { SearchMatch } from "./bubble-search"
 
-// What a frame shows: the bodies, the smallest first, the sectors' labels, the
-// active bubble, what else the focus rings (a bubble or a label), what the
-// search matches, and the selected code, if any.
+// What a frame shows: the bodies, the smallest first, the sectors' labels and
+// where `place` put them, the active bubble, what else the focus rings (a
+// bubble or a label), what the search matches, and the selected code, if any.
 interface Frame {
   readonly bodies: ReadonlyArray<Body>
   readonly labels: ReadonlyMap<SectorName, SectorLabel>
+  readonly boxes: ReadonlyArray<LabelBox>
   readonly active: StockCode | undefined
   readonly focusRing: Body | LabelBox | undefined
   readonly matches: SearchMatch
@@ -90,6 +91,11 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
   }
   let room: Room = { width: 0, height: 0 }
   let ratio = 1
+  // How often something came that a frame painted before it lacks.
+  let arrivals = 0
+  const arrive = () => {
+    arrivals++
+  }
   // Each code's logo once asked for: loading or loaded, or null once it
   // failed (no logo for the code), so it is asked for once a page.
   const logos = new Map<StockCode, HTMLImageElement | null>()
@@ -111,6 +117,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     if (!held.has(code)) {
       const image = new Image()
       image.addEventListener("error", () => held.set(code, null))
+      image.addEventListener("load", arrive)
       // Served by the dashboard itself (src/routes/logos/$code.ts).
       // Same origin, so drawing it never taints the canvas and
       // the snapshot still exports. See apinrdw/kumora#432.
@@ -127,8 +134,13 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
   // measures nothing. A font that finishes loading, or fails to, starts it
   // over: a width measured in the fallback must not outlive it.
   const widths = new Map<string, number>()
-  const forget = () => widths.clear()
+  const forget = () => {
+    widths.clear()
+    arrive()
+  }
   for (const type of FONT_EVENTS) document.fonts.addEventListener(type, forget)
+  // The canvas lost its pixels, as when the GPU process dies, and is back, empty.
+  surface.addEventListener("contextrestored", forget)
 
   // A line's width at a 1 px font in its weight, measured at 100 px for
   // precision.
@@ -250,22 +262,39 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     )
   }
 
-  // Each sector's label, centred above its bubbles.
-  const drawSectorLabels = (
+  // Where each sector's label goes: centred above its bubbles.
+  const placeLabels = (
     list: ReadonlyArray<Body>,
     labels: Frame["labels"]
-  ) => {
-    const boxes: Array<LabelBox> = []
-    for (const [sector, { x, top }] of clusterTops(list)) {
+  ): ReadonlyArray<LabelBox> =>
+    clusterTops(list).flatMap(([sector, { x, top }]) => {
+      const heading = labels.get(sector)
+      if (heading === undefined) return []
+      const bottom = Math.max(LABEL_HEIGHT + LABEL_EDGE, top - LABEL_GAP)
+      const half =
+        Math.max(
+          widthAt(700, heading.name) * 12,
+          widthAt(600, heading.figures) * 11
+        ) / 2
+      return {
+        sector,
+        left: x - half,
+        right: x + half,
+        top: bottom - LABEL_HEIGHT,
+        bottom,
+      }
+    })
+
+  const drawSectorLabels = ({ labels, boxes }: Frame) => {
+    for (const { sector, left, right, bottom } of boxes) {
       const heading = labels.get(sector)
       if (heading === undefined) continue
-      const bottom = Math.max(LABEL_HEIGHT + LABEL_EDGE, top - LABEL_GAP)
+      const x = (left + right) / 2
       context.textAlign = "center"
       context.textBaseline = "bottom"
       context.font = `700 12px ${palette.font}`
       context.fillStyle = palette.labelSecondary
       context.fillText(heading.name, x, bottom - 13)
-      const nameWidth = context.measureText(heading.name).width
       context.font = `600 11px ${palette.font}`
       const [red, green, blue] =
         heading.sign > 0
@@ -275,17 +304,7 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
             : palette.neutral
       context.fillStyle = `rgb(${red},${green},${blue})`
       context.fillText(heading.figures, x, bottom)
-      const half =
-        Math.max(nameWidth, context.measureText(heading.figures).width) / 2
-      boxes.push({
-        sector,
-        left: x - half,
-        right: x + half,
-        top: bottom - LABEL_HEIGHT,
-        bottom,
-      })
     }
-    return boxes
   }
 
   // A white ring round a bubble: the active one's, or a search match's.
@@ -376,8 +395,9 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
   }
 
   return {
-    // Stops listening for the page's fonts.
+    // Stops listening for what arrives.
     dispose: Effect.sync(() => {
+      surface.removeEventListener("contextrestored", forget)
       for (const type of FONT_EVENTS)
         document.fonts.removeEventListener(type, forget)
     }),
@@ -386,9 +406,14 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
         room = size
         fit()
       }),
-    // Draws a frame; where it drew the sector labels.
-    paint: ({ bodies, labels, active, focusRing, matches, selected }: Frame) =>
-      Effect.sync((): ReadonlyArray<LabelBox> => {
+    // A count that changes as a logo, a font or a lost canvas comes: what it
+    // painted before is out of date then.
+    arrivals: () => arrivals,
+    place: (bodies: ReadonlyArray<Body>, labels: Frame["labels"]) =>
+      Effect.sync(() => placeLabels(bodies, labels)),
+    paint: (frame: Frame) =>
+      Effect.sync(() => {
+        const { bodies, active, focusRing, matches, selected } = frame
         // A window moved to another screen keeps its size in CSS px, so no
         // resize is heard. Before drawing: a new size clears the canvas.
         if (displayRatio() !== ratio) fit()
@@ -396,11 +421,10 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
         context.clearRect(0, 0, room.width, room.height)
         const { top, mark } = drawBodies(bodies, active, matches, selected)
         context.globalAlpha = 1
-        const boxes = drawSectorLabels(bodies, labels)
+        drawSectorLabels(frame)
         if (mark !== undefined) ringSelected(mark)
         if (focusRing !== undefined) ringFocus(focusRing)
         if (top !== undefined) lifted(top)
-        return boxes
       }),
   }
 })

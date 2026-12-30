@@ -54,7 +54,7 @@ export function OceanMap({
   )
   const [find, setFind] = useState("")
   const bubbleMap = useRef<BubbleMapHandle>(null)
-  const { map, snapshot } = useSnapshot(view, clockOffset)
+  const snapshot = useSnapshot(bubbleMap, view, clockOffset)
   return (
     <section
       aria-label="Market map"
@@ -82,8 +82,7 @@ export function OceanMap({
           className="m-auto"
         />
       ) : (
-        // The snapshot reads the map's canvas from here.
-        <div ref={map} className="flex min-h-80 flex-1 flex-col">
+        <div className="flex min-h-80 flex-1 flex-col">
           <BubbleCanvas
             ref={bubbleMap}
             bubbles={frame._tag === "Shown" ? frame.bubbles : []}

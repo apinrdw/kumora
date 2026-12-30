@@ -28,6 +28,8 @@ const NO_SECTORS: SectorLookup = new Map()
 export interface BubbleMapHandle {
   // The link of the largest bubble the search rings, to focus.
   readonly match: () => HTMLElement | undefined
+  // The canvas, showing the map as it is now: off the screen it may not.
+  readonly painted: () => HTMLCanvasElement | undefined
 }
 
 // Every bubble of `bubbles` on one canvas, sized by `view`'s size metric and
@@ -88,7 +90,14 @@ export function BubbleCanvas({
     [bubbles, sectors, view]
   )
   useLayoutEffect(() => map.api.draw(picture), [map, picture])
-  useImperativeHandle(ref, () => ({ match: () => map.api.match() }), [map])
+  useImperativeHandle(
+    ref,
+    () => ({
+      match: () => map.api.match(),
+      painted: () => map.api.painted(),
+    }),
+    [map]
+  )
   const frame = usePart(
     map,
     "root",
