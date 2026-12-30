@@ -5,7 +5,7 @@ import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import {
-  readBrokerTotals,
+  readBuiltRange,
   readDayTotalsByBroker,
   readDayTotalsByCode,
   writeBuiltDay,
@@ -14,6 +14,7 @@ import {
 
 import { FULL_DAY_CODES } from "../market-live/full-day"
 import { memoryBrokerTotalsDb } from "./memory-broker-totals-db.ts"
+import { readBrokerTotals } from "./two-step-read.ts"
 
 // D1's largest statement, its SQL and bound values together.
 const D1_STATEMENT_BYTES = 100_000
@@ -184,10 +185,13 @@ describe("the range read", () => {
         // Tuesday rebuilding: its rows are there, its built-days row isn't.
         db.database.prepare("DELETE FROM built_days WHERE day = ?").run(TUE)
 
-        const read = yield* readBrokerTotals(BBCA, TUE, WED).pipe(
-          Effect.provide(db.layer)
-        )
+        const read = yield* readBuiltRange(
+          BBCA,
+          { from: TUE, to: WED },
+          WED
+        ).pipe(Effect.provide(db.layer))
         assert.deepStrictEqual(read, {
+          span: { earliest: MON, newest: WED },
           builtDays: [
             {
               day: WED,
