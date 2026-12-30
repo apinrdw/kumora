@@ -7,9 +7,9 @@ import {
   bubblesOf,
   windowEnd,
   type BubbleFigures,
-  type BubbleView,
   type MarketFlow,
 } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 
 // Figures recompute and bubbles re-target this often (spec
 // apinrdw/kumora#427, "Cadence").

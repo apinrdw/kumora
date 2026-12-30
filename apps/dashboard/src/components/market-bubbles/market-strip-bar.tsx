@@ -11,10 +11,10 @@ import { compact, price, tapeTime } from "@/lib/format"
 import { useStripNow } from "@/components/market-bubbles/use-strip-now"
 import {
   BREADTH_GROUPS,
-  BreadthGroup,
   ihsgChange,
   type MarketStrip,
 } from "@/lib/market-strip"
+import { BreadthGroup } from "@/lib/breadth-group"
 
 function Figure({
   label,

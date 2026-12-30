@@ -6,7 +6,7 @@ import { Effect, Layer, Schema } from "effect"
 
 import { InvestorHarborQuery, Month, MovesSelection } from "@/domain/holdings"
 import { InsiderFilter, PageKey } from "@/domain/ownership-changes"
-import { RANGE_PRESETS } from "@/lib/broker-inventory"
+import { RANGE_PRESETS } from "@/lib/inventory-view"
 import { safeRedirect } from "@/lib/redirect"
 import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef } from "react"
 
 import { useMarketPhase } from "@/components/market-live/market-conditions"
 import { inSector } from "@/lib/bubble-sectors"
-import type { BubbleFigures, BubbleView, MarketFlow } from "@/lib/bubbles"
+import type { BubbleFigures, MarketFlow } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 import { tapeTime } from "@/lib/format"
 import {
   DEFAULT_VIEW,

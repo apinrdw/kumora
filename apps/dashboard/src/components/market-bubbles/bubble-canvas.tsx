@@ -13,7 +13,8 @@ import {
 } from "react"
 
 import { sectorOf, type SectorLookup } from "@/lib/bubble-sectors"
-import { bubbleTone, type BubbleFigures, type BubbleView } from "@/lib/bubbles"
+import { bubbleTone, type BubbleFigures } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 
 import { bubbleLabels, sectorLabels } from "./bubble-labels"
 import { bubbleMap } from "./bubble-map"

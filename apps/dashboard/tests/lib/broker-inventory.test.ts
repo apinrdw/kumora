@@ -3,21 +3,17 @@ import { BrokerCode, type InvestorType, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import {
-  BrokerPair,
   brokerSummary,
-  customFrom,
   type Line,
   lineOf,
   plottedLines,
   plottedValues,
   plotRow,
-  rangeStart,
   runningNets,
   summaryColumns,
   brokersToDate,
   avgLines,
   exDateMarks,
-  type Lens,
   pinSummary,
   removeLine,
   statusFigures,
@@ -26,6 +22,12 @@ import {
   summaryRead,
   topBrokers,
 } from "@/lib/broker-inventory"
+import {
+  BrokerPair,
+  customFrom,
+  rangeStart,
+  type Lens,
+} from "@/lib/inventory-view"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 
 type Row = readonly [

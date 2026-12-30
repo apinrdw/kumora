@@ -66,7 +66,7 @@ import {
   NONE,
   plain,
 } from "@/lib/format"
-import type { BuiltSpan } from "@/lib/broker-inventory"
+import type { BuiltSpan } from "@/lib/inventory-view"
 import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
 import { notAddingUpText, notCounted } from "@/lib/left-out-text"
 import {

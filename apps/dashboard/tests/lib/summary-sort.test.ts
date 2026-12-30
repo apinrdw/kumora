@@ -3,11 +3,11 @@ import { BrokerCode } from "@workspace/relay"
 import { Effect } from "effect"
 
 import {
-  BrokerPair,
   nextSummarySort,
   type SummaryRow,
   sortSummary,
 } from "@/lib/broker-inventory"
+import { BrokerPair } from "@/lib/inventory-view"
 
 // A summary row with the figures the sort reads; the rest are 0.
 const row = (

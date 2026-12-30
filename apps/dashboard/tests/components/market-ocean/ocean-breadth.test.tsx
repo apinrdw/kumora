@@ -5,7 +5,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, expect, test } from "vitest"
 
 import { OceanBreadth } from "@/components/market-ocean/ocean-breadth"
-import type { BreadthGroup, BreadthRow } from "@/lib/market-strip"
+import type { BreadthRow } from "@/lib/market-strip"
+import type { BreadthGroup } from "@/lib/breadth-group"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })

@@ -4,7 +4,8 @@ import { describe, expect, test, vi } from "vitest"
 
 import { renderAt } from "../../support/render-at"
 import { BrokerInventoryChart } from "@/components/stocks/broker-inventory-chart"
-import { BrokerPair, type DaySpan, type Scale } from "@/lib/broker-inventory"
+import type { DaySpan } from "@/lib/broker-inventory"
+import { BrokerPair, type Scale } from "@/lib/inventory-view"
 import type {
   BrokerInventoryRead,
   CandleColumns,

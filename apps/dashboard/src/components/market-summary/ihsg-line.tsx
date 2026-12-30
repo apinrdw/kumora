@@ -17,7 +17,7 @@ const tickClock = (at: Date | number) =>
  * IHSG's 1-minute line for the day: each minute's close, over a dashed rule at
  * the `previous` close. It fills its container's height.
  */
-export function IhsgLine({
+export default function IhsgLine({
   candles,
   previous,
 }: {

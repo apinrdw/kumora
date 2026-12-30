@@ -25,8 +25,8 @@ import {
   type Line,
   lineName,
   type NetAxis,
-  type Scale,
 } from "@/lib/broker-inventory"
+import type { Scale } from "@/lib/inventory-view"
 import { count, price, shortDay } from "@/lib/format"
 import type {
   BrokerInventoryRead,
