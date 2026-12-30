@@ -103,7 +103,11 @@ export function useViewerSocket(
           SignInRequired: () => signInAgain,
           NewVersion: () => Effect.sync(() => outdated.current()),
         }),
-        Effect.provide(Socket.layerWebSocketConstructorGlobal),
+        // Not Effect's own layer: Effect.provide would add to every page's file.
+        Effect.provideService(
+          Socket.WebSocketConstructor,
+          (url) => new WebSocket(url)
+        ),
         Effect.annotateLogs("connection", reopenOn)
       )
     )
