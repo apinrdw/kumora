@@ -4,7 +4,9 @@ import { Effect } from "effect"
 import { WibDate, priceLimitsOf, tickAt, ticksBetween } from "@workspace/relay"
 
 const today = WibDate.make("2026-11-18")
-const next = WibDate.make("2027-01-04")
+// The transition's last day, and the first day after it.
+const last = WibDate.make("2027-06-30")
+const next = WibDate.make("2027-07-01")
 
 describe("tick sizes", () => {
   it.effect("each band's tick starts at its edge", () =>
@@ -28,7 +30,17 @@ describe("tick sizes", () => {
 })
 
 describe("price limits", () => {
-  it.effect("until 2026-12-31 the lower limit is 7% from Rp15", () =>
+  it.effect("the 7% lower limit holds from January 2027 to 2027-06-30", () =>
+    Effect.gen(function* () {
+      for (const day of [WibDate.make("2027-01-04"), last])
+        assert.deepStrictEqual(yield* priceLimitsOf(1000, day, "regular"), {
+          upper: 1250,
+          lower: 930,
+        })
+    })
+  )
+
+  it.effect("until 2027-06-30 the lower limit is 7% from Rp15", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* priceLimitsOf(100, today, "regular"), {
         upper: 135,
@@ -77,7 +89,7 @@ describe("price limits", () => {
     })
   )
 
-  it.effect("from 2027-01-01 the limits are symmetric", () =>
+  it.effect("from 2027-07-01 the limits are symmetric", () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* priceLimitsOf(1000, next, "regular"), {
         upper: 1250,
