@@ -2,7 +2,8 @@
 // as-of day's candles of the stocks in view, over memory D1s.
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
-import { DateTime, Effect, Layer, Logger } from "effect"
+import { Clock, DateTime, Effect, Fiber, Layer, Logger } from "effect"
+import { TestClock } from "effect/testing"
 
 import {
   CustodianId,
@@ -17,6 +18,7 @@ import {
   BrokerTotalsDbError,
   writeBuiltDay,
 } from "@/server/broker-totals/db"
+import { HoldingsDb } from "@/server/holdings/db"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 
 import {
@@ -114,7 +116,61 @@ const ofCustodian = {
   id: CustodianId.make("NAME:CUSTODIAN HUB"),
 } as const
 
+// `focus`'s map with each batch of either database held open for a second,
+// and the seconds it took: its trips in turn.
+const tripsOf = Effect.fnUntraced(function* (
+  focus: InvestorHarborQuery["focus"],
+  totals: Layer.Layer<BrokerTotalsDb>,
+  day?: string
+) {
+  const holdingsDb = yield* HoldingsDb.pipe(Effect.provide(holdings().layer))
+  const totalsDb = yield* BrokerTotalsDb.pipe(Effect.provide(totals))
+  const map = yield* investorHarborRead(
+    { focus },
+    day === undefined ? undefined : WibDate.make(day)
+  ).pipe(
+    Effect.zip(Clock.currentTimeMillis),
+    Effect.provideService(
+      HoldingsDb,
+      HoldingsDb.of({
+        batch: (statements) =>
+          Effect.delay(holdingsDb.batch(statements), "1 second"),
+      })
+    ),
+    Effect.provideService(
+      BrokerTotalsDb,
+      BrokerTotalsDb.of({
+        batch: (statements) =>
+          Effect.delay(totalsDb.batch(statements), "1 second"),
+      })
+    ),
+    Effect.forkChild
+  )
+  const start = yield* Clock.currentTimeMillis
+  yield* TestClock.adjust("1 minute")
+  const [read, end] = yield* Fiber.join(map)
+  return { read, trips: (end - start) / 1000 }
+})
+
 describe("Investor Harbor's closes", () => {
+  it.effect("are read beside the map, in no trip of their own", () =>
+    Effect.gen(function* () {
+      const { layer } = yield* built
+      const stock = yield* tripsOf(ofStock, layer)
+      const holder = yield* tripsOf({ kind: "holder", key: HUB }, layer)
+      // Its spellings of the day come first.
+      const custodian = yield* tripsOf(ofCustodian, layer)
+      assert.deepStrictEqual(
+        [stock, holder, custodian].map(({ trips }) => trips),
+        [1, 1, 2]
+      )
+      assert.deepStrictEqual(
+        [stock, holder, custodian].map(({ read }) => read.closes.length),
+        [2, 2, 3]
+      )
+    })
+  )
+
   it.effect("are each viewed stock's on the newest day, opened on no day", () =>
     Effect.gen(function* () {
       const { layer } = yield* built
