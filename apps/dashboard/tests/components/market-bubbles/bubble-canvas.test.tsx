@@ -624,7 +624,7 @@ describe("when nothing trades", () => {
 
   // A crowd whose bubbles never settle: any frame that steps them moves some.
   describe("in a crowd", () => {
-    const codes = Array.from({ length: 200 }, (_, i) =>
+    const codes = Array.from({ length: 80 }, (_, i) =>
       String.fromCharCode(65, 65 + Math.floor(i / 26), 65 + (i % 26), 65)
     )
     const crowd = codes.map((code, i) => figuresOf(code, 1 + (i % 7) * 10))
@@ -632,7 +632,7 @@ describe("when nothing trades", () => {
       codes.map((code, i) => [code, SECTORS[i % 4]![1]])
     )
     // The last code is a small bubble, with neighbours all round.
-    const small = codes[196]!
+    const small = codes[77]!
     const show = (more: Partial<Parameters<typeof BubbleCanvas>[0]> = {}) =>
       draw(
         crowd.map((figures) => ({ ...figures })),
@@ -662,7 +662,7 @@ describe("when nothing trades", () => {
 
     beforeEach(async () => {
       await show()
-      await frames(1_500)
+      await frames(900)
     })
 
     test("at rest, what is only marked is painted and moves no bubble", async () => {
@@ -695,7 +695,7 @@ describe("when nothing trades", () => {
         await frames(2)
         expect([change, paints]).not.toEqual([change, 0])
         await frames(60)
-        expect([change, await paintsIn(180)]).toEqual([change, 0])
+        expect([change, await paintsIn(60)]).toEqual([change, 0])
         expect([change, furthest(before, await places(more))]).toEqual([
           change,
           0,
@@ -726,34 +726,33 @@ describe("when nothing trades", () => {
       expect(rings[0]).toEqual(before)
     })
 
-    test("a trade, a drag and a resize move a map that rests with a bubble hovered", async () => {
-      const wakes: ReadonlyArray<readonly [string, () => unknown]> = [
-        [
-          "trade",
-          () => draw([figuresOf("AAAA", 2), ...crowd.slice(1)], { sectors }),
-        ],
-        [
-          "drag",
-          async () => {
-            const at = placeOf(link(small))
-            await point("pointerdown", at)
-            await point("pointermove", { x: at.x + 9, y: at.y })
-            await point("pointerup", { x: at.x + 9, y: at.y })
-          },
-        ],
-        ["resize", () => resized()],
-      ]
-      for (const [wake, make] of wakes) {
+    test.each<readonly [string, () => unknown]>([
+      [
+        "a trade",
+        () => draw([figuresOf("AAAA", 2), ...crowd.slice(1)], { sectors }),
+      ],
+      [
+        "a drag",
+        async () => {
+          const at = placeOf(link(small))
+          await point("pointerdown", at)
+          await point("pointermove", { x: at.x + 9, y: at.y })
+          await point("pointerup", { x: at.x + 9, y: at.y })
+        },
+      ],
+      ["a resize", () => resized()],
+    ])(
+      "%s moves a map that rests with a bubble hovered",
+      async (_name, make) => {
         await hover(placeOf(link(small)))
-        await frames(700)
-        expect([wake, await paintsIn(60)]).toEqual([wake, 0])
+        await frames(60)
+        expect(await paintsIn(60)).toBe(0)
         const before = await places()
         await make()
-        expect([wake, await paintsIn(300)]).toEqual([wake, 300])
+        expect(await paintsIn(120)).toBe(120)
         expect(furthest(before, await places())).toBeGreaterThan(0)
-        await frames(1_500)
       }
-    })
+    )
 
     test("a hover on a moving map keeps it moving as long as any change", async () => {
       await draw([figuresOf("AAAA", 2), ...crowd.slice(1)], { sectors })

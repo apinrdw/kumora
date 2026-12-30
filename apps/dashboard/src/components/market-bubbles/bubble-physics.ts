@@ -250,6 +250,13 @@ export const makeBubblePhysics = Effect.sync(() => {
   const shownAt = (body: Body, hovered: StockCode | undefined) =>
     body.code === hovered ? Math.max(body.r * HOVER_SCALE, hoverFloor) : body.r
 
+  // One frame of the hovered bubble's growth, or of the shrinking of one let go.
+  const grow = (body: Body, hovered: StockCode | undefined) => {
+    const to = shownAt(body, hovered)
+    body.shownR += (to - body.shownR) * HOVER_EASE
+    if (Math.abs(to - body.shownR) < RADIUS_LANDED) body.shownR = to
+  }
+
   // One body's radius, tone and hover ease.
   const ease = (body: Body, hovered: StockCode | undefined) => {
     const toR = body.leaving ? 0 : body.targetR
@@ -258,7 +265,7 @@ export const makeBubblePhysics = Effect.sync(() => {
     // radius a label starts at.
     if (Math.abs(toR - body.r) < RADIUS_LANDED) body.r = toR
     body.tone += (body.targetTone - body.tone) * TONE_EASE
-    body.shownR += (shownAt(body, hovered) - body.shownR) * HOVER_EASE
+    grow(body, hovered)
   }
 
   // A released bubble's way home: a soft, damped pull, capped in speed, so
@@ -538,6 +545,25 @@ export const makeBubblePhysics = Effect.sync(() => {
       return list
     })
 
+  // One frame of the map at rest, in `step`'s place: the hovered bubble grows, and
+  // no body moves.
+  // Decision: the bubble map comes to rest when nothing changes
+  // (apps/dashboard/docs/adr/0207-the-bubble-map-comes-to-rest-when-nothing-changes.md)
+  const mark = (room: Room, hovered: StockCode | undefined) =>
+    Effect.gen(function* () {
+      if (!(yield* hasRoom(room))) return undefined
+      const list = [...bodies.values()]
+      for (const body of list) grow(body, hovered)
+      return list
+    })
+
+  // Whether a bubble is still growing or shrinking for the pointer.
+  const growing = (hovered: StockCode | undefined) => {
+    for (const body of bodies.values())
+      if (body.shownR !== shownAt(body, hovered)) return true
+    return false
+  }
+
   // One frame under reduced motion, in `step`'s place: every body at rest at its
   // targets, settled anew when a recompute or a resize changed them. The held
   // bubble alone leaves its place, and is back once let go.
@@ -576,5 +602,5 @@ export const makeBubblePhysics = Effect.sync(() => {
   }
 
   const shown: ReadonlyMap<StockCode, Body> = bodies
-  return { bodies: shown, retarget, release, step, rest, adrift }
+  return { bodies: shown, retarget, release, step, mark, growing, rest, adrift }
 })

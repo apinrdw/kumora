@@ -650,7 +650,7 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
   expect(eased).toBeGreaterThan(5)
 })
 
-test("with nothing trading the map comes to rest, and a hover moves it again", async ({
+test("with nothing trading the map comes to rest, and a hover leaves its bubbles still", async ({
   page,
 }) => {
   test.setTimeout(90_000)
@@ -675,15 +675,22 @@ test("with nothing trading the map comes to rest, and a hover moves it again", a
 
   // 600 frames after the last change: ten seconds at 60 a second, but twenty
   // on CI's machines, which draw about 30.
-  await expect
-    .poll(() => picturesDuring(page, () => Promise.resolve()), {
-      timeout: 60_000,
-    })
-    .toBe(1)
+  const still = () => picturesDuring(page, () => Promise.resolve())
+  await expect.poll(still, { timeout: 60_000 }).toBe(1)
   const at = await settledAt(bubble)
+  const places = () =>
+    Promise.all(codes.map((code) => bubbleOf(page, code).boundingBox()))
+  const before = await places()
+  // The bubble grows, over some pictures, and that is all: one that moved the
+  // map would have it paint for ten seconds more.
   const hovered = await picturesDuring(page, () => page.mouse.move(at.x, at.y))
   expect(hovered).toBeGreaterThan(5)
   await expect(tipOf(page, codes[0]!)).toBeVisible()
+  await expect.poll(still, { timeout: 5_000 }).toBe(1)
+  // Each second's recompute places the links where the bubbles are.
+  expect(await places()).toEqual(before)
+  await page.mouse.move(5, 5)
+  await expect(tipOf(page, codes[0]!)).toBeHidden()
 })
 
 // Two codes with "BF", the second the larger, sent to the live map of `sector`,
