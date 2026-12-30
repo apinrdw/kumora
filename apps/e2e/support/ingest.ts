@@ -130,12 +130,8 @@ export function session1Today(base = 0): ReadonlyArray<string> {
   })
 }
 
-/**
- * One Ajaib TRADE frame for today, numbered `seq` at WIB `time` (HH:MM:SS).
- * A trade of more than 50,000 lots counts as regular only with `board` "RG"
- * (dashboard ADR 0204).
- */
-export function ajaibTradeToday(trade: {
+/** A running trade of today, as a spec writes it. */
+export interface TradeToday {
   readonly seq: number
   readonly time: string
   readonly ticker: string
@@ -143,7 +139,15 @@ export function ajaibTradeToday(trade: {
   readonly lot: number
   readonly type?: "BUY" | "SELL"
   readonly board?: "RG" | "TN" | "NG"
-}): string {
+}
+
+/**
+ * One Ajaib TRADE frame for today, numbered `seq` at WIB `time` (HH:MM:SS).
+ * It stays out of today's object until Stockbit's trades have been out for 5 s
+ * (dashboard ADR 0205), and past 50,000 lots counts as regular only with
+ * `board` "RG" (dashboard ADR 0204).
+ */
+export function ajaibTradeToday(trade: TradeToday): string {
   const today = wibToday()
   return JSON.stringify({
     ticker: trade.ticker,

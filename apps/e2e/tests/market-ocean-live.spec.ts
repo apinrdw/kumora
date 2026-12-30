@@ -8,8 +8,8 @@ import {
   freshTradeNumbers,
   openIngest,
   openSilentIngest,
-  session1Today,
 } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 // Market Ocean's live day, as Market Live Waves drove it: the charts, the
@@ -18,6 +18,8 @@ import { expect, test } from "../support/test"
 const PAGE = "/market-ocean"
 // BBCA selected, at the default 1280 px.
 const LIVE = `${PAGE}?code=BBCA`
+// Ajaib's trades enter after 5 s without Stockbit's; the rest is slack.
+const TAKEOVER = 15_000
 
 test.describe("signed in", () => {
   test.use({ storageState: MEMBER.storageState })
@@ -28,22 +30,18 @@ test.describe("signed in", () => {
     const relay = await openIngest()
     const base = freshTradeNumbers()
     // A code of its own, so its candles are this test's alone, a repeat's
-    // too: today's object keeps every code's candles. The recorded session
-    // has none, so two trades are made from its first frame, a minute apart.
+    // too: today's object keeps every code's candles.
     const code = freshCode("CN")
-    const [template] = session1Today()
-    const trade = JSON.parse(template!)
+    const sentAt = marketNow()
     const tradeAt = (sequence: number, price: number, minutes: number) =>
-      JSON.stringify({
-        ...trade,
+      stockbitTradeToday({
+        seq: base + sequence,
+        time: wibTime(sentAt + minutes * 60_000),
         ticker: code,
         price,
-        tradeNum: `${trade.tradeNum.slice(0, 8)}${String(base + sequence).padStart(10, "0")}`,
-        tradedAt: new Date(
-          Date.parse(trade.tradedAt) + minutes * 60_000
-        ).toISOString(),
+        lot: 1,
       })
-    await relay.sendAjaib([tradeAt(1, 9275, 0)])
+    await relay.sendStockbit([tradeAt(1, 9275, 0)])
     await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
     const chart = page.getByRole("region", { name: "Chart" })
     await expect(chart.getByRole("heading", { name: code })).toBeVisible()
@@ -58,7 +56,7 @@ test.describe("signed in", () => {
     await expect(credit).toHaveCSS("color", "rgb(131, 154, 174)")
 
     // A delta: the next minute opens its own candle.
-    await relay.sendAjaib([tradeAt(2, 9300, 1)])
+    await relay.sendStockbit([tradeAt(2, 9300, 1)])
     await expect(chart).toContainText("One-minute candles: 2")
     await expect(chart).toContainText("9,300")
     relay.close()
@@ -73,15 +71,15 @@ test.describe("signed in", () => {
     const code = freshCode("FP")
     const sentAt = marketNow()
     const time = wibTime(sentAt)
-    await relay.sendAjaib([
-      ajaibTradeToday({
+    await relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + 1,
         time,
         ticker: code,
         price: 500,
         lot: 3,
       }),
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + 2,
         time,
         ticker: code,
@@ -108,8 +106,8 @@ test.describe("signed in", () => {
 
     // A delta: the next minute's sell runs CVD below zero.
     const next = sentAt + 60_000
-    await relay.sendAjaib([
-      ajaibTradeToday({
+    await relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + 3,
         time: wibTime(next),
         ticker: code,
@@ -140,6 +138,7 @@ test.describe("signed in", () => {
         price,
         lot,
       })
+    // Stockbit sends nothing, so all three enter once Ajaib's trades take over.
     // VKTR's block of 2026-12-29, between two regular trades.
     await relay.sendAjaib([
       trade(1, sentAt, 197, 392),
@@ -150,10 +149,50 @@ test.describe("signed in", () => {
     await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
     const minute = (at: number) => `${wibTime(at).slice(0, 5)}:00`
     const footprint = page.getByRole("region", { name: "Footprint" })
-    await expect(footprint).toContainText("Footprint minutes: 2.")
+    await expect(footprint).toContainText("Footprint minutes: 2.", {
+      timeout: TAKEOVER,
+    })
     await expect(footprint).toContainText(
       `${minute(next)}: Vol 3, Δ +3, CVD +395`
     )
+    relay.close()
+  })
+
+  test("Ajaib's trades wait while Stockbit sends, enter under BACKUP once it stops, and stand by again when it returns", async ({
+    page,
+  }) => {
+    const relay = await openIngest()
+    const base = freshTradeNumbers()
+    const code = freshCode("SB")
+    const sentAt = marketNow()
+    const trade = (seq: number, lot: number) => ({
+      seq: base + seq,
+      time: wibTime(sentAt),
+      ticker: code,
+      price: 500,
+      lot,
+    })
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+    const footprint = page.getByRole("region", { name: "Footprint" })
+    const feed = page.getByRole("group", { name: "Feed", exact: true })
+    await expect(feed).toBeVisible()
+
+    // Stockbit sends, which ends a takeover an earlier test left. Ajaib's
+    // trade then arrives before Stockbit's next, so that one on the page says
+    // Ajaib's is held.
+    await relay.sendStockbit([stockbitTradeToday(trade(1, 1))])
+    await relay.sendAjaib([ajaibTradeToday(trade(3, 20))])
+    await relay.sendStockbit([stockbitTradeToday(trade(2, 2))])
+    await expect(footprint).toContainText("Vol 3,")
+    await expect(feed).not.toContainText("BACKUP")
+
+    await expect(feed).toContainText("BACKUP", { timeout: TAKEOVER })
+    await expect(footprint).toContainText("Vol 23,")
+
+    await relay.sendStockbit([stockbitTradeToday(trade(4, 4))])
+    await expect(feed).not.toContainText("BACKUP")
+    await expect(footprint).toContainText("Vol 27,")
     relay.close()
   })
 
@@ -165,12 +204,12 @@ test.describe("signed in", () => {
     const code = freshCode("NV")
     const now = marketNow()
     // 20 minutes up to now, each 12,345 lots sold and 1,500 bought.
-    await relay.sendAjaib(
+    await relay.sendStockbit(
       Array.from({ length: 20 }, (_, index) => {
         const time = wibTime(now - (19 - index) * 60_000)
         const price = 500 + (index % 4) * 5
         return [
-          ajaibTradeToday({
+          stockbitTradeToday({
             seq: base + 2 * index + 1,
             time,
             ticker: code,
@@ -178,7 +217,7 @@ test.describe("signed in", () => {
             lot: 12_345,
             type: "SELL",
           }),
-          ajaibTradeToday({
+          stockbitTradeToday({
             seq: base + 2 * index + 2,
             time,
             ticker: code,
@@ -346,7 +385,7 @@ test.describe("signed in", () => {
     const code = freshCode("NM")
     const now = marketNow()
     const trade = (seq: number, at: number) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + seq,
         time: wibTime(at),
         ticker: code,
@@ -354,7 +393,7 @@ test.describe("signed in", () => {
         lot: 10,
       })
     // 20 minutes up to now.
-    await relay.sendAjaib(
+    await relay.sendStockbit(
       Array.from({ length: 20 }, (_, index) =>
         trade(index + 1, now - (19 - index) * 60_000)
       )
@@ -420,7 +459,7 @@ test.describe("signed in", () => {
 
     // A minute after every one drawn: the candle chart scrolls on a bar by
     // itself.
-    await relay.sendAjaib([trade(21, now + 2 * 60_000)])
+    await relay.sendStockbit([trade(21, now + 2 * 60_000)])
     await expect
       .poll(async () => (await range(candleChart)).from)
       .toBeCloseTo(rested1.from + 1, 1)
@@ -444,15 +483,15 @@ test.describe("signed in", () => {
     const code = freshCode("VP")
     const time = wibTime(marketNow())
     // 3 lots bought, then 2 sold, in one minute.
-    await relay.sendAjaib([
-      ajaibTradeToday({
+    await relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + 1,
         time,
         ticker: code,
         price: 500,
         lot: 3,
       }),
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + 2,
         time,
         ticker: code,
@@ -475,33 +514,43 @@ test.describe("signed in", () => {
     relay.close()
   })
 
-  test("a feed drop flips its pill, and both down dims the panes with STALE", async ({
+  test("the pill reads the feed still arriving, and both down dims the panes with STALE", async ({
     page,
   }) => {
     const relay = await openIngest()
-    await relay.sendAjaib(session1Today(freshTradeNumbers()).slice(0, 5))
+    // On-time trades, so an earlier test's past-stamped ones don't leave
+    // Stockbit DELAYED.
+    const base = freshTradeNumbers()
+    const code = freshCode("PL")
+    const time = wibTime(marketNow())
+    await relay.sendStockbit(
+      Array.from({ length: 5 }, (_, index) =>
+        stockbitTradeToday({
+          seq: base + index + 1,
+          time,
+          ticker: code,
+          price: 500,
+          lot: 1,
+        })
+      )
+    )
     await relay.report("Stockbit", "alive")
+    await relay.report("Ajaib", "alive")
     await page.goto(`${DASHBOARD}${LIVE}`)
     const conditions = page.getByRole("group", { name: "Market conditions" })
-    // Each item's text starts with its one-letter feed label, which a
-    // status such as UNAVAILABLE also contains.
-    const pill = (feed: string) =>
-      conditions
-        .getByRole("listitem")
-        .filter({ hasText: new RegExp(`^${feed}`) })
+    const pill = conditions.getByRole("group", { name: "Feed", exact: true })
     const chart = page.getByRole("region", { name: "Chart" })
     // The Test stage's clock offset puts the market in session 1.
     await expect(conditions.getByLabel("Market phase")).toHaveText("Session 1")
-    await expect(pill("S")).toContainText("LIVE")
-    await expect(pill("A")).toContainText("LIVE")
+    await expect(pill).toContainText("LIVE")
 
+    // Down to Ajaib alone: the panes stay live.
     await relay.report("Stockbit", "closed")
-    await expect(pill("S")).toContainText("UNAVAILABLE")
-    await expect(pill("A")).toContainText("LIVE")
+    await expect(pill).toContainText("LIVE")
     await expect(chart).not.toHaveAttribute("data-stale")
 
     await relay.report("Ajaib", "closed")
-    await expect(pill("A")).toContainText("UNAVAILABLE")
+    await expect(pill).toContainText("UNAVAILABLE")
     for (const name of ["Chart", "Watchlist", "Order book"])
       await expect(page.getByRole("region", { name })).toHaveAttribute(
         "data-stale",
@@ -527,18 +576,24 @@ test.describe("signed in", () => {
     })
     await page.goto(`${DASHBOARD}${LIVE}`)
     const conditions = page.getByRole("group", { name: "Market conditions" })
-    await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
+    await expect(
+      conditions.getByRole("group", { name: "Feed", exact: true })
+    ).toBeVisible()
     await expect.poll(() => dropPage !== undefined).toBe(true)
     dropPage!()
     await expect(conditions.getByRole("status")).toHaveText("Reconnecting…")
-    await expect(conditions.getByRole("list", { name: "Feeds" })).toBeHidden()
+    await expect(
+      conditions.getByRole("group", { name: "Feed", exact: true })
+    ).toBeHidden()
     await expect(page.getByRole("region", { name: "Chart" })).toHaveAttribute(
       "data-stale",
       "true"
     )
     // The reconnect's fresh snapshot brings the pills back.
     accept = true
-    await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible({
+    await expect(
+      conditions.getByRole("group", { name: "Feed", exact: true })
+    ).toBeVisible({
       timeout: 15_000,
     })
   })
@@ -557,7 +612,7 @@ test.describe("signed in", () => {
     await expect(
       page
         .getByRole("group", { name: "Market conditions" })
-        .getByRole("list", { name: "Feeds" })
+        .getByRole("group", { name: "Feed", exact: true })
     ).toBeVisible()
     await expect.poll(() => dropPage !== undefined).toBe(true)
     await page.unrouteAll()

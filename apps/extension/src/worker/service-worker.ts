@@ -392,21 +392,20 @@ const main = Effect.gen(function* () {
   })
   yield* Effect.forkScoped(stockbitPacer.run)
   yield* Effect.forkScoped(ajaibPacer.run)
-  // The Ajaib backfill's paced calls, and whether their tab is still there.
-  // The code list feeds Market Live Waves' search, so it goes with the backfill.
-  const ajaibBackfillTab = {
+  // Ajaib's paced calls served before a walk's, and whether their tab is still
+  // there. The code list feeds Market Live Waves' search, so it goes first.
+  const ajaibFirstTab = {
     ...ajaibPacer.tab("backfill"),
     attached: ajaibTab.attached,
   }
-  // The PIN check goes with the backfill, served first: it is the
+  // The PIN check goes first too: it is the
   // owner's own action, and a walk's queue would keep them waiting.
   const ajaibSession = yield* makeAjaibSession({
-    tab: ajaibBackfillTab,
+    tab: ajaibFirstTab,
     store: sessionPinStore,
   })
   const backfill = yield* makeBackfill({
     stockbit: stockbitPacer.tab("backfill"),
-    ajaib: ajaibPacer.tab("backfill"),
     publish,
   })
   yield* Effect.forkScoped(backfill.run)
@@ -611,7 +610,7 @@ const main = Effect.gen(function* () {
     yield* ajaibLock.tick
     yield* Effect.forkScoped(stockbitRenewal.tick(window, schedule))
     yield* brokerCodes.tick
-    const fetch = yield* codeList.tick(ajaibBackfillTab, schedule)
+    const fetch = yield* codeList.tick(ajaibFirstTab, schedule)
     const corporateFetch = yield* corporateActions.tick(
       stockbitBackfillTab,
       schedule
@@ -681,7 +680,7 @@ const main = Effect.gen(function* () {
         return showBadge
       case "relay-code-list":
         return Effect.flatMap(scheduleNow, (now) =>
-          codeList.relayNow(ajaibBackfillTab, now, (state) =>
+          codeList.relayNow(ajaibFirstTab, now, (state) =>
             saveCodeListRelay({ state, at: Date.now() })
           )
         )

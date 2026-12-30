@@ -22,13 +22,13 @@ import {
   wibTime,
 } from "../support/clock"
 import {
-  ajaibTradeToday,
   expectNoCodeListYet,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
@@ -71,7 +71,9 @@ test("the selected code's book heatmap shades behind the candle chart's candles,
       ],
       updateTime: sentAt,
     }),
-    ajaibTradeToday({
+  ])
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time: wibTime(sentAt),
       ticker: code,

@@ -14,13 +14,13 @@ import {
   wibTime,
 } from "../support/clock"
 import {
-  ajaibTradeToday,
   freshCode,
   freshTradeNumbers,
   openIngest,
   storeRecordedCodeList,
   wibToday,
 } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { untilRecorded } from "../support/recorded-day"
 import { BUY_FIRST_NOTE, recordNotes } from "../support/sweep-sound"
 import { expect, test } from "../support/test"
@@ -46,7 +46,7 @@ const standingOut = (code: string, base: number) => {
     lot: number,
     type: "BUY" | "SELL"
   ) =>
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + seq,
       time,
       ticker: code,
@@ -177,9 +177,9 @@ test("a click on All codes, Watchlist sweeps or the watchlist, or the Ctrl+K pal
   await showsCode(page, "BBCA")
   await expect.poll(socket.selected).toEqual(["BBCA"])
 
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     ...standingOut(standout, base),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 5_000,
       time: wibTime(marketNow()),
       ticker: traded,
@@ -272,9 +272,21 @@ test("a recorded day replays the charts, the book and the sweeps at the cursor o
   const time = wibTime(marketNow())
   const relay = await openIngest()
   // Two buys in one second: one buy sweep of 5 lots.
-  await relay.sendAjaib([
-    ajaibTradeToday({ seq: base + 1, time, ticker: code, price: 500, lot: 3 }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 2 }),
+  await relay.sendStockbit([
+    stockbitTradeToday({
+      seq: base + 1,
+      time,
+      ticker: code,
+      price: 500,
+      lot: 3,
+    }),
+    stockbitTradeToday({
+      seq: base + 2,
+      time,
+      ticker: code,
+      price: 505,
+      lot: 2,
+    }),
   ])
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
@@ -358,8 +370,8 @@ test("with Market Ocean open in two tabs, a sweep alert plays once", async ({
   const other = await context.newPage()
   await other.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=watchlistSweeps`)
   // Both pages live: the other watched code's trade is on both.
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 5_000,
       time: wibTime(marketNow()),
       ticker: first,
@@ -382,7 +394,7 @@ test("with Market Ocean open in two tabs, a sweep alert plays once", async ({
   ).toHaveAttribute("aria-pressed", "true")
   await other.keyboard.press("Shift")
 
-  await relay.sendAjaib(standingOut(code, base))
+  await relay.sendStockbit(standingOut(code, base))
   for (const page of [ocean, other]) {
     const alerted = watchlistSweeps(page).locator(
       `button[data-code="${code}"][data-sweep-alert="buy"]`

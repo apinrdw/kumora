@@ -2,12 +2,8 @@ import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 // Market Ocean's charts as Market Live Waves drew them: an index's, and on a
@@ -76,9 +72,9 @@ test.describe("on a phone", () => {
     const code = freshCode("PB")
     const now = marketNow()
     // 200 sweeps, one a second on alternating sides: 3,200 px of rows.
-    await relay.sendAjaib(
+    await relay.sendStockbit(
       Array.from({ length: 200 }, (_, index) =>
-        ajaibTradeToday({
+        stockbitTradeToday({
           seq: base + index + 1,
           time: wibTime(now - (199 - index) * 1_000),
           ticker: code,
@@ -105,9 +101,9 @@ test.describe("on a phone", () => {
     const code = freshCode("PH")
     const now = marketNow()
     // 20 minutes up to now: enough bars to pan.
-    await relay.sendAjaib(
+    await relay.sendStockbit(
       Array.from({ length: 20 }, (_, index) =>
-        ajaibTradeToday({
+        stockbitTradeToday({
           seq: base + index + 1,
           time: wibTime(now - (19 - index) * 60_000),
           ticker: code,

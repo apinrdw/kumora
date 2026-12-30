@@ -14,13 +14,9 @@ import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
 import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
-import {
+  stockbitTradeToday,
   stockbitIndexFrameNow,
   stockbitLivePriceFrameNow,
 } from "../support/stockbit"
@@ -202,8 +198,8 @@ test("from 1280 to 5120 px each book's grid has 3 columns from 17rem, 2 from 12r
   ])
   // Net flow past a thousand billion too: 400,000 lots bought, 10 sold.
   const time = wibTime(marketNow())
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time,
       ticker: code,
@@ -211,7 +207,7 @@ test("from 1280 to 5120 px each book's grid has 3 columns from 17rem, 2 from 12r
       lot: 400_000,
       board: "RG",
     }),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 2,
       time,
       ticker: code,
@@ -271,8 +267,8 @@ test("both books show VWAP, equal to the footprint chart's, and Net flow over it
   // 10 lots sold at 500 and 40 bought at 505: Rp2.02 M bought, Rp0.5 M
   // sold, a VWAP of 25,200 / 50 = 504.
   const time = wibTime(marketNow())
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time,
       ticker: code,
@@ -280,7 +276,13 @@ test("both books show VWAP, equal to the footprint chart's, and Net flow over it
       lot: 10,
       type: "SELL",
     }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 40 }),
+    stockbitTradeToday({
+      seq: base + 2,
+      time,
+      ticker: code,
+      price: 505,
+      lot: 40,
+    }),
   ])
   for (const scope of [card, book]) {
     await expect(figure(scope, "VWAP")).toHaveText("504")
@@ -336,8 +338,8 @@ test("both books show RVOL over a 0–3x meter: a dash without a baseline, amber
     page.getByRole("region", { name: "Order book" }),
   ]
   const trade = (seq: number, lot: number) =>
-    relay.sendAjaib([
-      ajaibTradeToday({
+    relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + seq,
         time: wibTime(marketNow()),
         ticker: code,

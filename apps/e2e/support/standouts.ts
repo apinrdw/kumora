@@ -1,7 +1,7 @@
 // A code's standout sweeps, as the trading-day object decides them live
 // (apps/dashboard/src/server/market-live/sweep-alerts.ts).
 import { marketNow, wibTime } from "./clock"
-import { ajaibTradeToday } from "./ingest"
+import { stockbitTradeToday } from "./stockbit"
 
 // The sweeps a side holds before it stands out, as `WARM_UP` in
 // apps/dashboard/src/server/market-live/sweep-alerts.ts.
@@ -24,7 +24,7 @@ export const standingOut = (code: string, base: number) => {
     lot: number,
     type: "BUY" | "SELL"
   ) =>
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + seq,
       time,
       ticker: code,

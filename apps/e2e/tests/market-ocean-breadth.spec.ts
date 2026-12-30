@@ -15,13 +15,15 @@ import { Effect } from "effect"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
 import {
-  ajaibTradeToday,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
-import { stockbitLivePriceFrameNow } from "../support/stockbit"
+import {
+  stockbitTradeToday,
+  stockbitLivePriceFrameNow,
+} from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
@@ -100,9 +102,9 @@ async function sendTrades(quotes: ReadonlyArray<Quote>) {
   const base = freshTradeNumbers()
   const time = wibTime(marketNow())
   const relay = await openIngest()
-  await relay.sendAjaib(
+  await relay.sendStockbit(
     quotes.map(({ ticker, price, lot }, at) =>
-      ajaibTradeToday({ seq: base + at + 1, time, ticker, price, lot })
+      stockbitTradeToday({ seq: base + at + 1, time, ticker, price, lot })
     )
   )
   relay.close()
@@ -133,9 +135,21 @@ test("the Breadth tab lists today's Up and Down codes with the header's counts, 
     stockbitLivePriceFrameNow(up, 1_050, 1_000),
     stockbitLivePriceFrameNow(down, 950, 1_000),
   ])
-  await relay.sendAjaib([
-    ajaibTradeToday({ seq: base + 1, time, ticker: up, price: 1_050, lot: 7 }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: down, price: 950, lot: 4 }),
+  await relay.sendStockbit([
+    stockbitTradeToday({
+      seq: base + 1,
+      time,
+      ticker: up,
+      price: 1_050,
+      lot: 7,
+    }),
+    stockbitTradeToday({
+      seq: base + 2,
+      time,
+      ticker: down,
+      price: 950,
+      lot: 4,
+    }),
   ])
   relay.close()
 

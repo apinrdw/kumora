@@ -7,12 +7,8 @@ import type { Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { standingOut, WARM_UP } from "../support/standouts"
 import { expect, test } from "../support/test"
 import { WATCHLIST_KEY } from "../support/watchlist"
@@ -38,8 +34,8 @@ test("the All codes pane fills live with a code's standout sweeps at the picked 
   const code = freshCode("AC")
   // Another code is selected: the list is every code's.
   const other = freshCode("AO")
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 5_000,
       time: wibTime(marketNow()),
       ticker: other,
@@ -69,7 +65,7 @@ test("the All codes pane fills live with a code's standout sweeps at the picked 
   // 1% until picked.
   await expect(picker.getByRole("radio", { checked: true })).toHaveText("1%")
 
-  await relay.sendAjaib(standingOut(code, base))
+  await relay.sendStockbit(standingOut(code, base))
   const rows = rowsOf(page, code)
   // At 1%, the one sweep that alerts.
   await expect(rows).toHaveCount(1)
@@ -145,7 +141,7 @@ test("a reload refills the All codes list from the object's backlog, and a recon
   const base = freshTradeNumbers()
   const code = freshCode("AB")
   const trades = standingOut(code, base)
-  await relay.sendAjaib(trades)
+  await relay.sendStockbit(trades)
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}&pane=allCodes`)
   const rows = rowsOf(page, code)
   // The 1% sweep listed: the page is live before the picker is clicked.
@@ -201,12 +197,19 @@ test("a standout sweep worth Rp1 B or more is marked big in All codes and the sw
     type: "BUY" | "SELL",
     price = 5_000
   ) =>
-    ajaibTradeToday({ seq: base + seq, time, ticker: code, price, lot, type })
+    stockbitTradeToday({
+      seq: base + seq,
+      time,
+      ticker: code,
+      price,
+      lot,
+      type,
+    })
   // A warm-up of WARM_UP buy sweeps of 1 to 100 lots at Rp5,000, as
   // `standingOut`; then two buy sweeps above all of them, so both reach 1%:
   // 101 lots at one price, Rp50.5 M, and 3,000 lots walked from Rp5,000 to
   // Rp5,050, 2 ticks of Rp25, Rp1.51 B.
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     ...Array.from({ length: WARM_UP }, (_, index) => [
       trade(index * 2 + 1, warmAt!, index + 1, "BUY"),
       trade(index * 2 + 2, warmAt!, 2, "SELL"),

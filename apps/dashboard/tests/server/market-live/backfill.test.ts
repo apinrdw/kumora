@@ -1,6 +1,6 @@
 // Seam (a) of spec apinrdw/kumora#138, for backfill: a trade number the merged
 // tape misses is asked for down the ingest socket, and the REST pages the
-// relay sends back fill it. Recorded Ajaib frames go in, time moves only by
+// relay sends back fill it. Recorded trades go in, time moves only by
 // TestClock, and the test reads what the relay and the viewers receive.
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -29,6 +29,7 @@ import {
 import recorded from "./fixtures/ajaib-trades-2026-11-09.json"
 import { everySplit } from "../../interleaved"
 import rest from "./fixtures/rest-running-trades-2026-11-09.json"
+import { stockbitCopyOf } from "./protobuf"
 import { memorySql } from "./sql"
 
 const TOKEN = "e2e-ingest-token"
@@ -85,6 +86,7 @@ const tradingDay = Effect.fnUntraced(function* () {
   ) {
     yield* ingest(relay, yield* encodeIngestUp(message))
   })
+  // Ajaib's `frames` as it sent them.
   const ajaib = (frames: ReadonlyArray<string>) =>
     send({
       _tag: "Frames",
@@ -94,6 +96,16 @@ const tradingDay = Effect.fnUntraced(function* () {
       connection: "A",
       receivedAt: DateTime.makeUnsafe("2026-11-09T02:00:01.000Z"),
       frames,
+    })
+  // The trades of Ajaib's `frames`, from Stockbit.
+  const stockbit = (frames: ReadonlyArray<string>) =>
+    send({
+      _tag: "Frames",
+      protocolVersion: IngestProtocolVersion,
+      feed: "Stockbit",
+      connection: "A",
+      receivedAt: DateTime.makeUnsafe("2026-11-09T02:00:01.000Z"),
+      frames: [stockbitCopyOf(frames)],
     })
   const page = (feed: Feed, from: string, to: string, body: string) =>
     send({
@@ -123,7 +135,7 @@ const tradingDay = Effect.fnUntraced(function* () {
   const requests = Effect.suspend(() =>
     Effect.forEach(relay.sent, (text) => decodeIngestDown(text))
   )
-  return { ajaib, page, viewer, requests }
+  return { ajaib, stockbit, page, viewer, requests }
 })
 
 const received = (socket: FakeSocket) =>
@@ -134,8 +146,8 @@ const range = (message: IngestDown) =>
     ? [message.from, message.to, DateTime.formatIso(message.nextTime)]
     : []
 
-// Ajaib's session-1 frames miss seven of Stockbit's numbers: 22322 and
-// 22325–22330. Every Ajaib time there is 09:00:00 WIB.
+// The recorded session-1 trades miss seven numbers: 22322 and 22325–22330.
+// Every time there is 09:00:00 WIB.
 const GAPS = [
   ["22322", "22322", "2026-11-09T02:00:00.000Z"],
   ["22325", "22330", "2026-11-09T02:00:00.000Z"],
@@ -152,13 +164,13 @@ describe("backfill requests under an overlapping gap timer", () => {
           setup: Effect.gen(function* () {
             const day = yield* tradingDay()
             // The frames up to 22324 open the first gap; the rest the second.
-            yield* day.ajaib(
+            yield* day.stockbit(
               recorded.session1.filter((frame) => numberOf(frame) <= 22324)
             )
             return day
           }),
           first: (day) =>
-            day.ajaib(
+            day.stockbit(
               recorded.session1.filter((frame) => numberOf(frame) > 22324)
             ),
           // The timer wakes inside the adjust and asks for the first gap
@@ -187,7 +199,7 @@ describe("backfill requests", () => {
     () =>
       Effect.gen(function* () {
         const day = yield* tradingDay()
-        yield* day.ajaib(recorded.session1)
+        yield* day.stockbit(recorded.session1)
         yield* TestClock.adjust("4999 millis")
         assert.deepStrictEqual(yield* day.requests, [])
         yield* TestClock.adjust("1 millis")
@@ -203,11 +215,11 @@ describe("backfill requests", () => {
       const late = recorded.session1.filter((frame) =>
         frame.includes('"tradeNum":"202611090000022300"')
       )
-      yield* day.ajaib(
+      yield* day.stockbit(
         recorded.session1.filter((frame) => !late.includes(frame))
       )
       yield* TestClock.adjust("3 seconds")
-      yield* day.ajaib(late)
+      yield* day.stockbit(late)
       yield* TestClock.adjust("10 seconds")
       assert.deepStrictEqual((yield* day.requests).map(range), GAPS)
     })
@@ -217,7 +229,7 @@ describe("backfill requests", () => {
     Effect.gen(function* () {
       const day = yield* tradingDay()
       const watching = yield* day.viewer("BBRI")
-      yield* day.ajaib(recorded.session1)
+      yield* day.stockbit(recorded.session1)
       yield* TestClock.adjust("5 seconds")
       // The broker's page has none of the missing numbers.
       yield* day.page(
@@ -244,13 +256,13 @@ describe("backfilled rows", () => {
     () =>
       Effect.gen(function* () {
         const day = yield* tradingDay()
-        yield* day.ajaib(recorded.session1)
+        yield* day.stockbit(recorded.session1)
         yield* TestClock.adjust("5 seconds")
         const watching = yield* day.viewer("BBRI")
         yield* day.page("Stockbit", "22322", "22330", rest.stockbit)
         yield* TestClock.adjust("250 millis")
         const delta = (yield* received(watching))[1]!
-        // 22323 and 22324 were on the page too, but Ajaib had them already.
+        // 22323 and 22324 were on the page too, but the day had them already.
         assert.deepStrictEqual(
           delta.tape.map((trade): ReadonlyArray<unknown> => [
             trade.tradeNumber,
@@ -278,7 +290,7 @@ describe("backfilled rows", () => {
           ],
           ["2026-11-09T02:00:00.000Z", 2840, 22, "buy", "RG"]
         )
-        // BBRI's 09:00 candle had Ajaib's 35 trades, 858 lots; 22322 adds 22.
+        // BBRI's 09:00 candle had 35 trades, 858 lots; 22322 adds 22.
         const candle = delta.candles.find((each) => each.code === "BBRI")!
         assert.deepStrictEqual(
           [
@@ -298,37 +310,66 @@ describe("backfilled rows", () => {
       })
   )
 
+  it.effect("an Ajaib REST page, which names no board, fills nothing", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      yield* day.stockbit(recorded.session1)
+      yield* TestClock.adjust("5 seconds")
+      const watching = yield* day.viewer("TINS")
+      for (const body of rest.ajaib)
+        yield* day.page("Ajaib", "22325", "22330", body)
+      yield* TestClock.adjust("250 millis")
+      const shown = (yield* received(watching))
+        .slice(1)
+        .flatMap((message) => message.tape)
+      assert.deepStrictEqual(shown, [])
+    })
+  )
+
   it.effect(
-    "Ajaib REST pages fill by the last 10 digits of trade_num, and only inside the page's range",
+    "a number Stockbit skipped is asked for though Ajaib sent it, and the page's board counts, not Ajaib's",
     () =>
       Effect.gen(function* () {
         const day = yield* tradingDay()
-        yield* day.ajaib(recorded.session1)
-        yield* TestClock.adjust("5 seconds")
-        const watching = yield* day.viewer("TINS")
-        for (const body of rest.ajaib)
-          yield* day.page("Ajaib", "22325", "22330", body)
-        yield* TestClock.adjust("250 millis")
-        const delta = (yield* received(watching))[1]!
-        assert.deepStrictEqual(
-          delta.tape.map((trade): ReadonlyArray<unknown> => [
-            trade.tradeNumber,
-            trade.feeds,
-            trade.lots,
-          ]),
-          [
-            ["22325", ["backfill"], 5],
-            ["22326", ["backfill"], 1],
-            ["22327", ["backfill"], 4],
-            ["22328", ["backfill"], 4],
-            ["22329", ["backfill"], 1],
-            ["22330", ["backfill"], 86],
-          ]
+        yield* day.stockbit(
+          recorded.session1.filter((frame) => numberOf(frame) !== 22300)
         )
-        // Ajaib's REST time keeps the millisecond.
-        assert.strictEqual(
-          DateTime.formatIso(delta.tape[0]!.time),
-          "2026-11-09T02:00:00.743Z"
+        const watching = yield* day.viewer("BBRI")
+        // Ajaib's copy reads as a regular buy.
+        const template = recorded.session1.find(
+          (frame) => numberOf(frame) === 22300
+        )!
+        yield* day.ajaib([template])
+        yield* TestClock.adjust("5 seconds")
+        assert.deepInclude((yield* day.requests).map(range), [
+          "22300",
+          "22300",
+          "2026-11-09T02:00:00.000Z",
+        ])
+        const row = JSON.parse(rest.stockbit).data.running_trade[0]
+        yield* day.page(
+          "Stockbit",
+          "22300",
+          "22300",
+          JSON.stringify({
+            data: {
+              running_trade: [
+                {
+                  ...row,
+                  trade_number: "22300",
+                  market_board: "NG",
+                },
+              ],
+            },
+          })
+        )
+        yield* TestClock.adjust("250 millis")
+        const shown = (yield* received(watching)).flatMap((message) =>
+          message.tape.filter((trade) => trade.tradeNumber === "22300")
+        )
+        assert.deepStrictEqual(
+          shown.map(({ board, side, feeds }) => ({ board, side, feeds })),
+          [{ board: "NG", side: "none", feeds: ["Ajaib", "backfill"] }]
         )
       })
   )

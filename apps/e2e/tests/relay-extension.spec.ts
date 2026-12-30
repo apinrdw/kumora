@@ -334,11 +334,12 @@ const stockbitRows = (numbers: ReadonlyArray<number>) =>
     market_board: "RG",
   }))
 
-test("the relay fills a requested gap from Stockbit's REST tape, and what Stockbit lacks from Ajaib's", async () => {
+test("the relay fills a requested gap from Stockbit's REST tape, and never asks Ajaib's for what Stockbit lacks", async () => {
   test.setTimeout(120_000)
   const brokers = await startFakeBrokers()
   const ingest = await startFakeIngest()
-  // Stockbit's page before 22331 skips 22326; Ajaib's tape has it.
+  // Stockbit's page before 22331 skips 22326; Ajaib's tape has it,
+  // but names no board (dashboard ADR 0205).
   brokers.tapes.stockbit = (query) => ({
     data: {
       running_trade:
@@ -370,7 +371,7 @@ test("the relay fills a requested gap from Stockbit's REST tape, and what Stockb
     await ajaibTab.goto(AJAIB_TAB)
     await expect.poll(() => brokers.on("/ws/trade").length, TICKS).toBe(1)
 
-    // Trade 22331 happened 3 minutes ago, so Ajaib's tape has caught up.
+    // Trade 22331 happened 3 minutes ago, so Ajaib's tape has it too.
     const nextTime = Date.now() - 180_000
     await ingest.sendDown({
       _tag: "Backfill",
@@ -378,21 +379,21 @@ test("the relay fills a requested gap from Stockbit's REST tape, and what Stockb
       to: TradeNumber.make("22330"),
       nextTime: DateTime.makeUnsafe(nextTime),
     })
-    await expect
-      .poll(async () =>
-        (await ingest.backfillPages()).map((page) => [
-          page.feed,
-          page.from,
-          page.to,
-        ])
+    await expect.poll(async () => (await ingest.backfillPages()).length).toBe(1)
+    // Backfill makes one call a second, so another would have gone out by now.
+    await options.waitForTimeout(3_000)
+    expect(
+      brokers.requests.filter((request) =>
+        request.path.startsWith("/api/v1/stock/detail/running_trades/")
       )
-      .toEqual([
-        ["Stockbit", "22322", "22330"],
-        ["Ajaib", "22326", "22326"],
-      ])
+    ).toEqual([])
+    const pages = await ingest.backfillPages()
+    expect(pages.map((page) => [page.feed, page.from, page.to])).toEqual([
+      ["Stockbit", "22322", "22330"],
+    ])
 
-    // Stockbit was paged by trade number with the tab's token; Ajaib by time
-    // with the page's own headers. Both bodies went up as they came.
+    // Stockbit was paged by trade number with the tab's token, and the body
+    // went up as it came.
     // The CORS preflight before it carries no token.
     const stockbitCall = brokers.requests.find(
       (request) =>
@@ -403,18 +404,9 @@ test("the relay fills a requested gap from Stockbit's REST tape, and what Stockb
       "/order-trade/running-trade?sort=DESC&order_by=RUNNING_TRADE_ORDER_BY_TIME&limit=100&trade_number=22331"
     )
     expect(stockbitCall.headers.authorization).toBe(`Bearer ${STOCKBIT_TOKEN}`)
-    const ajaibCall = brokers.requests.find((request) =>
-      request.path.startsWith("/api/v1/stock/detail/running_trades/")
-    )!
-    expect(ajaibCall.path).toBe(
-      `/api/v1/stock/detail/running_trades/?direction=DESC&last_timestamp=${nextTime + 1000}&page=1&page_size=40`
-    )
-    expect(ajaibCall.headers["x-fake-ajaib-page"]).toBe("yes")
-    const [stockbitPage, ajaibPage] = await ingest.backfillPages()
-    expect(JSON.parse(stockbitPage!.body)).toEqual(
+    expect(JSON.parse(pages[0]!.body)).toEqual(
       brokers.tapes.stockbit(new URLSearchParams("trade_number=22331"))
     )
-    expect(JSON.parse(ajaibPage!.body).results[0].stock_code).toBe("TINS")
   } finally {
     await context.close()
     await ingest.close()

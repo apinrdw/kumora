@@ -23,13 +23,13 @@ import {
 } from "../support/clock"
 import { signInUrl } from "../support/flows"
 import {
-  ajaibTradeToday,
   expectNoCodeListYet,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { expect, test } from "../support/test"
 import { WATCHLIST_KEY } from "../support/watchlist"
 
@@ -57,9 +57,21 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   const sentAt = marketNow()
   const time = wibTime(sentAt)
   const relay = await openIngest()
-  await relay.sendAjaib([
-    ajaibTradeToday({ seq: base + 1, time, ticker: code, price: 500, lot: 3 }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 2 }),
+  await relay.sendStockbit([
+    stockbitTradeToday({
+      seq: base + 1,
+      time,
+      ticker: code,
+      price: 500,
+      lot: 3,
+    }),
+    stockbitTradeToday({
+      seq: base + 2,
+      time,
+      ticker: code,
+      price: 505,
+      lot: 2,
+    }),
   ])
   // Today has not sealed, so the index lists no day yet: the strip is
   // answered with today as a recorded day, whose GETs the object answers
@@ -96,7 +108,9 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   await page.setViewportSize({ width: 5120, height: 1440 })
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
   const conditions = page.getByRole("group", { name: "Market conditions" })
-  await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
+  await expect(
+    conditions.getByRole("group", { name: "Feed", exact: true })
+  ).toBeVisible()
 
   // The merge window is waited out from when the live page shows
   // the trades, not from `sentAt`. The window opens when the object takes a
@@ -124,7 +138,9 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   await expect(page).toHaveURL(new RegExp(`[?&]day=${day}(&|$)`))
   await expect(conditions).toContainText("RECORDED")
   await expect(conditions).toContainText("at the close")
-  await expect(conditions.getByRole("list", { name: "Feeds" })).toHaveCount(0)
+  await expect(
+    conditions.getByRole("group", { name: "Feed", exact: true })
+  ).toHaveCount(0)
   await expect(strip).toContainText(/IHSG.*0\.50%/)
 
   await expect(page.getByText("One-minute candles: 1")).toBeAttached()
@@ -221,7 +237,9 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
   await strip.click()
   await page.getByRole("option", { name: "Today · live" }).click()
   await expect(page).not.toHaveURL(/[?&]day=/)
-  await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
+  await expect(
+    conditions.getByRole("group", { name: "Feed", exact: true })
+  ).toBeVisible()
 })
 
 test("a recorded day's Order book shows its day figures, VWAP, Net flow and RVOL as of the replay cursor", async ({
@@ -236,8 +254,8 @@ test("a recorded day's Order book shows its day figures, VWAP, Net flow and RVOL
   // 10 lots sold at 500 two minutes before 40 bought at 505: Rp0.5 M sold,
   // then Rp2.02 M bought, a VWAP of 500 and then 25,200 / 50 = 504.
   const relay = await openIngest()
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time: wibTime(before + 10_000),
       ticker: code,
@@ -245,7 +263,7 @@ test("a recorded day's Order book shows its day figures, VWAP, Net flow and RVOL
       lot: 10,
       type: "SELL",
     }),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 2,
       time: wibTime(now),
       ticker: code,

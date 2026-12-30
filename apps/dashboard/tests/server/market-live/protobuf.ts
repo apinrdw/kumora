@@ -65,3 +65,21 @@ export const runningTradeBatch = (rows: ReadonlyArray<StockbitRow>) =>
       rows.flatMap((row) => messageField(1, runningTrade(row)))
     )
   )
+
+// Stockbit's batch of the trades Ajaib's `frames` carry, on the regular board:
+// the same trades as the feed whose trades the day takes at once.
+export const stockbitCopyOf = (frames: ReadonlyArray<string>) =>
+  runningTradeBatch(
+    frames.map((frame) => {
+      const trade = JSON.parse(frame)
+      return {
+        tradeWib: `${trade.tradedAt.slice(11, 19)}.000`,
+        code: trade.ticker,
+        price: trade.price,
+        volume: trade.lot * 100,
+        action: trade.type === "BUY" ? 1 : 2,
+        board: 1,
+        tradeNumber: Number(trade.tradeNum.slice(8)),
+      }
+    })
+  )

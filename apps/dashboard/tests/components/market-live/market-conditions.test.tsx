@@ -72,40 +72,74 @@ test("a delta suspended as the socket drops keeps its phase and the reconnect", 
 // The bar's text as a reader gets it, tags dropped.
 const barText = () => bar().replaceAll(/<[^>]+>/g, "")
 
-test("a delayed Stockbit pill reads S DELAYED with its lag while a live Ajaib one reads A LIVE", () =>
+// The bar's text under `conditions`.
+const textUnder = (conditions: Partial<MarketConditions>) =>
   Effect.runPromise(
     Effect.gen(function* () {
       yield* connected
       yield* applyConditions({
         ...delta,
-        conditions: {
-          ...conditionsOf("session-2"),
-          feeds: { Stockbit: "delayed", Ajaib: "live" },
-          lags: { Stockbit: 17 * 60_000 + 25_000 },
-        },
+        conditions: { ...conditionsOf("session-2"), ...conditions },
       })
-      const text = barText()
-      expect(text).toContain("SDELAYED · 17m")
-      expect(text).toContain("ALIVE")
-      expect(text).not.toMatch(/Stockbit|Ajaib/)
+      return barText()
     })
-  ))
+  )
 
-test("a lag under a minute reads in seconds", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      yield* connected
-      yield* applyConditions({
-        ...delta,
-        conditions: {
-          ...conditionsOf("session-2"),
-          feeds: { Stockbit: "live", Ajaib: "delayed" },
-          lags: { Ajaib: 6_400 },
-        },
-      })
-      expect(barText()).toContain("ADELAYED · 6s")
-    })
-  ))
+const MINUTE = 60_000
+
+test.each<{
+  readonly name: string
+  readonly conditions: Partial<MarketConditions>
+  readonly status: string
+}>([
+  { name: "both feeds live", conditions: {}, status: "LIVE" },
+  {
+    name: "Stockbit delayed, Ajaib live",
+    conditions: {
+      feeds: { Stockbit: "delayed", Ajaib: "live" },
+      lags: { Stockbit: 17 * MINUTE + 25_000 },
+    },
+    status: "DELAYED · 17m",
+  },
+  {
+    name: "a lag under a minute",
+    conditions: {
+      feeds: { Stockbit: "delayed", Ajaib: "live" },
+      lags: { Stockbit: 6_400 },
+    },
+    status: "DELAYED · 6s",
+  },
+  {
+    name: "Ajaib, on standby, unavailable",
+    conditions: { feeds: { Stockbit: "live", Ajaib: "unavailable" } },
+    status: "LIVE",
+  },
+  {
+    name: "Stockbit unavailable, Ajaib live",
+    conditions: { feeds: { Stockbit: "unavailable", Ajaib: "live" } },
+    status: "LIVE",
+  },
+  {
+    name: "both feeds down",
+    conditions: { feeds: { Stockbit: "stale", Ajaib: "unavailable" } },
+    status: "STALE",
+  },
+  {
+    name: "Ajaib's trades in use and delayed, Stockbit's other frames live",
+    conditions: {
+      feeds: { Stockbit: "live", Ajaib: "delayed" },
+      lags: { Ajaib: 6_400 },
+      backup: true,
+    },
+    status: "DELAYED · 6s",
+  },
+])("one pill, naming no feed: $name", async ({ conditions, status }) => {
+  const text = await textUnder(conditions)
+  expect(text.startsWith(status)).toBe(true)
+  expect(text.match(/LIVE|DELAYED|STALE|UNAVAILABLE/g)).toHaveLength(1)
+  expect(text).not.toMatch(/Stockbit|Ajaib/)
+  expect(text.includes("BACKUP")).toBe(conditions.backup === true)
+})
 
 test("the drop suspended as a delta applies keeps the delta's phase and the reconnect", () =>
   Effect.runPromise(

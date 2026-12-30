@@ -8,12 +8,8 @@ import type { Page } from "@playwright/test"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
 import { seedStockSectors } from "../support/holdings"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { bubbleOf, settledAt } from "../support/market-map"
 import { expect, test } from "../support/test"
 
@@ -60,8 +56,8 @@ test("the map draws the live day from the page's one socket, keeps its view in t
   ).toBeVisible()
 
   const relay = await openIngest()
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: freshTradeNumbers() + 1,
       time: wibTime(marketNow()),
       ticker: code,

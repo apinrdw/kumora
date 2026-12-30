@@ -144,6 +144,7 @@ import {
 } from "./recorded-answers.ts"
 import { type AccountId, type HeldSessions, type SessionId } from "./routes.ts"
 import { stockbitTrades } from "./stockbit.ts"
+import { makeStandby } from "./standby.ts"
 import { makeSweepBrokers } from "./sweep-brokers.ts"
 import { WAKES, makeWakes, type Tried, type Wake } from "./wakes.ts"
 import {
@@ -269,13 +270,20 @@ const FEEDS: ReadonlyArray<RunningTrade["feeds"][number]> = [
   "walk",
 ]
 
+// How far a copy's fields are trusted: Stockbit's live copy, then a backfilled
+// one, which is Stockbit's too, to the second, then Ajaib's, which names no
+// board.
+const trustOf = (trade: RunningTrade) => {
+  if (trade.feeds.includes("Stockbit")) return 2
+  return trade.feeds.includes("backfill") ? 1 : 0
+}
+
 // One trade as two feeds saw it (spec apinrdw/kumora#138, "Merge and
-// dedupe"): Stockbit's fields win, sub-second time included; the other feed
-// fills only a side Stockbit left unspecified.
+// dedupe"): the more trusted copy's fields win, sub-second time included; the
+// other fills only a side it left unspecified.
 const merge = (held: RunningTrade, arriving: RunningTrade) =>
   Effect.sync((): RunningTrade => {
-    const arrivingWins =
-      arriving.feeds.includes("Stockbit") && !held.feeds.includes("Stockbit")
+    const arrivingWins = trustOf(arriving) > trustOf(held)
     const [first, second] = arrivingWins ? [arriving, held] : [held, arriving]
     return {
       ...first,
@@ -703,7 +711,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   const dayStates = yield* makeDayStates(candles)
   const onDemand = yield* makeOnDemand({ viewers: options.viewers, ingests })
   const feedLags = yield* makeFeedLagLog
-  const market = yield* makeMarketConditions(options.date)
+  const standby = yield* makeStandby
+  const market = yield* makeMarketConditions(options.date, standby.inUse)
   // Fetched on the live day only; recorded ones are asked by replay time.
   const orderQueue = yield* makeOrderQueue({
     sql: options.sql,
@@ -871,14 +880,14 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // Merges a trade into the tape: a new trade number is inserted in its
   // place, a known one merged with what other feeds saw, on the tape or, once
   // the tape evicted it, inside its merge window. A new trade older than a
-  // full tape's oldest counts in its candle but stays off the tape.
+  // full tape's oldest counts in its candle but stays off the tape. A new
+  // trade only Ajaib sent is held out of the day while Ajaib stands by, its
+  // number still missing to the gap detection.
   //
-  // Returns the feeds the day held it from before: none for a new trade,
-  // undefined for one held only outside the tape and merge windows, whose
-  // feeds aren't read back from the store.
+  // Returns the feeds the day or its standby held it from before: none for a
+  // new trade, undefined for one held only outside the tape and merge
+  // windows, whose feeds aren't read back from the store.
   const insertOne = Effect.fnUntraced(function* (arriving: RunningTrade) {
-    yield* relayTaken
-    yield* gaps.seen(arriving)
     const at = yield* tradePosition(tape, arriving.tradeNumber)
     // The tape row of this number, if it holds one.
     const slot = tape[at]?.tradeNumber === arriving.tradeNumber ? at : undefined
@@ -892,7 +901,17 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     }
     const beforeTape = at === 0 && tape.length >= TAPE_LIMIT
     if (yield* heldOutsideTape(arriving, beforeTape)) return undefined
-    const trade = yield* settleSide(arriving)
+    const waiting = yield* standby.copyOf(arriving.tradeNumber)
+    if (trustOf(arriving) === 0 && !(yield* standby.inUse)) {
+      if (waiting === undefined) yield* standby.hold(arriving)
+      return waiting?.feeds ?? []
+    }
+    yield* relayTaken
+    yield* gaps.seen(arriving)
+    yield* standby.drop(arriving.tradeNumber)
+    const trade = yield* settleSide(
+      waiting === undefined ? arriving : yield* merge(waiting, arriving)
+    )
     if (!beforeTape) {
       tape.splice(at, 0, trade)
       if (tape.length > TAPE_LIMIT) tape.shift()
@@ -901,7 +920,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     yield* candles.trade(undefined, trade)
     yield* dayStates.trade(undefined, trade)
     yield* ledger.trade(undefined, trade)
-    return []
+    return waiting?.feeds ?? []
   })
 
   const insert = Effect.fnUntraced(function* (
@@ -937,6 +956,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     feed: Feed,
     trades: ReadonlyArray<RunningTrade>
   ) {
+    if (feed === "Stockbit") yield* standby.stockbitSent(trades)
     const firsts: Array<RunningTrade> = []
     for (const arriving of trades) {
       const before = yield* insertOne(arriving)
@@ -1981,6 +2001,39 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     return true
   })
 
+  // Puts Ajaib's held trades in the day once Stockbit's have been out for long
+  // enough, on one timer. One that found Stockbit's back waits again.
+  let takeoverScheduled = false
+  const takeOverWhenDue = Effect.gen(function* () {
+    const due = yield* standby.due
+    if (due === undefined || (yield* Clock.currentTimeMillis) < due) return
+    const entering = yield* standby.takeOver
+    if (gone !== undefined || !(yield* takesIngest)) return
+    yield* insert(entering)
+    yield* gaps.schedule
+    yield* scheduleDelta
+    yield* armFlush
+  })
+  const scheduleTakeover: Effect.Effect<void> = Effect.gen(function* () {
+    const due = yield* standby.due
+    if (takeoverScheduled || due === undefined) return
+    takeoverScheduled = true
+    const wait = Math.max(0, due - (yield* Clock.currentTimeMillis))
+    yield* Effect.sleep(Duration.millis(wait)).pipe(
+      Effect.andThen(turn.withPermit(takeOverWhenDue)),
+      Effect.catchCause((cause) =>
+        Effect.logError("Standby trades not entered", cause)
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          takeoverScheduled = false
+        })
+      ),
+      Effect.andThen(Effect.suspend(() => scheduleTakeover)),
+      Effect.forkIn(scope)
+    )
+  })
+
   // Ajaib's `PRICE` frames, for the Day state fallback and the books'
   // previous close.
   const ajaibPriceFrames = Effect.fnUntraced(function* (
@@ -2030,6 +2083,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       yield* ajaibPriceFrames(message.frames)
     }
     yield* gaps.schedule
+    yield* scheduleTakeover
   })
 
   // The token a new socket's first message carries, or none.

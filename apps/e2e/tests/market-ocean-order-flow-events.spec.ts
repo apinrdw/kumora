@@ -15,13 +15,8 @@ import type { Locator, Page } from "@playwright/test"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibDate, wibInstant, wibTime } from "../support/clock"
 import { stripOf } from "../support/day-profiles"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
-import { stockbitOrderBookFrame } from "../support/stockbit"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday, stockbitOrderBookFrame } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
@@ -107,8 +102,8 @@ test("an Exhaustion lists in the Sonar's feed and chip, and opens on Market Ocea
   ])
   // One trade, so the charts have a price scale to mark on.
   const tradedAt = marketNow() - 5_000
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: freshTradeNumbers() + 1,
       time: wibTime(tradedAt),
       ticker: code,

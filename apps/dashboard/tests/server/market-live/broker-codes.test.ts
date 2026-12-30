@@ -435,6 +435,7 @@ describe("a day's broker codes", () => {
         const sql = counted(memorySql())
         const day = yield* tradingDay({ sql })
         yield* day.ajaibTrades(yield* day.relay, [1], "15:00:00")
+        yield* TestClock.adjust("5 seconds")
         sql.transaction(() => fill(sql))
         const before = sql.usage!().rowsRead
         yield* day.post("Stockbit", [
