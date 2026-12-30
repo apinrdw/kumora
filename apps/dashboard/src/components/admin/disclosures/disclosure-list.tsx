@@ -3,7 +3,7 @@
 // revision's, and its Older/Newer pages
 // (../../../server/disclosures/disclosure-list.ts).
 import { IconChevronRight, IconExternalLink } from "@tabler/icons-react"
-import { Link } from "@tanstack/react-router"
+import { Link, useHydrated } from "@tanstack/react-router"
 import { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -470,6 +470,7 @@ function TypedFilter({
   normal,
   refusal,
   onSend,
+  disabled,
   placeholder,
   className,
   inputClassName,
@@ -479,6 +480,7 @@ function TypedFilter({
   normal: (typed: string) => string
   refusal?: (normal: string) => string | undefined
   onSend: (value: string | undefined) => void
+  disabled: boolean
   placeholder?: string
   className?: string
   inputClassName?: string
@@ -508,6 +510,7 @@ function TypedFilter({
     >
       <KInput
         label={label}
+        disabled={disabled}
         placeholder={placeholder}
         autoComplete="off"
         spellCheck={false}
@@ -524,7 +527,8 @@ function TypedFilter({
   )
 }
 
-/** The filters, every one in the URL. */
+/** The filters, every one in the URL. Disabled until hydrated: before that,
+ * Enter in a typed one reloads the page without it. */
 export function DisclosureFilters({
   search,
   retired,
@@ -534,11 +538,13 @@ export function DisclosureFilters({
   retired: ReadonlyArray<StoredCategory>
   onFilter: OnFilter
 }) {
+  const disabled = !useHydrated()
   const day = (value: string) => Effect.runSync(field(WibDate, value))
   return (
     <div className="flex flex-wrap items-end gap-3">
       <KSelect
         label="Category"
+        disabled={disabled}
         options={Effect.runSync(categoryOptions(retired))}
         value={search.category ?? ALL}
         onValueChange={(category) =>
@@ -548,6 +554,7 @@ export function DisclosureFilters({
       />
       <TypedFilter
         label="Stock code"
+        disabled={disabled}
         placeholder="BBCA"
         value={search.stockCode ?? ""}
         normal={(typed) => typed.trim().toUpperCase()}
@@ -557,6 +564,7 @@ export function DisclosureFilters({
       />
       <TypedFilter
         label="Title"
+        disabled={disabled}
         placeholder="Any part of a word"
         value={search.title ?? ""}
         normal={(typed) => typed.trim()}
@@ -571,6 +579,7 @@ export function DisclosureFilters({
       <KInput
         label="From"
         type="date"
+        disabled={disabled}
         value={search.from ?? ""}
         max={search.through}
         onChange={(event) => onFilter({ from: day(event.currentTarget.value) })}
@@ -579,6 +588,7 @@ export function DisclosureFilters({
       <KInput
         label="Through"
         type="date"
+        disabled={disabled}
         value={search.through ?? ""}
         min={search.from}
         onChange={(event) =>
