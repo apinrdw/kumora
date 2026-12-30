@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test"
 
 import { expect, test } from "../support/test"
 
-import { DASHBOARD, HOME, MEMBER } from "../support/accounts"
-import { accountMenu } from "../support/flows"
+import { DASHBOARD, MEMBER } from "../support/accounts"
+import { accountMenu, expectHome } from "../support/flows"
 import { wibToday } from "../support/ingest"
 
 test.use({ storageState: MEMBER.storageState })
@@ -27,7 +27,7 @@ test("the home opens Market Ocean with no console errors", async ({ page }) => {
 
   await page.goto(`${DASHBOARD}/`)
 
-  await expect(page).toHaveURL(HOME)
+  await expectHome(page)
   await expect(page).toHaveTitle("Market Ocean · KUMORA Terminal")
   await expect(page.getByText("WIB", { exact: true })).toBeVisible()
   await expect(accountMenu(page, MEMBER.name)).toBeVisible()
@@ -48,7 +48,7 @@ test("an unknown address answers 404 in the shell, with a link home", async ({
   ).toBeVisible()
   await expect(accountMenu(page, MEMBER.name)).toBeVisible()
   await page.getByRole("link", { name: "go to the home page" }).click()
-  await expect(page).toHaveURL(HOME)
+  await expectHome(page)
 })
 
 test("the sidebar's links aren't underlined, and Collapse holds it to the icon rail across a reload", async ({

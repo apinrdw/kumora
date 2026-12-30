@@ -2,8 +2,14 @@ import type { Page } from "@playwright/test"
 
 import { expect, newClientContext, test } from "../support/test"
 
-import { ADMIN, DASHBOARD, HOME } from "../support/accounts"
-import { accountMenu, signIn, signInUrl, signUp } from "../support/flows"
+import { ADMIN, DASHBOARD } from "../support/accounts"
+import {
+  accountMenu,
+  expectHome,
+  signIn,
+  signInUrl,
+  signUp,
+} from "../support/flows"
 import { deleteLink, verificationLink } from "../support/mail"
 
 const ACCOUNT = `${DASHBOARD}/account`
@@ -31,7 +37,7 @@ const signUpToAccount = (page: Page, owner: ReturnType<typeof newOwner>) =>
     await page.goto(`${DASHBOARD}/sign-up`)
     await signUp(page, owner)
     await page.goto(await verificationLink(owner.email, since))
-    await expect(page).toHaveURL(HOME)
+    await expectHome(page)
     // The page has just loaded: retry until hydration lets the menu open.
     const item = page.getByRole("menuitem", { name: "Account" })
     await expect(async () => {

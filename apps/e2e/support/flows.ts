@@ -29,5 +29,13 @@ export async function signIn(page: Page, account: Credentials) {
 export const accountMenu = (page: Page, name: string) =>
   page.getByRole("button", { name: `Account menu for ${name}` })
 
+/**
+ * Waits until the dashboard's home, `/`, has ended on Market Ocean with the
+ * code the page puts in its URL. It does so once hydrated, and a dev server
+ * serves its 650 modules one by one: 5 s under an evidence run's load.
+ */
+export const expectHome = (page: Page) =>
+  expect(page).toHaveURL(/\/market-ocean\?code=[A-Z]{4}$/, { timeout: 15_000 })
+
 export const signInUrl = (redirect: string) =>
   `${DASHBOARD}/sign-in?redirect=${encodeURIComponent(redirect)}`

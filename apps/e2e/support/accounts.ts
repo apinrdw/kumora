@@ -12,12 +12,6 @@ export const testUrl = (app: App) => Effect.runSync(stageUrl(app, TEST))
 
 export const DASHBOARD = testUrl("dashboard")
 
-/**
- * Where the dashboard's home, `/`, ends: Market Ocean, on the code the page
- * puts in its URL when it opens with none.
- */
-export const HOME = /\/market-ocean\?code=[A-Z]{4}$/
-
 export interface SharedAccount {
   readonly name: string
   readonly email: string
