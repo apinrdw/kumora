@@ -609,10 +609,11 @@ test.describe("an admin's opened run", () => {
 
 // Serial, and the only spec writing reports/, so the totals are
 // exact before the parse runs store reports into stocks.spec.ts's HoldingsDb,
-// unserialized: classification as Dec 2025, before its months; investor-type's
-// AADI as seeded there, TRUE never opened; Parse coverage taking that seed's
-// mark (apinrdw/kumora#404, #405); above-1%'s unseeded Feb and Apr 2026;
-// above-5%'s 20 Nov 2026, which no other spec reads.
+// unserialized: classification as Dec 2025, before its months, from a file
+// without BBCA, whose first month that spec checks; investor-type's AADI as
+// seeded there, TRUE never opened; Parse coverage taking that seed's mark
+// (apinrdw/kumora#404, #405); above-1%'s unseeded Feb and Apr 2026; above-5%'s
+// 20 Nov 2026, which no other spec reads.
 test.describe.serial("an admin's report kinds and parse runs", () => {
   test.use({ storageState: ADMIN.storageState })
 
@@ -657,7 +658,7 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
   test("Parse now parses the held classification reports", async ({ page }) => {
     await seedReportFixture(
       "investor-classification",
-      "classification-2026-03-31.xlsx",
+      "classification-2026-03-31-no-bbca.xlsx",
       "2025-12-31"
     )
 
