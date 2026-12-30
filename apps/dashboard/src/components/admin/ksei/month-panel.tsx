@@ -1,6 +1,7 @@
 // The months wall's panel: both KSEI report kinds of the selected month. Its
 // 3200px breakpoint is the wall's (months-wall.tsx) and the page's (COLUMNS,
 // routes/_app/admin/ksei.tsx) too: change them together.
+import { loadServerFn } from "@workspace/server/loader"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { type ReactNode, useId } from "react"
@@ -10,8 +11,13 @@ import {
   ParseLagDetails,
   shortSha,
 } from "@/components/admin/archive/parse-coverage-card"
+import {
+  type CountStocks,
+  StocksParsed,
+} from "@/components/admin/archive/stocks-parsed"
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { byteSize, datedTime } from "@/lib/format"
+import { kseiStocksParsedFn } from "@/server/admin/ksei.functions"
 import type { ParseCoverageMonth } from "@/server/holdings/parse-coverage"
 import type {
   AbsentMonth,
@@ -24,6 +30,9 @@ import { KIND_LABEL, KseiReportKind } from "@/server/ksei/kind"
 import type { KseiRunResult } from "@/server/ksei/run-result"
 
 import { MONTH_STATE, monthName } from "./wall-marks"
+
+const countStocks: CountStocks = (date) =>
+  loadServerFn(() => kseiStocksParsedFn({ data: { date } }))
 
 /** The latest Deep backfill that ended with its finds. */
 export type DeepBackfill = Pick<KseiRunResult, "finishedAt"> | undefined
@@ -83,7 +92,11 @@ function ParseDetails(month: ParseCoverageMonth) {
             </span>
           </Detail>
           <Detail label="Stocks">
-            <span className="num">{parsed.stockCount}</span>
+            <StocksParsed
+              date={month.date}
+              parsedAt={parsed.parsedAt}
+              count={countStocks}
+            />
           </Detail>
         </>
       )}

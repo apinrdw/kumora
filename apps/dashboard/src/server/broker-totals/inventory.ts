@@ -20,7 +20,7 @@ import {
 
 import { CorporateActionKind } from "../corporate-actions/action.ts"
 import { readMarkedActions } from "../corporate-actions/store.ts"
-import { readBrokerTotals, readBuiltSpan } from "./db.ts"
+import { readBuiltRange } from "./db.ts"
 
 const Column = Schema.Array(Schema.Number)
 
@@ -147,28 +147,32 @@ export const brokerInventory = Effect.fnUntraced(function* (
   window: InventoryWindow,
   today: WibDate
 ) {
-  const span = yield* readBuiltSpan(today)
+  const [{ span, ...read }, actions] = yield* Effect.all(
+    [readBuiltRange(code, window, today), readMarkedActions(code, today)],
+    { concurrency: "unbounded" }
+  )
   const { from, to } = yield* rangeOf(window, span.newest, today)
   const pending =
     span.newest !== today && (yield* tradingDay(today)) ? today : undefined
   const first =
     span.earliest !== null && span.earliest > from ? span.earliest : from
-  const range =
-    span.earliest === null || first > to
-      ? { builtDays: [], candles: [], totals: [] }
-      : yield* readBrokerTotals(code, first, to)
+  // The read can start a few days before the range (MOVED_BACK in ./db.ts).
+  const inRange = <Row extends { readonly day: WibDate }>(
+    rows: ReadonlyArray<Row>
+  ) => rows.filter(({ day }) => day >= first)
+  const builtDays = inRange(read.builtDays)
+  const candles = inRange(read.candles)
+  const totals = inRange(read.totals)
   const missingOn = new Map(
-    range.builtDays.map(({ day, missingTrades }) => [day, missingTrades])
+    builtDays.map(({ day, missingTrades }) => [day, missingTrades])
   )
   const days =
     span.earliest === null
       ? []
       : yield* axisDays(first, to, new Set(missingOn.keys()))
   const dayIndex = new Map(days.map((day, index) => [day, index]))
-  const brokers = [...new Set(range.totals.map(({ broker }) => broker))].sort()
+  const brokers = [...new Set(totals.map(({ broker }) => broker))].sort()
   const brokerIndex = new Map(brokers.map((broker, index) => [broker, index]))
-  const { candles, totals } = range
-  const actions = yield* readMarkedActions(code, today)
   // Decision: corporate actions adjust on read, to today's basis
   // (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
   //

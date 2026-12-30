@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { StageKind } from "@workspace/deploy"
+import { WibDate } from "@workspace/relay"
 import { Conflict, NotFound, Unauthorized, WorkerEnv } from "@workspace/server"
 import { Effect, Layer, Logger, References } from "effect"
 import { TestClock } from "effect/testing"
@@ -8,6 +9,7 @@ import {
   deepBackfillKsei,
   kseiArchivePage,
   kseiRun,
+  kseiStocksParsed,
   parseKseiNow,
   runKseiNow,
 } from "@/server/admin/ksei"
@@ -23,7 +25,7 @@ import { KseiParseWorkflow } from "@/server/ksei/parse-runs"
 import type { KseiLoggedRunKey } from "@/server/ksei/logged-runs"
 import { kseiIndex } from "@/server/ksei/report-index"
 import type { KseiRunResult } from "@/server/ksei/run-result"
-import { KSEI_PARSER_VERSION } from "@/server/holdings/ksei"
+import { KSEI_PARSER_VERSION, KSEI_TABLES } from "@/server/holdings/ksei"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 
 import {
@@ -45,6 +47,7 @@ import {
 } from "../archive/runs.ts"
 import { retainedHeap } from "../../support/retained-heap.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
+import { queryPlan } from "../memory-d1.ts"
 
 const headers = (cookie?: string) =>
   new Headers(cookie === undefined ? {} : { cookie })
@@ -356,6 +359,55 @@ describe("the KSEI archive page's ArchiveDb reads", () => {
       }).pipe(Effect.provide(layer))
     }
   )
+})
+
+describe("the KSEI archive page's HoldingsDb reads", () => {
+  it.effect("go through no table of stocks", () => {
+    const { layer, mails, holdings } = archive()
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      yield* kseiArchivePage(headers(cookie))
+      const plans = holdings.statements.flatMap((statement) =>
+        queryPlan(holdings, statement)
+      )
+      assert.include(plans.join("\n"), KSEI_TABLES.month)
+      assert.notInclude(plans.join("\n"), KSEI_TABLES.stock)
+    }).pipe(Effect.provide(layer))
+  })
+})
+
+describe("the stocks of a parsed KSEI month", () => {
+  const key = { date: WibDate.make("2026-10-30") }
+
+  it.effect("are refused to a visitor and to a member, uncounted", () => {
+    const { layer, mails, holdings } = archive()
+    return Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* Effect.flip(kseiStocksParsed(headers(), key)),
+        new Unauthorized({ redirectTo: "/sign-in?redirect=%2Fadmin%2Fksei" })
+      )
+      const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
+      assert.deepStrictEqual(
+        yield* Effect.flip(kseiStocksParsed(headers(cookie), key)),
+        new NotFound({ message: "" })
+      )
+      assert.deepStrictEqual(holdings.statements, [])
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("are counted for an admin from that month's rows alone", () => {
+    const { layer, mails, holdings } = archive()
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      assert.strictEqual(yield* kseiStocksParsed(headers(cookie), key), 0)
+      assert.deepStrictEqual(
+        holdings.statements.map(
+          (statement) => queryPlan(holdings, statement)[0]
+        ),
+        ["SEARCH ksei_stock_month USING PRIMARY KEY (period_end=?)"]
+      )
+    }).pipe(Effect.provide(layer))
+  })
 })
 
 describe("the KSEI archive page's Deep backfill", () => {

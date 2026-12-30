@@ -86,9 +86,10 @@ export const parseInvestorHarborSearch = Effect.fnUntraced(function* (
   }
 })
 
-// The stock a URL naming no focus opens on: the largest by market cap, fixed
-// rather than ranked each day, as the owner chose (no market cap is read).
-const DEFAULT_STOCK = StockCode.make("BBCA")
+// The stock the nav's link names (nav.ts) and a URL naming no focus opens on:
+// the largest by market cap, fixed rather than ranked each day, as the owner
+// chose (no market cap is read).
+export const DEFAULT_STOCK = StockCode.make("BBCA")
 
 // The search a URL naming no focus is sent on to: the default stock's, with
 // its filters kept; undefined when it names one.

@@ -144,7 +144,7 @@ test.describe("Investor Harbor", () => {
     await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=TRUE`)
   })
 
-  test("opens BBCA's map from the nav, in place of the bare URL", async ({
+  test("opens BBCA's map from the nav and from the bare URL", async ({
     page,
   }) => {
     await page.goto(`${DASHBOARD}/account`)
@@ -156,7 +156,11 @@ test.describe("Investor Harbor", () => {
     await expect(
       page.getByRole("heading", { name: "Most ≥1% holders" })
     ).toHaveCount(0)
+    await page.goBack()
+    await expect(page).toHaveURL(`${DASHBOARD}/account`)
     // The bare URL is replaced, not kept behind it.
+    await page.goto(INVESTOR_HARBOR)
+    await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=BBCA`)
     await page.goBack()
     await expect(page).toHaveURL(`${DASHBOARD}/account`)
   })

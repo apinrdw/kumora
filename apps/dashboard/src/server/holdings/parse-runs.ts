@@ -40,6 +40,7 @@ import { writeRunRow } from "../archive/run-rows.ts"
 import type { NewestVersion } from "../archive/report-index.ts"
 import { type ArchiveWorkflow, onWorkflow } from "../archive/workflow.ts"
 import type { HoldingsDb } from "./db.ts"
+import { stocksParsed } from "./months-to-parse.ts"
 import { parseCoverageCells } from "./parse-coverage.ts"
 import {
   ParseRunResult,
@@ -167,6 +168,9 @@ export const parseRunsOf = <Self, R = never>(kind: {
         )
       })
     ),
+    // How many stocks the kind's parsed holdings of `date` hold, for a cell
+    // of the coverage an admin opens.
+    stocksParsed: (date: string) => stocksParsed(kind.months.tables, date),
     // The run its Workflow runs.
     run: Effect.fn(kind.runName)(function* (
       steps: WorkflowSteps<ArchiveBucket | ArchiveDb | HoldingsDb | R>,

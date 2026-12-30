@@ -42,6 +42,7 @@ import {
   startRun,
 } from "@/server/shareholding/runs"
 import { archiveTotals } from "@/server/shareholding/totals"
+import type { ParsedReportKey } from "@/server/shareholding/kind"
 import {
   type LoggedRunKey,
   loggedRuns,
@@ -224,6 +225,15 @@ export const shareholdingRun = Effect.fn("shareholdingRun")(function* (
     ? yield* GONE
     : ({ kind, run, now } satisfies OpenedRun)
 })
+
+// How many stocks the parsed holdings of a report hold, counted when an
+// admin opens its cell: the page's own read leaves the holder tables alone.
+export const shareholdingStocksParsed = Effect.fn("shareholdingStocksParsed")(
+  function* (headers: Headers, { kind, date }: ParsedReportKey) {
+    yield* authorize(headers, "admin.view-shareholding-archive")
+    return yield* PARSE_RUNS[`parse-${kind}`].stocksParsed(date)
+  }
+)
 
 export const runArchiveNow = Effect.fn("runArchiveNow")(function* (
   headers: Headers
