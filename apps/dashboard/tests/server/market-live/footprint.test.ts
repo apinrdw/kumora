@@ -307,7 +307,7 @@ describe("the page's candles and footprints", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.hear
         assert.deepStrictEqual(page.view().footprints, [
           { minute: "2026-11-09T02:00:00.000Z", cells: [[23300, 0, 2, 0]] },
@@ -368,7 +368,7 @@ describe("the page's candles and footprints", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.hear
         assert.lengthOf(page.view().footprints, 2)
         yield* day.trades([

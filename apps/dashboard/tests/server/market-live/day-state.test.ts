@@ -663,6 +663,7 @@ describe("Day state", () => {
             ajaibTrade({ ...trade, ticker: "BBRI", lot: 5 })
           )
         )
+        yield* TestClock.adjust("5 seconds")
         // Stockbit has every one but the first on the cash board.
         yield* feed.stockbitTrades(
           trades.slice(1).map((trade) => ({

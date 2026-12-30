@@ -23,12 +23,12 @@ import {
   timeAxisOf,
 } from "../support/day-profiles"
 import {
-  ajaibTradeToday,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { untilRecorded } from "../support/recorded-day"
 import { expect, test } from "../support/test"
 
@@ -113,7 +113,7 @@ const busyDay = (code: StockCode, base: number) => {
       inSession,
       (at) => new Set(at.map(({ time }) => halfHour(time))).size
     ),
-    frames: trades.map((trade) => ajaibTradeToday(trade)),
+    frames: trades.map((trade) => stockbitTradeToday(trade)),
     lots: trades.reduce((sum, trade) => sum + trade.lot, 0),
     one: sweepOf(525, 9_000),
     two: sweepOf(540, 6_000),
@@ -125,7 +125,7 @@ const openBusyDay = async (page: Page, prefix: string) => {
   const code = freshCode(prefix)
   const base = freshTradeNumbers()
   const day = busyDay(code, base)
-  await relay.sendAjaib(day.frames)
+  await relay.sendStockbit(day.frames)
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
   await expect(page.getByRole("region", { name: "Footprint" })).toContainText(
@@ -301,8 +301,8 @@ test("the columns grow with a live day, and stay level with the prices however t
   const row = async (of: "volume" | "delta") =>
     (await profileOf(candles, of)).find(([price]) => price === 510)![1]
   const [had, net] = [await row("volume"), await row("delta")]
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + MINUTES * 2 + 1,
       time: wibTime(marketNow()),
       ticker: code,
@@ -426,9 +426,9 @@ test("a day with fewer minutes than the columns cover opens on its latest one, l
   const code = freshCode("DS")
   const base = freshTradeNumbers()
   const last = Math.floor(marketNow() / MINUTE) * MINUTE
-  await relay.sendAjaib(
+  await relay.sendStockbit(
     Array.from({ length: 40 }, (_, index) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + index + 1,
         time: wibTime(last - (39 - index) * MINUTE),
         ticker: code,
@@ -671,8 +671,8 @@ test("a phone starts with no column, turns one on in its width, and keeps it", a
 }) => {
   const relay = await openIngest()
   const code = freshCode("DM")
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: freshTradeNumbers() + 1,
       time: wibTime(marketNow()),
       ticker: code,
@@ -727,9 +727,9 @@ test("the header line gives the live day's POC and value area, the column shows 
     [525, 1],
     [530, 2],
   ] as const
-  await relay.sendAjaib(
+  await relay.sendStockbit(
     lots.map(([price, lot], index) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + index + 1,
         time: wibTime(marketNow()),
         ticker: code,
@@ -782,8 +782,8 @@ test("the header line gives the live day's POC and value area, the column shows 
   await expect(candles).toHaveAttribute("data-profile-poc", "510")
 
   // A trade makes 530 the POC: 102 of 200, then 11 and 55 below it.
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + lots.length + 1,
       time: wibTime(marketNow()),
       ticker: code,
@@ -814,8 +814,8 @@ test("the header line takes its height from the plots, not from the page", async
 }) => {
   const relay = await openIngest()
   const code = freshCode("DH")
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: freshTradeNumbers() + 1,
       time: wibTime(marketNow()),
       ticker: code,
@@ -868,7 +868,7 @@ const openPointedDay = async (page: Page, prefix: string) => {
   const base = freshTradeNumbers()
   let seq = base
   const trade = (price: number, lot: number, type: "BUY" | "SELL") =>
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: ++seq,
       time: wibTime(marketNow()),
       ticker: code,
@@ -877,7 +877,7 @@ const openPointedDay = async (page: Page, prefix: string) => {
       type,
       board: "RG",
     })
-  await relay.sendAjaib(
+  await relay.sendStockbit(
     POINTED.flatMap(([price, buy, sell]) => [
       ...(buy > 0 ? [trade(price, buy, "BUY")] : []),
       ...(sell > 0 ? [trade(price, sell, "SELL")] : []),
@@ -965,7 +965,7 @@ test("pointing at a price on the candles or a column puts a band across both and
   // The figures grow under a pointer that rests.
   await day.point(120, day.yOf(505))
   await expect(header).toContainText("Vol 12")
-  await day.relay.sendAjaib([day.trade(505, 88, "BUY")])
+  await day.relay.sendStockbit([day.trade(505, 88, "BUY")])
   await expect(header).toHaveText("At 505Vol 100Buy 88Sell 12Δ +76TPO 1")
   await figures("100 +76 1")
 
@@ -985,7 +985,7 @@ test("pointing at a price on the candles or a column puts a band across both and
   // no price here, also when a trade redraws both.
   const footprint = footprintOf(page)
   await footprint.hover({ position: { x: 200, y: 100 } })
-  await day.relay.sendAjaib([day.trade(505, 100, "BUY")])
+  await day.relay.sendStockbit([day.trade(505, 100, "BUY")])
   await expect(header).toContainText("Day 2,040,236 lots")
   await expect(candles).toHaveAttribute("data-pointed-price", "")
   await figures("")
@@ -1753,8 +1753,8 @@ test.describe("on a recorded day", () => {
     const late = Math.floor(marketNow() / MINUTE) * MINUTE
     const early = late - 3 * MINUTE
     const relay = await openIngest()
-    await relay.sendAjaib([
-      ajaibTradeToday({
+    await relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + 1,
         time: wibTime(early),
         ticker: code,
@@ -1762,7 +1762,7 @@ test.describe("on a recorded day", () => {
         lot: 30,
         type: "SELL",
       }),
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + 2,
         time: wibTime(late),
         ticker: code,

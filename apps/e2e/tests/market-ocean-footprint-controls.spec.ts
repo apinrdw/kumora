@@ -1,11 +1,7 @@
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
@@ -22,8 +18,8 @@ test("the footprint chart's tabs, imbalance select and POC and VWAP toggles chan
   const time = wibTime(marketNow())
   // One minute: 30 lots bought at 505 over 9 sold at 500, one tick below.
   // 30 ≥ 3 × 9 is an imbalance at 2× and 3×, not at 4×; 505 is the POC.
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time,
       ticker: code,
@@ -31,7 +27,13 @@ test("the footprint chart's tabs, imbalance select and POC and VWAP toggles chan
       lot: 9,
       type: "SELL",
     }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: code, price: 505, lot: 30 }),
+    stockbitTradeToday({
+      seq: base + 2,
+      time,
+      ticker: code,
+      price: 505,
+      lot: 30,
+    }),
   ])
   // Wide enough that Market Ocean's charts column draws the footprint's
   // cells as text and labels its footer: at 1920 px they are compact.

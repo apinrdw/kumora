@@ -628,7 +628,7 @@ describe("sweeps", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.settle
         assert.deepStrictEqual(
           page.sweeps().map((sweep) => sweep.slice(0, 6)),
@@ -673,7 +673,7 @@ describe("sweeps", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.settle
         assert.deepStrictEqual(
           page.sweeps().map((sweep) => sweep.slice(0, 6)),
@@ -754,7 +754,7 @@ describe("sweeps", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.settle
         assert.strictEqual(page.sweeps().length, 2)
         // Stockbit names it a cash-board trade.
@@ -796,7 +796,7 @@ describe("sweeps", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.settle
         yield* TestClock.adjust("6 seconds")
         // The delta's tape carries Stockbit's copy, a sell.

@@ -515,6 +515,10 @@ The letter the page shows for a broker feed in place of its broker site's name, 
 **Relay**:
 The browser extension's path that captures a broker site's live data from the owner's signed-in session and forwards it to the terminal, which keeps each trading day and serves it to viewers. Each broker site it relays from is its own feed.
 
+**Standby feed**:
+The feed whose running trades are held back while the main feed's arrive, and enter the day only once those stop. Ajaib stands by for Stockbit; `src/server/market-live/standby.ts` decides when its trades are in use, which the chart header shows as BACKUP. Only its trades stand by: its order books and prices fall back by freshness.
+_Avoid_: Secondary feed, failover
+
 **Provenance**:
 Which feed a figure came from and its as-of.
 
@@ -556,7 +560,7 @@ A stretch of a market phase that expects trades during which no feed was arrivin
 _Avoid_: Outage, missing data
 
 **Market conditions**:
-What a trading day tells every viewer besides the figures: the market phase, each feed's freshness and the relay gaps so far. Sent in every snapshot, and in a delta whenever any of it changed; the chart header shows them.
+What a trading day tells every viewer besides the figures: the market phase, each feed's freshness, whether the standby feed's trades are in use, and the relay gaps so far. Sent in every snapshot, and in a delta whenever any of it changed; the chart header shows them.
 _Avoid_: Market status, status bar
 
 **Replay cursor**:

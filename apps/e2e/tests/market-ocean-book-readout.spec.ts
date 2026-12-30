@@ -20,13 +20,12 @@ import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibInstant, wibTime } from "../support/clock"
 import { seedSpecialBoard } from "../support/holdings"
 import {
-  ajaibTradeToday,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
-import { stockbitOrderBookFrame } from "../support/stockbit"
+import { stockbitTradeToday, stockbitOrderBookFrame } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
@@ -315,8 +314,8 @@ test("a wall that appears is listed, marked on the ladder and on the heatmap", a
   const relay = await openIngest()
   const now = marketNow()
   // One trade in the wall's minute, so it has a candle for the heatmap mark.
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: freshTradeNumbers() + 1,
       time: wibTime(now - 5_000),
       ticker: code,

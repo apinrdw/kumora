@@ -11,12 +11,8 @@ import type { Page } from "@playwright/test"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { VKTR_OPEN, vktrBook, vktrOpenTape } from "../support/busy-open"
 import { marketNow, wibTime } from "../support/clock"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 const CPU_SLOWDOWN = 4
@@ -129,7 +125,7 @@ test("both charts repaint within 16 ms at p95 on VKTR's open at 4× CPU slowdown
   const tape = vktrOpenTape(code, freshTradeNumbers(), now)
   const relay = await openIngest()
   for (let from = 0; from < tape.length; from += BATCH)
-    await relay.sendAjaib(tape.slice(from, from + BATCH))
+    await relay.sendStockbit(tape.slice(from, from + BATCH))
   // The books, served as the page opens and draws.
   const books = (async () => {
     for (let half = 0; half < BOOK_SECONDS * 2; half++) {
@@ -214,7 +210,7 @@ const wideTape = (code: string, base: number, now: number) => {
       120 * (1 - Math.cos((minute / (WIDE_MINUTES - 1)) * 2 * Math.PI))
     )
     return Array.from({ length: MINUTE_TRADES }, (_trade, index) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + minute * MINUTE_TRADES + index + 1,
         time: wibTime(
           last - (WIDE_MINUTES - 1 - minute) * 60_000 + index * 2_000
@@ -236,7 +232,7 @@ test("the candle chart repaints within 16 ms at p95 with the pointer moving over
   const tape = wideTape(code, freshTradeNumbers(), marketNow())
   const relay = await openIngest()
   for (let from = 0; from < tape.length; from += BATCH)
-    await relay.sendAjaib(tape.slice(from, from + BATCH))
+    await relay.sendStockbit(tape.slice(from, from + BATCH))
   relay.close()
   await page.addInitScript(timeRepaints)
   await page.setViewportSize(VIEWPORT)

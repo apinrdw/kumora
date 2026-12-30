@@ -10,12 +10,8 @@ import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { bookOf, eaten, withFigures } from "../support/ocean-sonar"
 import { expect, test } from "../support/test"
 import { WATCHLIST_KEY } from "../support/watchlist"
@@ -223,8 +219,8 @@ const watchFresh = async (page: Page) => {
 // A trade of `code`, on the page at once.
 const tradeOf = async (code: string) => {
   const relay = await openIngest()
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: freshTradeNumbers() + 1,
       time: wibTime(marketNow()),
       ticker: code,
@@ -512,9 +508,9 @@ const busyCode = async () => {
   const base = freshTradeNumbers()
   const code = freshCode("SC")
   const time = wibTime(marketNow())
-  await relay.sendAjaib(
+  await relay.sendStockbit(
     Array.from({ length: 100 }, (_, i) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + 1 + i,
         time,
         ticker: code,

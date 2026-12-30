@@ -194,7 +194,8 @@ export const FeedStatus = Schema.TaggedStruct("FeedStatus", {
 // One REST page of a broker's running-trade tape, fetched to answer a
 // Backfill, as the raw response body: the Worker decodes it, as it does the
 // sockets' frames. `from` and `to` are the numbers the page was fetched for;
-// the object keeps only the rows between them.
+// the object keeps only the rows between them. Only relays older than 0.0.82
+// send an Ajaib page, and the object takes none of its rows.
 const BackfillPage = Schema.TaggedStruct("BackfillPage", {
   ...versioned,
   feed: Feed,

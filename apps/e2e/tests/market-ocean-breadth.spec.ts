@@ -13,13 +13,15 @@ import type { Locator, Page } from "@playwright/test"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
 import {
-  ajaibTradeToday,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
-import { stockbitLivePriceFrameNow } from "../support/stockbit"
+import {
+  stockbitTradeToday,
+  stockbitLivePriceFrameNow,
+} from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
@@ -71,9 +73,21 @@ test("the Breadth tab lists today's Up and Down codes with the header's counts, 
     stockbitLivePriceFrameNow(up, 1_050, 1_000),
     stockbitLivePriceFrameNow(down, 950, 1_000),
   ])
-  await relay.sendAjaib([
-    ajaibTradeToday({ seq: base + 1, time, ticker: up, price: 1_050, lot: 7 }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: down, price: 950, lot: 4 }),
+  await relay.sendStockbit([
+    stockbitTradeToday({
+      seq: base + 1,
+      time,
+      ticker: up,
+      price: 1_050,
+      lot: 7,
+    }),
+    stockbitTradeToday({
+      seq: base + 2,
+      time,
+      ticker: down,
+      price: 950,
+      lot: 4,
+    }),
   ])
   relay.close()
 
@@ -145,10 +159,28 @@ test("a Breadth column sorts from the keyboard, the sort is remembered, and a co
     stockbitLivePriceFrameNow(b, 1_050, 1_000),
     stockbitLivePriceFrameNow(c, 1_030, 1_000),
   ])
-  await relay.sendAjaib([
-    ajaibTradeToday({ seq: base + 1, time, ticker: a, price: 1_010, lot: 50 }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: b, price: 1_050, lot: 10 }),
-    ajaibTradeToday({ seq: base + 3, time, ticker: c, price: 1_030, lot: 1 }),
+  await relay.sendStockbit([
+    stockbitTradeToday({
+      seq: base + 1,
+      time,
+      ticker: a,
+      price: 1_010,
+      lot: 50,
+    }),
+    stockbitTradeToday({
+      seq: base + 2,
+      time,
+      ticker: b,
+      price: 1_050,
+      lot: 10,
+    }),
+    stockbitTradeToday({
+      seq: base + 3,
+      time,
+      ticker: c,
+      price: 1_030,
+      lot: 1,
+    }),
   ])
   relay.close()
 
@@ -230,22 +262,22 @@ test("each Breadth row shows its RVOL, amber from 2x and a dash without a baseli
     stockbitLivePriceFrameNow(quiet, 1_030, 1_000),
     stockbitLivePriceFrameNow(none, 1_010, 1_000),
   ])
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time,
       ticker: hot,
       price: 1_050,
       lot: 50,
     }),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 2,
       time,
       ticker: quiet,
       price: 1_030,
       lot: 10,
     }),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 3,
       time,
       ticker: none,
@@ -354,8 +386,8 @@ test("a header count opens its group's list, and a row click selects its code an
 
   const relay = await openIngest()
   await relay.sendStockbit([stockbitLivePriceFrameNow(up, 1_050, 1_000)])
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time: wibTime(marketNow()),
       ticker: up,
@@ -413,8 +445,8 @@ test("on a phone a count's popover fits the screen and its table scrolls inside 
   // A code traded at its previous close: Unchanged.
   const relay = await openIngest()
   await relay.sendStockbit([stockbitLivePriceFrameNow(flat, 1_000, 1_000)])
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time: wibTime(marketNow()),
       ticker: flat,

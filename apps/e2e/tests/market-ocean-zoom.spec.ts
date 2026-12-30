@@ -2,12 +2,8 @@ import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
@@ -63,9 +59,9 @@ test("each chart keeps its own time and price zoom across a reload, until a doub
   const code = freshCode("ZM")
   const now = marketNow()
   // 20 minutes up to now, over 500 to 520.
-  await relay.sendAjaib(
+  await relay.sendStockbit(
     Array.from({ length: 20 }, (_, index) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + index + 1,
         time: wibTime(now - (19 - index) * 60_000),
         ticker: code,

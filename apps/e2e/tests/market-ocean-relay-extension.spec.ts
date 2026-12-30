@@ -92,7 +92,8 @@ test("the built extension relays fake Stockbit and Ajaib tabs to the local tradi
       .toBe(true)
 
     // Trades on A reach the trading-day object, and from it the page: a
-    // BRMS trade among them shows in BRMS's sweep log.
+    // BRMS trade among them shows in BRMS's sweep log. With no Stockbit tab
+    // yet, they enter after Ajaib's 5 s on standby.
     const base = freshTradeNumbers()
     for (const frame of session1Today(base).slice(20, 30)) a.socket.send(frame)
     // The whole-market trades the page's viewer socket hears.
@@ -111,7 +112,7 @@ test("the built extension relays fake Stockbit and Ajaib tabs to the local tradi
         .getByRole("region", { name: "Sweep log" })
         .locator("[data-sweep-id]")
         .first()
-    ).toBeVisible()
+    ).toBeVisible({ timeout: 15_000 })
 
     // The Stockbit tab: the socket opens with the `web` subprotocol, the
     // websocket key is fetched with the tab's token, and the channel message

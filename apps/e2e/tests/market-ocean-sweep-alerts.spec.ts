@@ -1,11 +1,7 @@
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { BUY_FIRST_NOTE, recordNotes } from "../support/sweep-sound"
 import { expect, test } from "../support/test"
 import { WATCHLIST_KEY } from "../support/watchlist"
@@ -40,8 +36,8 @@ test("a sweep that reaches its code's top-1% cutoff marks its Watchlist sweeps r
   const list = page.getByRole("region", { name: "Watchlist sweeps" })
   // A live alert reaches only an open socket: the other code's trade shows
   // first, so the page is live before the sweeps go out.
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1_000,
       time: wibTime(marketNow()),
       ticker: first,
@@ -64,7 +60,7 @@ test("a sweep that reaches its code's top-1% cutoff marks its Watchlist sweeps r
   // The warm-up, in one-lot sweeps: alternate sides, so each trade is a
   // sweep.
   const warm = Array.from({ length: WARMING }, (_, index) =>
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + index + 1,
       time: warmAt!,
       ticker: code,
@@ -76,7 +72,7 @@ test("a sweep that reaches its code's top-1% cutoff marks its Watchlist sweeps r
   // A buy sweep of two trades: 30 lots against a cutoff of 1.
   const bigSeqs = [WARMING + 1, WARMING + 2]
   const big = bigSeqs.map((seq) =>
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + seq,
       time: bigAt!,
       ticker: code,
@@ -85,7 +81,7 @@ test("a sweep that reaches its code's top-1% cutoff marks its Watchlist sweeps r
       type: "BUY",
     })
   )
-  const later = ajaibTradeToday({
+  const later = stockbitTradeToday({
     seq: base + WARMING + 3,
     time: laterAt!,
     ticker: code,
@@ -93,7 +89,7 @@ test("a sweep that reaches its code's top-1% cutoff marks its Watchlist sweeps r
     lot: 1,
     type: "SELL",
   })
-  await relay.sendAjaib([...warm, ...big, later])
+  await relay.sendStockbit([...warm, ...big, later])
 
   // The buy-alerted sweeps' Watchlist sweeps rows, `alerts` of them, carry
   // the alert's mark and the top-1% level every alert has; the oldest of
@@ -134,9 +130,9 @@ test("a sweep that reaches its code's top-1% cutoff marks its Watchlist sweeps r
   // Before the reloaded page's first click its sound is suspended: a new
   // alert marks its rows but plays neither then nor at the first key press.
   const [againAt, closedAt] = [marketNow() - 1_000, marketNow()].map(wibTime)
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     ...[301, 302].map((seq) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + seq,
         time: againAt!,
         ticker: code,
@@ -145,7 +141,7 @@ test("a sweep that reaches its code's top-1% cutoff marks its Watchlist sweeps r
         type: "BUY",
       })
     ),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 303,
       time: closedAt!,
       ticker: code,
