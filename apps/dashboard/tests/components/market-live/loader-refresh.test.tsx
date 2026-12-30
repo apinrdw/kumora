@@ -6,7 +6,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
-import { useLoaderRefresh } from "@/components/market-live/selected-code-day"
+import { useLoaderRefresh } from "@/components/use-loader-refresh"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })

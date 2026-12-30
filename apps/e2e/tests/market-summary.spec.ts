@@ -16,6 +16,7 @@ import {
 import { DateTime, Effect } from "effect"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { seedBuiltDay, tradingDaysBeforeToday } from "../support/broker-totals"
+import { removeChartFiles } from "../support/chart-files"
 import { marketNow, wibDate } from "../support/clock"
 import { seedDayClose } from "../support/day-close"
 import { seedStockSectors } from "../support/holdings"
@@ -361,11 +362,9 @@ const answerRecorded = (
 const wib = (day: string, time: string) =>
   DateTime.makeUnsafe(`${day}T${time}:00+07:00`)
 
-test("draws IHSG's 1-minute line, and names a partial day's relay gaps", async ({
-  page,
-}) => {
-  const [latest] = tradingDaysBeforeToday(1) as [string]
-  const day = WibDate.make(latest)
+// Seeds `latest`'s Day close and answers its IHSG candles: five minutes, each
+// 10 points over the one before.
+const seedIhsgLine = async (page: Page, latest: string) => {
   seedDayClose([
     {
       day: latest,
@@ -374,27 +373,39 @@ test("draws IHSG's 1-minute line, and names a partial day's relay gaps", async (
     },
   ])
   const minutes = ["09:00", "09:01", "09:02", "13:30", "15:49"]
-  await answerRecorded(page, day, { _tag: "Candles", code: IHSG }, () =>
-    Effect.runSync(
-      encodeRecordedCandles({
-        code: IHSG,
-        candles: minutes.map((time, at) => ({
+  await answerRecorded(
+    page,
+    WibDate.make(latest),
+    { _tag: "Candles", code: IHSG },
+    () =>
+      Effect.runSync(
+        encodeRecordedCandles({
           code: IHSG,
-          minute: wib(latest, time),
-          open: 7_000 + at * 10,
-          high: 7_000 + at * 10,
-          low: 7_000 + at * 10,
-          close: 7_000 + at * 10,
-          volume: 0,
-          value: 0,
-          buyValue: 0,
-          sellValue: 0,
-          frequency: 0,
-        })),
-        footprints: [],
-      })
-    )
+          candles: minutes.map((time, at) => ({
+            code: IHSG,
+            minute: wib(latest, time),
+            open: 7_000 + at * 10,
+            high: 7_000 + at * 10,
+            low: 7_000 + at * 10,
+            close: 7_000 + at * 10,
+            volume: 0,
+            value: 0,
+            buyValue: 0,
+            sellValue: 0,
+            frequency: 0,
+          })),
+          footprints: [],
+        })
+      )
   )
+}
+
+test("draws IHSG's 1-minute line, and names a partial day's relay gaps", async ({
+  page,
+}) => {
+  const [latest] = tradingDaysBeforeToday(1) as [string]
+  const day = WibDate.make(latest)
+  await seedIhsgLine(page, latest)
   // First a day with no relay gap: no banner.
   let gaps: ReadonlyArray<{ from: number; to?: number }> = []
   await answerRecorded(page, day, { _tag: "Gaps" }, () =>
@@ -432,6 +443,25 @@ test("draws IHSG's 1-minute line, and names a partial day's relay gaps", async (
     "The figures miss what traded during those gaps."
   )
   await expect(line).toBeVisible()
+})
+
+test("a page open across a Release reloads once to draw IHSG's line", async ({
+  page,
+}) => {
+  const [latest] = tradingDaysBeforeToday(1) as [string]
+  await seedIhsgLine(page, latest)
+  // The chart's file, as the dev server names it.
+  const seen = await removeChartFiles(page, /\/market-summary\/ihsg-line\.tsx/)
+  await page.goto(PAGE)
+  // Two page loads fit in this wait, so it is longer than the default.
+  await expect(
+    page
+      .getByRole("region", { name: "IHSG" })
+      .getByRole("img", { name: "IHSG 1-minute line" })
+  ).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText("Something went wrong!")).toBeHidden()
+  expect(seen.missing).toBeGreaterThan(0)
+  expect(seen.loads).toBe(2)
 })
 
 test("with no Day close yet, says the first summary comes after the next close", async ({
