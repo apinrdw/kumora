@@ -18,7 +18,7 @@ import {
   QUIET,
   RowActionLabel,
 } from "@/components/admin/archive/row-action"
-import { KButton } from "@/components/k"
+import { KButton } from "@/components/k/button"
 import { runSectorSyncNowFn } from "@/server/admin/sectors.functions"
 import type { RecordedSectorRun } from "@/server/sectors/sync"
 import type { Attention } from "@/server/shareholding/archive-status"

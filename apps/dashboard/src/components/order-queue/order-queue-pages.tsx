@@ -16,7 +16,7 @@ import { Effect, Fiber, Option, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { KButton } from "@/components/k"
+import { KButton } from "@/components/k/button"
 import { signInAgain } from "@/components/market-live/sign-in-again"
 
 // Asks for the page after `cursor`, an order's full exchange order number.

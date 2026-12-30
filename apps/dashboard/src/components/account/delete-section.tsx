@@ -2,7 +2,7 @@ import { useHydrated } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { Effect } from "effect"
 
-import { KButton } from "@/components/k"
+import { KButton } from "@/components/k/button"
 import { authClient } from "@/lib/auth-client"
 import { linkLifetime } from "@/lib/link-lifetime"
 import { retryAfter } from "@/lib/retry-after"

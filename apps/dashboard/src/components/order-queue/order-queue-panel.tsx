@@ -19,7 +19,7 @@ import {
   type ReactNode,
 } from "react"
 
-import { KButton, KIconButton } from "@/components/k"
+import { KButton, KIconButton } from "@/components/k/button"
 import { SortButton } from "@/components/k/data-table"
 import { signInAgain } from "@/components/market-live/sign-in-again"
 import { plain, tapeTime } from "@/lib/format"

@@ -4,7 +4,8 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useState } from "react"
 
-import { KButton, kCard } from "@/components/k"
+import { KButton } from "@/components/k/button"
+import { kCard } from "@/components/k/styles"
 import { authClient } from "@/lib/auth-client"
 
 const linkClass = "text-[13px] text-primary"

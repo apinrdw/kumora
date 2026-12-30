@@ -3,7 +3,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useId, useState, type ReactNode } from "react"
 
-import { kCard } from "@/components/k"
+import { kCard } from "@/components/k/styles"
 
 /**
  * One section of `/account`: a titled card. Each section is its own component
