@@ -185,10 +185,9 @@ export const streamingEndOf = Effect.fnUntraced(function* (date: WibDate) {
 
 export const isTradingDay = Effect.fnUntraced(function* (date: WibDate) {
   const year = Number(date.slice(0, 4))
-  const yearHolidays = holidays[year]
-  if (yearHolidays === undefined) {
-    return yield* new ScheduleYearMissing({ year })
-  }
+  const yearHolidays = yield* Effect.fromNullishOr(holidays[year]).pipe(
+    Effect.mapError(() => new ScheduleYearMissing({ year }))
+  )
   const { weekDay } = DateTime.toPartsUtc(DateTime.makeUnsafe(date))
   return weekDay >= 1 && weekDay <= 5 && !yearHolidays.has(date.slice(5))
 })

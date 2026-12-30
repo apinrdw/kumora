@@ -95,7 +95,7 @@ test("an uncontrolled one starts on its default, or its placeholder", async () =
   await act(async () => option("Volume").click())
   expect(trigger().textContent).toBe("Volume")
   await render(<KSelect key="empty" label="Size" options={OPTIONS} />)
-  expect(trigger().textContent).toBe("Pilih…")
+  expect(trigger().textContent).toBe("Select…")
 })
 
 test("its hint describes it, its error marks it invalid, and disabled disables it", async () => {

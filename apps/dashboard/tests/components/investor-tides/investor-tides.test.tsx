@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, test } from "vitest"
 
 import { InvestorTidesPage } from "@/components/investor-tides/investor-tides"
+import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import type { HolderId } from "@/lib/holder-identity"
 import type { MoveKind } from "@/domain/holdings"
 import type { ListedPrice } from "@/domain/share-splits"
@@ -528,9 +529,12 @@ describe("Investor Tides", () => {
   })
 
   test("renders every move of a period longer than the server renders, and filters and searches them all", async () => {
-    const lines = Array.from({ length: 250 }, (_, at) =>
+    // One move past the server's bound, in few stocks: each stock's links cost
+    // more to render than its moves.
+    const count = ROWS_SHOWN + 1
+    const lines = Array.from({ length: count }, (_, at) =>
       line(
-        `S${String(at % 50).padStart(3, "0")}`,
+        `S${String(at % 10).padStart(3, "0")}`,
         `HOLDER ${String(at).padStart(3, "0")}`,
         "new",
         ["ZP"],
@@ -539,12 +543,12 @@ describe("Investor Tides", () => {
       )
     )
     await render(daily(lines))
-    expect(rows()).toHaveLength(250)
-    expect(radio("Move", "New").label).toBe("New 250")
-    await typeSearch("holder 249")
-    expect(rows().map((row) => row[0])).toEqual(["HOLDER 249"])
+    expect(rows()).toHaveLength(count)
+    expect(radio("Move", "New").label).toBe(`New ${count}`)
+    await typeSearch(`holder ${ROWS_SHOWN}`)
+    expect(rows().map((row) => row[0])).toEqual([`HOLDER ${ROWS_SHOWN}`])
     await typeSearch("")
-    expect(rows()).toHaveLength(250)
+    expect(rows()).toHaveLength(count)
   })
 
   test("links each stock to its Daily holders on the day and to Investor Harbor", async () => {
