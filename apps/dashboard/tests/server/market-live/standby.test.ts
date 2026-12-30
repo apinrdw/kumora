@@ -2,8 +2,12 @@
 // live trades stand by for Stockbit's. Both feeds' trades go in, time moves
 // only by TestClock, and the test reads what a viewer holds.
 import { assert, describe, it } from "@effect/vitest"
+import { TradeNumber, WibDate } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
+
+import { ajaibTrades } from "@/server/market-live/ajaib"
+import { makeStandby } from "@/server/market-live/standby"
 
 import { ajaibTrade, stockbitTrade, tradingDay } from "./day-harness"
 import { memorySql } from "./sql"
@@ -246,14 +250,27 @@ describe("Ajaib's trades once Stockbit's stop", () => {
       assert.deepStrictEqual((yield* opened(day)).tape, [1, 2])
     })
   )
-
-  it.effect("are the newest 40,000 held, the oldest dropped first", () =>
-    Effect.gen(function* () {
-      yield* at("09:10:00")
-      const day = yield* tradingDay()
-      yield* fromAjaib(day, ...Array.from({ length: 40_002 }, (_, i) => i + 1))
-      yield* TestClock.adjust("5 seconds")
-      assert.strictEqual((yield* opened(day)).lots, 40_000)
-    })
-  )
 })
+
+it.effect("the standby holds the newest 40,000 trades", () =>
+  Effect.gen(function* () {
+    const standby = yield* makeStandby
+    const [trade] = yield* ajaibTrades(WibDate.make("2026-11-09"), [
+      ajaibTrade({
+        number: 1,
+        time: "09:10:00",
+        price: 1_000,
+        lots: 1,
+        side: "buy",
+      }),
+    ])
+    for (let number = 1; number <= 40_002; number++)
+      yield* standby.hold({
+        ...trade!,
+        tradeNumber: TradeNumber.make(String(number)),
+      })
+    const entering = yield* standby.takeOver
+    assert.strictEqual(entering.length, 40_000)
+    assert.strictEqual(entering[0]?.tradeNumber, "3")
+  })
+)
