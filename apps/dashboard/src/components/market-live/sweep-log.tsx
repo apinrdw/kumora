@@ -24,6 +24,7 @@ import {
 
 import { cn } from "@workspace/ui/lib/utils"
 
+import { runLoad } from "@/components/run-load"
 import { compact, lots, plain, tapeTime } from "@/lib/format"
 import {
   TOP_N_PRESETS,
@@ -41,7 +42,6 @@ import {
 } from "@/lib/sweeps"
 
 import { LotsAtPrice } from "./lots-at-price"
-import { runLoad } from "./recorded-day"
 import type { ReplayCursor } from "./replay-cursor"
 import { makeSweepStore, type SweepStore } from "./sweep-store"
 import { SweepTip } from "./sweep-tip"

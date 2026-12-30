@@ -8,7 +8,7 @@ import {
 import { Effect, Option } from "effect"
 import { useEffect, useState } from "react"
 
-import { runLoad } from "@/components/market-live/recorded-day"
+import { runLoad } from "@/components/run-load"
 import { partialDayGaps } from "@/lib/volume-baseline"
 
 /** What Market Summary reads of its day's recorded GETs. */

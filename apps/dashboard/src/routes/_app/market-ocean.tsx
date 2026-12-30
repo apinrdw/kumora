@@ -5,12 +5,10 @@ import { Effect } from "effect"
 import { useCallback } from "react"
 
 import { DayStrip, useRecordedDays } from "@/components/market-live/day-strip"
-import {
-  shownDay,
-  useLoaderRefresh,
-} from "@/components/market-live/selected-code-day"
+import { shownDay } from "@/components/market-live/selected-code-day"
 import { MarketOceanDay } from "@/components/market-ocean/ocean-day"
 import { useLastStock } from "@/components/use-last-stock"
+import { useLoaderRefresh } from "@/components/use-loader-refresh"
 import {
   parseMarketOceanSearch,
   type MarketOceanSearch,

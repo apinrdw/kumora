@@ -7,10 +7,10 @@ import { STANDOUT_LEVELS, type WibDate } from "@workspace/relay"
 import { Effect, Exit, Option } from "effect"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
+import { runLoad } from "@/components/run-load"
 import { makeStoredSwitch } from "@/lib/stored-value"
 
 import { CodeSweepList, RowCounts, type CodeSweep } from "./code-sweep-list"
-import { runLoad } from "./recorded-day"
 import {
   HeaderChip,
   makeLevelSetting,
