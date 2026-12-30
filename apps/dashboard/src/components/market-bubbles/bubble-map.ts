@@ -3,8 +3,9 @@
 // pointer goes through. They are one tab stop, named and placed only as a
 // recompute comes; a frame writes nothing but the canvas, and not that while it
 // is off the screen. Some time after the last change the map rests: no frame moves
-// or paints it until the next. Under reduced motion a recompute draws a settled
-// layout, no frame moves it but a drag, and it rests from the frame after.
+// it until the next, and one paints it only to mark a bubble or a label. Under
+// reduced motion a recompute draws a settled layout, no frame moves it but a drag,
+// and it rests from the frame after.
 // Decision: the bubble map is a canvas with ui-sdk nodes over it
 // (apps/dashboard/docs/adr/0145-the-bubble-map-is-a-canvas-with-ui-sdk-nodes-over-it.md)
 import {
@@ -83,6 +84,16 @@ const NEAR = 200
 const FRAMES_TO_REST = 600
 const NO_SIZE: Room = { width: 0, height: 0 }
 const NOTHING: Picture = { targets: [], labels: new Map(), view: DEFAULT_VIEW }
+
+// Says whether what it is given differs from what it was given last.
+const makeWatch = () => {
+  let last: ReadonlyArray<unknown> = []
+  return (now: ReadonlyArray<unknown>) => {
+    const same = now.every((one, at) => one === last[at])
+    last = now
+    return !same
+  }
+}
 
 // Places a bubble's link (bubble-nodes.tsx), as a shape's corners.
 const placeLink = (link: Element, { x, y, targetR: r }: Body) =>
@@ -455,21 +466,39 @@ export const bubbleMap = definePrimitive({
         // it left off the screen is looked for each frame.
         let near = true
         const isSeen = () => near || Effect.runSync(isNear(surface))
-        // All that the last frame showed but the bubbles' own motion, and whether
-        // that has changed: whatever else a frame comes to show belongs here.
-        let last: ReadonlyArray<unknown> = []
-        const changed = (now: ReadonlyArray<unknown>) => {
-          const same = now.every((one, at) => one === last[at])
-          last = now
-          return !same
-        }
+        // All that a frame shows but the bubbles' own motion is given to one of
+        // these. A change of what `marks` watches is only painted on a map at
+        // rest: it moves no bubble. Any other change moves the map.
+        const changes = makeWatch()
+        const marks = makeWatch()
         // The frames since the last change, and whether they are enough to rest.
         // A sector on its way isn't left there: the next change would send it on.
         let quiet = 0
-        const rests = (news: boolean, still: boolean) => {
-          const moving = !still && physics.adrift()
-          quiet = news || moving ? 0 : quiet + 1
-          return quiet >= (still ? 1 : FRAMES_TO_REST)
+        const rests = (changed: boolean, marked: boolean, still: boolean) => {
+          const enough = still ? 1 : FRAMES_TO_REST
+          const news =
+            changed ||
+            (marked && (still || quiet < enough)) ||
+            (!still && physics.adrift())
+          quiet = news ? 0 : quiet + 1
+          return quiet >= enough
+        }
+        // The bubbles as the next frame shows them, if it shows anything new or is
+        // `asked` for.
+        const advance = (
+          touch: Parameters<typeof physics.step>[1],
+          resting: boolean,
+          still: boolean,
+          asked: boolean
+        ) => {
+          if (resting && !asked && (still || !physics.growing(touch.hovered)))
+            return undefined
+          if (still) return Effect.runSync(physics.rest(room, touch))
+          return Effect.runSync(
+            resting
+              ? physics.mark(room, touch.hovered)
+              : physics.step(room, touch)
+          )
         }
         const makeFrame = (shown = false) => {
           const { active } = context.store.get()
@@ -477,28 +506,30 @@ export const bubbleMap = definePrimitive({
           const reduced = reducedMotion()
           const held = pointer.held()
           const seen = shown || isSeen()
-          const news = changed([
+          const changed = changes([
             drawn,
             room,
-            active,
-            withFocus,
             held?.code,
             held?.x,
             held?.y,
             releases,
-            query,
-            selected,
             reduced,
             seen,
             window.devicePixelRatio,
+          ])
+          // An arrival too: a hovered bubble's logo comes once it has grown.
+          const marked = marks([
+            active,
+            withFocus,
+            query,
+            selected,
             painter.arrivals(),
           ])
-          if (rests(news, reduced) && !shown) return
-          const stepped = Effect.runSync(
-            (reduced ? physics.rest : physics.step)(room, {
-              hovered: active ?? undefined,
-              held,
-            })
+          const stepped = advance(
+            { hovered: active ?? undefined, held },
+            rests(changed, marked, reduced),
+            reduced,
+            shown || marked
           )
           if (stepped === undefined) return
           stepped.sort((a, b) => a.r - b.r)
@@ -517,7 +548,7 @@ export const bubbleMap = definePrimitive({
                 selected,
               })
             )
-          if (reduced || tick++ % 10 === 0)
+          if (reduced || marked || tick++ % 10 === 0)
             Effect.runSync(expose(surface, stepped, matches))
           if (reduced && (!wasReduced || held?.code !== wasHeld)) place()
           wasReduced = reduced
