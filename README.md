@@ -31,7 +31,7 @@ CI checks every ready pull request and every push to `main` or `staging`: `.gith
 
 ## Adding UI components
 
-Run from the repo root. Components land in `packages/ui/src/components`. The public site has a stylesheet of its own (`apps/web/src/styles.css`), so they are for the dashboard and the extension.
+Run from the repo root. Components land in `packages/ui/src/components`. The public site has a stylesheet of its own (`apps/web/src/styles.css`), so they are for the dashboard and the extension. The variants they share are a copy of a file from the shadcn package, `packages/ui/src/styles/shadcn.css`: its comment says when to replace it.
 
 ```bash
 vp dlx shadcn@latest add button -c apps/dashboard

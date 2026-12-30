@@ -2,13 +2,11 @@
 @import "tailwindcss";
 @import "@ui-sdk/core/web.css" layer(components);
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
+@import "./shadcn.css";
 @import "@fontsource-variable/montserrat";
 @import "@fontsource-variable/manrope";
 
 @custom-variant dark (&:is(.dark *));
-@source "../../../apps/**/*.{ts,tsx}";
-@source "../../../components/**/*.{ts,tsx}";
 @source "../**/*.{ts,tsx}";
 
 :root {
