@@ -141,7 +141,9 @@ export function FocusPicker({
         sideOffset={4}
         className="shadow-modal z-20 max-h-[min(20rem,var(--list-height))] w-(--anchor-width) overflow-y-auto rounded-sm border border-border bg-popover py-1 text-[13px] [--list-height:var(--available-height)]"
       >
-        <ComboboxEmpty className="px-3 py-1.5 text-muted-foreground">
+        {/* Always on the page, but without text while something matches: it
+            takes no room then. */}
+        <ComboboxEmpty className="text-muted-foreground not-empty:px-3 not-empty:py-1.5">
           {EMPTY_TEXT[state._tag]}
         </ComboboxEmpty>
         <ComboboxList aria-label="Focus">
