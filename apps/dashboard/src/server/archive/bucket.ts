@@ -3,10 +3,18 @@
 // an R2 binding; tests provide an in-memory one.
 import { Context, Effect, Schema, Stream } from "effect"
 
+import { storeFailure } from "../store-failure.ts"
+
 export class BucketError extends Schema.TaggedError<BucketError>()(
   "BucketError",
   { operation: Schema.String, key: Schema.String, cause: Schema.Defect() }
-) {}
+) {
+  override get message() {
+    return Effect.runSync(
+      storeFailure(`The bucket's ${this.operation}`, this.cause)
+    )
+  }
+}
 
 export interface ListedObject {
   readonly key: string

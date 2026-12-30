@@ -11,11 +11,16 @@ import { Context, DateTime, Effect, Layer, Schema } from "effect"
 
 import { d1Batch, type D1Batch, type Statement } from "../d1.ts"
 import { monthRows } from "../holdings/month-replace.ts"
+import { storeFailure } from "../store-failure.ts"
 
 export class BrokerTotalsDbError extends Schema.TaggedError<BrokerTotalsDbError>()(
   "BrokerTotalsDbError",
   { cause: Schema.Defect() }
-) {}
+) {
+  override get message() {
+    return Effect.runSync(storeFailure("BrokerTotalsDb", this.cause))
+  }
+}
 
 export class BrokerTotalsDb extends Context.Service<
   BrokerTotalsDb,

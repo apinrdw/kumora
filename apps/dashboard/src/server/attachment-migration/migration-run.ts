@@ -31,7 +31,6 @@ import {
   type UnmovedAttachment,
   unmovedAttachments,
 } from "../disclosures/disclosure-index.ts"
-import { refusalOf } from "../disclosures/store-attachment.ts"
 import {
   AttachmentMigrationResult,
   type AttachmentMigrationTrigger,
@@ -93,9 +92,7 @@ const moveOne = Effect.fnUntraced(function* (attachment: UnmovedAttachment) {
       message: cut,
     }))
   const moved = yield* moveToBlob(attachment.objectKey).pipe(
-    Effect.catchTag("BucketError", (error) =>
-      Effect.flatMap(refusalOf(error), failure)
-    )
+    Effect.catchTag("BucketError", ({ message }) => failure(message))
   )
   if (moved !== undefined && "message" in moved) return moved
   if (attachment.storedAt === null) {
