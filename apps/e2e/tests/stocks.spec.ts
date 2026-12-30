@@ -1532,8 +1532,9 @@ test.describe.serial("the stock page", () => {
           .filter({ hasText: name })
           .first()
       await expect(daily).toContainText("vs 23 Nov 2026: 0 new, 0 up, 1 down")
+      // In lots, as the page shows shares.
       await expect(rowOf("PT SELLING HOLDER")).toContainText(
-        /Down.*▼ 2,500,000\s+turun\s*20\.00% → 19\.75%/,
+        /Down\s+SQ\s+▼ 25,000\s+turun\s*20\.00% → 19\.75%/,
         { useInnerText: true }
       )
       await expect(rowOf("PT STEADY HOLDER")).not.toContainText(/[▲▼]/)
@@ -1542,7 +1543,7 @@ test.describe.serial("the stock page", () => {
       await page.reload()
       await expect(daily).toContainText("vs 23 Nov 2026: 0 new, 0 up, 1 down")
       await expect(rowOf("PT SELLING HOLDER")).toContainText("20.00% → 19.75%")
-      await expect(rowOf("PT SELLING HOLDER")).not.toContainText("2,500,000")
+      await expect(rowOf("PT SELLING HOLDER")).not.toContainText("25,000")
       await expect(rowOf("PT STEADY HOLDER")).not.toContainText(/[▲▼]/)
     })
 
