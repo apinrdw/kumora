@@ -7,8 +7,16 @@ import type { Page } from "@playwright/test"
  */
 export const removeChartFiles = async (page: Page, files: RegExp) => {
   const seen = { loads: 0, missing: 0 }
-  page.on("domcontentloaded", () => {
-    seen.loads += 1
+  // By the document's response: a page shows what the server rendered, and can
+  // ask for its files, before `domcontentloaded`.
+  page.on("response", (response) => {
+    const request = response.request()
+    if (
+      request.isNavigationRequest() &&
+      request.frame() === page.mainFrame() &&
+      response.ok()
+    )
+      seen.loads += 1
   })
   await page.route(files, (route) => {
     if (seen.loads > 1) return route.fallback()
