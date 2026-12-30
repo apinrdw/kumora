@@ -59,11 +59,13 @@ const settle = () =>
 // browser's one localStorage and locks. A recorded day's page is not live.
 const openTab = async (live = true, settled = true) => {
   vi.resetModules()
+  const { useAlertOwner } =
+    await import("@/components/book-alerts/use-alert-owner")
   const { useBookAlerts } =
     await import("@/components/book-alerts/use-book-alerts")
   const held: { apply?: (message: ViewerDown) => void } = {}
   function Page() {
-    held.apply = useBookAlerts(live)
+    held.apply = useBookAlerts(useAlertOwner(live))
     return null
   }
   const root = createRoot(

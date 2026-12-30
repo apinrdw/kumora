@@ -158,3 +158,31 @@ test("when the tab that plays crashes, the next one plays", async () => {
   await settle()
   expect(await first.hear(), "the tab left plays").toEqual(["buy"])
 })
+
+test("the tab whose window gains focus plays, and the one left behind stops", async () => {
+  const first = await openTab()
+  const second = await openTab()
+  act(() => void window.dispatchEvent(new Event("focus")))
+  await settle()
+  expect(await first.hear()).toEqual(["buy"])
+  expect(await second.hear()).toEqual([])
+})
+
+test("one page plays its sweep alert and tells its book alert, before and after a focus", async () => {
+  const page = await openTab()
+  expect(await page.hear()).toEqual(["buy"])
+  expect(heard.toasts).toHaveLength(1)
+  act(() => void window.dispatchEvent(new Event("focus")))
+  await settle()
+  // No cooldown, so the same event alerts again.
+  window.localStorage.removeItem("kumora:book-alerts:limits")
+  expect(await page.hear()).toEqual(["buy"])
+  expect(heard.toasts).toHaveLength(2)
+})
+
+test("a recorded day's tab opened in front leaves the sound to the live one", async () => {
+  const live = await openTab()
+  const recorded = await openTab(WibDate.make("2026-11-17"))
+  expect(await recorded.hear()).toEqual([])
+  expect(await live.hear()).toEqual(["buy"])
+})

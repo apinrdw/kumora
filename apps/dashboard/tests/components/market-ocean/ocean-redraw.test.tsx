@@ -23,6 +23,8 @@ import { afterEach, expect, test, vi } from "vitest"
 import type * as Layout from "@/components/market-ocean/ocean-layout"
 import { MarketOceanDay } from "@/components/market-ocean/ocean-day"
 
+import { makeLocks } from "../web-locks"
+
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -46,10 +48,6 @@ vi.mock("@/components/market-ocean/ocean-layout", async (importOriginal) => ({
     mocks.draws++
     return panes.strip
   },
-}))
-// They take a Web Lock, which happy-dom has none of.
-vi.mock("@/components/book-alerts/use-book-alerts", () => ({
-  useBookAlerts: () => () => undefined,
 }))
 vi.mock("@/components/market-live/stock-code-palette", () => ({
   StockCodePalette: () => null,
@@ -105,6 +103,11 @@ const ihsgAt = (last: number): ViewerDown => ({
 
 test("messages that carry only IHSG move its figure and don't redraw the page", async () => {
   vi.useFakeTimers({ now: NOW })
+  // The alert lock's, which happy-dom has none of.
+  Object.defineProperty(navigator, "locks", {
+    value: Effect.runSync(makeLocks),
+    configurable: true,
+  })
   // Every other read of the page stays loading.
   vi.stubGlobal("fetch", () => new Promise(() => undefined))
   const socket = Effect.runSync(Queue.unbounded<ViewerDown>())

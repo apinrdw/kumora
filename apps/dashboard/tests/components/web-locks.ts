@@ -11,23 +11,19 @@ type Lock = {
 type Options = { readonly steal?: boolean; readonly signal?: AbortSignal }
 type Work = () => PromiseLike<unknown>
 
-// A lock promised to a request, before its grant.
-const GRANTING: Holder = { stolen: Effect.void, crashed: Effect.void }
-
 const release = (lock: Lock) =>
   Effect.suspend(() => {
     lock.holder = undefined
     return lock.waiting.shift() ?? Effect.void
   })
 
-const later = (grant: Effect.Effect<void>) =>
-  Effect.sync(() => void setTimeout(() => Effect.runSync(grant), 0))
-
 const aborted = (why: string) =>
   Effect.fail(new DOMException(why, "AbortError"))
 
 const requestOn = (lock: Lock, options: Options, work: Work) =>
   Effect.callback<unknown, unknown>((resume) => {
+    // The lock is this request's from now, its work run on a later task. One
+    // stolen or crashed before then never runs it.
     const grant = Effect.sync(() => {
       let settled = false
       lock.holder = {
@@ -40,22 +36,25 @@ const requestOn = (lock: Lock, options: Options, work: Work) =>
           return release(lock)
         }),
       }
-      Effect.runFork(
-        Effect.tryPromise({ try: work, catch: (error) => error }).pipe(
-          Effect.exit,
-          Effect.flatMap((exit) => {
-            if (settled) return Effect.void
-            settled = true
-            resume(exit)
-            return release(lock)
-          })
-        )
+      const run = Effect.tryPromise({
+        try: work,
+        catch: (error) => error,
+      }).pipe(
+        Effect.exit,
+        Effect.flatMap((exit) => {
+          if (settled) return Effect.void
+          settled = true
+          resume(exit)
+          return release(lock)
+        })
       )
+      setTimeout(() => {
+        if (!settled) Effect.runFork(run)
+      }, 0)
     })
     if (options.steal === true) {
       if (lock.holder !== undefined) Effect.runSync(lock.holder.stolen)
-      lock.holder = GRANTING
-      return Effect.runSync(later(grant))
+      return Effect.runSync(grant)
     }
     options.signal?.addEventListener("abort", () => {
       const index = lock.waiting.indexOf(grant)
@@ -63,10 +62,8 @@ const requestOn = (lock: Lock, options: Options, work: Work) =>
       lock.waiting.splice(index, 1)
       resume(aborted("Aborted"))
     })
-    if (lock.holder === undefined) {
-      lock.holder = GRANTING
-      Effect.runSync(later(grant))
-    } else lock.waiting.push(grant)
+    if (lock.holder === undefined) Effect.runSync(grant)
+    else lock.waiting.push(grant)
   })
 
 // The browser's Web Locks, shared by every tab: per name, one holder, a

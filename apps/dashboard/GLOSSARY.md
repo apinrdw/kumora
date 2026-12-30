@@ -145,7 +145,7 @@ The button in Market Ocean's top strip that turns Sweep alert sounds on for this
 _Avoid_: Mute button, sound setting
 
 **Playing tab**:
-The one open Market Ocean tab in a browser that plays Sweep alert sounds: the one focused last, or one alone. The others mark alerts but stay silent.
+The one live Market Ocean tab in a browser that plays Sweep alert sounds and tells Book alerts: the one that holds the alert lock (`use-alert-owner.ts`). It is the one last brought to the front, or one alone; when it closes or crashes, the next in line for the lock. The others mark sweep alerts but stay silent, and a tab on a recorded day is never it.
 _Avoid_: Role, leader, main tab
 
 **Lead broker**:
