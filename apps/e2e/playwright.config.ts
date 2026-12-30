@@ -257,7 +257,7 @@ const config = defineConfig({
       // above, so this idle entry only waits for the dashboard's port. The first entry
       // starts the dashboard, which is often up before this entry is checked, so finding
       // it running is success here. It waits on a static file: `/` answers a
-      // redirect to sign-in or a 404, neither of which Playwright counts as up.
+      // redirect to sign-in, which Playwright doesn't count as up.
       command: 'node -e "setInterval(() => {}, 1 << 30)"',
       url: `${testUrl("dashboard")}/robots.txt`,
       reuseExistingServer: true,

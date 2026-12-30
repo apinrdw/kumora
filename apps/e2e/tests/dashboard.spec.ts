@@ -42,7 +42,7 @@ test("an unknown address answers 404 in the shell, with a link home", async ({
     page.getByRole("heading", { name: "Page not found" })
   ).toBeVisible()
   await expect(accountMenu(page, MEMBER.name)).toBeVisible()
-  await page.getByRole("link", { name: "Go to the home page" }).click()
+  await page.getByRole("link", { name: "go to the home page" }).click()
   await expect(page).toHaveURL(HOME)
 })
 

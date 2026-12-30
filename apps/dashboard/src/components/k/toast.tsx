@@ -80,7 +80,7 @@ export function KToast({
       {onDismiss && (
         <KIconButton
           icon={IconX}
-          label="Tutup"
+          label="Dismiss"
           size="sm"
           tooltip={false}
           onClick={onDismiss}
