@@ -82,7 +82,7 @@ const walkedDay = (sql: Sql, trades: ReadonlyArray<Trade>) =>
     yield* onDay("19:00:00")
     const day = yield* tradingDay(sql)
     // A walk goes newest first, so its trades come out of time order.
-    for (const page of pagesOf(trades, 5_000).toReversed())
+    for (const page of pagesOf(trades, 5_000).reverse())
       yield* day.brokerCodes(
         "Stockbit",
         page.map(({ number, time, code, price, lots, side, board }) => [

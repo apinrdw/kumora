@@ -132,11 +132,7 @@ import { makeOrderQueue } from "./order-queue.ts"
 import { makeRecordedBooks } from "./recorded-books.ts"
 import { makeSessionBooks } from "./session-books.ts"
 import { chunkSlices, endBookOf, heldChunkOf } from "./heat-rows.ts"
-import {
-  buildOrderFlow,
-  buildWalkedDay,
-  orderFlowBuiltAtStart,
-} from "./order-flow-build.ts"
+import { buildWalkedDay } from "./order-flow-build.ts"
 import type { DayBucket } from "./cold-bucket.ts"
 import {
   MoveProgress,
@@ -469,14 +465,12 @@ const REBUILD_QUIET = Duration.minutes(5)
 // Where a day's tape comes from: see `source` in makeTradingDay.
 type TapeSource = "unknown" | "relay" | "walk"
 
-// A day's tape source as its store holds it. A day stored before the fact
-// was is relay once it holds a trade.
+// A day's tape source as its store holds it.
 const storedTapeSource = Effect.fnUntraced(function* (
   store: Effect.Success<ReturnType<typeof makeDayStore>>
 ) {
   const fact = yield* store.fact(Fact.tapeSource)
-  if (fact === "relay" || fact === "walk") return fact
-  return (yield* store.highestTrade) === undefined ? "unknown" : "relay"
+  return fact === "relay" || fact === "walk" ? fact : "unknown"
 })
 
 // When the seal first needs the alarm, for a day with no deadline stored:
@@ -636,7 +630,6 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     brokerCodes,
   })
   const setAlarm = options.setAlarm ?? (() => Effect.void)
-  let orderFlowBuilt = yield* orderFlowBuiltAtStart(store)
   // Midnight WIB after the day, in epoch ms.
   const dayEnd = DateTime.toEpochMillis(yield* wibDayEnd(options.date))
   // Decision: a viewer is served only until the object's day ends, then 1001
@@ -1626,10 +1619,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // first, and it records no relay gap: its tape is the walks' trades.
   const seal = Effect.fnUntraced(function* (now: DateTime.Utc) {
     const walked = source === "walk"
-    if (walked) {
-      yield* buildWalkedDay(store)
-      orderFlowBuilt = true
-    }
+    if (walked) yield* buildWalkedDay(store)
     const sealGaps = walked ? [] : (yield* market.conditions).gaps
     yield* flush(true, {
       [Fact.gaps]: yield* encodeRecordedGaps({ gaps: sealGaps }),
@@ -2468,18 +2458,13 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     )
   })
 
-  // A sealed day's order flow GET, and any day's sweep brokers GET, builds
-  // the rows first if the day needs it: it never answers empty. GETs take
-  // the turn, so a second GET awaits the first's build.
+  // A sweep brokers GET builds the rows first if the day needs it: it never
+  // answers empty. GETs take the turn, so a second GET awaits the first's
+  // build.
   // Decision: build progress names the rows' shape, so an older shape rebuilds
   // (apps/dashboard/docs/adr/0081-the-sweep-brokers-build-names-its-rows-shape.md)
-  const builtFirst = Effect.fnUntraced(function* (resource: RecordedResource) {
-    if (resource._tag === "SweepBrokers") return yield* sweepBrokers.builtFirst
-    if (!sealed || orderFlowBuilt) return
-    if (resource._tag !== "Candles" && resource._tag !== "Sweeps") return
-    yield* buildOrderFlow(store)
-    orderFlowBuilt = true
-  })
+  const builtFirst = (resource: RecordedResource) =>
+    resource._tag === "SweepBrokers" ? sweepBrokers.builtFirst : Effect.void
 
   // A walk day answers bubbles as a past day does, 404, even on its
   // own date: Market Ocean Bubbles is live only, and a History walk sends no live

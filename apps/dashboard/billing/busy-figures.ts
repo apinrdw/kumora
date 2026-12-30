@@ -58,23 +58,10 @@ export const busyLevel = (side: 1 | -1, frame: number, index: number) => ({
   orders: 1 + ((frame + index) % 30),
 })
 
-export const BROKERS = [
-  "AK",
-  "BK",
-  "CC",
-  "DX",
-  "KZ",
-  "MG",
-  "PD",
-  "YP",
-  "ZP",
-  "RX",
-]
-// Decision: trade n's brokers follow BUYER_STEP and SELLER_STEP, as busy-day.ts
-// (apps/dashboard/docs/adr/0032-busy-day-figures-follow-fixed-steps-of-the-trade-number.md)
-export const BUYER_STEP = 7
-export const SELLER_STEP = 3
-export const FOREIGN_EVERY = 5
+const BROKERS = ["AK", "BK", "CC", "DX", "KZ", "MG", "PD", "YP", "ZP", "RX"]
+const BUYER_STEP = 7
+const SELLER_STEP = 3
+const FOREIGN_EVERY = 5
 const buyerOf = (number: number) =>
   BROKERS[(number * BUYER_STEP) % BROKERS.length]!
 const sellerOf = (number: number) =>
