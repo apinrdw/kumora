@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
-import { KInput, KSelect } from "@/components/k"
+import { KInput } from "@/components/k/input"
+import { KSelect } from "@/components/k/select"
 
 import {
   SIDE_LABEL,

@@ -15,14 +15,10 @@ import {
   ParsedDetail,
   type ReadParsedRows,
 } from "@/components/admin/disclosures/parsed-rows"
-import {
-  KBadge,
-  type KBadgeTone,
-  KInput,
-  KSelect,
-  type KSelectOption,
-  kFocus,
-} from "@/components/k"
+import { KBadge, type KBadgeTone } from "@/components/k/badge"
+import { KInput } from "@/components/k/input"
+import { KSelect, type KSelectOption } from "@/components/k/select"
+import { kFocus } from "@/components/k/styles"
 import {
   type DisclosureListFilter,
   type DisclosureListSearch,

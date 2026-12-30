@@ -12,13 +12,9 @@ import {
 import { callOutcome } from "@/components/admin/archive/call-outcome"
 import { RunFilter } from "@/components/admin/archive/run-filter"
 import { QUIET } from "@/components/admin/archive/row-action"
-import {
-  KBadge,
-  KButton,
-  KDataTable,
-  type KBadgeTone,
-  type KColumn,
-} from "@/components/k"
+import { KBadge, type KBadgeTone } from "@/components/k/badge"
+import { KButton } from "@/components/k/button"
+import { KDataTable, type KColumn } from "@/components/k/data-table"
 import { NONE } from "@/lib/format"
 import type {
   CorporateActionFilter,
