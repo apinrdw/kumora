@@ -7,17 +7,24 @@ import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
 import { KSEI_TYPES } from "@/domain/holdings"
+import { KSEI_TABLES } from "@/server/holdings/ksei"
 import { stockPage } from "@/server/holdings/stock-page"
 import { kseiArchiveRun } from "@/server/ksei/archive-run"
 import { kseiParseRuns } from "@/server/ksei/parse-runs"
 
 import { localSteps } from "../archive/local-steps.ts"
-import { archiveDbOf, KSEI_PARSE, storedRun } from "../archive/runs.ts"
+import {
+  archiveDbOf,
+  KSEI_PARSE,
+  parseTriggerOf,
+  storedRun,
+} from "../archive/runs.ts"
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
 import {
   type MemoryHoldingsDb,
   memoryHoldingsDb,
+  rejectMonth,
 } from "../holdings/memory-holdings-db.ts"
 import {
   type BrokenHoldingsFixture,
@@ -71,7 +78,7 @@ const parse = ({ bucket, holdings }: World, id: string) =>
         ),
         {
           id: RunId.make(id),
-          trigger: "cron",
+          trigger: parseTriggerOf(id),
           startedAt: new Date("2026-11-14T04:00:00Z"),
         }
       )
@@ -238,12 +245,17 @@ describe("a KSEI parse run", () => {
           assert.deepStrictEqual(yield* read(w, "2026-10-30", "BBCA"), october)
 
           // The next run leaves the month until the report or the parser
-          // has a new version.
+          // has a new version, but for an admin's.
           const again = yield* parse(w, "cron-2026-11-16")
           assert.deepInclude(again, {
             outcome: "complete",
             monthsParsed: 0,
             parseFailures: [],
+          })
+          assert.deepInclude(yield* parse(w, "admin-1794801600000"), {
+            outcome: "partial",
+            monthsParsed: 0,
+            parseFailures: result.parseFailures,
           })
           w.holdings.database
             .prepare(
@@ -254,6 +266,29 @@ describe("a KSEI parse run", () => {
           assert.deepInclude(bumped, { outcome: "partial", monthsParsed: 0 })
         })
     )
+
+  it.effect(
+    "reads a rejected month when an admin starts it, once its parser no longer refuses it",
+    () =>
+      Effect.gen(function* () {
+        const w = world()
+        yield* archive(w, "cron-2026-11-14")
+        yield* parse(w, "cron-2026-11-14")
+        const october = yield* read(w, "2026-10-30", "BBCA")
+        assert.isDefined(october)
+        rejectMonth(w.holdings, KSEI_TABLES, "2026-10-30")
+
+        const nothing = { outcome: "complete", monthsParsed: 0 } as const
+        assert.deepInclude(yield* parse(w, "cron-2026-11-15"), nothing)
+        assert.isUndefined(yield* read(w, "2026-10-30", "BBCA"))
+        assert.deepInclude(yield* parse(w, "admin-1794801600000"), {
+          outcome: "complete",
+          monthsParsed: 1,
+        })
+        assert.deepStrictEqual(yield* read(w, "2026-10-30", "BBCA"), october)
+        assert.deepInclude(yield* parse(w, "cron-2026-11-16"), nothing)
+      })
+  )
 
   it.effect(
     "tries a month again next run when its report is missing from the archive",

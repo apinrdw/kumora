@@ -15,7 +15,7 @@ import { DateTime, Effect, Result, Schema } from "effect"
 import type { ArchiveDb } from "../archive/archive-db.ts"
 import { ArchiveBucket, type BucketError } from "../archive/bucket.ts"
 import type { NewestVersion } from "../archive/report-index.ts"
-import { ParseFailure, type RunId, runError } from "../archive/run.ts"
+import { ParseFailure, type Run, type RunId, runError } from "../archive/run.ts"
 import type { HoldingsDb, HoldingsDbError } from "./db.ts"
 import {
   type MonthTables,
@@ -26,6 +26,7 @@ import {
   unparsedMonths,
   unparsedOf,
 } from "./months-to-parse.ts"
+import type { ParseTrigger } from "./parse-run-result.ts"
 
 // A file the parser rejects, with why.
 interface Unreadable {
@@ -108,14 +109,21 @@ const MonthToParse = Schema.Struct({
 })
 type MonthToParse = typeof MonthToParse.Type
 
-const reconcile = Effect.fnUntraced(function* <R>(source: MonthSource<R>) {
+// The months for a run of `trigger` to parse: an admin's leaves out none that
+// an earlier run parsed nothing from.
+const reconcile = Effect.fnUntraced(function* <R>(
+  source: MonthSource<R>,
+  trigger: ParseTrigger
+) {
   const months = yield* unparsedOf(
     yield* withOthers(
       yield* newestVersions(yield* source.prefix),
       source.others
     ),
     yield* parsedVersions(source.tables),
-    yield* unparsedMonths(source.tables),
+    // Decision: a rejected report waits for a new version or an admin's run
+    // (apps/dashboard/docs/adr/0165-a-rejected-report-waits-for-a-new-version.md)
+    trigger === "admin" ? new Map() : yield* unparsedMonths(source.tables),
     source.parserVersion
   )
   return months.map((month) => MonthToParse.make(month))
@@ -132,8 +140,8 @@ const otherBytes = Effect.fnUntraced(function* <R>(
 
 // Parses one month's archived version for the run `run`. A file the parser
 // rejects fails without retries, with why as its message: its bytes won't
-// change. The rejection is recorded first, so later runs leave the month
-// until its report or the parser has a new version.
+// change. The rejection is recorded first, so later scheduled runs leave the
+// month until its report or the parser has a new version.
 const parseMonth = Effect.fnUntraced(function* <R>(
   source: MonthSource<R>,
   run: RunId,
@@ -166,7 +174,7 @@ const parseMonth = Effect.fnUntraced(function* <R>(
     Effect.catchIf(
       (error): error is Unreadable => error._tag !== "HoldingsDbError",
       Effect.fnUntraced(function* ({ message }) {
-        // Decision: a rejected report waits for a new version
+        // Decision: a rejected report waits for a new version or an admin's run
         // (apps/dashboard/docs/adr/0165-a-rejected-report-waits-for-a-new-version.md)
         yield* unparsed("rejected", message)
         return yield* new NonRetryable({ message })
@@ -184,18 +192,18 @@ const parseMonth = Effect.fnUntraced(function* <R>(
 // one that picks what to read does.
 // A month that fails to parse doesn't stop the run; its parsed holdings stay
 // as they were and the run ends partial. The next run's reconcile picks the
-// month again, unless the parser rejected it: then only a new version of its
-// report or of the parser does.
+// month again, unless the parser rejected it: then only an admin's does, or
+// one after a new version of its report or of the parser.
 export const parseMonths = Effect.fnUntraced(function* <R>(
   steps: WorkflowSteps<ArchiveBucket | ArchiveDb | HoldingsDb | R>,
   source: MonthSource<R>,
-  run: RunId
+  run: Run<ParseTrigger>
 ): Effect.fn.Return<Parses, StepFailed> {
   const notRead =
     source.others === undefined ? [] : yield* source.others.prepare(steps)
-  const months = yield* steps.do("reconcile", reconcile(source))
+  const months = yield* steps.do("reconcile", reconcile(source, run.trigger))
   const parsed = yield* Effect.forEach(months, (month) =>
-    steps.do(`parse:${month.date}`, parseMonth(source, run, month)).pipe(
+    steps.do(`parse:${month.date}`, parseMonth(source, run.id, month)).pipe(
       Effect.mapError(({ message }) => ({ date: month.date, message })),
       Effect.result
     )

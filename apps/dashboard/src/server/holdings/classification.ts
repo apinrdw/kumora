@@ -18,7 +18,8 @@ import type { MonthTables } from "./months-to-parse.ts"
 import { type Cell, forEachRowWithoutErrors, type Row } from "./xlsx.ts"
 
 // Bumped whenever parsing changes what it stores: the archive run's
-// reconcile then parses every month again.
+// reconcile then parses every month again. Not for a fix that only stops a
+// rejection: an admin's run reads a rejected report again.
 export const PARSER_VERSION = 2
 
 const BY_LABEL = new Map<string, Classification>(

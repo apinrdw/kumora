@@ -19,7 +19,8 @@ import type { MonthTables } from "./months-to-parse.ts"
 import { entryText, zipEntries } from "./zip.ts"
 
 // Bumped whenever parsing changes what it stores: the KSEI parse run then
-// parses every month again.
+// parses every month again. Not for a fix that only stops a rejection: an
+// admin's run reads a rejected report again.
 export const KSEI_PARSER_VERSION = 1
 
 // The 9 KSEI investor types, in the order each origin's columns list them.

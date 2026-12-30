@@ -5,6 +5,7 @@ import { Layer } from "effect"
 
 import type { RunBase } from "@/server/archive/run"
 import type { ArchiveRunKind } from "@/server/archive/run-rows"
+import type { ParseTrigger } from "@/server/holdings/parse-run-result"
 
 import { fakeWorkflow } from "./fake-workflow.ts"
 import { memoryArchiveDb, type MemoryArchiveDb } from "./memory-archive-db.ts"
@@ -54,6 +55,10 @@ export const shareholdingParse = (
   archive: "shareholding",
   runKind: `parse-${kind}`,
 })
+
+// A parse run's trigger, which its id starts with (dailyRunIdAt).
+export const parseTriggerOf = (id: string): ParseTrigger =>
+  id.startsWith("admin-") ? "admin" : "cron"
 
 // One archive's bucket and Workflow, with `db` as its ArchiveDb, which both
 // archives share on a stage.

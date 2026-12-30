@@ -762,7 +762,7 @@ What the dashboard has read out of its archived holdings reports, one set of row
 _Avoid_: Holdings database, parsed data
 
 **Parse failure**:
-A month a parse run picked to parse but couldn't: most often its archived report doesn't match what the parser expects, such as an unknown header or a row whose holdings don't add up to its total, but also its report missing from the archive, or the parsed holdings unwritable after retries. Nothing of it is stored: the month keeps its earlier parsed holdings, or stays absent. A report the parser rejected is parsed again only once its month has a newer version or the parser a new version; a month that failed for any other reason is tried again by the next run. Only the run that met the failure is partial for it.
+A month a parse run picked to parse but couldn't: most often its archived report doesn't match what the parser expects, such as an unknown header or a row whose holdings don't add up to its total, but also its report missing from the archive, or the parsed holdings unwritable after retries. Nothing of it is stored: the month keeps its earlier parsed holdings, or stays absent. A report the parser rejected is parsed again only by a run an admin starts, or once its month has a newer version or the parser a new version; a month that failed for any other reason is tried again by the next run. Only the run that met the failure is partial for it.
 _Avoid_: Parse error, bad month
 
 **Investor classification**:

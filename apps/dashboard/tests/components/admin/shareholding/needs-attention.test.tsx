@@ -287,7 +287,7 @@ describe("a parse run's item", () => {
     ])
     expect(title()).toBe("Holders above 1%: 2 months could not be parsed")
     expect(meta()).toBe(
-      "Parse run, Nov 14, 21:00 WIB. The months keep their earlier parsed holdings. A report the parser rejected waits for a new version of it or of the parser; the next run retries the rest."
+      "Parse run, Nov 14, 21:00 WIB. The months keep their earlier parsed holdings. A report the parser rejected waits for Parse now, or for a new version of it or of the parser; the next run retries the rest."
     )
     expect(rows("Parse failures")).toEqual([
       "2026-05-29: No stocks",

@@ -3,6 +3,7 @@
 import { Effect, Layer } from "effect"
 
 import { HoldingsDb, HoldingsDbError } from "@/server/holdings/db"
+import type { MonthTables } from "@/server/holdings/months-to-parse"
 
 import { memoryD1, type MemoryD1 } from "../memory-d1.ts"
 
@@ -30,4 +31,23 @@ export const memoryHoldingsDb = (): MemoryHoldingsDb => {
       })
     ),
   })
+}
+
+// Leaves the month at `date` as a parse run left it that rejected its report,
+// by a rule the parser of the same version no longer has: what a fix that
+// only stops a refusal finds (apinrdw/kumora#1351).
+export const rejectMonth = (
+  { database }: MemoryHoldingsDb,
+  { month, stock, dateColumn }: MonthTables,
+  date: string
+) => {
+  database
+    .prepare(
+      "INSERT INTO unparsed_month (month_table, date, sha256, parser_version, outcome, message, run, read_at) " +
+        `SELECT ?, ${dateColumn}, sha256, parser_version, 'rejected', 'Refused by an earlier rule', 'cron-2026-11-14', parsed_at ` +
+        `FROM ${month} WHERE ${dateColumn} = ?`
+    )
+    .run(month, date)
+  for (const table of [stock, month])
+    database.prepare(`DELETE FROM ${table} WHERE ${dateColumn} = ?`).run(date)
 }

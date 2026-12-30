@@ -174,7 +174,7 @@ export const parseRunsOf = <Self, R = never>(kind: {
     ): Effect.fn.Return<ParseRunResult, StepFailed> {
       const parses = yield* failingRun(
         steps,
-        parseMonths(steps, kind.months, run.id),
+        parseMonths(steps, kind.months, run),
         (message) =>
           recordFailure(run, message, { monthsParsed: 0, parseFailures: [] })
       )
