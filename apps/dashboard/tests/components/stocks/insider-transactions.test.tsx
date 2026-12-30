@@ -4,7 +4,7 @@
 // are open.
 import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
-import { act } from "react"
+import { act, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { expect, onTestFinished, test, vi } from "vitest"
 
@@ -70,24 +70,30 @@ const rowOf = (
 const show = async (rows: ReadonlyArray<InsiderTabRow>) => {
   const container = document.body.appendChild(document.createElement("div"))
   const root = createRoot(container)
-  await mountAt(root, "/stocks/BBCA?tab=ownership-changes", () => (
-    <InsiderTab
-      code={StockCode.make("BBCA")}
-      page={{
-        rows,
-        older: undefined,
-        newer: undefined,
-        catchUp: { caughtUp: true },
-        brokers: [],
-      }}
-      built={{ earliest: null, newest: null }}
-      admin={false}
-      readTrades={() => Effect.never}
-      filter={{}}
-      holder={undefined}
-      setSearch={() => {}}
-    />
-  ))
+  let setShown: (shown: { code: string; admin: boolean }) => void = () => {}
+  function Tab() {
+    const [{ code, admin }, set] = useState({ code: "BBCA", admin: false })
+    setShown = set
+    return (
+      <InsiderTab
+        code={StockCode.make(code)}
+        page={{
+          rows,
+          older: undefined,
+          newer: undefined,
+          catchUp: { caughtUp: true },
+          brokers: [],
+        }}
+        built={{ earliest: null, newest: null }}
+        admin={admin}
+        readTrades={() => Effect.never}
+        filter={{}}
+        holder={undefined}
+        setSearch={() => {}}
+      />
+    )
+  }
+  await mountAt(root, "/stocks/BBCA?tab=ownership-changes", () => <Tab />)
   onTestFinished(async () => {
     await act(async () => root.unmount())
     container.remove()
@@ -96,6 +102,10 @@ const show = async (rows: ReadonlyArray<InsiderTabRow>) => {
     ...container.querySelectorAll<E>(at),
   ]
   return {
+    all,
+    // The same rows for another stock or admin state.
+    showAs: (code: string, admin: boolean) =>
+      act(async () => setShown({ code, admin })),
     // The table's button of each row that has one, then the cards'.
     buttons: () => all<HTMLButtonElement>('button[aria-label*=" transaction"]'),
     // Each list's lines, a cell's text apart, by its place: "td" under a
@@ -267,4 +277,40 @@ test("focus on a transaction's lots shows its exact shares", async () => {
       )
     ).toContain("1,054 shares as filed")
   )
+})
+
+test("opening one row draws no row's figures again, though the table draws", async () => {
+  // Each time a cell reads a row's stake to draw it, that row's holder.
+  const drawn: Array<string> = []
+  const counted = (holder: string) =>
+    Object.defineProperty(rowOf(holder, [BUY]), "percentBefore", {
+      enumerable: true,
+      get: () => {
+        drawn.push(holder)
+        return 1
+      },
+    })
+  const { buttons, lists } = await show(["Budi", "Sari", "Agus"].map(counted))
+  expect(new Set(drawn)).toEqual(new Set(["Budi", "Sari", "Agus"]))
+  drawn.length = 0
+  await press(buttons()[1])
+  expect(lists("td").map(({ name }) => name)).toEqual([
+    "Transactions of Sari, 10 Nov 2026",
+  ])
+  expect(drawn).toEqual([])
+})
+
+test("the table's cells follow the stock and the admin state while the rows hold", async () => {
+  const { all, showAs } = await show([rowOf("Budi", [BUY])])
+  const disclosureOf = () =>
+    all<HTMLAnchorElement>('td a[aria-label^="Disclosure of"]').map((link) =>
+      new URL(link.href).searchParams.get("stockCode")
+    )
+  expect(disclosureOf()).toEqual([])
+  await showAs("BBCA", true)
+  expect(disclosureOf()).toEqual(["BBCA"])
+  await showAs("BBRI", true)
+  expect(disclosureOf()).toEqual(["BBRI"])
+  await showAs("BBRI", false)
+  expect(disclosureOf()).toEqual([])
 })
