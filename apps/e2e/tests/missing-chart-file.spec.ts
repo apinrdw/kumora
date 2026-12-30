@@ -1,6 +1,5 @@
-import type { Page } from "@playwright/test"
-
 import { DASHBOARD, MEMBER } from "../support/accounts"
+import { removeChartFiles } from "../support/chart-files"
 import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
@@ -10,25 +9,10 @@ const CHART_FILES = /\/market-live\/(chart|footprint)-canvas\.tsx/
 // The Stock page's Holdings tab's.
 const HOLDINGS_FILE = /\/stocks\/holdings-tab\.tsx/
 
-// Answers `files` as a Release that removed them does, until the page loads
-// again, when it asks for the new Release's.
-const removeFiles = async (page: Page, files: RegExp) => {
-  const seen = { loads: 0, missing: 0 }
-  page.on("domcontentloaded", () => {
-    seen.loads += 1
-  })
-  await page.route(files, (route) => {
-    if (seen.loads > 1) return route.fallback()
-    seen.missing += 1
-    return route.fulfill({ status: 404, body: "" })
-  })
-  return seen
-}
-
 test("a page open across a Release reloads once to show Market Ocean's charts, and not when a link is hovered", async ({
   page,
 }) => {
-  const seen = await removeFiles(page, CHART_FILES)
+  const seen = await removeChartFiles(page, CHART_FILES)
   await page.goto(`${DASHBOARD}/market-summary`)
   const link = page.getByRole("link", { name: "Market Ocean", exact: true })
 
@@ -60,7 +44,7 @@ test("a Stock page open across a Release reloads once to show a tab whose file i
     if (message.type() === "error") errors.push(message.text())
   })
   page.on("pageerror", (error) => errors.push(error.message))
-  const seen = await removeFiles(page, HOLDINGS_FILE)
+  const seen = await removeChartFiles(page, HOLDINGS_FILE)
   await page.goto(`${DASHBOARD}/stocks/BBCA`)
   const tab = page.getByRole("tab", { name: "Holdings", exact: true })
   // Until the page hydrates, a click does nothing.

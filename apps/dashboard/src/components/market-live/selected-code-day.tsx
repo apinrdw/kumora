@@ -1,4 +1,3 @@
-import { useRouter } from "@tanstack/react-router"
 import {
   Dialog,
   DialogBackdrop,
@@ -84,24 +83,6 @@ import { useWatchlistSweeps } from "./watchlist-sweeps"
 // Market Ocean both show it: its stores, the page's one viewer socket's
 // message dispatch, and the panels over them. Each page lays the panels out
 // its own way.
-
-// Decision: the day strip reloads past day-index.ts's 17:01 WIB cache
-// (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
-//
-// Asked again when the loader's answer may change: 08:40, the 17:00 seal,
-// midnight. Given the load itself, whose answer is a new object each time,
-// each load arms the next ask, even one naming the same delay as the load
-// before; a bare delay arms one only when it changes.
-export function useLoaderRefresh(
-  loaded: number | { readonly refreshIn: number }
-) {
-  const router = useRouter()
-  useEffect(() => {
-    const changesIn = typeof loaded === "number" ? loaded : loaded.refreshIn
-    const timer = setTimeout(() => void router.invalidate(), changesIn + 1000)
-    return () => clearTimeout(timer)
-  }, [router, loaded])
-}
 
 // What Market Ocean's market panes show (spec apinrdw/kumora#908, "One
 // viewer socket"): the live day, fed by the page's one socket; today's
