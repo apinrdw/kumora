@@ -18,6 +18,7 @@ import { above5ParseRuns } from "@/server/shareholding/above-5-parse"
 import { archiveRun } from "@/server/shareholding/archive-run"
 import { investorTypeParseRuns } from "@/server/shareholding/investor-type-parse"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import {
   type Above1Fixture,
   above1Fixture,
@@ -224,7 +225,7 @@ export const publishList = Effect.fnUntraced(function* (
 // A stock's page as the stock page reads it.
 export const pageOf = ({ holdings }: World, code: string) =>
   stockPage(StockCode.make(code), undefined).pipe(
-    Effect.provide(holdings.layer)
+    Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer))
   )
 
 // A stock's above-5% blocks of `dataDate` as the stock page reads them, in

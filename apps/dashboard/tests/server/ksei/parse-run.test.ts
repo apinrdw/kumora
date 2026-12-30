@@ -99,7 +99,7 @@ const holdOctober31 = ({ ksei }: World, body: Uint8Array<ArrayBuffer>) => {
 // series; undefined when that report has no EQUITY row for it.
 const read = ({ holdings }: World, periodEnd: string, code: string) =>
   stockPage(StockCode.make(code), undefined).pipe(
-    Effect.provide(holdings.layer),
+    Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer)),
     Effect.map(
       ({ series }) =>
         series.find((month) => month.holdings?.periodEnd === periodEnd)
@@ -358,7 +358,9 @@ describe("a KSEI parse run", () => {
       const { series } = yield* stockPage(
         StockCode.make("ACRO"),
         undefined
-      ).pipe(Effect.provide(w.holdings.layer))
+      ).pipe(
+        Effect.provide(Layer.merge(w.holdings.layer, memoryArchiveDb().layer))
+      )
       assert.deepStrictEqual(
         series
           .filter(({ month }) => month === "2026-10")

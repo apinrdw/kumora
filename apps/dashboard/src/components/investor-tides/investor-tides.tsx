@@ -215,6 +215,7 @@ const MOVE_LABEL: Record<MoveLine["move"], string> = {
 const UNTIDED: Record<Untided, string> = {
   "no close": "No close",
   "split held": "Split held",
+  "split ratio unknown": "Split ratio not known",
   "transfer only": "Transfer only",
 }
 

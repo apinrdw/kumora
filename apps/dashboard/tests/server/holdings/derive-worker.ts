@@ -11,11 +11,12 @@ import { parentPort, workerData } from "node:worker_threads"
 import { WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
+import { ArchiveDb } from "../../../src/server/archive/archive-db.ts"
 import { HoldingsDb } from "../../../src/server/holdings/db.ts"
 import { memoryD1 } from "../memory-d1.ts"
 import { seedAbove1AtCap } from "./above-1-at-cap.ts"
 import { renameEveryOtherDay, seedAbove5AtCap } from "./above-5-at-cap.ts"
-import { workerHoldingsDb } from "./worker-holdings-db.ts"
+import { workerArchiveDb, workerHoldingsDb } from "./worker-holdings-db.ts"
 
 const { kind, migrations, dates, stocks, holders } = workerData as {
   readonly kind: "daily" | "monthly"
@@ -48,6 +49,7 @@ Effect.runFork(
     Effect.tap((message) =>
       Effect.sync(() => parentPort?.postMessage(message))
     ),
-    Effect.provideService(HoldingsDb, workerHoldingsDb(db))
+    Effect.provideService(HoldingsDb, workerHoldingsDb(db)),
+    Effect.provideService(ArchiveDb, workerArchiveDb)
   )
 )

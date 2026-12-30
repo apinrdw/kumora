@@ -83,7 +83,7 @@ const parsed = Effect.gen(function* () {
       ),
       run("cron-2026-11-14", "2026-11-14T14:00:00Z")
     )
-  return holdings.layer
+  return Layer.merge(holdings.layer, memoryArchiveDb().layer)
 })
 
 const read = (code: string, month?: string) =>
@@ -210,7 +210,7 @@ describe("the stock page read", () => {
         ).pipe(Effect.provide(holdings.layer))
         const { month } =
           (yield* stockPage(StockCode.make("ZERO"), undefined).pipe(
-            Effect.provide(holdings.layer)
+            Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer))
           )).composition ?? {}
         assert.strictEqual(month?.totalScripless, 0)
         assert.isTrue(month?.split)

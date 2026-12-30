@@ -1,8 +1,8 @@
-// A stock split or reverse split between KSEI's lists of holders and a close
-// (spec apinrdw/kumora#1236): a close is on the new shares from the ex-date,
-// while the above-5% and above-1% lists still count the old ones for two
-// trading days, and a month's list stands for weeks. Pure: the read is
-// server/corporate-actions/store.ts.
+// A stock split or reverse split between KSEI's lists of holders and a close,
+// or between two lists (spec apinrdw/kumora#1236): a close is on the new shares
+// from the ex-date, while the above-5% and above-1% lists still count the old
+// ones for two trading days, and a month's list stands for weeks. Pure: the
+// read is server/corporate-actions/store.ts.
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
@@ -17,22 +17,122 @@ export const ShareSplit = Schema.Struct({
   // The adjustment factor (GLOSSARY.md), old shares over new: it multiplies
   // a price from before the ex-date and divides shares. Null while held.
   factor: Schema.NullOr(Schema.Number),
+  // The factor that counts shares: null while held, and when an admin applied
+  // the closes' factor, whose prices are rounded to a tick. That one values a
+  // stake well enough, but would show each holder trading what it is off by.
+  shareFactor: Schema.NullOr(Schema.Number),
 })
 export type ShareSplit = typeof ShareSplit.Type
 
 type Terms = Pick<ShareSplit, "exDate" | "factor">
 
-// Whether a KSEI list dated `list` counts the new shares of a split of
-// `exDate`: from the second trading day after it, as trades settle.
+// The first day whose KSEI list counts the new shares of a split of `exDate`:
+// the second trading day after it, as trades settle.
 //
 // Decision: corporate actions adjust on read, to today's basis
 // (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
-export const holdsNewShares = Effect.fnUntraced(function* (
-  list: WibDate,
-  exDate: WibDate
+export const newSharesFrom = (exDate: WibDate) =>
+  Effect.flatMap(tradingDayAfter(exDate), tradingDayAfter)
+
+// Whether a KSEI list dated `list` counts the new shares of a split of
+// `exDate`.
+export const holdsNewShares = (list: WibDate, exDate: WibDate) =>
+  Effect.map(newSharesFrom(exDate), (from) => list >= from)
+
+// The splits whose new shares first show on each of `lists`, KSEI lists'
+// dates, oldest first, by that list: those between it and the one before. One
+// the first of them counts already is between none.
+export const splitsByList = Effect.fnUntraced(function* <S extends ShareSplit>(
+  lists: ReadonlyArray<string>,
+  splits: ReadonlyArray<S>
 ) {
-  return list >= (yield* tradingDayAfter(yield* tradingDayAfter(exDate)))
+  const byList = new Map<string, Array<S>>()
+  for (const split of splits) {
+    const from = yield* newSharesFrom(split.exDate)
+    const at = lists.findIndex((list) => list >= from)
+    const list = lists[at]
+    if (at < 1 || list === undefined) continue
+    byList.set(list, [...(byList.get(list) ?? []), split])
+  }
+  return byList
 })
+
+// What the shares of the list before are divided by to count them as a list
+// does, when splits are between the two; "unknown" when one's `shareFactor` is.
+export const ShareFactor = Schema.Union([
+  Schema.Number,
+  Schema.Literal("unknown"),
+])
+export type ShareFactor = typeof ShareFactor.Type
+
+// The share factor to each of `lists` that has splits between it and the one
+// before, from one stock's `splits`.
+export const shareFactors = Effect.fnUntraced(function* (
+  lists: ReadonlyArray<string>,
+  splits: ReadonlyArray<ShareSplit>
+) {
+  const factors = new Map<string, ShareFactor>()
+  for (const [list, between] of yield* splitsByList(lists, splits))
+    factors.set(
+      list,
+      between.reduce<ShareFactor>(
+        (product, { shareFactor }) =>
+          product === "unknown" || shareFactor === null
+            ? "unknown"
+            : product * shareFactor,
+        1
+      )
+    )
+  return factors
+})
+
+// `before` shares of the list before in the shares of the list that has `now`
+// of them, undefined where the holder isn't on it. A ratio that isn't a whole
+// number of new shares for an old one leaves parts of a share, which KSEI
+// rounds in each of the `accounts` it sums: `now` itself when that alone can be
+// the difference.
+export const sharesAcross = (
+  factor: number,
+  before: number,
+  now: number | undefined,
+  accounts = 1
+) =>
+  Effect.sync(() => {
+    const across = Math.round(before / factor)
+    const each = 1 / factor
+    const isWhole = Math.abs(each - Math.round(each)) < 1e-9
+    return !isWhole && now !== undefined && Math.abs(now - across) <= accounts
+      ? now
+      : across
+  })
+
+// A holder's securities accounts, `before` as the list that has `now` counts
+// their shares.
+export const accountsAcross = <
+  A extends { readonly custodian: string; readonly scripless: number },
+>(
+  factor: number,
+  before: ReadonlyArray<A>,
+  now: ReadonlyArray<Pick<A, "custodian" | "scripless">>
+) =>
+  Effect.forEach(
+    before,
+    Effect.fnUntraced(function* (account) {
+      const across = yield* sharesAcross(factor, account.scripless, undefined)
+      const same = now.find(
+        ({ custodian, scripless }) =>
+          custodian === account.custodian && Math.abs(scripless - across) <= 1
+      )
+      return {
+        ...account,
+        scripless: yield* sharesAcross(
+          factor,
+          account.scripless,
+          same?.scripless
+        ),
+      }
+    })
+  )
 
 // What a share is worth as a list counts it, in rupiah; "split held" when a
 // held split stands between the list and the close.

@@ -14,6 +14,7 @@ import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 import { archiveRun } from "@/server/shareholding/archive-run"
 import { investorTypeParseRuns } from "@/server/shareholding/investor-type-parse"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { republishAbove1 as republish } from "./above-5-world.ts"
 import {
   above1Items,
@@ -107,7 +108,7 @@ const runRecord = (
 // A stock's ≥1% holders of `dataDate`, as the stock page reads them.
 const holdersOf = ({ holdings }: World, dataDate: string, code: string) =>
   stockPage(StockCode.make(code), undefined).pipe(
-    Effect.provide(holdings.layer),
+    Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer)),
     Effect.map(
       ({ majorHolders }) =>
         majorHolders.find((month) => month.dataDate === dataDate)?.holders ?? []
@@ -371,7 +372,9 @@ describe("an above-1% parse run", () => {
         yield* parse(w, "cron-2026-11-14")
         const read = (code: string) =>
           stockPage(StockCode.make(code), undefined).pipe(
-            Effect.provide(w.holdings.layer),
+            Effect.provide(
+              Layer.merge(w.holdings.layer, memoryArchiveDb().layer)
+            ),
             Effect.map(({ majorHolders }) =>
               majorHolders.map(({ dataDate, holders }) => ({
                 dataDate,
@@ -432,7 +435,9 @@ describe("an above-1% parse run", () => {
         const { majorHolders: months } = yield* stockPage(
           StockCode.make("AADI"),
           undefined
-        ).pipe(Effect.provide(w.holdings.layer))
+        ).pipe(
+          Effect.provide(Layer.merge(w.holdings.layer, memoryArchiveDb().layer))
+        )
         const october = yield* monthHolders(months, "2026-10")
         const changes = Object.fromEntries(
           (october?.listed ?? []).map((line) => [
@@ -458,7 +463,9 @@ describe("an above-1% parse run", () => {
         const { majorHolders: months } = yield* stockPage(
           StockCode.make("BSDE"),
           undefined
-        ).pipe(Effect.provide(w.holdings.layer))
+        ).pipe(
+          Effect.provide(Layer.merge(w.holdings.layer, memoryArchiveDb().layer))
+        )
         const history = Effect.fnUntraced(function* (month: string) {
           return (yield* monthHolders(months, month))?.history.map(
             ({ name, offListSince }) => [name, offListSince]
@@ -489,7 +496,9 @@ describe("an above-1% parse run", () => {
         const { majorHolders: months } = yield* stockPage(
           StockCode.make("TLKM"),
           undefined
-        ).pipe(Effect.provide(w.holdings.layer))
+        ).pipe(
+          Effect.provide(Layer.merge(w.holdings.layer, memoryArchiveDb().layer))
+        )
         const name =
           "PERUSAHAAN PERSEROAN (PERSERO) PT DANANTARA ASSET MANAGEMENT"
         const named = Effect.fnUntraced(function* (month: string) {

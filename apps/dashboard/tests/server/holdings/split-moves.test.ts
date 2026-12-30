@@ -542,6 +542,31 @@ describe("the lines stored before a split is known", () => {
         }).pipe(Effect.provide(world.layer))
       })
   )
+
+  it.effect(
+    "stand, none taking their place, while the splits can't be read",
+    () =>
+      Effect.gen(function* () {
+        const world = makeWorld([SPLIT])
+        world.days(DAYS)
+        yield* Effect.gen(function* () {
+          yield* deriveDays
+          world.archive.database.exec(
+            "UPDATE corporate_action SET factor = 0.25"
+          )
+          world.archive.failBatch = () => true
+          const day = WibDate.make("2026-12-22")
+          const failed = yield* Effect.flip(deriveMoveDay(day))
+          assert.strictEqual(failed._tag, "ArchiveDbError")
+          assert.strictEqual(
+            (yield* linesOf("daily")).get("SELLER")?.[1],
+            -2.5 * M
+          )
+          world.archive.failBatch = undefined
+          assert.deepStrictEqual(yield* deriveDays, [day])
+        }).pipe(Effect.provide(world.layer))
+      })
+  )
 })
 
 describe("a holder of several blocks on Investor Harbor", () => {

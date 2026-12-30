@@ -764,6 +764,7 @@ describe("The side panel's values", () => {
     code: StockCode.make(code),
     exDate: DAY,
     factor: null,
+    shareFactor: null,
   })
 
   test("name a holder focus's stocks whose split is held apart from those of no close", async () => {

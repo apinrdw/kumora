@@ -14,6 +14,7 @@ import {
   type InvestorHarborQuery,
   isOneWord,
 } from "@/domain/holdings"
+import { shareFactors, type ShareSplit } from "@/domain/share-splits"
 import { placeOf } from "@/lib/investor-harbor-ids"
 
 import type { ArchiveDb } from "../archive/archive-db.ts"
@@ -248,13 +249,22 @@ const focusParam = (focus: Focus, spellings: ReadonlyArray<string>) =>
         : JSON.stringify(spellings)
   )
 
+// Every stock's splits, read beside the map; undefined when their read fails,
+// and a change across one then goes by the raw shares.
+type Splits = Effect.Effect<
+  ReadonlyArray<ShareSplit> | undefined,
+  never,
+  ArchiveDb
+>
+
 // Each stock in view's links, with their changes.
 const linksInView = Effect.fnUntraced(function* (
   periods: {
     readonly day: WibDate | undefined
     readonly month: WibDate | undefined
   },
-  rest: ReadonlyArray<ReadonlyArray<Record<string, unknown>>>
+  rest: ReadonlyArray<ReadonlyArray<Record<string, unknown>>>,
+  splits: Splits
 ) {
   const [
     holderRows = [],
@@ -305,7 +315,17 @@ const linksInView = Effect.fnUntraced(function* (
         periods,
         {
           links: stockOf,
-          day: { now, before, compared: !firstListed.has(code) },
+          day: {
+            now,
+            before,
+            compared: !firstListed.has(code),
+            shareFactor: shareFactorOn(
+              code,
+              rows.holdersBefore[0]?.data_date,
+              periods.day,
+              splits
+            ),
+          },
           inMonth,
         },
         moves,
@@ -322,6 +342,18 @@ const linksInView = Effect.fnUntraced(function* (
     folded: yield* largestFolded(folded),
     holderIn: yield* holderInOf(links, folded),
   }
+})
+
+// The share factor of `code`'s splits between its day before and its day.
+const shareFactorOn = Effect.fnUntraced(function* (
+  code: StockCode,
+  before: string | undefined,
+  day: WibDate | undefined,
+  splits: Splits
+) {
+  if (before === undefined || day === undefined) return undefined
+  const own = ((yield* splits) ?? []).filter((split) => split.code === code)
+  return (yield* shareFactors([before, day], own)).get(day)
 })
 
 // The places of `links`.
@@ -492,7 +524,8 @@ const issuersOf = (issuers: ReadonlyMap<StockCode, string>) =>
 // (apps/dashboard/docs/adr/0161-a-one-word-ultimate-beneficial-owner-is-matched-within-its-stock.md)
 const ownerRead = Effect.fnUntraced(function* (
   focus: OwnerFocus,
-  day: WibDate | undefined
+  day: WibDate | undefined,
+  splits: Splits
 ) {
   const asked = day ?? null
   const ofStock = linkRows("stock_code = ?2")
@@ -511,7 +544,8 @@ const ownerRead = Effect.fnUntraced(function* (
   const read = yield* emptyRead(periodRows)
   const { issuers, holderIn } = yield* linksInView(
     read,
-    rest.slice(0, ofStock.length)
+    rest.slice(0, ofStock.length),
+    splits
   )
   const { into, reported } = yield* ownerReported(
     focus,
@@ -536,8 +570,9 @@ const ownerRead = Effect.fnUntraced(function* (
 // a parse run replacing a period mid-read can't mix two versions of it.
 const focusRead = Effect.fnUntraced(function* (
   focus: Focus | undefined,
-  day: WibDate | undefined
-): Effect.fn.Return<HoldingsRead, HoldingsDbError, HoldingsDb> {
+  day: WibDate | undefined,
+  splits: Splits
+): Effect.fn.Return<HoldingsRead, HoldingsDbError, HoldingsDb | ArchiveDb> {
   const { asked, spellings } = yield* askOf(focus, day)
   const [periodRows = [], ...rest] = yield* (yield* HoldingsDb).batch([
     { ...PERIODS_SQL, params: [asked] },
@@ -547,7 +582,8 @@ const focusRead = Effect.fnUntraced(function* (
   if (focus === undefined) return read
   const { links, issuers, custodians, folded, holderIn } = yield* linksInView(
     read,
-    rest.slice(0, IN_VIEW_ROWS.length)
+    rest.slice(0, IN_VIEW_ROWS.length),
+    splits
   )
   const { first, second } = yield* hopsOf(focus, links, custodians)
   const ownersFrom = IN_VIEW_ROWS.length + OFF_LIST[focus.kind].length
@@ -580,7 +616,7 @@ const focusRead = Effect.fnUntraced(function* (
     folded,
   })
   if (into !== undefined)
-    return yield* focusRead({ kind: "holder", key: into }, day)
+    return yield* focusRead({ kind: "holder", key: into }, day, splits)
   for (const [code, issuer] of [...reportedIssuers, ...offRead.issuers])
     if (!issuers.has(code)) issuers.set(code, issuer)
   // Around a stock, the custodians of its own above-5% holders' accounts in
@@ -623,13 +659,14 @@ const focusRead = Effect.fnUntraced(function* (
 // The map of `query` as of `day`, without its closes.
 const holdingsRead = Effect.fnUntraced(function* (
   { focus: query }: InvestorHarborQuery,
-  day: WibDate | undefined
+  day: WibDate | undefined,
+  splits: Splits
 ) {
   const focus = yield* readAs(query)
-  if (focus?.kind !== "owner") return yield* focusRead(focus, day)
-  const owned = yield* ownerRead(focus, day)
+  if (focus?.kind !== "owner") return yield* focusRead(focus, day, splits)
+  const owned = yield* ownerRead(focus, day, splits)
   return typeof owned === "string"
-    ? yield* focusRead({ kind: "holder", key: owned }, day)
+    ? yield* focusRead({ kind: "holder", key: owned }, day, splits)
     : owned
 })
 
@@ -646,11 +683,13 @@ export const investorHarborRead = Effect.fnUntraced(function* (
   HoldingsDbError,
   HoldingsDb | BrokerTotalsDb | ArchiveDb
 > {
+  // Read once, for the changes in shares and for the values.
+  const readSplits = yield* Effect.cached(newestSplits)
   const [read, newest, splits] = yield* Effect.all(
     [
-      holdingsRead(query, day),
+      holdingsRead(query, day, readSplits),
       query.focus === undefined ? Effect.undefined : newestCloses,
-      query.focus === undefined ? Effect.undefined : newestSplits,
+      query.focus === undefined ? Effect.undefined : readSplits,
     ],
     { concurrency: "unbounded" }
   )

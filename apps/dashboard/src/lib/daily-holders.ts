@@ -6,6 +6,7 @@ import type { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import { isRestated } from "@/domain/holdings"
+import { accountsAcross, sharesAcross } from "@/domain/share-splits"
 import { brokerOf } from "@/lib/broker-code"
 import {
   collapseRepeats,
@@ -16,6 +17,7 @@ import {
   mostFirst,
   type Move,
   type MoveRule,
+  stakeChange,
   trendOf,
   type TrendCell,
   type Unlisted,
@@ -40,7 +42,8 @@ export interface SecuritiesAccountLine {
   readonly domicile: string | undefined
   readonly shares: number
   // Against its paired securities account the day before, or from none;
-  // undefined when its holder has no listing the day before to pair with.
+  // undefined when its holder has no listing the day before to pair with, or
+  // the share factor of a split between them is unknown.
   readonly shareChange: number | undefined
 }
 
@@ -58,8 +61,10 @@ export interface DailyHolderLine {
   readonly stake: { readonly before?: number; readonly now?: number }
   // Its combined shares, or its last listing's when off the list.
   readonly shares: number
-  // Against the day before: a New holder's whole holding, the day's Off
-  // list's whole last holding out; undefined without a move this day.
+  // Against the day before, in this day's shares, whatever split is between
+  // them: a New holder's whole holding, the day's Off list's whole last holding
+  // out; undefined without a move this day, and while that split's share factor
+  // is unknown.
   readonly shareChange: number | undefined
   readonly percentageChange: number | undefined
   // Undefined on the stock's first parsed day.
@@ -69,7 +74,7 @@ export interface DailyHolderLine {
   // The broker codes of the securities accounts its move went through,
   // largest change first, "custodian" for those without one: on a move,
   // those whose shares changed (a New holder's all, an Off-list holder's all
-  // the day before's); none without a move this day.
+  // the day before's); none without a move this day, or where it can't tell.
   readonly through: ReadonlyArray<BrokerCode | "custodian">
   // On a Transfer, the brokers its shares left and reached; else none.
   readonly transfer: Transfer<BrokerCode | "custodian"> | undefined
@@ -179,20 +184,34 @@ const restated = (before: DailyHolder, now: DailyHolder) =>
     { shares: now.scripless, hundredths: now.percentageHundredths }
   )
 
-// The listing a holder's shares and its securities accounts' changed from:
-// the day before's, or its own when they were only restated since.
-const changedFrom = Effect.fnUntraced(function* (
-  now: DailyHolder,
-  before: DailyHolder | undefined
-) {
-  return before && (yield* restated(before, now)) ? now : before
-})
+// Decision: corporate actions adjust on read, to today's basis
+// (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
+const acrossSplit: MoveRule<DailyHolder>["acrossSplit"] = {
+  restate: Effect.fnUntraced(function* (factor, before, now) {
+    return {
+      ...before,
+      scripless: yield* sharesAcross(
+        factor,
+        before.scripless,
+        now?.scripless,
+        before.accounts.length
+      ),
+      accounts: yield* accountsAcross(
+        factor,
+        before.accounts,
+        now?.accounts ?? []
+      ),
+    }
+  }),
+  stakeChange,
+}
 
 // Decision: a holder matches by key, then as renamed, then as returning
 // (apps/dashboard/docs/adr/0129-a-renamed-or-returning-holder-keeps-its-identity.md)
 const BY_SHARES: MoveRule<DailyHolder> = {
   change: (before, now) => Effect.succeed(now.scripless - before.scripless),
   shares: (holder) => Effect.succeed(holder.scripless),
+  acrossSplit,
   restated,
   renamed: (gone, arrived) =>
     Effect.sync(() => {
@@ -319,11 +338,17 @@ const accountLines = Effect.fnUntraced(function* (
 // change first, each once at its largest: what Investor Tides stores of a
 // line's Through (server/holdings/above-5-moves.ts). A securities account
 // with nothing to pair against (a New holder's, an Off-list holder's last)
-// moved its whole holding.
-export const movedCustodians = (
-  accounts: ReadonlyArray<SecuritiesAccountLine>
-) =>
-  Effect.sync(() => {
+// moved its whole holding. None without a move, nor where an Up's or Down's
+// share change is unknown: no account's change then says which of them moved.
+export const movedCustodians = ({
+  move,
+  shareChange,
+  accounts,
+}: Pick<DailyHolderLine, "move" | "shareChange" | "accounts">) =>
+  Effect.sync((): ReadonlyArray<string> => {
+    const isUnknown =
+      shareChange === undefined && (move === "up" || move === "down")
+    if (move === undefined || isUnknown) return []
     const moved = accounts
       .map((account) => ({
         account,
@@ -380,11 +405,14 @@ export const dailyHolders = Effect.fnUntraced(function* (
     shown.find(({ dataDate }) => dataDate === day) ?? shown.at(-1)
   if (selected === undefined) return undefined
   const index = days.indexOf(selected)
-  const periods = yield* Effect.forEach(days, ({ dataDate, holders }) =>
-    Effect.map(dayHolders(holders), (collapsed) => ({
-      period: dataDate,
-      holders: collapsed,
-    }))
+  const periods = yield* Effect.forEach(
+    days,
+    ({ dataDate, holders, shareFactor }) =>
+      Effect.map(dayHolders(holders), (collapsed) => ({
+        period: dataDate,
+        holders: collapsed,
+        shareFactor,
+      }))
   )
   const moves = yield* holderMoves(periods, BY_SHARES)
   const selectedMoves = moves[index]
@@ -396,11 +424,14 @@ export const dailyHolders = Effect.fnUntraced(function* (
     holder,
     now,
     before,
+    from,
     move,
     renamed,
   }: Listed<DailyHolder>) {
-    const from = yield* changedFrom(now, before)
     const accounts = yield* accountLines(now.accounts, from?.accounts)
+    // A New holder's whole holding came in.
+    const shareChange =
+      move === "new" ? now.scripless : from && now.scripless - from.scripless
     return {
       holder,
       name: now.name,
@@ -412,17 +443,14 @@ export const dailyHolders = Effect.fnUntraced(function* (
         now: now.percentageHundredths,
       },
       shares: now.scripless,
-      // A New holder's whole holding came in.
-      shareChange:
-        move === "new" ? now.scripless : from && now.scripless - from.scripless,
+      shareChange,
       percentageChange:
         before && now.percentageHundredths - before.percentageHundredths,
       move,
       offListSince: undefined,
-      through:
-        move === undefined
-          ? []
-          : yield* throughOf(yield* movedCustodians(accounts)),
+      through: yield* throughOf(
+        yield* movedCustodians({ move, shareChange, accounts })
+      ),
       transfer: yield* transferLine(move, accounts),
       trend: yield* trend(holder),
       accounts,
@@ -431,6 +459,7 @@ export const dailyHolders = Effect.fnUntraced(function* (
 
   const unlistedLine = Effect.fnUntraced(function* (
     { holder, last }: Unlisted<DailyHolder>,
+    shareChange: number | undefined,
     offListSince: string | undefined
   ) {
     const accounts = yield* accountLines(last.accounts, undefined)
@@ -442,16 +471,20 @@ export const dailyHolders = Effect.fnUntraced(function* (
       origin: yield* originOf(last.accounts),
       stake: { before: last.percentageHundredths },
       shares: last.scripless,
-      // The day's Off list took its whole last holding out; an earlier
-      // holder didn't move this day.
-      shareChange: offListSince === undefined ? -last.scripless : undefined,
+      shareChange,
       percentageChange: undefined,
       move: "off list",
       offListSince,
       // Only the day's Off list moved this day; an earlier holder left before.
       through:
         offListSince === undefined
-          ? yield* throughOf(yield* movedCustodians(accounts))
+          ? yield* throughOf(
+              yield* movedCustodians({
+                move: "off list",
+                shareChange,
+                accounts,
+              })
+            )
           : [],
       transfer: undefined,
       trend: yield* trend(holder),
@@ -464,14 +497,16 @@ export const dailyHolders = Effect.fnUntraced(function* (
     ({ stake }) => stake.now
   )
   const offList = yield* mostFirst(
+    // The day's Off list took its whole last holding out; an earlier holder
+    // didn't move this day.
     yield* Effect.forEach(selectedMoves.offList, (each) =>
-      unlistedLine(each, undefined)
+      unlistedLine(each, each.from && -each.from.scripless, undefined)
     ),
     ({ stake }) => stake.before
   )
   const history = (yield* Effect.forEach(
     yield* earlierHolders(moves, index),
-    (each) => unlistedLine(each, each.since)
+    (each) => unlistedLine(each, undefined, each.since)
   )).sort(
     (a, b) =>
       (b.offListSince ?? "").localeCompare(a.offListSince ?? "") ||

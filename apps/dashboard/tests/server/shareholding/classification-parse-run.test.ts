@@ -13,6 +13,7 @@ import { stockPage } from "@/server/holdings/stock-page"
 import { archiveRun } from "@/server/shareholding/archive-run"
 import { classificationParseRuns } from "@/server/shareholding/classification-parse"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import {
   type BrokenFixture,
   classificationFixture,
@@ -112,7 +113,7 @@ const page = ({ holdings }: World, code: string, month?: string) =>
   stockPage(
     StockCode.make(code),
     month === undefined ? undefined : Month.make(month)
-  ).pipe(Effect.provide(holdings.layer))
+  ).pipe(Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer)))
 
 // The stock's month of `dataDate` on its stock page; undefined when that
 // month's report has no row for it.

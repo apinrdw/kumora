@@ -3,7 +3,7 @@
 // parsed periods fill its row budget (holders-window.ts).
 import { assert, describe, it } from "@effect/vitest"
 import { StockCode } from "@workspace/relay"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import {
@@ -13,6 +13,7 @@ import {
 } from "@/server/holdings/holders-window"
 import { stockPage } from "@/server/holdings/stock-page"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { retainedHeap } from "../../support/retained-heap.ts"
 import {
   ABOVE_1_MONTH_ROWS,
@@ -76,7 +77,7 @@ describe("the stock page's Daily holders read", () => {
         seedAbove5AtCap(db, dates, ["CAPS"], ABOVE_5_DAY_ROWS)
         const before = yield* retainedHeap
         const page = yield* stockPage(StockCode.make("CAPS"), undefined).pipe(
-          Effect.provide(db.layer)
+          Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
         )
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
         assert.deepStrictEqual(
@@ -175,7 +176,7 @@ describe("the stock page's Major holders read", () => {
         seedAbove1AtCap(db, months, ["CAPS"], ABOVE_1_MONTH_ROWS)
         const before = yield* retainedHeap
         const page = yield* stockPage(StockCode.make("CAPS"), undefined).pipe(
-          Effect.provide(db.layer)
+          Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
         )
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
         assert.deepStrictEqual(
