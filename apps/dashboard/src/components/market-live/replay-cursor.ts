@@ -30,8 +30,14 @@ export interface ReplayCursor {
   readonly dispose: () => void
 }
 
+// Play's step for its listeners, and the recorded order book's: the relay's
+// book delta cadence, so every frame would redraw the page for the same
+// figures.
+export const REPLAY_STEP_MS = 250
+
 // A recorded day's replay cursor, outside React: it opens paused at the
-// close, and Play moves it once an animation frame by the real time elapsed.
+// close, and Play moves it by the real time elapsed, telling its listeners
+// each REPLAY_STEP_MS of the day.
 // Its methods stay plain: animation frames, React and the transport
 // bar's handlers call them.
 export const makeReplayCursor = (day: ReplayDay) =>
@@ -39,23 +45,28 @@ export const makeReplayCursor = (day: ReplayDay) =>
     let state: ReplayState = { at: day.close, playing: false, speed: 1 }
     let frame = 0
     let last = 0
+    // Where Play is, up to a step past the published `at`.
+    let exact = day.close
     const listeners = new Set<() => void>()
     const set = (next: Partial<ReplayState>) => {
       state = { ...state, ...next }
+      if (next.at !== undefined) exact = next.at
       for (const listener of listeners) listener()
     }
     const tick = (now: number) => {
-      const moved = Effect.runSync(
-        advance(day, state.at, now - last, state.speed)
-      )
+      const moved = Effect.runSync(advance(day, exact, now - last, state.speed))
       last = now
+      exact = moved.at
       frame = moved.ended ? 0 : requestAnimationFrame(tick)
-      set({ at: moved.at, playing: !moved.ended })
+      const stepped =
+        Math.floor(exact / REPLAY_STEP_MS) !==
+        Math.floor(state.at / REPLAY_STEP_MS)
+      if (moved.ended || stepped) set({ at: exact, playing: !moved.ended })
     }
     const pause = () => {
       cancelAnimationFrame(frame)
       frame = 0
-      if (state.playing) set({ playing: false })
+      if (state.playing) set({ at: exact, playing: false })
     }
     return {
       day,
@@ -81,6 +92,17 @@ export const makeReplayCursor = (day: ReplayDay) =>
       dispose: pause,
     }
   })
+
+// The instant a page's sweeps are read at: the end of the second a recorded
+// day's cursor is in, so a sweep shows for the whole second it happened in
+// and Play builds the lists again once a second; live, the end of time. The
+// log, its tooltip, the bubbles and the watchlist's sweeps all read this one,
+// so none shows a sweep that another leaves out. Plain, as a
+// `useSyncExternalStore` snapshot.
+export const sweepsUntil = (cursor: ReplayCursor | undefined) =>
+  cursor === undefined
+    ? Number.POSITIVE_INFINITY
+    : Math.floor(cursor.state().at / 1_000) * 1_000 + 999
 
 // One figure of the cursor, re-rendering only when it changes: select a
 // coarse one (the minute, the second) where the finest isn't needed.
