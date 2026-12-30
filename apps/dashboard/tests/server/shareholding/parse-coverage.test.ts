@@ -7,6 +7,9 @@ import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 
 import { RunId } from "@/server/archive/run"
+import { CLASSIFICATION_TABLES } from "@/server/holdings/classification"
+import { INVESTOR_TYPE_TABLES } from "@/server/holdings/investor-type"
+import type { MonthTables } from "@/server/holdings/months-to-parse"
 import { disclosureBucketOf } from "@/server/shareholding/above-5-disclosures"
 import { above5ParseRuns } from "@/server/shareholding/above-5-parse"
 import { archiveRun } from "@/server/shareholding/archive-run"
@@ -36,10 +39,11 @@ import {
 import { localSteps } from "../archive/local-steps.ts"
 import type { MemoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
-import { archiveDbOf } from "../archive/runs.ts"
+import { archiveDbOf, parseTriggerOf } from "../archive/runs.ts"
 import {
   type MemoryHoldingsDb,
   memoryHoldingsDb,
+  rejectMonth,
 } from "../holdings/memory-holdings-db.ts"
 import { readAlone } from "../archive/read-alone.ts"
 
@@ -106,7 +110,7 @@ interface Kind {
   // reports/<kind>/, as keys.ts lays out.
   readonly prefix: string
   readonly runs: typeof classificationParseRuns | typeof investorTypeParseRuns
-  readonly monthTable: string
+  readonly tables: MonthTables
   readonly dates: ReadonlyArray<string>
   // Its October report republished: a valid newer version, or a broken one.
   readonly newerOctober: (w: World) => void
@@ -117,7 +121,7 @@ const CLASSIFICATION: Kind = {
   name: "classification",
   prefix: "reports/investor-classification/",
   runs: classificationParseRuns,
-  monthTable: "classification_month",
+  tables: CLASSIFICATION_TABLES,
   dates: CLASSIFICATION_DATES,
   newerOctober: (w) =>
     republish(
@@ -137,7 +141,7 @@ const INVESTOR_TYPE: Kind = {
   name: "investor-type",
   prefix: "reports/investor-type/",
   runs: investorTypeParseRuns,
-  monthTable: "investor_type_month",
+  tables: INVESTOR_TYPE_TABLES,
   dates: ["2025-11-28", "2026-04-30", "2026-10-30"],
   newerOctober: (w) =>
     republish(
@@ -171,7 +175,7 @@ const parse = (
         ),
         {
           id: RunId.make(id),
-          trigger: "cron",
+          trigger: parseTriggerOf(id),
           startedAt: new Date("2026-11-14T14:00:00Z"),
         }
       )
@@ -248,7 +252,7 @@ for (const kind of [CLASSIFICATION, INVESTOR_TYPE])
         yield* parse(w, kind, "cron-2026-11-14")
         w.holdings.database
           .prepare(
-            `UPDATE ${kind.monthTable} SET parser_version = parser_version - 1 WHERE data_date = ?`
+            `UPDATE ${kind.tables.month} SET parser_version = parser_version - 1 WHERE data_date = ?`
           )
           .run("2026-10-30")
         assert.deepStrictEqual(
@@ -286,6 +290,26 @@ for (const kind of [CLASSIFICATION, INVESTOR_TYPE])
           states(kind, "parsed", "failed")
         )
       })
+    )
+
+    it.effect(
+      "shows a rejected month parsed once an admin's run reads it",
+      () =>
+        Effect.gen(function* () {
+          const w = world()
+          yield* archive(w, "cron-2026-11-14T06")
+          yield* parse(w, kind, "cron-2026-11-14")
+          rejectMonth(w.holdings, kind.tables, "2026-10-30")
+          const failed = states(kind, "parsed", "failed")
+          assert.deepStrictEqual(yield* parseCoverage(w, kind), failed)
+          yield* parse(w, kind, "cron-2026-11-15")
+          assert.deepStrictEqual(yield* parseCoverage(w, kind), failed)
+          yield* parse(w, kind, "admin-1794801600000")
+          assert.deepStrictEqual(
+            yield* parseCoverage(w, kind),
+            states(kind, "parsed")
+          )
+        })
     )
 
     it.effect("shows a month's later date when two share its month", () =>

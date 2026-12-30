@@ -41,7 +41,7 @@ import {
   type SplitAbove1Fixture,
 } from "./fake-idx.ts"
 import { localSteps } from "../archive/local-steps.ts"
-import { archiveDbOf } from "../archive/runs.ts"
+import { archiveDbOf, parseTriggerOf } from "../archive/runs.ts"
 import { type MemoryBucket, memoryBucket } from "../archive/memory-bucket.ts"
 import {
   type MemoryHoldingsDb,
@@ -137,7 +137,7 @@ export const runParse =
           ),
           {
             id: RunId.make(id),
-            trigger: "cron",
+            trigger: parseTriggerOf(id),
             startedAt: new Date("2026-11-25T14:00:00Z"),
           }
         )
