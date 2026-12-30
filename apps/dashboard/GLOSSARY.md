@@ -75,7 +75,7 @@ Where a trading day's tape comes from, set once and never changed: the relay, wh
 _Avoid_: Tape mode, feed (a feed is one broker site's stream)
 
 **Board correction**:
-Stockbit's walk naming, after the close, the board of a trade only Ajaib supplied, which had counted as regular because Ajaib names no board. The sealed day takes that board and the side it decides, none on the negotiated board, and builds again what it had built from the trade. The trade's price, lots and time stay Ajaib's. A day takes corrections until its move to R2 starts.
+Taking the board of a sealed day's trade that only Ajaib supplied from Stockbit's walk: Ajaib names no board, so the day had to assume one. `apps/dashboard/src/server/market-live/board-corrections.ts` decides it.
 _Avoid_: Cross-check (that compares broker codes and changes nothing), reclassification
 
 **Complete** (a day's broker codes):
@@ -541,7 +541,7 @@ The part of the trading day the exchange is in: pre-opening, session 1, break, s
 _Avoid_: Market status, session (for the whole day)
 
 **Recorded day**:
-A past trading day the terminal kept, fixed after the day closes, that a viewer can replay.
+A past trading day the terminal kept, fixed after the day closes but for a **board correction**, that a viewer can replay.
 _Avoid_: History, archive day
 
 **Partial day**:

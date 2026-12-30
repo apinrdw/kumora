@@ -74,7 +74,10 @@ import {
 import { ajaibTrades } from "./ajaib.ts"
 import { ajaibPrices } from "./ajaib-price.ts"
 import { backfillTrades } from "./backfill-page.ts"
-import { makeBoardCorrections, type Corrected } from "./board-corrections.ts"
+import {
+  makeBoardCorrections,
+  type CorrectedMinute,
+} from "./board-corrections.ts"
 import { makeBubbleBook } from "./bubble-book.ts"
 import { makeLevelLedger } from "./level-ledger.ts"
 import { makeOrderFlow, type StoredMinute } from "./order-flow.ts"
@@ -1437,9 +1440,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // computes (bubbles.test.ts). See spec apinrdw/kumora#427, "When it is built".
   //
   // A sealed day's answer is settled before the day's end: the seal
-  // settled every trade and the day takes none after it, so the one build
-  // after the seal settles past every snapshot of the day. See
-  // apinrdw/kumora#436.
+  // settled every trade and the day takes none after it, so a build after the
+  // seal settles past every snapshot of the day. It is built once, and again
+  // after a board correction. See apinrdw/kumora#436.
   const buildBubbles = Effect.gen(function* () {
     yield* correctedBubbles
     const built = yield* bubbles.build(
@@ -1717,47 +1720,63 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     source = "walk"
   })
 
-  const boards = makeBoardCorrections({
-    store,
-    sweepBrokers,
-    // A sealed day's year is one the schedule bakes: its seal read it.
-    settleSide: (trade) => Effect.orDie(settleSide(trade)),
-  })
-
   // What the object holds of the sealed day in memory, for a page opened
-  // before midnight, as a correction left the store.
-  const correctHeld = Effect.fnUntraced(function* (corrected: Corrected) {
-    for (const [slot, trade] of tape.entries())
-      tape[slot] = corrected.trades.get(trade.tradeNumber) ?? trade
-    yield* keptAlerts.drop(new Set(corrected.trades.keys()))
-    for (const { code, minute, sweeps } of corrected.minutes)
-      standouts = standouts.filter(
-        ({ code: of, sweep }) =>
-          of !== code ||
-          Math.floor(DateTime.toEpochMillis(sweep.time) / MINUTE_MS) *
-            MINUTE_MS !==
-            minute ||
-          sweeps.some(
-            (left) =>
-              left.firstTrade === sweep.firstTrade &&
-              left.trades === sweep.trades
-          )
-      )
+  // before midnight, as a corrected minute left the store.
+  const correctHeld = Effect.fnUntraced(function* ({
+    minute,
+    trades,
+    sweeps,
+  }: CorrectedMinute) {
+    for (const { held, trade } of trades) {
+      const slot = yield* tradePosition(tape, trade.tradeNumber)
+      if (tape[slot]?.tradeNumber === trade.tradeNumber) tape[slot] = trade
+      yield* dayStates.trade(held, trade)
+    }
+    yield* keptAlerts.drop(
+      new Set(trades.map(({ trade }) => trade.tradeNumber))
+    )
+    standouts = yield* Effect.filter(
+      standouts,
+      Effect.fnUntraced(function* ({ code, sweep }) {
+        const left = sweeps.get(code)
+        if (
+          left === undefined &&
+          !trades.some(({ trade }) => trade.code === code)
+        )
+          return true
+        if ((yield* minuteOf(sweep.time)) !== minute) return true
+        return (left ?? []).some(
+          ({ firstTrade, trades: count }) =>
+            firstTrade === sweep.firstTrade && count === sweep.trades
+        )
+      })
+    )
     bubblesStale = true
     bubblesBody = undefined
   })
 
-  // Corrects a sealed relay day from a walk's batch: whether it did. The Day
-  // close is written again once the corrections pause.
+  const boards = yield* makeBoardCorrections({
+    sql: options.sql,
+    store,
+    sweepBrokers,
+    // A sealed day's year is one the schedule bakes: its seal read it.
+    settleSide: (trade) => Effect.orDie(settleSide(trade)),
+    corrected: correctHeld,
+  })
+
+  // Corrects a sealed day by a walk's batch while it takes broker codes:
+  // whether it changed a trade. The Day close is written again once the
+  // corrections pause. A batch before a relay day's seal waits for it.
   // Decision: Stockbit's walk corrects the board of trades only Ajaib supplied
   // (apps/dashboard/docs/adr/0206-stockbit-s-walk-corrects-the-board-of-ajaib-s-own-trades.md)
   const boardsCorrected = Effect.fnUntraced(function* (
     batch: BrokerCodesBatch
   ) {
-    if (!sealed) return false
-    const corrected = yield* boards.correct(batch)
-    if (corrected === undefined) return false
-    yield* correctHeld(corrected)
+    if (!sealed) {
+      if (source === "relay") yield* boards.remember(batch)
+      return false
+    }
+    if (!(yield* takesCodes) || !(yield* boards.correct(batch))) return false
     yield* wakes.set(
       "seal",
       DateTime.addDuration(yield* DateTime.now, REBUILD_QUIET)
@@ -1895,6 +1914,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
             )
           )
         if (!sealed) return
+        yield* boards.correctRemembered
         if (yield* dayCloseStale) {
           yield* sealDayClose
           yield* store.setFact(Fact.dayClose, undefined)
@@ -2680,13 +2700,14 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     // Every code's lots by minute, for a later day's volume baselines; a
     // cold day's as its move stored them.
     dayVolumes: turned(dayVolumes, (emptied) => emptied.dayVolumes),
-    // Decision: broker codes touch no recorded state of a relay or sealed day
+    // Decision: broker codes touch no recorded state but an Ajaib trade's board
     // (apps/dashboard/docs/adr/0121-broker-codes-touch-no-recorded-day-state.md)
     brokerCodes: {
-      // A batch that changes codes rewrites its trades' sweep
-      // brokers rows from their minutes' stored trades, in the codes' turn
-      // and transaction, before its 200; one that changes none recomputes
-      // nothing. See spec apinrdw/kumora#343, "When it is recomputed".
+      // A batch that corrects boards first rewrites those minutes, their sweep
+      // brokers rows too, in transactions of their own. One that changes codes
+      // then rewrites its trades' sweep brokers rows from their minutes'
+      // stored trades, in the codes' turn and transaction, before its 200;
+      // one that changes no codes recomputes nothing there. See spec apinrdw/kumora#343, "When it is recomputed".
       // A batch that leaves the day due to move sets its move.
       post: (text: string) =>
         turned(
@@ -2694,13 +2715,13 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
             frozen
               ? takenUnwritten(text, options.date)
               : Effect.suspend(() => {
-                  let moved = false
+                  let changedBoards = false
                   return brokerCodes.post(text, {
                     taken: (batch) =>
                       Effect.andThen(
                         walkTapeOf(batch),
                         Effect.map(boardsCorrected(batch), (corrected) => {
-                          moved = corrected
+                          changedBoards = corrected
                         })
                       ),
                     alongside: sweepBrokers.recompute,
@@ -2708,7 +2729,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
                     // sweep brokers' check reads.
                     written: (corrected) =>
                       walkSealDue.pipe(
-                        Effect.andThen(totalsWritten(corrected || moved)),
+                        Effect.andThen(
+                          totalsWritten(corrected || changedBoards)
+                        ),
                         Effect.andThen(sweepBrokers.completed),
                         Effect.andThen(moveAfter)
                       ),

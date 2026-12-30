@@ -27,6 +27,7 @@ import {
   tradingDay,
   withLines,
 } from "./day-harness"
+import { doubleField, messageField, stringField, varintField } from "./protobuf"
 import { memorySql } from "./sql"
 
 const DAY = WibDate.make("2026-11-09")
@@ -237,6 +238,30 @@ describe("Stockbit's walk of a sealed day", () => {
     })
   )
 
+  it.effect("logs the sweep brokers it recomputes for the cost check", () =>
+    withLines("Sweep brokers recomputed", (lines) =>
+      Effect.gen(function* () {
+        const day = yield* sealed()
+        yield* day.brokerCodes(
+          "Ajaib",
+          WALK.map(([number, codes]) => [number, codes] as const)
+        )
+        const before = lines.length
+        // The same codes: only the boards change.
+        yield* day.brokerCodes("Stockbit", WALK, 5)
+        assert.deepStrictEqual(
+          lines
+            .slice(before)
+            .map(({ sweepBrokers, sweepBrokerMinutes }) => [
+              sweepBrokers,
+              sweepBrokerMinutes,
+            ]),
+          [[2, 1]]
+        )
+      })
+    )
+  )
+
   it.effect("leaves nothing of a stock whose only trade was negotiated", () =>
     Effect.gen(function* () {
       const day = yield* sealed()
@@ -299,14 +324,43 @@ describe("Stockbit's walk of a sealed day", () => {
     )
   )
 
-  it.effect("corrects nothing before the seal", () =>
+  it.effect("that began before the seal corrects the day at it", () =>
     Effect.gen(function* () {
       yield* at("09:10:00")
-      const day = yield* tradingDay()
+      const closes = memoryDayCloseDb()
+      const day = yield* tradingDay(
+        memorySql(),
+        [],
+        undefined,
+        undefined,
+        undefined,
+        closes.layer
+      )
       yield* recordDay(day)
       const before = yield* tapeOf(day)
-      yield* day.brokerCodes("Stockbit", WALK, 5)
+      yield* at("16:59:00")
+      yield* day.brokerCodes("Stockbit", WALK.slice(0, 3))
       assert.deepStrictEqual(yield* tapeOf(day), before)
+      yield* at("17:00:00")
+      yield* day.alarm
+      assert.deepStrictEqual(yield* candleOf(day, "UNTR"), {
+        candles: [{ high: 1_005, volume: 35, value: 3_507_500 }],
+        cells: [
+          [995, 0, 5],
+          [1_000, 10, 0],
+          [1_005, 20, 0],
+        ],
+      })
+      const latest = yield* readLatestDayClose.pipe(
+        Effect.provide(closes.layer)
+      )
+      assert.deepStrictEqual(
+        latest?.closes.map(({ code, regularValue }) => [code, regularValue]),
+        [
+          ["UNTR", 3_507_500],
+          ["VKTR", 27_000_000],
+        ]
+      )
     })
   )
 
@@ -322,6 +376,58 @@ describe("Stockbit's walk of a sealed day", () => {
         )
       })
     )
+  )
+})
+
+describe("A batch as large as one can be", () => {
+  // The most rows a batch holds (BATCH_ROWS), over a day longer than Vitest's
+  // default allows.
+  it.effect(
+    "corrects every trade of one minute and of one a minute",
+    () =>
+      Effect.gen(function* () {
+        const ROWS = 5_000
+        const APART = 200
+        yield* at("09:10:00")
+        const day = yield* tradingDay()
+        const clock = (number: number) => {
+          const minute = number <= APART ? 10 + number : 10 + APART + 1
+          return `${String(9 + Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}:00`
+        }
+        const numbers = Array.from({ length: ROWS }, (_, index) => index + 1)
+        yield* day.ajaibTrades(
+          numbers.map((number) =>
+            ajaibTrade({
+              number,
+              time: clock(number),
+              price: 1_000,
+              lots: 1,
+              side: "buy",
+            })
+          )
+        )
+        yield* TestClock.adjust("2 minutes")
+        yield* at("17:00:00")
+        yield* day.alarm
+        assert.lengthOf((yield* candleOf(day, "UNTR")).candles, APART + 1)
+        yield* day.brokerCodes(
+          "Stockbit",
+          numbers.map(
+            (number) =>
+              [
+                number,
+                "AK F CC D",
+                fields(clock(number), 1_000, 1, "NG", "buy"),
+              ] as const
+          ),
+          ROWS
+        )
+        assert.deepStrictEqual(yield* candleOf(day, "UNTR"), {
+          candles: [],
+          cells: [],
+        })
+      }),
+    20_000
   )
 })
 
@@ -417,6 +523,46 @@ describe("What a corrected day built from its trades", () => {
 })
 
 describe("A page opened that evening", () => {
+  it.effect("reads the Day state a restarted object would give", () =>
+    Effect.gen(function* () {
+      yield* at("09:10:00")
+      const sql = memorySql()
+      const day = yield* tradingDay(sql)
+      // Stockbit's last price before it stops, in the trades' minute.
+      yield* day.frames([
+        Uint8Array.from(
+          messageField(9, [
+            ...stringField(1, "UNTR"),
+            ...doubleField(2, 1_000),
+            // Shares: 10 lots.
+            ...doubleField(3, 1_000),
+            ...doubleField(7, 1),
+            ...stringField(11, `${DAY}T09:10:00+07:00`),
+            ...doubleField(14, 1_000_000),
+            ...varintField(23, 1),
+          ])
+        ),
+      ])
+      yield* recordDay(day)
+      yield* at("17:00:00")
+      yield* day.alarm
+      yield* at("17:30:00")
+      const stateOf = Effect.fnUntraced(function* (opened: Day) {
+        const page = yield* opened.viewer("UNTR")
+        const [snapshot] = yield* page.received
+        yield* opened.left(page)
+        const state = snapshot?.dayStates?.[0]
+        return [state?.high, state?.volume, state?.value]
+      })
+      assert.deepStrictEqual(yield* stateOf(day), [1_300, 535, 68_507_500])
+      yield* day.brokerCodes("Stockbit", WALK, 5)
+      const corrected = yield* stateOf(day)
+      assert.deepStrictEqual(corrected, [1_005, 35, 3_507_500])
+      yield* day.evicted
+      assert.deepStrictEqual(yield* stateOf(yield* tradingDay(sql)), corrected)
+    })
+  )
+
   it.effect("no longer sees the sweep a negotiated trade made stand out", () =>
     Effect.gen(function* () {
       yield* at("09:10:00")
@@ -512,6 +658,9 @@ describe("A sealed day a walk may still correct", () => {
         FOR_GOOD,
         FOR_GOOD,
       ])
+      const kept = yield* tapeOf(day)
+      yield* day.brokerCodes("Stockbit", WALK, 5)
+      assert.deepStrictEqual(yield* tapeOf(day), kept)
     })
   )
 

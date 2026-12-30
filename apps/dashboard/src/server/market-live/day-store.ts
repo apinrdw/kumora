@@ -325,17 +325,14 @@ export interface BuiltMinute {
   readonly footprints: ReadonlyArray<FootprintRow>
 }
 
-// What a board correction writes of a sealed day: the corrected trades, the
-// candles and footprints of their codes' minutes, and those minutes left with
-// no regular-board trade, whose rows go.
-interface CorrectedBoards {
+// What a board correction writes of a sealed day's minute: the corrected
+// trades, their codes' candles and footprints, and the codes left with no
+// regular-board trade in it, whose rows go.
+interface CorrectedMinute extends BuiltMinute {
   readonly trades: ReadonlyArray<RunningTrade>
-  readonly candles: ReadonlyArray<StoredCandle>
-  readonly footprints: ReadonlyArray<FootprintRow>
-  readonly emptied: ReadonlyArray<{
-    readonly code: StockCode
-    readonly minute: number
-  }>
+  readonly emptied: ReadonlyArray<StockCode>
+  // How many sweep brokers rows `alsoWrites` writes, for the meter.
+  readonly sweepBrokers: number
   readonly facts: Readonly<Record<string, string>>
   // Further writes, run in the same transaction after its rows.
   readonly alsoWrites: () => void
@@ -625,18 +622,18 @@ export const makeDayStore = (sql: Sql) =>
       meter.facts += 1
     })
 
-    const writeCorrectedBoards = Effect.fnUntraced(function* (
-      corrected: CorrectedBoards
+    const writeCorrectedMinute = Effect.fnUntraced(function* (
+      corrected: CorrectedMinute
     ) {
       const footprints = yield* footprintTexts(corrected.footprints)
       yield* meteredTransaction(() => {
         tape.correct(corrected.trades)
-        for (const { code, minute } of corrected.emptied)
+        for (const code of corrected.emptied)
           for (const table of ["candles", "footprints"])
             sql.exec(
               `DELETE FROM ${table} WHERE code = ? AND minute = ?`,
               code,
-              minute
+              corrected.minute
             )
         insertCandles(corrected.candles)
         insertFootprints(footprints)
@@ -647,6 +644,7 @@ export const makeDayStore = (sql: Sql) =>
       meter.trades += corrected.trades.length
       meter.candles += corrected.candles.length
       meter.footprints += corrected.footprints.length
+      meter.sweepBrokers += corrected.sweepBrokers
       meter.facts += Object.keys(corrected.facts).length
     })
 
@@ -1237,7 +1235,7 @@ export const makeDayStore = (sql: Sql) =>
     return {
       write,
       writeBuiltMinute,
-      writeCorrectedBoards,
+      writeCorrectedMinute,
       markOrderFlowBuilt,
       sweepBrokerMinute,
       writeSweepBrokers,

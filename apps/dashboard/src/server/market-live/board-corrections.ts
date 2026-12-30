@@ -1,24 +1,32 @@
 // Stockbit's walk correcting the board of a sealed day's trades that only
-// Ajaib supplied (issue apinrdw/kumora#1223). Ajaib names no board, so its
-// negotiated trades count as regular until the walk, whose rows name it, comes
-// by. Each batch's corrected trades, and what the day built from them, land in
-// one transaction before the batch's codes.
+// Ajaib supplied (issue apinrdw/kumora#1223): Ajaib names no board, and the
+// walk's rows do. Each corrected minute's trades, and what the day built from
+// them, land in one transaction before the batch's codes.
 import {
   type BrokerCodesBatch,
   type RunningTrade,
   type StockCode,
   type Sweep,
   type TradeFields,
-  type TradeNumber,
+  TradeNumber,
 } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
-import type { FootprintRow, StoredCandle } from "./candles.ts"
 import { BROKER_TOTALS_DUE, BROKER_TOTALS_STALE } from "./broker-totals.ts"
-import { DAY_CLOSE_STALE, Fact, type DayStore } from "./day-store.ts"
+import { minuteOf } from "./candles.ts"
+import { DAY_CLOSE_STALE, Fact, type DayStore, type Sql } from "./day-store.ts"
 import { minuteRowsOf } from "./order-flow-build.ts"
 import type { SweepBrokersStore } from "./sweep-brokers.ts"
-import { TIME_SKEW_MS, minuteFloor } from "./tape-backing.ts"
+import { TIME_SKEW_MS } from "./tape-backing.ts"
+
+// The boards a walk named before the seal, for the seal to correct by: the
+// walk never sends a trade twice. The regular board is what Ajaib's trades
+// have already, so it is left out.
+const SCHEMA = `CREATE TABLE IF NOT EXISTS walked_boards (
+  number INTEGER PRIMARY KEY,
+  board TEXT NOT NULL,
+  side TEXT NOT NULL
+)`
 
 // How many trade numbers a log line names.
 const LOGGED = 20
@@ -26,98 +34,76 @@ const LOGGED = 20
 const loggedNumbers = (trades: ReadonlyArray<RunningTrade>) =>
   trades.slice(0, LOGGED).map((trade) => trade.tradeNumber)
 
-const minuteOf = (trade: RunningTrade) =>
-  minuteFloor(DateTime.toEpochMillis(trade.time))
+const onlyAjaib = (trade: RunningTrade) =>
+  trade.feeds.every((feed) => feed === "Ajaib")
 
-// One code's minute as a correction left it: its sweeps, none when it has no
-// regular-board trade left.
-interface CorrectedSweeps {
-  readonly code: StockCode
+// What a walk names of a trade: its board, and the side it has there.
+type Named = Pick<TradeFields, "board" | "side">
+
+// A trade before and after its board was corrected.
+interface CorrectedTrade {
+  readonly held: RunningTrade
+  readonly trade: RunningTrade
+}
+
+// One minute as a correction left it: its corrected trades, and the sweeps of
+// each of their codes, none for a code with no regular-board trade left.
+export interface CorrectedMinute {
   readonly minute: number
-  readonly sweeps: ReadonlyArray<Sweep>
+  readonly trades: ReadonlyArray<CorrectedTrade>
+  readonly sweeps: ReadonlyMap<StockCode, ReadonlyArray<Sweep>>
 }
 
-// What a batch corrected.
-export interface Corrected {
-  readonly trades: ReadonlyMap<TradeNumber, RunningTrade>
-  readonly minutes: ReadonlyArray<CorrectedSweeps>
-}
-
-export const makeBoardCorrections = (options: {
+export const makeBoardCorrections = Effect.fnUntraced(function* (options: {
+  // The trading day's database, shared with the day store.
+  readonly sql: Sql
   readonly store: DayStore
   readonly sweepBrokers: SweepBrokersStore
   // The trade without the side its board or auction phase can't have.
   readonly settleSide: (trade: RunningTrade) => Effect.Effect<RunningTrade>
-}) => {
-  const { store, sweepBrokers, settleSide } = options
+  // Runs once a corrected minute is stored.
+  readonly corrected: (minute: CorrectedMinute) => Effect.Effect<void>
+}) {
+  const { sql, store, sweepBrokers, settleSide } = options
+  yield* Effect.sync(() => sql.exec(SCHEMA))
 
-  // The batch's trades that only Ajaib supplied, each with the walk's fields.
-  const ajaibOnly = Effect.fnUntraced(function* (batch: BrokerCodesBatch) {
-    const walked = new Map<TradeNumber, TradeFields>()
-    for (const [tradeNumber, , fields] of batch.rows)
-      if (fields !== undefined && fields !== null)
-        walked.set(tradeNumber, fields)
-    if (walked.size === 0) return []
-    return (yield* store.tradesOf([...walked.keys()]))
-      .filter((trade) => trade.feeds.every((feed) => feed === "Ajaib"))
-      .map((trade) => [trade, walked.get(trade.tradeNumber)!] as const)
-  })
+  // The batch's trades with the walk's fields: none of an Ajaib walk's, whose
+  // rows name no board of their own.
+  const walkedOf = (batch: BrokerCodesBatch) =>
+    Effect.sync(() => {
+      const walked = new Map<TradeNumber, TradeFields>()
+      if (batch.feed !== "Stockbit") return walked
+      for (const [tradeNumber, , fields] of batch.rows)
+        if (fields !== undefined && fields !== null)
+          walked.set(tradeNumber, fields)
+      return walked
+    })
 
-  // The walk names the board, and the side the board decides; the rest stays
-  // Ajaib's, so where the two differ on it is only logged. Ajaib rounds its
-  // times to the second.
+  // Price, lots and time stay Ajaib's, so where the walk's differ is only
+  // logged. Ajaib rounds its times to the second.
   const logDifferences = Effect.fnUntraced(function* (
-    pairs: Effect.Success<ReturnType<typeof ajaibOnly>>
+    trades: ReadonlyArray<RunningTrade>,
+    walked: ReadonlyMap<TradeNumber, TradeFields>
   ) {
-    const differing = pairs.filter(
-      ([held, walked]) =>
-        held.code !== walked.code ||
-        held.price !== walked.price ||
-        held.lots !== walked.lots ||
+    const differing = trades.filter((held) => {
+      const fields = walked.get(held.tradeNumber)!
+      return (
+        held.code !== fields.code ||
+        held.price !== fields.price ||
+        held.lots !== fields.lots ||
         Math.abs(
           DateTime.toEpochMillis(held.time) -
-            DateTime.toEpochMillis(walked.time)
+            DateTime.toEpochMillis(fields.time)
         ) > TIME_SKEW_MS
-    )
+      )
+    })
     if (differing.length === 0) return
     yield* Effect.logWarning("Ajaib's trades differ from Stockbit's walk").pipe(
       Effect.annotateLogs({
         trades: differing.length,
-        numbers: loggedNumbers(differing.map(([held]) => held)),
+        numbers: loggedNumbers(differing),
       })
     )
-  })
-
-  // One corrected minute's rows: those of its corrected codes alone, and the
-  // whole market's sweep brokers.
-  const minuteOfCorrected = Effect.fnUntraced(function* (
-    minute: number,
-    codes: ReadonlySet<StockCode>,
-    corrected: ReadonlyMap<TradeNumber, RunningTrade>
-  ) {
-    const trades = (yield* store.minuteTape(minute))
-      .map((trade) => corrected.get(trade.tradeNumber) ?? trade)
-      .filter((trade) => trade.board === "RG")
-    const rows = yield* minuteRowsOf(
-      minute,
-      trades.filter((trade) => codes.has(trade.code)),
-      true
-    )
-    const left = new Map(rows.footprints.map((row) => [row.code, row]))
-    const emptied = [...codes].filter((code) => !left.has(code))
-    return {
-      rows,
-      emptied: emptied.map((code) => ({ code, minute })),
-      sweeps: [...codes].map((code) => ({
-        code,
-        minute,
-        sweeps: left.get(code)?.sweeps ?? [],
-      })),
-      writeSweepBrokers: yield* sweepBrokers.correctedMinute(minute, {
-        trades,
-        emptied,
-      }),
-    }
   })
 
   // The facts that say what a correction leaves to rebuild, in its own
@@ -131,59 +117,129 @@ export const makeBoardCorrections = (options: {
     }
   })
 
-  // Corrects the sealed day's trades that `batch` names another board for.
-  // Decision: Stockbit's walk corrects the board of trades only Ajaib supplied
-  // (apps/dashboard/docs/adr/0206-stockbit-s-walk-corrects-the-board-of-ajaib-s-own-trades.md)
-  const correct = Effect.fnUntraced(function* (batch: BrokerCodesBatch) {
-    const pairs = batch.feed === "Stockbit" ? yield* ajaibOnly(batch) : []
-    yield* logDifferences(pairs)
-    const trades = new Map<TradeNumber, RunningTrade>()
-    const codesOf = new Map<number, Set<StockCode>>()
-    for (const [held, walked] of pairs) {
-      if (held.board === walked.board) continue
-      const trade = yield* settleSide({
-        ...held,
-        board: walked.board,
-        side: held.side === "none" ? walked.side : held.side,
-      })
-      trades.set(trade.tradeNumber, trade)
-      const minute = yield* minuteOf(trade)
-      const codes = codesOf.get(minute) ?? new Set()
-      codesOf.set(minute, codes.add(trade.code))
-    }
-    if (trades.size === 0) return undefined
-    const candles: Array<StoredCandle> = []
-    const footprints: Array<FootprintRow> = []
-    const emptied: Array<{ code: StockCode; minute: number }> = []
-    const minutes: Array<CorrectedSweeps> = []
-    const brokerWrites: Array<() => void> = []
-    for (const [minute, codes] of codesOf) {
-      const built = yield* minuteOfCorrected(minute, codes, trades)
-      candles.push(...built.rows.candles)
-      footprints.push(...built.rows.footprints)
-      emptied.push(...built.emptied)
-      minutes.push(...built.sweeps)
-      brokerWrites.push(built.writeSweepBrokers)
-    }
-    yield* store.writeCorrectedBoards({
-      trades: [...trades.values()],
-      candles,
-      footprints,
-      emptied,
-      facts: yield* staleFacts,
-      alsoWrites: () => {
-        for (const write of brokerWrites) write()
-      },
-    })
-    yield* Effect.logInfo("Boards corrected").pipe(
-      Effect.annotateLogs({
-        trades: trades.size,
-        lots: [...trades.values()].reduce((sum, { lots }) => sum + lots, 0),
-        numbers: loggedNumbers([...trades.values()]),
-      })
+  // One minute's corrected trades stored, with the rows of their codes alone
+  // and the minute's sweep brokers.
+  // A minute at a time, so a batch of 5,000 corrections holds one minute's
+  // trades and rows in memory; one cut off half way corrects the rest when it
+  // is resent.
+  const correctMinute = Effect.fnUntraced(function* (
+    minute: number,
+    corrected: ReadonlyArray<CorrectedTrade>
+  ) {
+    const byNumber = new Map(
+      corrected.map(({ trade }) => [trade.tradeNumber, trade])
     )
-    return { trades, minutes } satisfies Corrected
+    const codes = new Set(corrected.map(({ trade }) => trade.code))
+    const regular = (yield* store.minuteTape(minute))
+      .map((trade) => byNumber.get(trade.tradeNumber) ?? trade)
+      .filter((trade) => trade.board === "RG")
+    const rows = yield* minuteRowsOf(
+      minute,
+      regular.filter((trade) => codes.has(trade.code)),
+      true
+    )
+    const sweeps = new Map(rows.footprints.map((row) => [row.code, row.sweeps]))
+    const emptied = [...codes].filter((code) => !sweeps.has(code))
+    const brokers = yield* sweepBrokers.correctedMinute(minute, {
+      trades: regular,
+      emptied,
+    })
+    yield* store.writeCorrectedMinute({
+      ...rows,
+      trades: [...byNumber.values()],
+      emptied,
+      sweepBrokers: brokers.rows,
+      facts: yield* staleFacts,
+      alsoWrites: brokers.write,
+    })
+    yield* options.corrected({ minute, trades: corrected, sweeps })
   })
 
-  return { correct }
-}
+  // Corrects the sealed day's `trades` that `named` gives another board:
+  // whether it corrected any.
+  // Decision: Stockbit's walk corrects the board of trades only Ajaib supplied
+  // (apps/dashboard/docs/adr/0206-stockbit-s-walk-corrects-the-board-of-ajaib-s-own-trades.md)
+  const correctBy = Effect.fnUntraced(function* (
+    trades: ReadonlyArray<RunningTrade>,
+    named: ReadonlyMap<TradeNumber, Named>
+  ) {
+    const minutes = new Map<number, Array<CorrectedTrade>>()
+    const all: Array<RunningTrade> = []
+    for (const held of trades) {
+      const { board, side } = named.get(held.tradeNumber)!
+      if (held.board === board) continue
+      const trade = yield* settleSide({
+        ...held,
+        board,
+        side: held.side === "none" ? side : held.side,
+      })
+      all.push(trade)
+      const minute = yield* minuteOf(trade.time)
+      const into = minutes.get(minute) ?? []
+      into.push({ held, trade })
+      minutes.set(minute, into)
+    }
+    if (all.length === 0) return false
+    for (const [minute, corrected] of minutes)
+      yield* correctMinute(minute, corrected)
+    yield* sweepBrokers.recomputeLogged
+    yield* Effect.logInfo("Boards corrected").pipe(
+      Effect.annotateLogs({
+        trades: all.length,
+        lots: all.reduce((sum, { lots }) => sum + lots, 0),
+        numbers: loggedNumbers(all),
+      })
+    )
+    return true
+  })
+
+  const heldOnlyByAjaib = (numbers: ReadonlyArray<TradeNumber>) =>
+    Effect.map(store.tradesOf(numbers), (trades) => trades.filter(onlyAjaib))
+
+  // Corrects the sealed day by a walk's batch: whether it changed a trade.
+  const correct = Effect.fnUntraced(function* (batch: BrokerCodesBatch) {
+    const walked = yield* walkedOf(batch)
+    if (walked.size === 0) return false
+    const trades = yield* heldOnlyByAjaib([...walked.keys()])
+    yield* logDifferences(trades, walked)
+    return yield* correctBy(trades, walked)
+  })
+
+  // Keeps the boards a batch names before the seal.
+  const remember = Effect.fnUntraced(function* (batch: BrokerCodesBatch) {
+    const named = [...(yield* walkedOf(batch))].filter(
+      ([, { board }]) => board !== "RG"
+    )
+    if (named.length === 0) return
+    yield* Effect.sync(() =>
+      sql.transaction(() => {
+        for (const [number, { board, side }] of named)
+          sql.exec(
+            "INSERT OR REPLACE INTO walked_boards VALUES (?, ?, ?)",
+            Number(number),
+            board,
+            side
+          )
+      })
+    )
+  })
+
+  // Corrects the day just sealed by the boards kept before it, then drops
+  // them. Rows are the table's own writes, so they are read back undecoded.
+  const correctRemembered = Effect.gen(function* () {
+    const named = new Map(
+      sql.exec("SELECT number, board, side FROM walked_boards").map((row) => [
+        TradeNumber.make(String(row.number)),
+        {
+          board: String(row.board) as Named["board"],
+          side: String(row.side) as Named["side"],
+        },
+      ])
+    )
+    if (named.size === 0) return
+    yield* correctBy(yield* heldOnlyByAjaib([...named.keys()]), named)
+    yield* Effect.sync(() => sql.exec("DELETE FROM walked_boards"))
+  })
+
+  return { correct, remember, correctRemembered }
+})

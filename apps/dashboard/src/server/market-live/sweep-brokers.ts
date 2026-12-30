@@ -530,8 +530,8 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
   })
 
   // One minute's rows as a board correction (board-corrections.ts) leaves it,
-  // from the codes and order numbers the day holds: their writes, for the
-  // correction's own transaction.
+  // from the codes and order numbers the day holds: how many, and their
+  // writes for the correction's own transaction.
   const correctedMinute = Effect.fnUntraced(function* (
     minute: number,
     corrected: CorrectedMinute
@@ -544,8 +544,11 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
       },
       Effect.succeed(corrected.trades)
     )
-    const emptied = corrected.emptied.map((code) => [code, undefined] as const)
-    return () => writeRows(minute, [...rows, ...emptied])
+    const changed: MinuteRows = [
+      ...rows,
+      ...corrected.emptied.map((code) => [code, undefined] as const),
+    ]
+    return { rows: changed.length, write: () => writeRows(minute, changed) }
   })
 
   // The fact a flush of `trades` writes with them: the build's progress
@@ -601,6 +604,7 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
 
   return {
     recompute,
+    recomputeLogged,
     correctedMinute,
     completed,
     persisting,

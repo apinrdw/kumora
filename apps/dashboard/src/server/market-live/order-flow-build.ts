@@ -36,7 +36,7 @@ const footprintRow = Effect.fnUntraced(function* (
   return { code, minute, cells, sweeps, lastTrade } satisfies FootprintRow
 })
 
-// The rows of one minute's regular-board `trades`, every code's.
+// The rows of one minute that its regular-board `trades` make, a code each.
 export const minuteRowsOf = Effect.fnUntraced(function* (
   minute: number,
   trades: ReadonlyArray<RunningTrade>,
