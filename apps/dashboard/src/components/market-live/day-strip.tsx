@@ -76,9 +76,15 @@ const LIVE = "live"
 // Ocean's strip is.
 const WIDE_TEXT = "min-[160rem]:text-base min-[160rem]:leading-6"
 
-function DayChange({ ihsg }: { ihsg: RecordedDay["ihsg"] }) {
+function DayChange({
+  ihsg,
+  className,
+}: {
+  ihsg: RecordedDay["ihsg"]
+  className?: string
+}) {
   return (
-    <span className="text-muted-foreground tabular-nums">
+    <span className={cn("text-muted-foreground tabular-nums", className)}>
       {ihsg === undefined ? (
         "—"
       ) : (
@@ -132,12 +138,15 @@ export function DayStrip({
       <SelectTrigger
         className={cn(
           kFocus,
-          "flex h-9 max-w-full min-w-0 items-center gap-2 rounded-md border border-border bg-card px-3 text-[13px] whitespace-nowrap select-none hover:bg-muted min-[160rem]:h-11 min-[160rem]:px-4 data-open:bg-muted",
+          "flex h-9 max-w-full min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2 text-[13px] whitespace-nowrap select-none hover:bg-muted sm:px-3 min-[160rem]:h-11 min-[160rem]:px-4 data-open:bg-muted",
           text
         )}
       >
         <SelectValue className="truncate font-semibold" />
-        {picked !== undefined && <DayChange ihsg={picked.ihsg} />}
+        {/* A narrower screen has room for the date alone. */}
+        {picked !== undefined && (
+          <DayChange ihsg={picked.ihsg} className="max-lg:hidden" />
+        )}
         <IconChevronDown
           aria-hidden
           stroke={1.75}

@@ -1,10 +1,13 @@
 import type { Locator, Page } from "@playwright/test"
+import { encodeRecordedBubbles, StockCode } from "@workspace/relay"
+import { Effect } from "effect"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
 import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
-import { stockbitTradeToday } from "../support/stockbit"
-import { expect, test } from "../support/test"
+import { stockbitIndexFrameNow, stockbitTradeToday } from "../support/stockbit"
+import { expect, newClientContext, test } from "../support/test"
+import { resizeTo } from "../support/viewport"
 
 // Market Ocean's charts as Market Live Waves drew them: an index's, and on a
 // phone, where market-ocean-layout.spec.ts drives the tab bars under them.
@@ -45,6 +48,82 @@ test("an index shows candles and total volume, and one line in place of the foot
   await expect(page.getByRole("region", { name: "Sweep log" })).toBeVisible()
 })
 
+// Answers the page's bubbles GET with a day whose figures are as long as the
+// header's get: Rp999.99 B in 999.99 K trades, 300 codes in each Breadth group.
+async function answerFullDay(page: Page) {
+  const minute = marketNow() - (marketNow() % 60_000)
+  const letter = (n: number) => String.fromCharCode(65 + (n % 26))
+  const lasts = [1_050, 950, 1_000]
+  const body = await Effect.runPromise(
+    encodeRecordedBubbles({
+      settledBefore: marketNow(),
+      codes: Array.from({ length: 900 }, (_, index) => {
+        const value = 1_111_100_000
+        const trades = index === 0 ? 1_201 : 1_111
+        return {
+          code: StockCode.make(
+            `Q${letter(index / 676)}${letter(index / 26)}${letter(index)}`
+          ),
+          previousClose: 1_000,
+          day: [value, 11_111, trades, 0, 0],
+          minutes: [
+            [minute, value, 11_111, trades, 0, 0, lasts[index % 3] ?? 0],
+          ],
+        }
+      }),
+    })
+  )
+  await page.route(/\/bubbles(\?|$)/, (route) =>
+    route.fulfill({ contentType: "application/json", body })
+  )
+}
+
+// The header strip's height at each width of the window.
+async function headerHeights(page: Page) {
+  const header = page.locator("header", {
+    has: page.getByRole("heading", { name: "Market Ocean", exact: true }),
+  })
+  const heights: Record<number, number | undefined> = {}
+  for (const width of [
+    320, 360, 390, 430, 600, 768, 834, 1024, 1280, 1920, 2560,
+  ]) {
+    await page.setViewportSize({ width, height: 844 })
+    heights[width] = (await header.boundingBox())?.height
+  }
+  return heights
+}
+
+// A header that grew as its figures came in moved the page under a finger's
+// drag, and the chart then took the drag for one up or down
+// (apinrdw/kumora#1391).
+test("the header is as tall in the server's render as with a full day's figures, at every width", async ({
+  page,
+  browser,
+}) => {
+  const served = await (
+    await newClientContext(browser, {
+      context: { storageState: MEMBER.storageState, javaScriptEnabled: false },
+    })
+  ).newPage()
+  await served.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await expect(served.getByLabel("IHSG")).toContainText("—")
+
+  const relay = await openIngest()
+  await relay.sendStockbit([stockbitIndexFrameNow(7_243.18)])
+  await answerFullDay(page)
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  const figures = page.getByRole("group", { name: "Market figures" })
+  await expect(figures.getByLabel("Value")).toContainText(/Rp\d/)
+  await expect(
+    figures.getByRole("button", { name: /^Up \d{3}$/ })
+  ).toBeVisible()
+  await expect(page.getByLabel("IHSG")).toContainText(/\d,\d{3}/)
+  await expect(page.getByLabel("Market phase").first()).toBeVisible()
+
+  expect(await headerHeights(page)).toEqual(await headerHeights(served))
+  relay.close()
+})
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
@@ -65,6 +144,49 @@ test.describe("on a phone", () => {
     await touch("touchEnd", x + dx)
     await cdp.detach()
   }
+
+  test("the trading day reads in full in its dropdown, live and recorded", async ({
+    page,
+  }) => {
+    // A year's widest date.
+    const day = "2026-05-20"
+    await page.route(
+      (url) => url.pathname === "/market-live/days",
+      (route) =>
+        route.fulfill({
+          json: {
+            days: [
+              {
+                day,
+                ihsg: { close: 7_035, change: 35, changePercent: 0.5 },
+                trades: 2,
+                gap: false,
+              },
+            ],
+          },
+        })
+    )
+    const dropdown = page.getByRole("combobox", { name: "Trading day" })
+    for (const [search, text, widths] of [
+      ["", "Today · live", [360, 390, 430]],
+      [`&day=${day}`, "Wed, May 20", [390, 430]],
+    ] as const) {
+      const days = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/market-live/days"
+      )
+      await page.goto(`${DASHBOARD}${PAGE}?code=BBCA${search}`)
+      await days
+      const label = dropdown.getByText(text, { exact: true })
+      await expect(label).toBeVisible()
+      for (const width of widths) {
+        await resizeTo(page, width, 844)
+        expect(
+          await label.evaluate((node) => node.scrollWidth - node.clientWidth),
+          `${text}: px cut off at ${width} px`
+        ).toBe(0)
+      }
+    }
+  })
 
   test("a busy code's sweep log scrolls inside its pane", async ({ page }) => {
     const relay = await openIngest()

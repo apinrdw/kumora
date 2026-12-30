@@ -371,11 +371,17 @@ test("from 2560 px, a link to the Events tab shows the Sonar, which holds the ev
   await expect(all.Events).toBeVisible()
 })
 
-// The strip's text in CSS px: IHSG, and each trading day's date.
+// The strip's text in CSS px: IHSG, a Breadth count, and each trading day's
+// date.
 const stripTextSizes = async (page: Page) => {
   const days = page.getByRole("combobox", { name: "Trading day" })
   const ihsg = page
     .getByLabel("IHSG", { exact: true })
+    .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
+  const count = page
+    .getByRole("group", { name: "Market figures" })
+    .getByRole("button")
+    .first()
     .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
   const trigger = days.evaluate((node) =>
     parseFloat(getComputedStyle(node).fontSize)
@@ -386,10 +392,10 @@ const stripTextSizes = async (page: Page) => {
     .getByRole("option")
     .first()
     .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
-  return Promise.all([ihsg, trigger, option])
+  return Promise.all([ihsg, count, trigger, option])
 }
 
-test("from 2560 px, the strip's IHSG and its trading-day dropdown, open or shut, read at 16 px or more", async ({
+test("from 2560 px, the strip's IHSG, its Breadth counts and its trading-day dropdown, open or shut, read at 16 px or more", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 5120, height: 1440 })

@@ -61,7 +61,7 @@ const setUp = (extra) => {
     )
   }
   const put = (type, identifier, x, y, target) => {
-    const at = { clientX: x, clientY: y, pageX: x, pageY: y }
+    const at = { clientX: x, clientY: y, pageX: x, pageY: y + scrollY }
     down.set(identifier, { identifier, target, ...at })
     send(type, down.get(identifier))
   }
@@ -1090,6 +1090,39 @@ await rule(
       await after(200)
       return crosshair.some((p) => p.point)
     }, cancelled)
+)
+
+await rule(
+  "a page that scrolls by itself counts as the finger's own way up or down until the drag's direction is settled",
+  // The px that something above the chart grows by before the finger's first
+  // move, and after it.
+  [
+    ["9 px before", ["scrolled 9", "pans 20"], 9, 0],
+    ["10 px before", ["scrolled 10", "nothing"], 10, 0],
+    ["10 px after", ["scrolled 10", "pans 20"], 0, 10],
+  ],
+  async ({ does, run, press, finger }, before, after) => {
+    // Past the top of a long page, where Chromium keeps what shows in place.
+    await run(() => {
+      document.body.style.height = "3000px"
+      const above = document.createElement("div")
+      above.style.height = "300px"
+      document.body.prepend(above)
+      scrollTo(0, 300)
+      window.grow = async (px) => {
+        above.style.height = `${above.offsetHeight + px}px`
+        await painted()
+      }
+    })
+    await press(0, [400, 150])
+    const did = await does(async () => {
+      await run((px) => grow(px), before)
+      await finger("move", 0, 420, 150)
+      await run((px) => grow(px), after)
+      for (const x of [440, 460]) await finger("move", 0, x, 150)
+    })
+    return [`scrolled ${await run(() => scrollY - 300)}`, did]
+  }
 )
 
 await rule(

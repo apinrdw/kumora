@@ -7,8 +7,8 @@ import { marketStrip, type MarketStrip } from "@/lib/market-strip"
 // The strip's figures refresh as often as the map's.
 const REFRESH_MS = 1000
 
-// The market's figures as last read, outside React: none before the first
-// read.
+// The market's figures as last read, outside React: none until the day's
+// backfill is in.
 export interface StripStore {
   readonly figures: () => MarketStrip | undefined
   readonly read: (flow: MarketFlow) => void
@@ -21,7 +21,12 @@ const makeStripStore = Effect.sync((): StripStore => {
   return {
     figures: () => held,
     read: (flow) => {
-      held = Effect.runSync(marketStrip(flow))
+      // Before its first backfill a flow holds only the trades heard since the
+      // page opened, and their sums aren't the day's.
+      held =
+        flow.settledBefore === Number.NEGATIVE_INFINITY
+          ? undefined
+          : Effect.runSync(marketStrip(flow))
       for (const listener of listeners) listener()
     },
     subscribe: (listener) => {

@@ -18,11 +18,32 @@ import {
 } from "@/lib/market-strip"
 import { BreadthGroup } from "@/lib/breadth-group"
 import { sizeFigure } from "@/lib/bubbles"
-import { compact } from "@/lib/format"
+import { compact, NONE } from "@/lib/format"
 
-function Figure({ label, children }: { label: string; children: ReactNode }) {
+// Each figure's place is as wide as its longest text of a usual day, such as
+// Rp999.99 M, 999.99 K or 999. The figures then come in and grow without
+// moving one another or adding a line to the header.
+// Decision: Market Ocean's header keeps one height while its day loads
+// (apps/dashboard/docs/adr/0208-market-ocean-s-header-keeps-one-height-while-its-day-loads.md)
+const PLACE = {
+  value: "min-w-[8.2em]",
+  frequency: "min-w-[6.3em]",
+  up: "min-w-[3.2em]",
+  down: "min-w-[4.6em]",
+  unchanged: "min-w-[7.3em]",
+} as const satisfies Record<"value" | "frequency" | BreadthGroup, string>
+
+function Figure({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className: string
+  children: ReactNode
+}) {
   return (
-    <span aria-label={label} className="whitespace-nowrap">
+    <span aria-label={label} className={cn("whitespace-nowrap", className)}>
       <span className="text-muted-foreground">{label} </span>
       {children}
     </span>
@@ -31,29 +52,38 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
 
 // The day's value and frequency, and the up / down / unchanged counts, each
 // shown as what `breadthCount` returns for its group and its label and figure.
+// Each is a dash while there are no `figures` yet.
 function FlowFigures({
   figures,
   breadthCount,
 }: {
-  figures: MarketStrip
+  figures: MarketStrip | undefined
   breadthCount: (group: BreadthGroup, count: ReactNode) => ReactNode
 }) {
   return (
     <>
-      <Figure label="Value">
+      <Figure label="Value" className={PLACE.value}>
         <b className="num">
-          {Effect.runSync(sizeFigure("value", figures.value))}
+          {figures === undefined
+            ? NONE
+            : Effect.runSync(sizeFigure("value", figures.value))}
         </b>
       </Figure>
-      <Figure label="Freq">
-        <b className="num">{Effect.runSync(compact(figures.frequency))}</b>
+      <Figure label="Freq" className={PLACE.frequency}>
+        <b className="num">
+          {figures === undefined
+            ? NONE
+            : Effect.runSync(compact(figures.frequency))}
+        </b>
       </Figure>
       {BreadthGroup.literals.map((group) => {
         const { name: label, tone } = BREADTH_GROUPS[group]
         const count = (
           <>
             <span className="text-muted-foreground">{label} </span>
-            <b className={cn("num", tone)}>{figures.breadth[group].length}</b>
+            <b className={cn("num", tone)}>
+              {figures?.breadth[group].length ?? NONE}
+            </b>
           </>
         )
         return <Fragment key={group}>{breadthCount(group, count)}</Fragment>
@@ -74,7 +104,7 @@ function BreadthPopover({
 }: {
   group: BreadthGroup
   count: ReactNode
-  rows: ReadonlyArray<BreadthRow>
+  rows: ReadonlyArray<BreadthRow> | undefined
   selected: StockCode
   onSelect: (code: StockCode) => void
 }) {
@@ -83,7 +113,8 @@ function BreadthPopover({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         className={cn(
-          "m-0 inline h-auto cursor-pointer rounded-sm border-0 bg-transparent p-0 whitespace-nowrap text-inherit underline decoration-dotted underline-offset-4 hover:decoration-solid",
+          "m-0 inline h-auto cursor-pointer rounded-sm border-0 bg-transparent p-0 text-left whitespace-nowrap text-inherit underline decoration-dotted underline-offset-4 [font:inherit] hover:decoration-solid",
+          PLACE[group],
           kFocus
         )}
       >
@@ -116,33 +147,30 @@ function BreadthPopover({
 }
 
 /**
- * Market Ocean's market figures on the live day, for a header strip that
- * holds the rest and reads them each second (strip-store.ts): value, frequency
+ * Market Ocean's market figures on the live day, for a header strip that lays
+ * them out and reads them each second (strip-store.ts): value, frequency
  * and Breadth counts, each Breadth count opening its group's list. `figures`
- * is the one read each second, so the lists refresh with the counts.
+ * is the one read each second, so the lists refresh with the counts; none
+ * until the day's are in.
  */
 export function OceanFigures({
   figures,
   selected,
   onSelect,
 }: {
-  figures: MarketStrip
+  figures: MarketStrip | undefined
   selected: StockCode
   onSelect: (code: StockCode) => void
 }) {
   return (
-    <div
-      role="group"
-      aria-label="Market figures"
-      className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-xs min-[160rem]:text-base"
-    >
+    <div role="group" aria-label="Market figures" className="contents">
       <FlowFigures
         figures={figures}
         breadthCount={(group, count) => (
           <BreadthPopover
             group={group}
             count={count}
-            rows={figures.breadth[group]}
+            rows={figures?.breadth[group]}
             selected={selected}
             onSelect={onSelect}
           />

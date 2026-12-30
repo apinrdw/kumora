@@ -44,7 +44,6 @@ import type { HomeSlot } from "@/components/use-rehomed"
 import { eventKey } from "@/lib/book-events"
 import { rememberStock } from "@/lib/last-stock"
 import type { MarketOceanSearch } from "@/lib/market-ocean-search"
-import type { Breadth } from "@/lib/market-strip"
 import type { BreadthGroup } from "@/lib/breadth-group"
 import type { MarketEvent } from "@/lib/order-flow-events"
 import type { ClosedMarket } from "@/server/market-live/closed-market"
@@ -224,9 +223,6 @@ function useMarketPanes(
   }
 }
 
-// Breadth before the strip's first read.
-const NO_BREADTH: Breadth = { up: [], down: [], unchanged: [] }
-
 // The header's figures and the Breadth pane redraw with each second's read,
 // and nothing around them does.
 function StripFigures({
@@ -236,8 +232,7 @@ function StripFigures({
   ComponentProps<typeof OceanFigures>,
   "figures"
 >) {
-  const figures = useStripFigures(strip)
-  return figures && <OceanFigures figures={figures} {...props} />
+  return <OceanFigures figures={useStripFigures(strip)} {...props} />
 }
 function StripBreadth({
   strip,
@@ -246,8 +241,7 @@ function StripBreadth({
   ComponentProps<typeof OceanBreadth>,
   "breadth"
 >) {
-  const breadth = useStripFigures(strip)?.breadth ?? NO_BREADTH
-  return <OceanBreadth breadth={breadth} {...props} />
+  return <OceanBreadth breadth={useStripFigures(strip)?.breadth} {...props} />
 }
 
 // The Sonar's feed before the page hydrates lists no code's events.

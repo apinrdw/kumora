@@ -7,13 +7,15 @@ import { KTabBar } from "@/components/k/tab-bar"
 import { BreadthList, CodeSearch } from "@/components/market-ocean/breadth-list"
 import { BREADTH_GROUPS, type Breadth } from "@/lib/market-strip"
 import { BreadthGroup } from "@/lib/breadth-group"
+import { NONE } from "@/lib/format"
 
 /**
  * Market Ocean's Breadth pane (spec apinrdw/kumora#1022, "Breadth tab"):
  * Up / Down / Unchanged sub-tabs, each with its count, over the `group`'s
  * Breadth list, and one code search that narrows every group's list.
- * `breadth` is the header strip's, so the counts are the header's. The page
- * keeps `group` in its URL; `onGroup` hears the one picked.
+ * `breadth` is the header strip's, so the counts are the header's, dashes
+ * until the day's figures are in. The page keeps `group` in its URL;
+ * `onGroup` hears the one picked.
  */
 export function OceanBreadth({
   breadth,
@@ -23,7 +25,7 @@ export function OceanBreadth({
   onGroup,
   freshness,
 }: {
-  breadth: Breadth
+  breadth: Breadth | undefined
   selected: StockCode
   onSelect: (code: StockCode) => void
   group: BreadthGroup
@@ -49,7 +51,7 @@ export function OceanBreadth({
                   <>
                     {name}{" "}
                     <span className={cn("num", tone)}>
-                      {breadth[value].length}
+                      {breadth?.[value].length ?? NONE}
                     </span>
                   </>
                 ),
@@ -67,7 +69,7 @@ export function OceanBreadth({
           >
             <BreadthList
               group={value}
-              rows={breadth[value]}
+              rows={breadth?.[value]}
               selected={selected}
               onSelect={onSelect}
               search={search}
