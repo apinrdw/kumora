@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "../support/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
+import { followRequests } from "../support/answered"
 import { accountMenu, expectHome } from "../support/flows"
 import { wibToday } from "../support/ingest"
 
@@ -24,6 +25,7 @@ function errorsOf(page: Page) {
 
 test("the home opens Market Ocean with no console errors", async ({ page }) => {
   const errors = errorsOf(page)
+  const requests = followRequests(page)
 
   await page.goto(`${DASHBOARD}/`)
 
@@ -32,7 +34,7 @@ test("the home opens Market Ocean with no console errors", async ({ page }) => {
   await expect(page.getByText("WIB", { exact: true })).toBeVisible()
   await expect(accountMenu(page, MEMBER.name)).toBeVisible()
   // The page's own requests are answered, so a failed one has been logged.
-  await page.waitForLoadState("networkidle")
+  await requests.answered()
   expect(errors).toEqual([])
 })
 
