@@ -648,7 +648,7 @@ Every disclosure the dashboard has kept, both versions, every revision of each a
 _Avoid_: Announcement archive, IDX archive
 
 **Disclosure run**:
-One pass that compares IDX's Keterbukaan Informasi list with the disclosure archive and stores any disclosure, version, revision or attachment the archive lacks, newest first: the recent days first, then the older days not yet complete, those already begun before any other, back toward IDX's first disclosure day. The schedule starts one every 15 minutes, and an admin can start one when none is in progress. With budget left, it also lists a few complete days from 1 April 2026 on once more, each once, for the revisions IDX listed after they were stored. It ends **complete**, **partial** or **failed** (IDX's list of a recent day could not be read; an older day's is left for the next run, and the run ends partial).
+One pass that compares IDX's Keterbukaan Informasi list with the disclosure archive and stores any disclosure, version, revision or attachment the archive lacks, newest first: the recent days first, then the older days not yet complete, those already begun before any other, back toward IDX's first disclosure day. The schedule starts one every 15 minutes, and an admin can start one when none is in progress. It ends **complete**, **partial** or **failed** (IDX's list of a recent day could not be read; an older day's is left for the next run, and the run ends partial).
 _Avoid_: Archive run, which is the shareholding archive's; backfill run; sync, scrape
 
 **Attachment migration run**:
@@ -656,7 +656,7 @@ One pass that moves the attachments the disclosure archive stored before each di
 _Avoid_: Dedup run, blob migration, backfill (which is the disclosure days')
 
 **Disclosure day**:
-The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again, but for one more listing of a day from 1 April 2026 on for its revisions. A revision whose attachment waits makes its day incomplete again.
+The disclosures IDX published on one Jakarta date. A day older than the recent days is **complete** once every disclosure, version and attachment IDX listed for it is stored or unavailable; runs never list it again. A revision whose attachment waits makes its day incomplete again.
 _Avoid_: Complete, which is a day's broker codes; covered day
 
 **Recent day**:
