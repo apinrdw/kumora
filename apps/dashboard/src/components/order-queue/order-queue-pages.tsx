@@ -17,7 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import { marketRuntime } from "@/components/market-runtime"
 import { KButton } from "@/components/k/button"
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 
 // Asks for the page after `cursor`, an order's full exchange order number.
 type NextPage = (

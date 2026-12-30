@@ -1,5 +1,4 @@
 import { HeadContent, Scripts, createRootRoute } from "@tanstack/react-router"
-import { Toaster } from "@workspace/ui/components/sonner"
 
 import { NotFound } from "@/components/not-found"
 import appCss from "@/styles.css?url"
@@ -35,7 +34,6 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         {/* The shell wraps only the gated pages (routes/_app.tsx); the
             sign-in pages stand alone. */}
         {children}
-        <Toaster position="bottom-right" />
         <Scripts />
       </body>
     </html>

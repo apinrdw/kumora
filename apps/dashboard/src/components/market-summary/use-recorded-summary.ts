@@ -12,7 +12,7 @@ import {
 import { Effect, Option } from "effect"
 import { useEffect, useState } from "react"
 
-import { runLoad } from "@/components/run-load"
+import { askAgain, runLoad } from "@/components/run-load"
 import { partialDayGaps } from "@/lib/volume-baseline"
 
 import { startIhsgLine } from "./ihsg-line-file"
@@ -61,16 +61,16 @@ export function useRecordedSummary(day: WibDate | undefined) {
     clientRuntime.runFork(startIhsgLine)
     const stops = [
       runLoad(
-        fetchRecordedGaps(day).pipe(
+        askAgain(fetchRecordedGaps(day)).pipe(
           Effect.flatMap((gaps) => partialDayGaps(day, gaps)),
           Effect.flatMap((gaps) => land({ gaps }))
         )
       ),
       runLoad(
-        ihsgCandles(day).pipe(
-          Effect.tapError(() => land({ ihsg: [] })),
-          Effect.flatMap((ihsg) => land({ ihsg }))
-        )
+        // The first failure already shows no line; a later answer draws it.
+        askAgain(
+          Effect.tapError(ihsgCandles(day), () => land({ ihsg: [] }))
+        ).pipe(Effect.flatMap((ihsg) => land({ ihsg })))
       ),
     ]
     return () => {

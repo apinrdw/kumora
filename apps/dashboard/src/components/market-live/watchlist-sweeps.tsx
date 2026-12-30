@@ -7,7 +7,7 @@ import { STANDOUT_LEVELS, type WibDate } from "@workspace/relay"
 import { Effect, Exit, Option } from "effect"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
-import { runLoad } from "@/components/run-load"
+import { askAgain, runLoad } from "@/components/run-load"
 import { makeStoredSwitch } from "@/lib/stored-value"
 
 import { CodeSweepList, RowCounts, type CodeSweep } from "./code-sweep-list"
@@ -71,7 +71,8 @@ const LOADS = 4
 // Loads each code's day `store` awaits while its tab is `shown`, LOADS at a
 // time, in watchlist order; a hidden tab loads nothing, so a page that
 // never shows it never asks. A newer ask, or the code leaving, stops the
-// older load. A load that brings no day (none recorded yet, or a failure)
+// older load. A load that brings no day (none recorded yet, or a failure that
+// `askAgain` gave up on)
 // isn't asked again until the store asks again or the tab shows again.
 function useDayLoads(
   store: WatchlistSweepsStore,
@@ -105,7 +106,8 @@ function useDayLoads(
           return true
         }
         const stop = runLoad(
-          fetchRecordedSweeps(date, asked.code).pipe(
+          // Inside `onExit`, which takes only one answer.
+          askAgain(fetchRecordedSweeps(date, asked.code)).pipe(
             Effect.onExit((exit) =>
               Effect.sync(() => {
                 if (!done()) return

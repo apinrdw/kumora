@@ -21,7 +21,7 @@ import {
 import { marketRuntime } from "@/components/market-runtime"
 import { KButton, KIconButton } from "@/components/k/button"
 import { SortButton } from "@/components/k/data-table"
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 import { plain, tapeTime } from "@/lib/format"
 
 import { QUEUE_COLUMNS, SIDE_TONE } from "./order-queue-columns"

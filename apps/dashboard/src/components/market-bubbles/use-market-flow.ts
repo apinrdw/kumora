@@ -9,7 +9,7 @@ import { Clock, Duration, Effect, Fiber, Option, Schedule } from "effect"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { marketRuntime } from "@/components/market-runtime"
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 import type { ListenerStatus } from "@/components/market-live/use-viewer-socket"
 import {
   applyBubbles,

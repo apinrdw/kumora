@@ -15,6 +15,8 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { MarketSummaryPage } from "@/components/market-summary/market-summary-page"
 import type { MarketSummary } from "@/lib/market-summary"
 
+import { answered } from "../recorded-answer"
+
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -154,6 +156,25 @@ describe("Market Summary's recorded GETs", () => {
     await vi.waitFor(() =>
       expect(page.textContent).toContain("No 1-minute line for this day")
     )
+  })
+
+  test("an IHSG candles GET answered 500 says there is no line, and its candles show after 15 s", async () => {
+    mocks.gaps = Effect.succeed([])
+    mocks.candles = answered(500)
+    vi.useFakeTimers()
+    try {
+      const page = await mount()
+      const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+      await pass(20)
+      expect(page.textContent).toContain("No 1-minute line for this day")
+      mocks.candles = Effect.succeed(
+        Option.some({ code: IHSG, candles: [candleAt("09:00")] })
+      )
+      await pass(15_000)
+      expect(page.textContent).toContain("High 7,012.50 · Low 6,990")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test("IHSG's candles give its high and low", async () => {
