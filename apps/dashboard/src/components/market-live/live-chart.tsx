@@ -1,11 +1,5 @@
-import { ClientOnly } from "@tanstack/react-router"
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useState,
-  useSyncExternalStore,
-} from "react"
+import { ClientOnly, lazyRouteComponent } from "@tanstack/react-router"
+import { Suspense, useCallback, useState, useSyncExternalStore } from "react"
 import type { ReactNode } from "react"
 
 import type { RelayGap, StockCode } from "@workspace/relay"
@@ -35,7 +29,10 @@ import type { SweepStore } from "./sweep-store"
 
 // Decision: Lightweight Charts runs only in the browser, in its own chunk
 // (apps/dashboard/docs/adr/0025-lightweight-charts-runs-only-in-the-browser.md)
-const ChartCanvas = lazy(() => import("./chart-canvas"))
+//
+// The router's lazy component, not React's: a file a Release removed reloads
+// the page once, as a page's own file does, instead of ending on an error.
+const ChartCanvas = lazyRouteComponent(() => import("./chart-canvas"))
 
 const CHART_HEIGHT = "h-[420px] lg:h-auto lg:min-h-[420px] lg:flex-1"
 
