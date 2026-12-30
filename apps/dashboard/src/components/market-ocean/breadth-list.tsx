@@ -14,9 +14,9 @@ import { NONE, compact, plain, price, rupiah, toneClass } from "@/lib/format"
 import {
   BREADTH_GROUPS,
   BreadthColumn,
-  type BreadthGroup,
   type BreadthRow,
 } from "@/lib/market-strip"
+import type { BreadthGroup } from "@/lib/breadth-group"
 import { makeSchemaStoredValue } from "@/lib/stored-value"
 
 // Each group's order until a sort is picked (spec apinrdw/kumora#1022,

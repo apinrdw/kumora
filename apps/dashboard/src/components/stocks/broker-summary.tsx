@@ -24,17 +24,19 @@ import {
   type Line,
   type LineKey,
   lineName,
-  type Measure,
   nextSummarySort,
   pinSummary,
-  type Segment,
   type ShownColumn,
   summaryColumns,
-  type SummaryColumn,
   type SummaryFooter,
   type SummaryRow,
-  type SummarySort,
 } from "@/lib/broker-inventory"
+import type {
+  Measure,
+  Segment,
+  SummaryColumn,
+  SummarySort,
+} from "@/lib/inventory-view"
 import {
   compact,
   compactIdr,

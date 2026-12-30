@@ -17,7 +17,8 @@ import type { TooltipController } from "@ui-sdk/core/tooltip"
 import type { SectorName, StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 
-import type { BubbleFigures, BubbleView } from "@/lib/bubbles"
+import type { BubbleFigures } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 
 import { DEFAULT_VIEW } from "@/lib/market-bubbles-search"
 

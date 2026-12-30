@@ -14,7 +14,8 @@ import {
 import { Effect, Schema } from "effect"
 
 import { changePercent, count, listed, price, rupiahShort } from "@/lib/format"
-import { BreadthGroup, breadthGroupOf } from "@/lib/market-strip"
+import { breadthGroupOf } from "@/lib/market-strip"
+import { BreadthGroup } from "@/lib/breadth-group"
 import { tradingDayBefore } from "@/lib/trading-days"
 
 /**

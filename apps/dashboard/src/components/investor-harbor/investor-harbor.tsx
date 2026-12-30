@@ -31,7 +31,7 @@ import {
   type FocusList,
   type FocusMatch,
   pickOf,
-} from "@/lib/investor-harbor-search"
+} from "@/lib/investor-harbor-find"
 
 import { FocusPicker } from "./focus-picker"
 import { InvestorHarborGraph } from "./investor-harbor-graph"

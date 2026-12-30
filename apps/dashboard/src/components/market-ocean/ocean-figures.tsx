@@ -13,10 +13,10 @@ import { FlowFigures } from "@/components/market-bubbles/market-strip-bar"
 import { BreadthList } from "@/components/market-ocean/breadth-list"
 import {
   BREADTH_GROUPS,
-  type BreadthGroup,
   type BreadthRow,
   type MarketStrip,
 } from "@/lib/market-strip"
+import type { BreadthGroup } from "@/lib/breadth-group"
 
 // A Breadth count as a button that opens its group's list under it (spec
 // apinrdw/kumora#1022, "Header popover"). A row click selects its code and

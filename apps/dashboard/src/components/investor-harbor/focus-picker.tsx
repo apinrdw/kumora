@@ -18,7 +18,7 @@ import { type RefObject, useMemo, useRef, useState } from "react"
 
 import { asksForSearch, useDocumentKeyDown } from "@/components/search-key"
 import { FIELD_HEIGHT, fieldControl } from "@/components/k/input"
-import { type FocusMatch, findFoci } from "@/lib/investor-harbor-search"
+import { type FocusMatch, findFoci } from "@/lib/investor-harbor-find"
 
 import type { FocusListState } from "./use-focus-list"
 

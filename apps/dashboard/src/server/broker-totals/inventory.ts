@@ -16,7 +16,7 @@ import {
   type InventoryWindow,
   rangeStart,
   shiftDay,
-} from "@/lib/broker-inventory"
+} from "@/lib/inventory-view"
 
 import { CorporateActionKind } from "../corporate-actions/action.ts"
 import { readMarkedActions } from "../corporate-actions/store.ts"

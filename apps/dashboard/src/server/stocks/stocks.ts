@@ -6,7 +6,7 @@ import { NotFound } from "@workspace/server"
 import { Effect, Option, Schema } from "effect"
 
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
-import type { InventoryWindow } from "@/lib/broker-inventory"
+import type { InventoryWindow } from "@/lib/inventory-view"
 import { stockHref } from "@/lib/stock-search"
 import { Auth } from "@/server/auth/auth"
 import { decide } from "@/server/auth/policy"
