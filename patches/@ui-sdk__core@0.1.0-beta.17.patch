@@ -1,3 +1,40 @@
+diff --git a/dist/components/input/input.js b/dist/components/input/input.js
+index 7264a4eb5ba7b5f6b3629f86d3714fe800c849bf..52d3307260a7649a50076b35beeddc2675a193c9 100644
+--- a/dist/components/input/input.js
++++ b/dist/components/input/input.js
+@@ -5,6 +5,7 @@ import {
+ } from "../../foundation/forms/value.js";
+ import { watchFieldsets } from "../../foundation/forms/form.js";
+ import { createController } from "../../foundation/kernel/controller.js";
++import { on } from "../../foundation/kernel/events.js";
+ import { definePrimitive } from "../../foundation/kernel/primitive.js";
+ import {
+   focusFromSurroundings,
+@@ -217,7 +218,7 @@ var inputGroupPrimitive = /* @__PURE__ */ definePrimitive({
+         let cleanups = [];
+         let active = true;
+         const update = () => {
+-          if (!field) {
++          if (!field || !active) {
+             return;
+           }
+           store.set({
+@@ -243,7 +244,14 @@ var inputGroupPrimitive = /* @__PURE__ */ definePrimitive({
+           const observer = new MutationObserver(update);
+           observer.observe(field, { attributeFilter: ["disabled", "readonly"] });
+           cleanups = [
+-            watchValue(field, update),
++            // Typing reaches the group as the event bubbles, after the field
++            // took it in, or in a task if the app stopped it. Sooner, a
++            // framework renders in between and writes the field's old value back.
++            watchValue(
++              field,
++              (source) => source === "input" ? setTimeout(update) : update()
++            ),
++            on(el, "input", update),
+             watchFieldsets(field, (disabled) => {
+               fieldsetDisabled = disabled;
+               update();
 diff --git a/dist/web.css b/dist/web.css
 index 94080853f2c35b969ffeb9065caced160c7752b1..ce70bb1ddb13dbe1645fd844e80b64eb1cf9cbe1 100644
 --- a/dist/web.css

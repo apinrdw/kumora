@@ -34,5 +34,8 @@ catalog:
 
 # Decision: ui-sdk's costly :has() rule is narrowed in a pnpm patch
 # (docs/adr/0029-ui-sdk-s-costly-has-rule-is-narrowed-in-a-pnpm-patch.md)
+#
+# Decision: ui-sdk's fix for a lost first letter is carried in the patch
+# (docs/adr/0030-ui-sdk-s-fix-for-a-lost-first-letter-is-carried-in-the-patch.md)
 patchedDependencies:
   "@ui-sdk/core@0.1.0-beta.17": patches/@ui-sdk__core@0.1.0-beta.17.patch
