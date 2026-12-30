@@ -166,6 +166,16 @@ test("a page command navigates to its page", async () => {
   expect(router.state.location.pathname).toBe("/investor-tides")
 })
 
+test("the Investor Harbor command opens BBCA's map itself, not the page that redirects to it", async () => {
+  const router = await renderAt("/")
+  await pressModK()
+
+  await type("harbor")
+  await pressEnter()
+
+  expect(router.state.location.href).toBe("/investor-harbor?stock=BBCA")
+})
+
 test("Sign out signs out and goes to sign-in, back to the page after", async () => {
   const router = await renderAt("/investor-tides")
   await pressModK()
