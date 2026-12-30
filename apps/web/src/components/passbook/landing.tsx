@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
-import { cn } from "@workspace/ui/lib/utils"
 
+import { cn } from "@/lib/cn"
 import { COPY, type Lang } from "@/lib/copy"
 
 import { Ledger } from "./ledger"

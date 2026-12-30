@@ -1,10 +1,10 @@
 import { useHydrated } from "@tanstack/react-router"
 import { formFields } from "@workspace/client"
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { useId } from "react"
 import type { FormEvent } from "react"
 
+import { cn } from "@/lib/cn"
 import type { Copy } from "@/lib/copy"
 
 import { QueueTicket } from "./queue-ticket"
