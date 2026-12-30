@@ -8,7 +8,7 @@
 // scanner figures for this spec's codes, as market-ocean-sonar-scanner.spec.ts
 // does.
 // Search keeps each test to its own prefix.
-import type { Page, WebSocketRoute } from "@playwright/test"
+import type { Locator, Page, WebSocketRoute } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow } from "../support/clock"
@@ -190,6 +190,97 @@ test("from 1280 px, an event's click in the Events tab lands the readout, fixed 
   await expect(
     marketBar(page).getByRole("tab", { name: "Events" })
   ).toHaveAttribute("aria-selected", "true")
+  relay.close()
+})
+
+// What a `row`'s imbalance reads the moment its hidden pane shows again,
+// before the browser paints it: a mutation observer runs right after React's
+// commit, where a later effect would not have run yet.
+const watchFirstShown = (row: Locator) =>
+  row.evaluate((el) => {
+    const seen: Array<string> = []
+    Object.assign(window, { firstShown: seen })
+    const watch = new MutationObserver(() => {
+      if (el.getClientRects().length === 0) return
+      seen.push(el.querySelector('[aria-label="Imbalance"]')!.textContent)
+      watch.disconnect()
+    })
+    watch.observe(document, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    })
+  })
+const firstShown = (page: Page) =>
+  page.evaluate(
+    () => (window as unknown as { firstShown: Array<string> }).firstShown
+  )
+
+test("the Sonar shown again after a rest behind the map never shows an old figure", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const code = freshCode("OR")
+  const relay = await openIngest()
+  await relay.sendStockbit(bookOf(code, 300, 100))
+  await withFigures(page, [code])
+  await page.goto(`${DASHBOARD}${PAGE}?code=${code}&market=sonar`)
+  await search(page, "OR")
+  const row = half(page, "Bid-heavy").locator(`[data-code="${code}"]`)
+  await expect(row.getByLabel("Imbalance")).toHaveText("+50%")
+  await marketBar(page).getByRole("tab", { name: "Map" }).click()
+  await expect(sonar(page)).toBeHidden()
+  // The order book, never hidden, tells when the new book is in.
+  await relay.sendStockbit(bookOf(code, 1_900, 100))
+  await expect(
+    page.getByRole("region", { name: "Order book", exact: true })
+  ).toContainText("1,900")
+  await watchFirstShown(
+    page.locator(`[data-area="sonar"] [data-code="${code}"]`)
+  )
+  await marketBar(page).getByRole("tab", { name: "Sonar" }).click()
+  await expect(row).toBeVisible()
+  expect(await firstShown(page)).toEqual(["+90%"])
+  relay.close()
+})
+
+test("the events feed keeps its scroll after a visit to the map, in the Events tab and under the Sonar", async ({
+  page,
+}) => {
+  const code = freshCode("OS")
+  const relay = await openIngest()
+  await relay.sendStockbit(bookOf(code, 300, 100))
+  let first: number | undefined
+  await withFigures(page, [code], (sentAt) => {
+    const at = (first ??= sentAt)
+    return Array.from({ length: 60 }, (_, index) =>
+      eaten(code, at, 1_000 * (index + 1))
+    )
+  })
+  for (const [width, tab] of [
+    [1920, "Events"],
+    [5120, "Sonar"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 1080 })
+    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=sonar`)
+    await search(page, "OS")
+    await marketBar(page).getByRole("tab", { name: tab }).click()
+    const feed = page
+      .getByRole("tabpanel", { name: tab })
+      .getByRole("region", { name: "Events" })
+    await expect(feed.getByRole("listitem")).toHaveCount(60)
+    const scrolled = () => feed.evaluate((el) => el.scrollTop)
+    await feed.evaluate((el) => {
+      el.scrollTop = 200
+    })
+    expect(await scrolled()).toBe(200)
+    await marketBar(page).getByRole("tab", { name: "Map" }).click()
+    await expect(feed).toBeHidden()
+    await marketBar(page).getByRole("tab", { name: tab }).click()
+    await expect(feed).toBeVisible()
+    expect(await scrolled(), `at ${width} px`).toBe(200)
+  }
   relay.close()
 })
 

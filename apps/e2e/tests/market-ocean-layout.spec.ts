@@ -622,6 +622,11 @@ test("a resize across 1280 and 2560 px remounts no pane and keeps each one's sta
   const { market, code } = bars(page)
   await expect(all.Map).toHaveAttribute("data-flow", "live")
   await expect(all.Sweeps.locator(`[data-sweep-id="${last}"]`)).toBeVisible()
+  // From 2560 px the feed enters the page when the Sonar first shows.
+  await market.getByRole("tab", { name: "Sonar" }).click()
+  await expect(all.Events).toBeVisible()
+  await market.getByRole("tab", { name: "Map" }).click()
+  await expect(all.Map).toBeVisible()
   for (const name of KEPT) await mark(all[name])
   await all.Map.getByRole("searchbox", {
     name: "Find a stock code",

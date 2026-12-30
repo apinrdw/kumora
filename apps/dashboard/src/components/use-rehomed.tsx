@@ -50,6 +50,9 @@ export function useHome<P extends string>({ place }: { place: P | undefined }) {
     (at: HTMLDivElement) => {
       if (held === undefined) return
       const { node, scrolls } = held
+      // Already here: a place in a tab that rested (React's Activity) attaches
+      // again as it shows, and moving the node would lose its scrolls.
+      if (node.parentNode === at) return () => {}
       const { moveBefore } = at as Moves
       if (moveBefore !== undefined && node.isConnected && at.isConnected)
         moveBefore.call(at, node, null)

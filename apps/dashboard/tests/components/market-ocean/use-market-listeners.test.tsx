@@ -47,12 +47,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@workspace/client", async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
   fetchBubbles: () => Effect.succeed(Option.none()),
-  // No Special Monitoring Board; read when the factory runs, before the
-  // file's imports are bound.
-  fetchSpecialBoard: (await import("effect")).Effect.succeed({
-    fetchedAt: null,
-    codes: [],
-  }),
   viewerMessages: (options: { select: unknown }) => {
     mocks.socket.opened++
     mocks.socket.select = options.select
@@ -74,6 +68,7 @@ const NOW = Date.parse("2026-12-03T17:30:00+07:00")
 const BBCA = StockCode.make("BBCA")
 const TLKM = StockCode.make("TLKM")
 const NO_CODES: ReadonlyArray<StockCode> = []
+const NO_BOARD: ReadonlySet<StockCode> = new Set()
 
 // A snapshot with BBCA's readings, bid-heavy.
 const snapshot = (): ViewerDown => ({
@@ -340,6 +335,7 @@ const mountPanes = async (market: "live" | "close") => {
         </p>
         <OceanSonar
           radar={listeners.radar}
+          board={NO_BOARD}
           watchlist={NO_CODES}
           selected={BBCA}
           onSelect={() => undefined}
