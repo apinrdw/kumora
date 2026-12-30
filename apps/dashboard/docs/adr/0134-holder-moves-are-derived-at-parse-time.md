@@ -20,10 +20,13 @@ The page renders its table and its Entered or left list through `BoundedRows` (A
 
 The cost is one more step per derived period in a run, twice the rows written for each line, and a derivation whose reads grow with the parsed periods: it reads each moving stock's every period that fits the budget, where its Trend alone read 21. Deriving 599 days of the PDFs and the xlsx reports (ADR 0202) in order took 370 s on a workstation with a local SQLite on 27 Dec 2026: 0.1 s for the 60th day and 0.6 to 1.8 s for one past the 300th. A run parses every day it has to before it derives any, so a backfill derives each once. By the days above, that is about 2,500 more securities account rows a derived day for each parsed day before it, read in turns of the budget's rows. Investor Harbor (apinrdw/kumora#733, #736) reads the same lines for its Off list holders and for the moves of its links whose key is one identity, a 5%-band key of one block on the day and at most one on the day before and every 1%-band key, matched to its holders by the holder key of each line's name. A 5%-band key of several blocks on either day moves by its blocks summed on both days instead, the owner's call on 27 Nov 2026 (ADR 0143). The Insider tab (apinrdw/kumora#1171) lists the 5% lines, but Transfers and stock splits, as KSEI moves, matched by the same holder key to the ownership changes that account for them.
 
+A stock split or the like is no holder move. The above-5% list gives share counts and never says that a stock split, so on the first list with the new shares every holder read as buying the whole split: RAJA's 1:5 on 20 Jul 2026 and PRDA's on 22 Dec 2026, and SPMA's 100:30 stock dividend on 30 Jul 2026. A change of over 1% of a holder's shares that leaves its percentage as it was to two decimals now leaves the holder unchanged (`isRestated` in `domain/holdings.ts`), with no change on its line, its securities accounts or its Trend, since no trade does that at 5% or more. Investor Harbor judges a holder of several blocks by the same rule, on its blocks summed. A holder that also traded that day, so that its percentage moved, still shows the whole jump, and a rights issue a holder takes up in full shows none. The Insider tab checks a stored line by the rule as well, for a day derived before it.
+
 Undoing this means reading moves on demand again, which needs another bound on the read, such as computing the rail's counts at parse time and reading fewer trend periods.
 
 Sites:
 
+- `apps/dashboard/src/domain/holdings.ts`
 - `apps/dashboard/src/server/holdings/derived-moves.ts`
 - `apps/dashboard/src/server/holdings/above-5-moves.ts`
 - `apps/dashboard/src/server/holdings/above-1-moves.ts`

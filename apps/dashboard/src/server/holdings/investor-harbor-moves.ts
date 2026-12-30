@@ -10,6 +10,7 @@ import { Effect, Schema } from "effect"
 import {
   type CustodianId,
   HolderKey,
+  isRestated,
   REPORT_THRESHOLD,
 } from "@/domain/holdings"
 import { placeOf } from "@/lib/investor-harbor-ids"
@@ -143,9 +144,10 @@ interface DayHolders {
 // A 5%-band link's move. A key of one block on the day and at most one on
 // the day before is one identity: its stored move (ADR 0134). A key of
 // several blocks on either day moves by its blocks summed on both days, as
-// one holder: New with none the day before, else Up or Down by its shares,
-// its % change every block's on both days, else a Transfer when shares
-// crossed custodians between its accounts, whichever blocks they sit in.
+// one holder: New with none the day before, none when its shares were only
+// restated, else Up or Down by its shares, its % change every block's on both
+// days, else a Transfer when shares crossed custodians between its accounts,
+// whichever blocks they sit in.
 //
 // Decision: Investor Harbor matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-investor-harbor-matches-holders-across-stocks-and-reports-by-holder-key.md)
@@ -166,6 +168,7 @@ const dayMove = Effect.fnUntraced(function* (
           percentageChange: undefined,
         } satisfies typeof InvestorHarborMove.Type)
       : undefined
+  if (yield* isRestated(before.sum, now.sum)) return undefined
   const shareChange = now.sum.shares - before.sum.shares
   const percentageChange = now.sum.hundredths - before.sum.hundredths
   if (shareChange !== 0)

@@ -340,6 +340,24 @@ export const tideShares = (
     )
   })
 
+// A holder's shares and % × 100 on one above-5% list.
+interface ListedStake {
+  readonly shares: number
+  readonly hundredths: number
+}
+
+// Whether a holder's shares were restated between two above-5% lists, by a
+// stock split or the like, and not traded: they change by over 1% and its
+// percentage is the same to two decimals. No trade does that at 5% or more.
+//
+// Decision: Holder moves are derived at parse time
+// (apps/dashboard/docs/adr/0134-holder-moves-are-derived-at-parse-time.md)
+export const isRestated = (before: ListedStake, now: ListedStake) =>
+  Effect.succeed(
+    before.hundredths === now.hundredths &&
+      Math.abs(now.shares - before.shares) > before.shares / 100
+  )
+
 // The periods a holder's Trend covers, on Major holders, Daily holders and
 // Investor Tides alike, ending at the selected one. Its oldest bar compares
 // with the period before them.
