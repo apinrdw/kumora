@@ -245,7 +245,7 @@ Tactile and stationery-plain: a cobalt key with foil lettering.
 
 ### Navigation
 
-Foil on cloth, top right: the language switch (Archivo 650, underlined in dim foil, full foil on hover). The sign-in link for people already let in is hidden for now.
+Foil on cloth, top right: the language switch (Archivo 650 at 14px, not underlined). The sign-in link for people already let in is hidden for now.
 
 ### Sheet
 
