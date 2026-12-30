@@ -43,10 +43,14 @@ interface Palette {
   readonly font: string
 }
 
-// Only this many of the largest bubbles get a blurred glow.
+// Only this many of the largest bubbles glow.
 const GLOWING = 120
 // What a search leaves of a code that doesn't match it.
 const DIMMED = 0.18
+
+// A bell curve's area over its height, for a sigma of 1: a blurred line's
+// height is its width over this and its sigma.
+const SPREAD = Math.sqrt(2 * Math.PI)
 
 // Each line's weight and colour: the code, its metric %, its size figure.
 const LINE_STYLES = {
@@ -180,33 +184,54 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     }
   }
 
+  // A disc and, with `glow`, the light round its rim, as a blurred shadow of
+  // the rim would throw it. The light is in the disc's own gradient and fill: a
+  // shadow for each bubble, or a second gradient, costs far more a frame.
   const disc = (body: Body, radius: number, glow: boolean) => {
     const [red, green, blue] = mix(body.tone)
     const strength = 0.35 + 0.65 * Math.abs(body.tone) ** 0.6
     const [coreRed, coreGreen, coreBlue] = palette.core
+    const line = radius > 40 ? 3 : radius > 16 ? 2 : 1.2
+    const rim = 0.55 + 0.45 * strength
+    // The light's sigma in CSS px. A canvas blur is in device px, so the light
+    // is as wide on the screen's own pixels at every ratio.
+    const sigma = Math.min(22, radius * 0.3) / 2 / ratio
+    const lit = glow
+      ? 0.9 * strength * rim * Math.min(1, line / (sigma * SPREAD))
+      : 0
+    const reach = glow ? radius + 3 * sigma : radius
+    const inner = radius * 0.2
     const fill = context.createRadialGradient(
       body.x,
       body.y,
-      radius * 0.2,
+      inner,
       body.x,
       body.y,
-      radius
+      reach
     )
+    // A stop at a distance from the middle: the light over the disc's alpha.
+    const stop = (at: number, under: number) => {
+      const light = lit * Math.exp(-((at - radius) ** 2) / (2 * sigma ** 2))
+      fill.addColorStop(
+        (at - inner) / (reach - inner),
+        `rgba(${red},${green},${blue},${light + under * (1 - light)})`
+      )
+    }
     fill.addColorStop(0, `rgba(${coreRed},${coreGreen},${coreBlue},0.95)`)
-    fill.addColorStop(0.75, `rgba(${red},${green},${blue},${0.08 * strength})`)
-    fill.addColorStop(1, `rgba(${red},${green},${blue},${0.32 * strength})`)
+    stop(radius * 0.8, 0.08 * strength)
+    if (glow) stop(radius * 0.9, 0.2 * strength)
+    stop(radius, 0.32 * strength)
+    if (glow)
+      for (const by of [0, 0.7, 1.4, 2.1, 3]) stop(radius + by * sigma, 0)
     context.beginPath()
-    context.arc(body.x, body.y, radius, 0, Math.PI * 2)
+    context.arc(body.x, body.y, reach, 0, Math.PI * 2)
     context.fillStyle = fill
     context.fill()
-    if (glow) {
-      context.shadowBlur = Math.min(22, radius * 0.3)
-      context.shadowColor = `rgba(${red},${green},${blue},${0.9 * strength})`
-    }
-    context.lineWidth = radius > 40 ? 3 : radius > 16 ? 2 : 1.2
-    context.strokeStyle = `rgba(${red},${green},${blue},${0.55 + 0.45 * strength})`
+    context.beginPath()
+    context.arc(body.x, body.y, radius, 0, Math.PI * 2)
+    context.lineWidth = line
+    context.strokeStyle = `rgba(${red},${green},${blue},${rim})`
     context.stroke()
-    context.shadowBlur = 0
   }
 
   // Each sector's cluster: the mean x of its staying bubbles and their top.
@@ -342,23 +367,31 @@ export const makeBubblePainter = Effect.fnUntraced(function* (
     return { top, mark }
   }
 
+  const displayRatio = () => Math.min(2, window.devicePixelRatio || 1)
+  // The canvas's pixels, for its size and the display's.
+  const fit = () => {
+    ratio = displayRatio()
+    surface.width = Math.round(room.width * ratio)
+    surface.height = Math.round(room.height * ratio)
+  }
+
   return {
     // Stops listening for the page's fonts.
     dispose: Effect.sync(() => {
       for (const type of FONT_EVENTS)
         document.fonts.removeEventListener(type, forget)
     }),
-    // The canvas's pixels, for its size and the display's.
     resize: (size: Room) =>
       Effect.sync(() => {
         room = size
-        ratio = Math.min(2, window.devicePixelRatio || 1)
-        surface.width = Math.round(room.width * ratio)
-        surface.height = Math.round(room.height * ratio)
+        fit()
       }),
     // Draws a frame; where it drew the sector labels.
     paint: ({ bodies, labels, active, focusRing, matches, selected }: Frame) =>
       Effect.sync((): ReadonlyArray<LabelBox> => {
+        // A window moved to another screen keeps its size in CSS px, so no
+        // resize is heard. Before drawing: a new size clears the canvas.
+        if (displayRatio() !== ratio) fit()
         context.setTransform(ratio, 0, 0, ratio, 0, 0)
         context.clearRect(0, 0, room.width, room.height)
         const { top, mark } = drawBodies(bodies, active, matches, selected)

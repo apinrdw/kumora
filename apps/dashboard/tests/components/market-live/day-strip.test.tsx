@@ -191,6 +191,27 @@ test("picking a day from the dropdown opens it under `?day=`, the other search p
   })
 })
 
+test("the days load again when the live date turns over, with the day sealed since", async () => {
+  mocks.fetchDayStrip
+    .mockReturnValueOnce(Effect.succeed([row(FRIDAY)]))
+    .mockReturnValue(Effect.succeed([row(MONDAY), row(FRIDAY)]))
+  const seen: Array<ReadonlyArray<RecordedDay>> = []
+  function Days({ today }: { today: WibDate }) {
+    seen.push(useRecordedDays(today))
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  await act(async () => root.render(<Days today={MONDAY} />))
+  await act(() => vi.advanceTimersByTimeAsync(20))
+  expect(seen.at(-1)).toEqual([row(FRIDAY)])
+  await act(async () =>
+    root.render(<Days today={WibDate.make("2026-11-10")} />)
+  )
+  await act(() => vi.advanceTimersByTimeAsync(20))
+  expect(seen.at(-1)).toEqual([row(MONDAY), row(FRIDAY)])
+  await act(async () => root.unmount())
+})
+
 test("the recorded days whose first answer is a 500 load after 15 s", async () => {
   mocks.fetchDayStrip
     .mockReturnValueOnce(answered(500))

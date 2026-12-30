@@ -7,6 +7,7 @@
 import type { StockCode, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import { memo, useMemo } from "react"
 
 import { BoundedRows } from "@/components/k/bounded-rows"
 import { kCard } from "@/components/k/styles"
@@ -72,8 +73,19 @@ const NOTES = (
   </>
 )
 
-export function DailyHolders({ code, days, day, onDay }: DailyHoldersProps) {
-  const holders = Effect.runSync(dailyHolders(days, day))
+// Its figures come from every day the page holds, so the memo keeps a press on
+// another panel from working them out again. Every prop has to keep its
+// identity between renders, or the memo stops nothing.
+export const DailyHolders = memo(function DailyHolders({
+  code,
+  days,
+  day,
+  onDay,
+}: DailyHoldersProps) {
+  const holders = useMemo(
+    () => Effect.runSync(dailyHolders(days, day)),
+    [days, day]
+  )
   return (
     <section
       aria-labelledby="daily-holders"
@@ -133,7 +145,7 @@ export function DailyHolders({ code, days, day, onDay }: DailyHoldersProps) {
       )}
     </section>
   )
-}
+})
 
 // The day's line: its holders and their %, then the moves against the day
 // before, or why there are none.

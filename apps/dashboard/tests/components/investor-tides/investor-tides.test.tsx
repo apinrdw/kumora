@@ -9,10 +9,12 @@ import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import { act, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 
 import { InvestorTidesPage } from "@/components/investor-tides/investor-tides"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
+import type * as SegmentedControl from "@/components/k/segmented-control"
+import type * as HolderCells from "@/components/stocks/holder-cells"
 import type { HolderId } from "@/lib/holder-identity"
 import type { MoveKind } from "@/domain/holdings"
 import type { ListedPrice } from "@/domain/share-splits"
@@ -23,6 +25,33 @@ import {
   type MoveFilter,
   type UnvaluedLine,
 } from "@/lib/investor-tides"
+
+// What was drawn since a test last emptied it: each stock's rows, by its link
+// to Investor Harbor, and the page's and the rail's own controls, by label.
+const drawn = vi.hoisted(() => new Array<string | undefined>())
+vi.mock("@/components/stocks/holder-cells", async (importOriginal) => {
+  const real = await importOriginal<typeof HolderCells>()
+  return {
+    ...real,
+    OpenInvestorHarborLink: (
+      props: Parameters<typeof real.OpenInvestorHarborLink>[0]
+    ) => {
+      drawn.push(props.search.stock)
+      return real.OpenInvestorHarborLink(props)
+    },
+  }
+})
+vi.mock("@/components/k/segmented-control", async (importOriginal) => {
+  const real = await importOriginal<typeof SegmentedControl>()
+  const Real = real.KSegmentedControl
+  return {
+    ...real,
+    KSegmentedControl: (props: Parameters<typeof Real>[0]) => {
+      drawn.push(props.label)
+      return <Real {...props} />
+    },
+  }
+})
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -250,6 +279,42 @@ const radio = (group: string, label: string) => {
   return found as NonNullable<typeof found>
 }
 
+// The stocks lit in the list.
+const lit = () =>
+  [...container.querySelectorAll("tbody[data-lit]")].map((each) =>
+    each.getAttribute("data-stock")
+  )
+
+const listed = (code: string) => {
+  const found = container.querySelector(`tbody[data-stock="${code}"]`)
+  expect(found).not.toBeNull()
+  return found as Element
+}
+
+// Moves the pointer from one element to another; null is off the page. React
+// makes its enter and leave events of these two.
+const movePointer = (
+  from: Element | null,
+  to: Element | null,
+  pointerType = "mouse"
+) =>
+  act<void>(() => {
+    from?.dispatchEvent(
+      new PointerEvent("pointerout", {
+        bubbles: true,
+        pointerType,
+        relatedTarget: to,
+      })
+    )
+    to?.dispatchEvent(
+      new PointerEvent("pointerover", {
+        bubbles: true,
+        pointerType,
+        relatedTarget: from,
+      })
+    )
+  })
+
 const typeSearch = (value: string) =>
   act<void>(() => {
     const input = container.querySelector(
@@ -313,6 +378,84 @@ describe("Investor Tides", () => {
         .filter((each) => each.textContent?.startsWith("▲") ?? false)
         .map((each) => each.className)
     ).toEqual([expect.stringContaining("text-up")])
+  })
+
+  test("lights the stock under the pointer, on the list or the rail", async () => {
+    await render(MOVES)
+    expect(lit()).toEqual([])
+    await movePointer(null, listed("ENRG"))
+    expect(lit()).toEqual(["ENRG"])
+    await movePointer(listed("ENRG"), listed("NSSS"))
+    expect(lit()).toEqual(["NSSS"])
+    const ranked = button("ENRG tide +Rp19.5 M")
+    await movePointer(listed("NSSS"), ranked)
+    expect(lit()).toEqual(["ENRG"])
+    // A holder's move in a panel lights its stock.
+    const move = button("PT SAMUEL TUMBUH BERSAMA")
+    await movePointer(ranked, move)
+    expect(lit()).toEqual(["NSSS"])
+    await movePointer(move, null)
+    expect(lit()).toEqual([])
+  })
+
+  test("keeps the picked stock lit while the pointer is on no stock", async () => {
+    await render(MOVES)
+    const ranked = button("ENRG tide +Rp19.5 M")
+    await act<void>(() => ranked.click())
+    expect(lit()).toEqual(["ENRG"])
+    await movePointer(null, listed("NSSS"))
+    expect(lit()).toEqual(["NSSS"])
+    expect(listed("ENRG").hasAttribute("data-picked")).toBe(true)
+    await movePointer(listed("NSSS"), null)
+    expect(lit()).toEqual(["ENRG"])
+    await act<void>(() => ranked.click())
+    expect(lit()).toEqual([])
+  })
+
+  test("leaves the stock a finger tapped lit, not the one it last touched", async () => {
+    await render(MOVES)
+    const ranked = button("NSSS tide +Rp689.92 B")
+    await movePointer(null, ranked, "touch")
+    expect(lit()).toEqual(["NSSS"])
+    await movePointer(ranked, null, "touch")
+    await act<void>(() => ranked.click())
+    expect(lit()).toEqual(["NSSS"])
+    await movePointer(null, listed("ENRG"), "touch")
+    await movePointer(listed("ENRG"), null, "touch")
+    expect(lit()).toEqual(["NSSS"])
+  })
+
+  test("draws only the stocks a move of the pointer lights and unlights", async () => {
+    const codes = Array.from(
+      { length: 12 },
+      (_, at) => `AAA${"ABCDEFGHIJKL"[at]}`
+    )
+    await render(
+      daily(
+        codes.map((code) =>
+          line(code, "HOLDER", "up", ["ZP"], { before: 600, now: 610 }, 1_000)
+        )
+      )
+    )
+    const drawnBy = async (from: Element | null, to: Element | null) => {
+      drawn.length = 0
+      await movePointer(from, to)
+      return [...drawn]
+    }
+    expect(await drawnBy(null, listed("AAAC"))).toEqual(["AAAC"])
+    expect(await drawnBy(listed("AAAC"), listed("AAAD"))).toEqual([
+      "AAAC",
+      "AAAD",
+    ])
+    // Another part of the same stock.
+    const within = listed("AAAD").querySelector("tr[data-move]")
+    expect(await drawnBy(listed("AAAD"), within)).toEqual([])
+    expect(await drawnBy(within, null)).toEqual(["AAAD"])
+    await act<void>(() =>
+      listed("AAAA").querySelector<HTMLElement>("button")?.click()
+    )
+    expect(lit()).toEqual(["AAAA"])
+    expect(await drawnBy(null, listed("AAAC"))).toEqual(["AAAA", "AAAC"])
   })
 
   test("ranks each stock's tide, in to the right", async () => {
