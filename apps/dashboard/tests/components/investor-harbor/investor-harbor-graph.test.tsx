@@ -3090,9 +3090,9 @@ describe("InvestorHarborGraph on demand", () => {
 
   // A map of 3,000 nodes names 24 at rest. A name for each of the rest would
   // be six elements to style for nothing; one drawn as it shows would have a
-  // browser style every element of the map again, as the app's `:has()` rules
-  // do for any element put in it. So it is lent one of a few spare names,
-  // whose text and attributes alone are written.
+  // browser style every element of the map again, if ui-sdk's patch were lost
+  // (`lend` in map-paint.ts). So it is lent one of a few spare names, whose
+  // text and attributes alone are written.
   test("names a node on demand in a spare name, and draws no element for it", async () => {
     mocks.layout = ON_DEMAND
     await atRest()

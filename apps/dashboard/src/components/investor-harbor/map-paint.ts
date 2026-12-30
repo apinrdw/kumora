@@ -205,10 +205,12 @@ const writeLine = (tspan: Element | undefined, line: string | undefined) => {
 // left: the active node's, the searched one's and the satellites' named round
 // the node selected are few at once (map-drawing.tsx renders `SPARES`). Only
 // its text and attributes are written. An element drawn in the map, or a text
-// node put in place of another, has a browser style every element of the map
-// again, as the app's `:has()` rules do for whatever enters an element that
-// holds an SVG: 119 ms for one name of a 3,000-node map, against 0.2 ms
-// (a trace of `vp run bench:investor-harbor`'s page).
+// node put in place of another, had a browser style every element of the map
+// again: 119 ms for one name of a 3,000-node map, against 0.2 ms (a trace of
+// `vp run bench:investor-harbor`'s page). One rule of ui-sdk's web.css did it,
+// `[data-slot="command"] :has(> svg):has([data-slot="command-input"])`, which
+// the repo patches (docs/adr/0029). The spare names keep a name that cheap
+// without the patch.
 const lend = (
   parts: MapParts,
   node: Pick<SceneNode, "id" | "lines" | "stake">

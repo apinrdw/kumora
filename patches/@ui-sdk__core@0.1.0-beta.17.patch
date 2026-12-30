@@ -1,0 +1,13 @@
+diff --git a/dist/web.css b/dist/web.css
+index 94080853f2c35b969ffeb9065caced160c7752b1..ce70bb1ddb13dbe1645fd844e80b64eb1cf9cbe1 100644
+--- a/dist/web.css
++++ b/dist/web.css
+@@ -1134,7 +1134,7 @@
+   }
+ 
+   /* A wrapper that adds an icon beside the search field takes over its bottom edge. */
+-  [data-slot="command"] :has(> svg):has([data-slot="command-input"]) {
++  :is([data-slot="command"] *):has(> svg):has([data-slot="command-input"]) {
+     display: flex;
+     align-items: center;
+     gap: calc(var(--ui-spacing) * 2);
