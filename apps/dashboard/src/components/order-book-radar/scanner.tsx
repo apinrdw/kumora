@@ -91,7 +91,7 @@ function LastEvent({
     <span aria-label="Last event" className="text-right whitespace-nowrap">
       {recent && (
         <>
-          <EventChip event={event} inPane />
+          <EventChip event={event} />
           <span className="ml-1 hidden text-[10px] text-muted-foreground @[34rem]:inline">
             {Effect.runSync(wibClock(DateTime.toEpochMillis(event.at)))}
           </span>

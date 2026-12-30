@@ -47,6 +47,25 @@ test("a page that doesn't exist answers 404, readable on the cloth, with one lin
   await expect(page).toHaveURL(`${WEB}/`)
 })
 
+test("a page that doesn't exist under /id/ answers 404 in Indonesian, with one link to the Indonesian page", async ({
+  page,
+}) => {
+  const response = await page.goto(`${WEB}/id/no-such-page`)
+  expect(response?.status()).toBe(404)
+  await expect(page.locator("html")).toHaveAttribute("lang", "id")
+  await expect(page.getByRole("main")).toContainText(
+    "Halaman yang Anda minta tidak ditemukan."
+  )
+  const links = page.getByRole("link")
+  await expect(links).toHaveCount(1)
+  await expect(links).toHaveText("Buka halaman utama")
+  await links.click()
+  await expect(page).toHaveURL(`${WEB}/id`)
+  await expect(
+    page.getByRole("heading", { level: 1, name: /Lihat siapa yang membeli/ })
+  ).toBeVisible()
+})
+
 test("keyboard focus on a link shows a foil ring on the cloth", async ({
   page,
 }) => {

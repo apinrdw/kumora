@@ -120,6 +120,10 @@ export const makeHeatmapStore = (
       if (held !== undefined) {
         passed(DateTime.toEpochMillis(held.at))
         changes.push({ at: objectNow(), book: held })
+      } else if (message._tag === "Delta") {
+        // Nothing here comes from the rest of a delta, and telling listeners
+        // repaints the candle chart. `tick` starts the next slice.
+        return
       }
       if (from === undefined) emit()
       else rebuild()

@@ -376,17 +376,6 @@ export const summaryColumns = (
     "freq",
   ])
 
-// Each pair's running net from the range's start through axis day `day`:
-// its broker inventory on that day, the figure a plotted line reaches there.
-export const runningNets = Effect.fnUntraced(function* (
-  read: BrokerInventoryRead,
-  lens: Lens,
-  day: number
-) {
-  const rows = yield* brokerSummary(read, lens, [0, day])
-  return new Map<LineKey, number>(rows.map(({ key, net }) => [key, net]))
-})
-
 // The sort after a click on `column`'s header: the same header flips it; a
 // new one, or any from the default order, starts in its first direction.
 export const nextSummarySort = Effect.fnUntraced(function* (
@@ -614,10 +603,14 @@ interface Sides {
 }
 
 // One line's sides summed from the start of the range through each axis
-// day: `net` is its broker inventory, the line the chart plots.
+// day: `net` is its broker inventory, the line the chart plots. `firstDay`
+// is the first axis day it traded under the lens, none if it never did.
 type ToDate = Line & {
   readonly [Side in keyof Sides]: ReadonlyArray<number>
-}
+} & { readonly firstDay: number | undefined }
+
+// What `netsThrough` reads of a line's sums to date.
+export type NetToDate = Pick<ToDate, "net" | "firstDay">
 
 // Sides summed over a span of days, with the averages and Freq they make.
 interface SpanFigures extends Sides {
@@ -626,7 +619,9 @@ interface SpanFigures extends Sides {
   readonly freq: number
 }
 
-type Columns = { readonly [Side in keyof Sides]: Array<number> }
+type Columns = { readonly [Side in keyof Sides]: Array<number> } & {
+  firstDay: number | undefined
+}
 
 const zeroColumns = (length: number) =>
   Effect.sync((): Columns => ({
@@ -639,6 +634,7 @@ const zeroColumns = (length: number) =>
     sellAveraged: Array.from({ length }, () => 0),
     buyFreq: Array.from({ length }, () => 0),
     sellFreq: Array.from({ length }, () => 0),
+    firstDay: undefined,
   }))
 
 const runningSum = (column: ReadonlyArray<number>) =>
@@ -684,6 +680,7 @@ export const brokersToDate = Effect.fnUntraced(function* (
     )
     if (sums === undefined || !rows.counts[row]) continue
     const day = totals.day[row] ?? 0
+    sums.firstDay = Math.min(sums.firstDay ?? day, day)
     sums.net[day] = (sums.net[day] ?? 0) + (rows.net[row] ?? 0)
     for (const side of ROW_SIDES)
       sums[side][day] = (sums[side][day] ?? 0) + (sides[side][row] ?? 0)
@@ -704,10 +701,26 @@ export const brokersToDate = Effect.fnUntraced(function* (
       sellAveraged: yield* runningSum(sums.sellAveraged),
       buyFreq: yield* runningSum(sums.buyFreq),
       sellFreq: yield* runningSum(sums.sellFreq),
+      firstDay: sums.firstDay,
     })
   }
   return toDate
 })
+
+// Each line's running net from the range's start through axis day `day`:
+// its broker inventory on that day, the figure a plotted line reaches there.
+// A line that hasn't traded by then has none.
+export const netsThrough = (
+  toDate: ReadonlyMap<LineKey, NetToDate>,
+  day: number
+) =>
+  Effect.sync(() => {
+    const nets = new Map<LineKey, number>()
+    for (const [key, { net, firstDay }] of toDate)
+      if (firstDay !== undefined && firstDay <= day)
+        nets.set(key, net[day] ?? 0)
+    return nets
+  })
 
 // What a broker's to-date sums add up to over the days `first` to `last`.
 const spanFigures = Effect.fnUntraced(function* (

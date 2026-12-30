@@ -69,7 +69,6 @@ export function OceanMap({
         onFind={setFind}
         findMatch={() => bubbleMap.current?.match()}
         onSnapshot={snapshot}
-        inPane
       />
       <div className="flex flex-wrap items-center gap-2">
         {freshness}

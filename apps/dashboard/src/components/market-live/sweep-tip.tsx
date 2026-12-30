@@ -18,7 +18,7 @@ import { createPortal } from "react-dom"
 import { lots } from "@/lib/format"
 import { sweepTip, type SweepTipText } from "@/lib/sweeps"
 
-import type { ReplayCursor } from "./replay-cursor"
+import { sweepsUntil, type ReplayCursor } from "./replay-cursor"
 import type { SweepStore, TipAt } from "./sweep-store"
 import { INVESTOR_TEXT } from "./investor-text"
 
@@ -141,8 +141,7 @@ function useHiddenByCursor(
   )
   const past = () =>
     sweep !== undefined &&
-    cursor !== undefined &&
-    DateTime.toEpochMillis(sweep.time) > cursor.state().at
+    DateTime.toEpochMillis(sweep.time) > sweepsUntil(cursor)
   const hidden = useSyncExternalStore(subscribe, past, past)
   useEffect(() => {
     // A tooltip whose sweep the cursor moved back before hides

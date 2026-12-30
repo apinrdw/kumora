@@ -29,7 +29,7 @@ import {
 
 import { subscribeHover } from "./chart-hover"
 import type { ChartStrip } from "./chart-strip"
-import type { ReplayCursor } from "./replay-cursor"
+import { sweepsUntil, type ReplayCursor } from "./replay-cursor"
 import type { SweepStore } from "./sweep-store"
 
 // The aggressor sides a bubble is drawn for: an auction match has none.
@@ -304,8 +304,7 @@ export function attachSweepBubbles({
   const redraw = () => {
     frame = 0
     const sweeps = store.kept()
-    const at =
-      cursor === undefined ? Number.POSITIVE_INFINITY : cursor.state().at
+    const at = sweepsUntil(cursor)
     const byMinute =
       sweeps === shownSweeps ? undefined : Effect.runSync(bubblesOf(sweeps))
     shownSweeps = sweeps
