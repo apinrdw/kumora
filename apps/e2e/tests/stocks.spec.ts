@@ -811,9 +811,20 @@ test.describe.serial("the stock page", () => {
       // A month before them all opens the first.
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2025-11`)
       await expect(holdingsMonth(page)).toHaveText("Mar 2026")
-      await expect(
-        holdingsBar(page).getByRole("button", { name: "Previous month" })
-      ).toBeDisabled()
+      const previous = holdingsBar(page).getByRole("button", {
+        name: "Previous month",
+      })
+      await expect(previous).toBeDisabled()
+      // The keyboard still reaches it, and its tooltip names it. Retried, since
+      // no tooltip opens before hydration.
+      await expect(async () => {
+        await holdingsMonth(page).focus()
+        await page.keyboard.press("Shift+Tab")
+        await expect(previous).toBeFocused({ timeout: 1000 })
+        await expect(
+          page.getByRole("tooltip").filter({ hasText: "Previous month" })
+        ).toBeVisible({ timeout: 1000 })
+      }).toPass()
       // Shareholders composition reads that first month, not the URL's.
       await expect(panelMonth(panel(page))).toHaveText("Mar 2026")
       await expect(panel(page).locator("[data-no-month]")).toHaveCount(0)
