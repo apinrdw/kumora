@@ -426,23 +426,26 @@ layer(NodeServices.layer)("evidencePlan", (it) => {
     })
   )
 
-  it.effect("names the title in the comment and says so in the status", () =>
-    Effect.gen(function* () {
-      const post = yield* plan(
-        ["web.spec.ts"],
-        greenFiles,
-        "landing page|probe"
-      )
-      assert.include(
-        onlyComment(post).body,
-        `\n\nOnly the tests of the picked specs that match \`-g\` \`landing page|probe\` ran, and they passed on ${SHA}: 11 passed in 31 s. `
-      )
-      assert.strictEqual(post.status.state, "success")
-      assert.strictEqual(
-        post.status.description,
-        "Picked specs' tests matching a title passed: 11 tests. Videos in the PR comment."
-      )
-    })
+  // The report's 11 passed tests count setup and the unpicked specs too.
+  it.effect(
+    "names the title in the comment and counts only the tests shown",
+    () =>
+      Effect.gen(function* () {
+        const post = yield* plan(
+          ["web.spec.ts"],
+          greenFiles,
+          "landing page|probe"
+        )
+        assert.include(
+          onlyComment(post).body,
+          `\n\nOnly the tests of the picked specs that match \`-g\` \`landing page|probe\` ran, and they passed on ${SHA}: 2 passed in 31 s. `
+        )
+        assert.strictEqual(post.status.state, "success")
+        assert.strictEqual(
+          post.status.description,
+          "Picked specs' tests matching a title passed: 2 tests. Videos in the PR comment."
+        )
+      })
   )
 
   it.effect("keeps a title with backticks in one code span", () =>

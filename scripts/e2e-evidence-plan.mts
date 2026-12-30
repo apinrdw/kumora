@@ -517,13 +517,22 @@ export const evidencePlan = Effect.fn("evidencePlan")(function* (
         ),
       ].join("\n"),
     })
+  // With a title the count is of the tests shown: the report's own counts the
+  // setup tests too, which match no title.
+  const count =
+    title === undefined
+      ? report.stats.expected
+      : tests.filter(
+          ({ file, test }) =>
+            selected.includes(file) && test.status === "expected"
+        ).length
   const passed =
     title === undefined
       ? "The picked specs passed"
       : `Only the tests of the picked specs that match \`-g\` ${yield* codeSpan(title)} ran, and they passed`
   const comments = yield* splitComments(
     paragraphs,
-    `${passed} on ${pr.headSha}: ${report.stats.expected} passed in ${Math.round(report.stats.duration / 1000)} s. The whole suite's result is CI's \`e2e\` check.`
+    `${passed} on ${pr.headSha}: ${count} passed in ${Math.round(report.stats.duration / 1000)} s. The whole suite's result is CI's \`e2e\` check.`
   )
   return {
     unmet,
@@ -535,7 +544,7 @@ export const evidencePlan = Effect.fn("evidencePlan")(function* (
       context: CONTEXT,
       // Without the title itself: GitHub refuses a description over 140
       // characters.
-      description: `Picked specs${title === undefined ? "" : "' tests matching a title"} passed: ${report.stats.expected} tests. Videos in ${comments.length === 1 ? "the PR comment" : `${comments.length} PR comments`}.`,
+      description: `Picked specs${title === undefined ? "" : "' tests matching a title"} passed: ${count} ${count === 1 ? "test" : "tests"}. Videos in ${comments.length === 1 ? "the PR comment" : `${comments.length} PR comments`}.`,
     },
   } satisfies PostPlan
 })
