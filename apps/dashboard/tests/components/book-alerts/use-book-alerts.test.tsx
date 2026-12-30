@@ -6,19 +6,20 @@ import {
   type OrderFlowEvent,
   type ViewerDown,
 } from "@workspace/relay"
-import { DateTime } from "effect"
+import { DateTime, Effect } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
+
+import { makeLocks } from "../web-locks"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
 const toasts = vi.hoisted(() => ({ told: [] as Array<string> }))
 vi.mock("@/components/k/toast", async () => {
-  const { Effect } = await import("effect")
-  const show = (title: string) =>
-    Effect.sync(() => void toasts.told.push(title))
+  const { sync } = (await import("effect")).Effect
+  const show = (title: string) => sync(() => void toasts.told.push(title))
   return { kToast: { success: show, error: show, info: show } }
 })
 vi.mock("@tanstack/react-router", () => ({
@@ -27,70 +28,6 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/components/market-live/use-special-board", () => ({
   useSpecialBoard: () => new Set(),
 }))
-
-// The browser's Web Locks, shared by every tab: per name, one holder, a
-// queue, and a steal that hands the lock over. As in a browser, a request
-// is granted on a later task, so a page can unmount before its grant.
-const makeLocks = () => {
-  const named = new Map<
-    string,
-    {
-      holder: { readonly stolen: () => void } | undefined
-      readonly waiting: Array<() => void>
-    }
-  >()
-  const lockOf = (name: string) => {
-    const held = named.get(name) ?? { holder: undefined, waiting: [] }
-    named.set(name, held)
-    return held
-  }
-  type Options = { readonly steal?: boolean; readonly signal?: AbortSignal }
-  const request = (
-    name: string,
-    optionsOrCallback: Options | (() => unknown),
-    maybeCallback?: () => unknown
-  ) =>
-    new Promise((resolve, reject) => {
-      const [options, callback] =
-        typeof optionsOrCallback === "function"
-          ? [{} as Options, optionsOrCallback]
-          : [optionsOrCallback, maybeCallback!]
-      const lock = lockOf(name)
-      const grant = () => {
-        let settled = false
-        const mine = {
-          stolen: () => {
-            settled = true
-            reject(new DOMException("Lock stolen", "AbortError"))
-          },
-        }
-        lock.holder = mine
-        void Promise.resolve(callback()).then((value) => {
-          if (settled) return
-          settled = true
-          lock.holder = undefined
-          resolve(value)
-          lock.waiting.shift()?.()
-        })
-      }
-      if (options.steal === true) {
-        lock.holder?.stolen()
-        lock.holder = { stolen: () => undefined }
-        return void setTimeout(grant, 0)
-      }
-      options.signal?.addEventListener("abort", () => {
-        const index = lock.waiting.indexOf(grant)
-        if (index === -1) return
-        lock.waiting.splice(index, 1)
-        reject(new DOMException("Aborted", "AbortError"))
-      })
-      if (lock.holder === undefined) {
-        lock.holder = { stolen: () => undefined }
-        setTimeout(grant, 0)
-      } else lock.waiting.push(grant)
-    })
-  return { request }
-}
 
 const T0 = Date.parse("2026-11-18T02:10:00Z")
 
@@ -143,7 +80,7 @@ const openTab = async (live = true, settled = true) => {
 // A browser with Web Locks and one rule: BBCA's eaten levels.
 const browser = () => {
   Object.defineProperty(navigator, "locks", {
-    value: makeLocks(),
+    value: Effect.runSync(makeLocks),
     configurable: true,
   })
   window.localStorage.setItem(
