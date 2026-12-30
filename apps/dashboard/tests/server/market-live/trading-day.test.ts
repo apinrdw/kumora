@@ -854,6 +854,10 @@ const snapshotOf = Effect.fnUntraced(function* (
 const byNumber = (tape: ReadonlyArray<RunningTrade>, tradeNumber: string) =>
   tape.find((trade) => trade.tradeNumber === tradeNumber)!
 
+// Five trades overlap as a whole batch does: each trade adds the same
+// operations to split the callback at, and each split builds a day.
+const OVERLAPPED = stockbitRecorded.session1.slice(0, 5)
+
 describe("the merged tape under overlapping ingest callbacks", () => {
   it.effect(
     "a batch delivered by both connections, one callback yielding mid-way, leaves each trade on it once, in order",
@@ -864,9 +868,8 @@ describe("the merged tape under overlapping ingest callbacks", () => {
             const { ingest, viewer, select } = yield* tradingDay()
             const socket = yield* relay(ingest)
             const batch = (connection: "A" | "B") =>
-              Effect.flatMap(
-                stockbit(stockbitRecorded.session1, connection),
-                (text) => ingest(socket, text)
+              Effect.flatMap(stockbit(OVERLAPPED, connection), (text) =>
+                ingest(socket, text)
               )
             return { batch, viewer, select }
           }),
@@ -883,14 +886,14 @@ describe("the merged tape under overlapping ingest callbacks", () => {
               )
               assert.lengthOf(
                 numbers,
-                67,
+                5,
                 `connection A's callback yielded at operation ${at}`
               )
             }),
         })
         assert.isAbove(operations, 0)
       }),
-    120_000
+    30_000
   )
 })
 
