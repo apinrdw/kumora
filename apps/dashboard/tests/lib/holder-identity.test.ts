@@ -138,6 +138,35 @@ describe("Holder identity and moves", () => {
   )
 
   it.effect(
+    "show shares restated with no trade as no change, only under a rule that knows them",
+    () =>
+      Effect.gen(function* () {
+        const periods = [day("P0", [["A", 100]]), day("P1", [["A", 500]])]
+        // Major holders' kind of rule: unchanged by something other than
+        // shares, which its Trend still counts.
+        const byOther: MoveRule<Holder> = {
+          change: () => Effect.succeed(0),
+          shares: (holder) => Effect.succeed(holder.shares),
+        }
+        const knowing: MoveRule<Holder> = {
+          ...BY_SHARES,
+          restated: (before, now) =>
+            Effect.succeed(now.shares === before.shares * 5),
+        }
+        const shown = (rule: MoveRule<Holder>) =>
+          Effect.gen(function* () {
+            const moves = yield* holderMoves(periods, rule)
+            const [a] = moves[1]?.listed ?? []
+            if (a === undefined) return expect.fail()
+            return [a.move, (yield* trendOf(moves, 1, a.holder, rule)).at(-1)]
+          })
+        expect(yield* shown(BY_SHARES)).toEqual(["up", 400])
+        expect(yield* shown(byOther)).toEqual(["unchanged", 400])
+        expect(yield* shown(knowing)).toEqual(["unchanged", 0])
+      })
+  )
+
+  it.effect(
     "compare across a reported period with no holders: all off list, then new",
     () =>
       Effect.gen(function* () {
