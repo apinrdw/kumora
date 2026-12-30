@@ -26,10 +26,13 @@ interface Project {
   readonly dependencies?: ReadonlyArray<string>
   readonly testMatch?: Pattern | ReadonlyArray<Pattern>
   readonly testIgnore?: Pattern | ReadonlyArray<Pattern>
+  readonly grepInvert?: RegExp | ReadonlyArray<RegExp>
 }
 
-const patterns = (value: Pattern | ReadonlyArray<Pattern> | undefined) =>
-  value === undefined ? [] : Array.isArray(value) ? value : [value as Pattern]
+const patterns = <T extends Pattern>(
+  value: T | ReadonlyArray<T> | undefined
+): ReadonlyArray<T> =>
+  value === undefined ? [] : Array.isArray(value) ? value : [value as T]
 
 // Whether a project runs a file under tests/, named as the config's own
 // patterns name them: by its file name. A project with no testMatch runs
@@ -99,5 +102,34 @@ export function onlyFiles<P extends Project>(
   const own = (project: P) => files.filter((file) => runs(project, file))
   return keep(projects, (project) => own(project).length > 0).map((project) =>
     isSetup(project.name) ? project : { ...project, testMatch: own(project) }
+  )
+}
+
+// Matches the tests a title doesn't. The title is read as Playwright's `-g`
+// reads one: a case-insensitive pattern, or `/<pattern>/` with flags of its own.
+const unlike = (title: string) => {
+  const [, source = title, flags = "i"] = /^\/(.*)\/([gi]*)$/.exec(title) ?? []
+  // Alone first, so a title that is no pattern throws: `a)|(b` would be one
+  // inside the brackets.
+  const pattern = new RegExp(source, flags)
+  return new RegExp(`^(?!.*(?:${pattern.source}))`, flags)
+}
+
+/**
+ * The projects, each narrowed to its tests that match a title, and their setup
+ * whole. `-g` alone leaves a project that another one waits on whole, so a
+ * title of Investor Tides ran every chromium spec picked beside it
+ * (apinrdw/kumora#1365).
+ */
+export function onlyTitled<P extends Project>(
+  projects: ReadonlyArray<P>,
+  title: string
+) {
+  const others = unlike(title)
+  return projects.map((project) =>
+    isSetup(project.name)
+      ? project
+      : // Beside the project's own, which keeps its tagged tests in or out.
+        { ...project, grepInvert: [...patterns(project.grepInvert), others] }
   )
 }

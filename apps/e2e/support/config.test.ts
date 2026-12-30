@@ -3,11 +3,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { isSetup, PROJECTS_SWITCH } from "./projects"
-import { BROKER_INVENTORY, SWITCH } from "./video"
+import { BROKER_INVENTORY, SWITCH, TITLE_SWITCH } from "./video"
 
 const projectsUnder = async (switches: Record<string, string>) => {
   vi.resetModules()
-  for (const name of [PROJECTS_SWITCH, SWITCH])
+  for (const name of [PROJECTS_SWITCH, SWITCH, TITLE_SWITCH])
     vi.stubEnv(name, switches[name] ?? "")
   const { default: config } = await import("../playwright.config")
   return config.projects ?? []
@@ -76,6 +76,30 @@ describe("the Playwright config", () => {
       expect(rest?.grepInvert).toEqual(tagged?.grep)
     }
     expect(named(video, "broker-inventory")?.use?.video).toBeDefined()
+  })
+
+  it("runs an evidence title's tests alone, in a project another one waits on too", async () => {
+    const picked = { [SWITCH]: "investor-tides.spec.ts,stocks.spec.ts" }
+    const titled = await projectsUnder({ ...picked, [TITLE_SWITCH]: "reads" })
+    const running = (test: string) =>
+      titled
+        .filter(
+          ({ grepInvert = [] }) =>
+            ![grepInvert].flat().some((pattern) => pattern.test(test))
+        )
+        .map(({ name }) => name)
+    expect(running("a test that reads")).toEqual([
+      "setup",
+      "chromium-video",
+      "broker-inventory",
+      "holdings-setup",
+      "investor-tides",
+    ])
+    expect(running("another test")).toEqual(["setup", "holdings-setup"])
+    // The order of the run is that of one without a title.
+    expect(titled.map(({ dependencies }) => dependencies)).toEqual(
+      (await projectsUnder(picked)).map(({ dependencies }) => dependencies)
+    )
   })
 
   // Each splits over CI's shards but shares a store, so on one machine its

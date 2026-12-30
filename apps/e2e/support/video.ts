@@ -9,6 +9,13 @@ import { test } from "@playwright/test"
  */
 export const SWITCH = "E2E_VIDEO"
 
+/**
+ * The title an evidence run was given, as `-g` takes one: `E2E_TITLE=<pattern>`
+ * narrows the picked specs to their tests that match it. Unset or empty, they
+ * run whole. scripts/e2e-evidence.mts sets it by name too.
+ */
+export const TITLE_SWITCH = "E2E_TITLE"
+
 /** The specs the config's trading-day project runs. */
 export const TRADING_DAY_SPECS = /market-(live|ocean)[\w-]*\.spec\.ts$/
 

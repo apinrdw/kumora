@@ -10,6 +10,7 @@ import {
   isSetup,
   onlyFiles,
   onlyProjects,
+  onlyTitled,
   PROJECTS_SWITCH,
 } from "./support/projects"
 import {
@@ -23,6 +24,7 @@ import {
   recording,
   STOCKS_SPEC,
   SWITCH,
+  TITLE_SWITCH,
   TRADING_DAY_SPECS,
   video,
 } from "./support/video"
@@ -166,7 +168,11 @@ function selected<P extends { readonly name: string }>(all: ReadonlyArray<P>) {
     throw new Error(
       `e2e: set ${SWITCH} or ${PROJECTS_SWITCH}, not both: an evidence run picks its own projects.`
     )
-  if (picked.length > 0) return onlyFiles(all, picked)
+  if (picked.length > 0) {
+    const title = process.env[TITLE_SWITCH]
+    const files = onlyFiles(all, picked)
+    return title ? onlyTitled(files, title) : files
+  }
   return named ? onlyProjects(all, named.split(",")) : [...all]
 }
 

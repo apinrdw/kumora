@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { onlyFiles, onlyProjects } from "./projects"
+import { onlyFiles, onlyProjects, onlyTitled } from "./projects"
 
 // The config's shape in small: setup, a chromium project that ignores
 // what other projects run, and projects that wait on it.
@@ -139,5 +139,71 @@ describe("onlyFiles", () => {
         testMatch: ["investor-harbor.spec.ts"],
       },
     ])
+  })
+})
+
+describe("onlyTitled", () => {
+  const TAG = /@tagged/
+  const SETUP = { name: "setup", dependencies: [] }
+  // One split by a tag, and one that waits on the first.
+  const SPLIT = [
+    SETUP,
+    { name: "chromium", dependencies: ["setup"], grepInvert: TAG },
+    { name: "tagged", dependencies: ["setup"], grep: TAG },
+    { name: "tides", dependencies: ["setup", "chromium"] },
+  ]
+
+  // The projects beside setup that run a test, by Playwright's own rule: their
+  // patterns are matched against the project's name, the test's file, its
+  // titles and its tags, joined by spaces.
+  const runningIn = (title: string, test: string) =>
+    onlyTitled(SPLIT, title)
+      .filter((project) => project !== SETUP)
+      .map((project) => ({ grep: /.*/, grepInvert: [], ...project }))
+      .filter(({ name, grep, grepInvert }) => {
+        const text = `${name} ${test}`
+        return (
+          grep.test(text) &&
+          ![grepInvert].flat().some((pattern) => pattern.test(text))
+        )
+      })
+      .map(({ name }) => name)
+
+  it("keeps a title's tests alone, in a project another one waits on too", () => {
+    expect(runningIn("reads a day", "a.spec.ts reads a day")).toEqual([
+      "chromium",
+      "tides",
+    ])
+    expect(runningIn("reads a day", "a.spec.ts renames")).toEqual([])
+  })
+
+  it("keeps a project's own tag filter beside the title", () => {
+    const tagged = "a.spec.ts steps back @tagged"
+    expect(runningIn("steps", tagged)).toEqual(["tagged", "tides"])
+    expect(runningIn("renames", tagged)).toEqual([])
+  })
+
+  it("leaves setup, and what each project waits on, as they were", () => {
+    const titled = onlyTitled(SPLIT, "reads a day")
+    expect(titled[0]).toBe(SETUP)
+    expect(titled.map(({ dependencies }) => dependencies)).toEqual(
+      SPLIT.map(({ dependencies }) => dependencies)
+    )
+  })
+
+  it.each([
+    ["whatever its case", "READS A day", ["chromium", "tides"]],
+    ["as a pattern", "reads .+ day", ["chromium", "tides"]],
+    ["as one of two", "renames|reads a", ["chromium", "tides"]],
+    ["against the file's name", "a\\.spec", ["chromium", "tides"]],
+    ["against the project's name", "^tides", ["tides"]],
+    ["between slashes", "/reads a day/", ["chromium", "tides"]],
+    ["between slashes, by its own flags", "/READS a day/", []],
+  ])("reads a title %s, as -g does", (_, title, projects) => {
+    expect(runningIn(title, "a.spec.ts reads a day")).toEqual(projects)
+  })
+
+  it("refuses a title that is no pattern", () => {
+    expect(() => onlyTitled(SPLIT, "a)|(b")).toThrow(SyntaxError)
   })
 })
