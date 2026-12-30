@@ -35,6 +35,7 @@ const services = Layer.mergeAll(
 const decodeStockPage = Schema.decodeUnknownSync(
   Schema.Struct({
     code: Schema.String,
+    // Sent only by a tab left open since an earlier Release (`stockPage`).
     month: Schema.optional(Month),
   })
 )

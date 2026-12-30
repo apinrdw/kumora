@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// The Holdings tab's Major holders and Daily holders: a press works a panel's
-// figures out again only when it changes what the panel shows.
+// The Holdings tab's panels: a press works a panel's figures out again only
+// when it changes what the panel shows, and a month pick reads nothing.
 import {
   createMemoryHistory,
   createRootRoute,
@@ -18,9 +18,11 @@ import { DayPicker } from "@/components/stocks/day-picker"
 import { MonthHeads } from "@/components/stocks/every-month"
 import { dailyHolders } from "@/lib/daily-holders"
 import { everyMonth } from "@/lib/every-month"
+import { KSEI_TYPES } from "@/domain/holdings"
 import { majorHoldersOn } from "@/lib/major-holders"
 import { Route } from "@/routes/_app/stocks.$code"
 import type {
+  CompositionMonth,
   DailyHoldersDay,
   MajorHoldersMonth,
   StockPage,
@@ -37,11 +39,15 @@ vi.mock("@/components/stocks/every-month", { spy: true })
 
 const server = vi.hoisted(() => ({
   page: (): unknown => undefined,
+  reads: 0,
   stocks: (): Promise<unknown> => Promise.resolve([]),
 }))
 vi.mock("@/server/stocks/stocks.functions", () => ({
   // A new page each time, as a read answers.
-  stockPageFn: () => Promise.resolve(server.page()),
+  stockPageFn: () => {
+    server.reads += 1
+    return Promise.resolve(server.page())
+  },
   stockListFn: () => server.stocks(),
 }))
 
@@ -94,12 +100,36 @@ const day = (dataDate: string, scripless: number): DailyHoldersDay => ({
   ],
 })
 
+// An unsplit month in which Individual holds `individual` of 100 shares and
+// Corporate the rest.
+const composed = (dataDate: string, individual: number): CompositionMonth => ({
+  dataDate,
+  totalScripless: 100,
+  listedShares: undefined,
+  split: false,
+  types: KSEI_TYPES.map((type) => ({
+    type,
+    combined: type === "ID" ? individual : type === "CP" ? 100 - individual : 0,
+    classifications: [],
+  })),
+})
+
 const readPage = (): StockPage => ({
   code: StockCode.make("BBCA"),
   issuerName: "Bank Central Asia Tbk",
-  months: [],
+  // August's report doesn't have the stock.
+  months: [
+    { dataDate: "2026-07-31", held: true },
+    { dataDate: "2026-08-31", held: false },
+    { dataDate: "2026-09-30", held: true },
+    { dataDate: "2026-10-30", held: true },
+  ],
+  compositions: [
+    composed("2026-07-31", 70),
+    composed("2026-09-30", 60),
+    composed("2026-10-30", 55),
+  ],
   inKsei: false,
-  composition: undefined,
   series: [],
   holderSize: [],
   majorHolders: [month("2026-09-30", 1000), month("2026-10-30", 1200)],
@@ -111,6 +141,7 @@ let container: HTMLElement
 
 beforeEach(() => {
   server.page = readPage
+  server.reads = 0
   server.stocks = () => Promise.resolve([])
   vi.clearAllMocks()
 })
@@ -124,7 +155,7 @@ const settle = () =>
 
 // The Holdings tab, under the app's pathless layout as routeTree.gen.ts nests
 // it.
-const openHoldings = async () => {
+const openHoldings = async (at?: string) => {
   const rootRoute = createRootRoute({ component: Outlet })
   const app = createRoute({
     getParentRoute: () => rootRoute,
@@ -139,7 +170,9 @@ const openHoldings = async () => {
   const router = createRouter({
     routeTree: rootRoute.addChildren([app.addChildren([stock])]),
     history: createMemoryHistory({
-      initialEntries: ["/stocks/BBCA?tab=holdings"],
+      initialEntries: [
+        `/stocks/BBCA?tab=holdings${at === undefined ? "" : `&month=${at}`}`,
+      ],
     }),
   })
   container = document.body.appendChild(document.createElement("div"))
@@ -192,7 +225,7 @@ test("opening the tab works each panel out once, and the stock list landing afte
     new Promise((resolve) => {
       land = resolve
     })
-  expect(await during(openHoldings)).toMatchObject({
+  expect(await during(() => openHoldings())).toMatchObject({
     dailyHolders: 1,
     majorHoldersOn: 1,
     everyMonth: 1,
@@ -221,14 +254,14 @@ test("opening and closing a holder's rows works nothing out", async () => {
   expect(container.textContent).not.toContain("ALPHA, PT · ")
 })
 
-test("a month pick reads the page again and works each panel out once", async () => {
+test("a month pick reads nothing, works Major holders out once and leaves Daily holders alone", async () => {
   const router = await openHoldings()
+  expect(server.reads).toBe(1)
   expect(summaryOf("major-holders")).toContain("12.00%")
-  expect(await during(() => press("Sep 26"))).toStrictEqual({
-    dailyHolders: 1,
+  expect(await during(() => press("Sep 26"))).toMatchObject({
+    dailyHolders: 0,
     majorHoldersOn: 1,
-    everyMonth: 1,
-    dailyDrawn: true,
+    dailyDrawn: false,
     majorDrawn: true,
   })
   expect(summaryOf("major-holders")).toContain("10.00%")
@@ -236,7 +269,32 @@ test("a month pick reads the page again and works each panel out once", async ()
   await press("Oct 26")
   expect(summaryOf("major-holders")).toContain("12.00%")
   expect(router.state.location.search).not.toHaveProperty("month")
+  expect(server.reads).toBe(1)
 })
+
+const shownComposition = () =>
+  container.querySelector('[aria-labelledby="shareholders-composition"]')
+    ?.textContent
+
+test.each([
+  ["2026-09", 1, "BBCA isn't in Aug 2026's report, so no change is shown."],
+  ["2026-07", 2, "First month in the report."],
+])(
+  "Shareholders composition picked at %s is as a page opened at it shows",
+  async (picked, steps, note) => {
+    const router = await openHoldings()
+    expect(shownComposition()).toContain("Changes are from Sep 2026.")
+    for (let step = 0; step < steps; step++) await press("Previous month")
+    expect(router.state.location.search).toMatchObject({ month: picked })
+    const shown = shownComposition()
+    expect(shown).toContain(note)
+    expect(server.reads).toBe(1)
+    await act<void>(() => root.unmount())
+    container.remove()
+    await openHoldings(picked)
+    expect(shownComposition()).toBe(shown)
+  }
+)
 
 test("a day pick works Daily holders out once and leaves Major holders alone", async () => {
   const router = await openHoldings()

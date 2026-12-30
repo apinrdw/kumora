@@ -105,7 +105,8 @@ export const Route = createFileRoute("/_app/stocks/$code")({
   // Each tab's params only, so no tab reloads for another's.
   loaderDeps: ({ search }) =>
     search.tab === "holdings"
-      ? { tab: search.tab, month: search.month }
+      ? // Not the Holdings month: the read has every month, and the tab picks.
+        { tab: search.tab }
       : search.tab === "ownership-changes"
         ? {
             tab: search.tab,
@@ -127,7 +128,7 @@ export const Route = createFileRoute("/_app/stocks/$code")({
       deps.tab === "holdings"
         ? Effect.map(
             loadServerFn(() =>
-              stockPageFn({ data: { code: params.code, month: deps.month } })
+              stockPageFn({ data: { code: params.code } })
             ).pipe(holdingsTab.beside(preload)),
             (page) => ({
               code: page.code,

@@ -65,3 +65,27 @@ export const atOrBefore = <A>(
       if ((yield* monthOf(dateOf(item))) <= month) newest = item
     return newest
   })
+
+// Shareholders composition's month at or before the Holdings month `shown`, and
+// the report's month before it, undefined when that report doesn't have the
+// stock; undefined when no month at or before it does.
+export const compositionOn = Effect.fnUntraced(function* (
+  page: Pick<StockPage, "months" | "compositions">,
+  shown: Month | undefined
+) {
+  const month = yield* atOrBefore(
+    page.compositions,
+    ({ dataDate }) => dataDate,
+    shown
+  )
+  if (month === undefined) return undefined
+  const before = page.months
+    .filter(({ dataDate }) => dataDate < month.dataDate)
+    .at(-1)
+  return {
+    month,
+    previous: page.compositions.find(
+      ({ dataDate }) => dataDate === before?.dataDate
+    ),
+  }
+})

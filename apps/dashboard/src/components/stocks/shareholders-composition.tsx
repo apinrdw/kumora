@@ -12,6 +12,7 @@ import { kCard } from "@/components/k/styles"
 import { NoMonth, NoSplit, PanelHead } from "@/components/stocks/panel-head"
 import type { Month } from "@/domain/holdings"
 import { compact } from "@/lib/format"
+import { compositionOn } from "@/lib/holdings-month"
 import {
   type Composition,
   composition,
@@ -23,7 +24,7 @@ import { monthLabel, percent, TYPE_COLOR } from "@/lib/stock-page-display"
 import type { OriginShown } from "@/lib/stock-search"
 import type { CompositionMonth, StockPage } from "@/server/holdings/stock-page"
 
-type Composed = NonNullable<StockPage["composition"]>
+type Composed = NonNullable<Effect.Success<ReturnType<typeof compositionOn>>>
 
 export type ShareholdersCompositionProps = {
   page: StockPage
@@ -54,7 +55,7 @@ export function ShareholdersComposition({
   origin,
   holdingsMonth,
 }: ShareholdersCompositionProps) {
-  const composed = page.composition
+  const composed = Effect.runSync(compositionOn(page, holdingsMonth))
   const first = page.months.find(({ held }) => held)?.dataDate
   return (
     <section
@@ -80,10 +81,7 @@ export function ShareholdersComposition({
           first={first}
         />
       ) : (
-        <CompositionBody
-          page={{ ...page, composition: composed }}
-          origin={origin}
-        />
+        <CompositionBody page={page} composed={composed} origin={origin} />
       )}
     </section>
   )
@@ -91,13 +89,15 @@ export function ShareholdersComposition({
 
 function CompositionBody({
   page,
+  composed,
   origin,
 }: {
-  page: StockPage & { readonly composition: Composed }
+  page: StockPage
+  composed: Composed
   origin: OriginShown
 }) {
   const [level, setLevel] = useState<Level>("types")
-  const { month, previous } = page.composition
+  const { month, previous } = composed
   // An unsplit month shows all scripless; the tab keeps its origin for a
   // split month picked next.
   const shown = month.split ? origin : "all"
@@ -118,7 +118,7 @@ function CompositionBody({
       </ul>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12px] text-muted-foreground">
-          <ComparisonNote page={page} origin={shown} />
+          <ComparisonNote page={page} composed={composed} origin={shown} />
         </p>
         <KChip
           selected={level === "classifications"}
@@ -315,12 +315,14 @@ function HolderRow({ row }: { row: Composition["rows"][number] }) {
 // none.
 function ComparisonNote({
   page,
+  composed,
   origin,
 }: {
-  page: StockPage & { readonly composition: Composed }
+  page: StockPage
+  composed: Composed
   origin: OriginShown
 }) {
-  const { month, previous } = page.composition
+  const { month, previous } = composed
   const index = page.months.findIndex(
     ({ dataDate }) => dataDate === month.dataDate
   )

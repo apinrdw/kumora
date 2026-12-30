@@ -46,7 +46,8 @@ const stockCode = Effect.fnUntraced(function* (code: string) {
   return stock.value
 })
 
-// `month` is the URL's.
+// `month` is what a tab left open since an earlier Release sends
+// (`stockPage`).
 export const stockPageView = Effect.fn("stockPageView")(function* (
   headers: Headers,
   code: string,
