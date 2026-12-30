@@ -11,9 +11,6 @@ export const PROJECTS_SWITCH = "E2E_PROJECTS"
 /** The project every other waits on: it signs up the shared accounts. */
 const SETUP = "setup"
 
-/** The specs that share today's trading day, dealt over shards by deal-shards.ts. */
-export const TRADING_DAY = "trading-day"
-
 /**
  * Whether a project only prepares what others read: `setup`, or one named
  * `<what>-setup`, which the projects that read it wait on and which itself

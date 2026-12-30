@@ -1,6 +1,7 @@
 import type { FullConfig, Reporter, Suite } from "@playwright/test/reporter"
 
-import { TRADING_DAY } from "./projects"
+// The project whose tests are dealt, by its name in playwright.config.ts.
+const TRADING_DAY = "trading-day"
 
 // `TestRun` is no export of @playwright/test/reporter.
 type Deal = Parameters<NonNullable<Reporter["preprocess"]>>[0]

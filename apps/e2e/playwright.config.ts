@@ -11,7 +11,6 @@ import {
   onlyFiles,
   onlyProjects,
   PROJECTS_SWITCH,
-  TRADING_DAY,
 } from "./support/projects"
 import {
   BROKER_INVENTORY,
@@ -99,7 +98,7 @@ const projects = [
   // Decision: specs that send trades share today's trading day, so run serially
   // (apps/e2e/docs/adr/0001-trading-day-specs-run-one-at-a-time.md)
   {
-    name: TRADING_DAY,
+    name: "trading-day",
     dependencies: ["setup"],
     testMatch: TRADING_DAY_SPECS,
     workers: 1,
@@ -114,7 +113,7 @@ const projects = [
   // window.
   {
     name: "cold-day",
-    dependencies: ["setup", ...afterChromium, TRADING_DAY],
+    dependencies: ["setup", ...afterChromium, "trading-day"],
     testMatch: COLD_DAY_SPEC,
     ...(recorded.coldDay ? { use: { video } } : {}),
   },
