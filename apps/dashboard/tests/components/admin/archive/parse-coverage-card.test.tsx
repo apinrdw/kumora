@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
+import { Effect } from "effect"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import {
   ParseCoverageGrid,
   ParseCoverageLegend,
 } from "@/components/admin/archive/parse-coverage-card"
+import type { CountStocks } from "@/components/admin/archive/stocks-parsed"
 import { RunId } from "@/server/archive/run"
 import type {
   DailyParseCoverage,
@@ -39,12 +41,31 @@ const month = (
   ...detail,
 })
 
+// The stocks of the report at each date.
+const STOCKS: Readonly<Record<string, number>> = {
+  "2026-08-31": 912,
+  "2026-09-30": 905,
+  "2026-10-30": 910,
+  "2026-11-20": 7,
+}
+const countStocks = vi.fn<CountStocks>()
+const counted: CountStocks = (date) => Effect.succeed(STOCKS[date] ?? 0)
+beforeEach(() => {
+  countStocks.mockReset()
+  countStocks.mockImplementation(counted)
+})
+
 const card = (parseCoverage: ParseCoverage) =>
   renderAt("/", () => (
     <>
       <ParseCoverageLegend />
       <ParseCoverageGrid
-        grid={{ title: "Above 1%", layout: "month", parseCoverage }}
+        grid={{
+          title: "Above 1%",
+          countStocks,
+          layout: "month",
+          parseCoverage,
+        }}
       />
     </>
   ))
@@ -105,7 +126,6 @@ describe("a parse coverage month's detail", () => {
             sha256: sha("1"),
             parserVersion: 2,
             parsedAt: "2026-11-14T04:00:00.000Z",
-            stockCount: 912,
           },
         }),
         month("2026-09-30", "stale", {
@@ -114,7 +134,6 @@ describe("a parse coverage month's detail", () => {
             sha256: sha("3"),
             parserVersion: 1,
             parsedAt: "2026-10-14T04:00:00.000Z",
-            stockCount: 905,
           },
           staleCauses: ["newer-version", "parser-updated"],
         }),
@@ -124,7 +143,6 @@ describe("a parse coverage month's detail", () => {
             sha256: sha("5"),
             parserVersion: 2,
             parsedAt: "2026-11-01T04:00:00.000Z",
-            stockCount: 910,
           },
           failure: {
             message: "The header isn't the known one",
@@ -137,14 +155,15 @@ describe("a parse coverage month's detail", () => {
     },
   ]
 
-  const render = () =>
+  const render = (parseCoverage = COVERAGE) =>
     act<void>(() =>
       root.render(
         <ParseCoverageGrid
           grid={{
             title: "Above 1%",
+            countStocks,
             layout: "month",
-            parseCoverage: COVERAGE,
+            parseCoverage,
           }}
         />
       )
@@ -228,6 +247,87 @@ describe("a parse coverage month's detail", () => {
     expect(cell("August 2026").getAttribute("aria-pressed")).toBe("false")
   })
 
+  // COVERAGE as a refresh reads it, with August parsed at `parsedAt`.
+  const reread = (parsedAt?: string): ParseCoverage =>
+    COVERAGE.map(({ year, months }) => ({
+      year,
+      months: months.map((each) =>
+        each?.state === "parsed" && each.parsed !== null
+          ? {
+              ...each,
+              parsed: {
+                ...each.parsed,
+                parsedAt: parsedAt ?? each.parsed.parsedAt,
+              },
+            }
+          : each
+      ),
+    }))
+
+  const datesCounted = () => countStocks.mock.calls.map(([date]) => date)
+
+  test("counts the opened month's stocks alone", async () => {
+    await render()
+    expect(datesCounted()).toEqual([])
+    await select("August 2026")
+    expect(datesCounted()).toEqual(["2026-08-31"])
+    await select("September 2026")
+    expect(datesCounted()).toEqual(["2026-08-31", "2026-09-30"])
+    expect(panel()).toContain("Stocks 905")
+    // It has no parsed holdings to count.
+    await select("November 2026")
+    expect(countStocks).toHaveBeenCalledTimes(2)
+  })
+
+  test("counts again once a later parse replaced its holdings, not on each refresh", async () => {
+    await render()
+    await select("August 2026")
+    for (let refresh = 0; refresh < 3; refresh++) await render(reread())
+    expect(countStocks).toHaveBeenCalledTimes(1)
+    expect(panel()).toContain("Stocks 912")
+    countStocks.mockReturnValue(Effect.succeed(913))
+    await render(reread("2026-11-15T04:00:00.000Z"))
+    expect(datesCounted()).toEqual(["2026-08-31", "2026-08-31"])
+    expect(panel()).toContain("Stocks 913")
+  })
+
+  test("says it is counting, and shows no other month's count meanwhile", async () => {
+    await render()
+    await select("August 2026")
+    countStocks.mockReturnValue(Effect.never)
+    await select("September 2026")
+    expect(panel()).toContain("Stocks Counting…")
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      "Counting…"
+    )
+    // The rest of the detail doesn't wait.
+    expect(panel()).toContain("Parsed from 333333333333")
+  })
+
+  test("says a count failed, and tries again when asked, not on a refresh", async () => {
+    countStocks.mockReturnValue(Effect.die(new Error("HoldingsDb is down")))
+    await render()
+    await select("August 2026")
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "The stocks couldn't be counted."
+    )
+    await render(reread())
+    expect(countStocks).toHaveBeenCalledTimes(1)
+    countStocks.mockImplementation(counted)
+    const again = [...container.querySelectorAll("button")].find(
+      ({ textContent }) => textContent === "Try again"
+    )
+    await act<void>(() => {
+      again?.focus()
+      again?.click()
+    })
+    expect(countStocks).toHaveBeenCalledTimes(2)
+    expect(panel()).toContain("Stocks 912")
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    // The button is gone, and the count has its focus.
+    expect(document.activeElement?.textContent).toBe("912")
+  })
+
   test("says a month not parsed yet has no parsed holdings", async () => {
     await render()
     await select("November 2026")
@@ -272,7 +372,6 @@ describe("a by-day parse coverage", () => {
               sha256: sha("9"),
               parserVersion: 1,
               parsedAt: "2026-11-20T14:00:00.000Z",
-              stockCount: 7,
             },
             failure: {
               message: "BIKE's Perubahan isn't the known label",
@@ -288,7 +387,12 @@ describe("a by-day parse coverage", () => {
     act<void>(() =>
       root.render(
         <ParseCoverageGrid
-          grid={{ title: "Above 5%", layout: "day", parseCoverage: DAYS }}
+          grid={{
+            title: "Above 5%",
+            countStocks,
+            layout: "day",
+            parseCoverage: DAYS,
+          }}
         />
       )
     )

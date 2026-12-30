@@ -127,6 +127,9 @@ const cell = (w: World, index: number) =>
     )
   )
 
+const stocksOn = ({ holdings }: World, periodEnd: string) =>
+  kseiParseRuns.stocksParsed(periodEnd).pipe(Effect.provide(holdings.layer))
+
 // 2026's cells for May, then August to October; every other month is blank.
 const may2026 = (
   may: string,
@@ -329,10 +332,10 @@ describe("the KSEI parse coverage", () => {
           sha256: october?.newestSha256 ?? "",
           parserVersion: KSEI_PARSER_VERSION,
           parsedAt: "2026-11-17T05:00:00.000Z",
-          // Its report's five equities; the bond and the warrant aren't
-          // parsed.
-          stockCount: 5,
         })
+        // Its report's five equities; the bond and the warrant aren't
+        // parsed.
+        assert.strictEqual(yield* stocksOn(w, "2026-10-30"), 5)
       })
   )
 
@@ -385,7 +388,7 @@ describe("the KSEI parse coverage", () => {
         assert.strictEqual(october?.failure?.run, "admin-1763434800000")
         assert.include(october?.failure?.message, "header")
         assert.strictEqual(october?.parsed?.sha256, parsedOctober)
-        assert.strictEqual(october?.parsed?.stockCount, 5)
+        assert.strictEqual(yield* stocksOn(w, "2026-10-30"), 5)
         assert.isNull((yield* cell(w, 8))?.failure)
       })
   )

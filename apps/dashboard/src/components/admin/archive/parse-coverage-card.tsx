@@ -17,6 +17,10 @@ import {
   MonthGrid,
 } from "@/components/admin/archive/month-grid"
 import type { GridViewState } from "@/components/admin/archive/month-fold"
+import {
+  type CountStocks,
+  StocksParsed,
+} from "@/components/admin/archive/stocks-parsed"
 import { dateTime } from "@/lib/format"
 import type {
   DailyParseCoverage,
@@ -132,8 +136,14 @@ export function ParseLagDetails({
   )
 }
 
-function HeldDetails(month: ParseCoverageMonth) {
-  const { newestSha256, parsed } = month
+function HeldDetails({
+  month,
+  countStocks,
+}: {
+  month: ParseCoverageMonth
+  countStocks: CountStocks
+}) {
+  const { date, newestSha256, parsed } = month
   return (
     <>
       <Detail label="Newest version">
@@ -155,7 +165,11 @@ function HeldDetails(month: ParseCoverageMonth) {
             {Effect.runSync(dateTime(parsed.parsedAt))}
           </Detail>
           <Detail label="Stocks">
-            <span className="font-data">{parsed.stockCount}</span>
+            <StocksParsed
+              date={date}
+              parsedAt={parsed.parsedAt}
+              count={countStocks}
+            />
           </Detail>
         </>
       )}
@@ -170,11 +184,13 @@ function CellDetail({
   unit,
   name,
   cell,
+  countStocks,
 }: {
   title: string
   unit: "month" | "day"
   name: string
   cell: ParseCoverageCell
+  countStocks: CountStocks
 }) {
   return (
     <section
@@ -198,7 +214,7 @@ function CellDetail({
         {cell.state === "missing" ? (
           <MissingDetails {...cell} />
         ) : (
-          <HeldDetails {...cell} />
+          <HeldDetails month={cell} countStocks={countStocks} />
         )}
       </DetailList>
     </section>
@@ -208,7 +224,11 @@ function CellDetail({
 // A kind's parse coverage: a monthly kind's year by month, or a daily
 // kind's (the Above-5% parse run's) month by day. Day grids list the newest
 // month first; month grids the newest year only where `newestFirst`.
-export type ParseCoverageGridProps = { readonly title: string } & (
+export type ParseCoverageGridProps = {
+  readonly title: string
+  // Counts an opened cell's stocks.
+  readonly countStocks: CountStocks
+} & (
   | {
       readonly layout: "month"
       readonly parseCoverage: ParseCoverage
@@ -262,6 +282,7 @@ export function ParseCoverageGrid({
         unit={grid.layout}
         name={name}
         cell={cell}
+        countStocks={grid.countStocks}
       />
     ),
   }

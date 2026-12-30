@@ -466,6 +466,9 @@ describe("the above-5% parse coverage", () => {
       Effect.map((expected) => expected.parseCoverage)
     )
 
+  const stocksOn = ({ holdings }: World, date: string) =>
+    above5ParseRuns.stocksParsed(date).pipe(Effect.provide(holdings.layer))
+
   // Each month's row as its held days' day of month and state, by the
   // square's place in the row.
   const squares = (w: World) =>
@@ -537,7 +540,7 @@ describe("the above-5% parse coverage", () => {
   )
 
   it.effect(
-    "marks each day parsed, with the stocks it holds, not its holders",
+    "marks each day parsed, and counts the stocks it holds, not its holders",
     () =>
       Effect.gen(function* () {
         const w = above5World()
@@ -548,10 +551,8 @@ describe("the above-5% parse coverage", () => {
           "20 2026-11-20 parsed",
         ])
         // 19 Nov lists 28 above-5% holders of 7 stocks.
-        const november = (yield* coverage(w)).find(
-          ({ month }) => month === "2026-11"
-        )
-        assert.nestedPropertyVal(november?.days[18], "parsed.stockCount", 7)
+        assert.strictEqual(yield* stocksOn(w, "2026-11-19"), 7)
+        assert.strictEqual(yield* stocksOn(w, "2026-11-18"), 0)
       })
   )
 
@@ -575,7 +576,8 @@ describe("the above-5% parse coverage", () => {
       assert.strictEqual(day?.failure?.run, "cron-2026-11-26")
       assert.include(day?.failure?.message, "Perubahan")
       // Its older parsed holdings stay.
-      assert.strictEqual(day?.parsed?.stockCount, 7)
+      assert.isNotNull(day?.parsed)
+      assert.strictEqual(yield* stocksOn(w, "2026-11-20"), 7)
     })
   )
 })

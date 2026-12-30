@@ -19,12 +19,14 @@ import type {
 
 import { mountAt, renderAt } from "../../../support/render-at.tsx"
 
-// The server function, which a browser calls over HTTP.
-const { start } = vi.hoisted(() => ({
+// The server functions, which a browser calls over HTTP.
+const { count, start } = vi.hoisted(() => ({
+  count: vi.fn<(call: { data: { date: string } }) => Promise<number>>(),
   start: vi.fn<() => Promise<{ readonly id: string }>>(),
 }))
 vi.mock("@/server/admin/ksei.functions", () => ({
   deepBackfillKseiFn: start,
+  kseiStocksParsedFn: count,
   parseKseiNowFn: start,
   runKseiNowFn: start,
 }))
@@ -82,7 +84,6 @@ const parsed = (
       sha256: sha("2"),
       parserVersion: 3,
       parsedAt: "2026-11-02T04:00:00.000Z",
-      stockCount: 953,
     },
     staleCauses: [],
     failure: null,
@@ -113,6 +114,7 @@ const coverage = (
 let root: Root
 let container: HTMLElement
 beforeEach(() => {
+  count.mockResolvedValue(953)
   container = document.body.appendChild(document.createElement("div"))
   root = createRoot(container)
 })
@@ -120,6 +122,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   start.mockReset()
+  count.mockReset()
 })
 
 type WallProps = Parameters<typeof MonthsWall>[0]
@@ -379,6 +382,28 @@ describe("the month panel", () => {
         "Parsed from222222222222Parser version3" +
         "Parsed atNov 02, 2026, 11:00 WIBStocks953"
     )
+    expect(count.mock.calls).toEqual([[{ data: { date: "2026-10-30" } }]])
+  })
+
+  test("counts the selected month's stocks once, not on each refresh", async () => {
+    const months = () =>
+      coverage({
+        "2026-09": [NEVER, parsed("2026-09-30")],
+        "2026-10": [NEVER, parsed("2026-10-30")],
+      })
+    const props = {
+      deep: undefined,
+      deepEnd: undefined,
+      inProgress: true,
+      runsSchedule: true,
+    }
+    await show({ ...props, coverage: months() })
+    for (let read = 0; read < 3; read++)
+      await act<void>(() => refresh({ ...props, coverage: months() }))
+    const dates = () => count.mock.calls.map(([{ data }]) => data.date)
+    expect(dates()).toEqual(["2026-10-30"])
+    await press("September 2026")
+    expect(dates()).toEqual(["2026-10-30", "2026-09-30"])
   })
 
   test("says whose each period end is when they differ, and names a version's own", async () => {
