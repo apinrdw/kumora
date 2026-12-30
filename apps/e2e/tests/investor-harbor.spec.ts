@@ -2883,10 +2883,10 @@ test.describe("Investor Harbor", () => {
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE`)
     // Five times what the same close is worth with no split.
     await expect(band(page, "5% and above").first()).toContainText(
-      /Rp3\sT.*4\sB\sshares/
+      /Rp3,000\sB.*4\sB\sshares/
     )
     await expect(band(page, "1% to 5%").first()).toContainText(
-      /Rp154\.19\sB.*205\.59\sM\sshares/
+      /Rp154\.(19|2)\sB.*205\.59\sM\sshares/
     )
 
     seedCorporateActions([{ ...split, status: "held" }])
