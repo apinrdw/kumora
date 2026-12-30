@@ -621,13 +621,14 @@ test("the chart's candles and the relay gaps whose first answers are 500 land af
   const cursor = cursorOf(DAY)
   const book = Effect.runSync(makeOrderBookStore(BBCA))
   const stores = watchedStores()
+  const watchlist: ReadonlyArray<StockCode> = []
   let gaps: ReadonlyArray<RelayGap> = []
   function Harness() {
     gaps = useRecordedDay({
       day: DAY,
       cursor,
       selected: BBCA,
-      watchlist: [],
+      watchlist,
       candles,
       book,
       ...stores,

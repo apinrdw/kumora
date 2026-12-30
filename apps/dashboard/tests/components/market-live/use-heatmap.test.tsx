@@ -16,7 +16,7 @@ import { afterEach, expect, test, vi } from "vitest"
 import type { HeatmapStore } from "@/components/market-live/heatmap-store"
 import { useHeatmap } from "@/components/market-live/use-heatmap"
 
-import { answered, pagesOpened, unreached } from "../recorded-answer"
+import { answered, cutShort, pagesOpened, unreached } from "../recorded-answer"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -26,9 +26,10 @@ const mocks = vi.hoisted(() => ({
     vi.fn<() => Effect.Effect<Option.Option<RecordedHeatmap>, unknown>>(),
 }))
 
+// Counted when the load runs, not when it is built.
 vi.mock("@workspace/client", async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
-  fetchRecordedHeatmap: () => mocks.heatmap(),
+  fetchRecordedHeatmap: () => Effect.suspend(() => mocks.heatmap()),
 }))
 
 afterEach(() => {
@@ -232,6 +233,7 @@ test("leaving the page stops the heatmap's waiting ask", async () => {
 test.each([
   ["a 503", answered(503), 9],
   ["no answer from the Worker", unreached, 9],
+  ["an answer that breaks off", cutShort, 9],
   ["a 400", answered(400), 1],
   ["a 403", answered(403), 1],
   ["a body that doesn't decode", decodeRecordedHeatmap("{}"), 1],

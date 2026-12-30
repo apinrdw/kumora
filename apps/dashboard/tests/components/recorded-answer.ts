@@ -33,6 +33,22 @@ export const unreached = getting(
   )
 )
 
+/** A recorded day GET whose 200 answer breaks off before its end. */
+export const cutShort = getting(
+  HttpClient.make((request) =>
+    Effect.sync(() =>
+      HttpClientResponse.fromWeb(
+        request,
+        new Response(
+          new ReadableStream({
+            start: (body) => body.error(new TypeError("network error")),
+          })
+        )
+      )
+    )
+  )
+)
+
 /** The addresses the page is sent to by a full load. */
 export const pagesOpened = () => {
   const opened: Array<string> = []

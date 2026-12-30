@@ -1,11 +1,10 @@
 // The Investor Harbor search's stocks and holders as of the map's day, loaded once the page opens and again when the map is read as of a newer day.
 import { isRedirect } from "@tanstack/react-router"
-import { clientRuntime } from "@workspace/client"
-import { Effect, Fiber } from "effect"
+import { Effect } from "effect"
 import type { WibDate } from "@workspace/relay"
 import { useEffect, useMemo, useState } from "react"
 
-import { signInAgain } from "@/components/sign-in-again"
+import { askAgain, runLoad } from "@/components/run-load"
 import type { FocusList } from "@/lib/investor-harbor-find"
 import type { InvestorHarborRead } from "@/server/holdings/investor-harbor-schema"
 import { investorHarborSearchListFn } from "@/server/stocks/stocks.functions"
@@ -18,8 +17,9 @@ const LOADING: FocusListState = { _tag: "Loading" }
 
 // `href` is the page the visitor returns to after signing in again: a 401
 // arrives as the router's redirect, and sends them there, the list still
-// loading. A failed load keeps the search loading, with a warning logged;
-// the page itself still shows.
+// loading. A server function's other failures carry no status, so each is
+// asked again (`askAgain`), the search loading meanwhile, and after the last
+// try until the page opens again; the page itself still shows.
 // `day` is the day the map was read as of, the latest trading day then
 // (ADR 0189), undefined with none. A list loaded for another day is never
 // shown: the search loads until its own day's list arrives.
@@ -32,22 +32,17 @@ export function useFocusList(
     readonly list: FocusList
   }>()
   useEffect(() => {
-    const fiber = clientRuntime.runFork(
-      Effect.tryPromise({
-        try: () => investorHarborSearchListFn({ data: { href, day } }),
-        catch: (thrown) => thrown,
-      }).pipe(
-        Effect.tap((list) => Effect.sync(() => setLoaded({ day, list }))),
-        Effect.catchIf(isRedirect, () => signInAgain),
-        Effect.tapError((error) =>
-          Effect.logWarning("Investor Harbor search not loaded", error)
-        ),
-        Effect.ignore
-      )
+    const request = Effect.tryPromise({
+      try: () => investorHarborSearchListFn({ data: { href, day } }),
+      catch: (thrown) => thrown,
+    })
+    return runLoad(
+      Effect.map(
+        askAgain(request, (error) => !isRedirect(error)),
+        (list) => setLoaded({ day, list })
+      ),
+      { what: "Investor Harbor search", sessionEnded: isRedirect }
     )
-    return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
-    }
   }, [href, day])
   return useMemo(
     () =>

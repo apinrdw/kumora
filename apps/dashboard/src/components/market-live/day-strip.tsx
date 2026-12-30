@@ -9,21 +9,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ui-sdk/react/select"
-import {
-  clientRuntime,
-  fetchDayStrip,
-  type clientLayer,
-} from "@workspace/client"
+import { fetchDayStrip } from "@workspace/client"
 import type { RecordedDay, WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { Effect, Fiber, type Layer } from "effect"
+import { Effect } from "effect"
 import { useEffect, useRef, useState } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { kFocus } from "@/components/k/styles"
+import { askAgain, runLoad } from "@/components/run-load"
 import { dayLabel } from "@/lib/format"
-
-import { signInAgain } from "@/components/sign-in-again"
 
 const NO_DAYS: ReadonlyArray<RecordedDay> = []
 
@@ -31,27 +26,13 @@ const NO_DAYS: ReadonlyArray<RecordedDay> = []
 // (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
 const SEAL_SETTLED = "1 minute"
 
+// The days, asked for past the browser's copy when `fresh`.
 const stripLoad = (
   fresh: boolean,
   setDays: (days: ReadonlyArray<RecordedDay>) => void
-) =>
-  fetchDayStrip(fresh).pipe(
-    Effect.flatMap((strip) => Effect.sync(() => setDays(strip))),
-    Effect.catchTag("SignInRequired", () => signInAgain),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Day strip not loaded", cause)
-    )
-  )
+) => Effect.map(askAgain(fetchDayStrip(fresh)), setDays)
 
-// Runs `effect` until the effect hook's cleanup.
-const fork = (
-  effect: Effect.Effect<void, never, Layer.Success<typeof clientLayer>>
-) => {
-  const fiber = clientRuntime.runFork(effect)
-  return () => {
-    clientRuntime.runFork(Fiber.interrupt(fiber))
-  }
-}
+const STRIP = { what: "Day strip" }
 
 /**
  * The recorded days, newest first; none while they don't load. Loaded on
@@ -66,7 +47,11 @@ export function useRecordedDays(today: WibDate, closedDay?: WibDate) {
   // Each load names the live date it was asked on.
   const [held, setHeld] = useState({ today, days: NO_DAYS })
   useEffect(
-    () => fork(stripLoad(false, (days) => setHeld({ today, days }))),
+    () =>
+      runLoad(
+        stripLoad(false, (days) => setHeld({ today, days })),
+        STRIP
+      ),
     [today]
   )
   const shutOn = useRef(closedDay)
@@ -74,11 +59,12 @@ export function useRecordedDays(today: WibDate, closedDay?: WibDate) {
     const sealed = closedDay !== undefined && closedDay !== shutOn.current
     shutOn.current = closedDay
     if (!sealed) return
-    return fork(
+    return runLoad(
       Effect.delay(
         stripLoad(true, (days) => setHeld((last) => ({ ...last, days }))),
         SEAL_SETTLED
-      )
+      ),
+      STRIP
     )
   }, [closedDay])
   return held.days
