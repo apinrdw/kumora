@@ -357,68 +357,44 @@ export const readBuiltRange = Effect.fnUntraced(function* (
   )
 })
 
-// One day's summed totals and whether it is built, as readDayTotals reads
-// them, with each row's key a stock code or a broker code.
 const DayTotalFields = {
   investorType: InvestorType,
   buyValue: Schema.Number,
   sellValue: Schema.Number,
 }
-const BuiltDay = Schema.Array(Schema.Struct({ day: WibDate }))
-
-const decodeDayByCode = Schema.decodeUnknownEffect(
+const decodeDayTotals = Schema.decodeUnknownEffect(
   Schema.Struct({
-    builtDays: BuiltDay,
-    totals: Schema.Array(Schema.Struct({ key: StockCode, ...DayTotalFields })),
-  })
-)
-const decodeDayByBroker = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    builtDays: BuiltDay,
-    totals: Schema.Array(Schema.Struct({ key: BrokerCode, ...DayTotalFields })),
+    builtDays: Schema.Array(Schema.Struct({ day: WibDate })),
+    byCode: Schema.Array(Schema.Struct({ code: StockCode, ...DayTotalFields })),
+    byBroker: Schema.Array(
+      Schema.Struct({ broker: BrokerCode, ...DayTotalFields })
+    ),
   })
 )
 
-// One day's totals summed over every row of `column` and investor type, in
-// one batch, so a day rebuilt meanwhile reads whole or as a gap: none
-// unless `day` is a built day. `column` is a column name, never input.
-const readDayTotals = Effect.fnUntraced(function* (
-  day: WibDate,
-  column: "code" | "broker"
-) {
+// The totals of day ?1 summed by `column` and investor type; no rows unless
+// it is a built day. It reads by totals_by_day.
+const daySumsSql = (column: "code" | "broker") =>
+  `SELECT ${column}, investor_type AS investorType, SUM(buy_value) AS buyValue, SUM(sell_value) AS sellValue FROM totals WHERE day = ?1 AND day IN (SELECT day FROM built_days WHERE day = ?1) GROUP BY ${column}, investor_type ORDER BY ${column}, investor_type`
+
+// The whole market's day of broker totals: a row per code and investor type,
+// and a row per broker code and investor type over every stock code; undefined
+// unless `day` is a built day. One batch, so it waits for one trip, and both
+// sums are of one build: a day rebuilt meanwhile reads whole or as a gap.
+export const readDayTotals = Effect.fnUntraced(function* (day: WibDate) {
   const {
-    rows: [builtDays, totals],
+    rows: [builtDays, byCode, byBroker],
   } = yield* (yield* BrokerTotalsDb).batch([
     { sql: "SELECT day FROM built_days WHERE day = ?", params: [day] },
-    {
-      sql: `SELECT ${column} AS key, investor_type AS investorType, SUM(buy_value) AS buyValue, SUM(sell_value) AS sellValue FROM totals WHERE day = ? AND day IN (SELECT day FROM built_days WHERE day = ?) GROUP BY ${column}, investor_type ORDER BY ${column}, investor_type`,
-      params: [day, day],
-    },
+    { sql: daySumsSql("code"), params: [day] },
+    { sql: daySumsSql("broker"), params: [day] },
   ])
-  return { builtDays, totals }
-})
-
-// The whole market's day of broker totals, one row per code and investor
-// type; undefined unless `day` is a built day. It reads by totals_by_day.
-export const readDayTotalsByCode = Effect.fnUntraced(function* (day: WibDate) {
-  const read = yield* decodeDayByCode(yield* readDayTotals(day, "code")).pipe(
+  const read = yield* decodeDayTotals({ builtDays, byCode, byBroker }).pipe(
     Effect.orDie
   )
-  if (read.builtDays.length === 0) return undefined
-  return read.totals.map(({ key, ...total }) => ({ code: key, ...total }))
-})
-
-// The whole market's day of broker totals, one row per broker code and
-// investor type over every stock code; undefined unless `day` is a built
-// day. It reads by totals_by_day.
-export const readDayTotalsByBroker = Effect.fnUntraced(function* (
-  day: WibDate
-) {
-  const read = yield* decodeDayByBroker(
-    yield* readDayTotals(day, "broker")
-  ).pipe(Effect.orDie)
-  if (read.builtDays.length === 0) return undefined
-  return read.totals.map(({ key, ...total }) => ({ broker: key, ...total }))
+  return read.builtDays.length === 0
+    ? undefined
+    : { byCode: read.byCode, byBroker: read.byBroker }
 })
 
 const decodeStockTotals = Schema.decodeUnknownEffect(
