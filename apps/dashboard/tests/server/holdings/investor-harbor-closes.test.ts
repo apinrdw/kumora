@@ -171,6 +171,50 @@ describe("Investor Harbor's closes", () => {
     })
   )
 
+  // A list that comes the next trading day: two days are built after its own.
+  it.effect("are read beside a map of the third newest built day", () =>
+    Effect.gen(function* () {
+      const db = yield* built
+      yield* build(db, "2026-01-06", { AAAA: 120, BBBB: 220 })
+      yield* build(db, "2026-01-07", { AAAA: 130, BBBB: 230 })
+      const { read, trips } = yield* tripsOf(ofStock, db.layer)
+      assert.strictEqual(trips, 1)
+      assert.deepStrictEqual(read.closes, [
+        { code: AAAA, close: 110 },
+        { code: BBBB, close: 210 },
+      ])
+    })
+  )
+
+  it.effect("are read alone for a map older than the newest built days", () =>
+    Effect.gen(function* () {
+      const db = yield* built
+      yield* build(db, "2026-01-06", { AAAA: 120, BBBB: 220 })
+      yield* build(db, "2026-01-07", { AAAA: 130, BBBB: 230 })
+      yield* build(db, "2026-01-08", { AAAA: 140, BBBB: 240 })
+      const older = yield* tripsOf(ofStock, db.layer)
+      assert.strictEqual(older.trips, 2)
+      assert.deepStrictEqual(older.read.closes, [
+        { code: AAAA, close: 110 },
+        { code: BBBB, close: 210 },
+      ])
+      // Not built, it has none there either.
+      db.database.prepare("DELETE FROM built_days WHERE day = ?").run(DAY)
+      assert.deepStrictEqual((yield* mapOf(ofStock, db.layer)).closes, [])
+    })
+  )
+
+  it.effect("are none on a day not built between built ones", () =>
+    Effect.gen(function* () {
+      const db = yield* built
+      yield* build(db, "2026-01-06", { AAAA: 120, BBBB: 220 })
+      db.database.prepare("DELETE FROM built_days WHERE day = ?").run(DAY)
+      const { read, trips } = yield* tripsOf(ofStock, db.layer)
+      assert.strictEqual(trips, 1)
+      assert.deepStrictEqual(read.closes, [])
+    })
+  )
+
   it.effect("are each viewed stock's on the newest day, opened on no day", () =>
     Effect.gen(function* () {
       const { layer } = yield* built
