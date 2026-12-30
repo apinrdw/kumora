@@ -5,6 +5,7 @@ import { Effect } from "effect"
 import { KButton } from "@/components/k"
 import { authClient } from "@/lib/auth-client"
 import { linkLifetime } from "@/lib/link-lifetime"
+import { retryAfter } from "@/lib/retry-after"
 
 import {
   AccountSection,
@@ -16,9 +17,18 @@ import {
 const requestLink = Effect.fnUntraced(function* (
   email: string
 ): Effect.fn.Return<Outcome> {
-  const { error } = yield* Effect.promise(() => authClient.deleteUser({}))
+  const retry = yield* retryAfter()
+  const { error } = yield* Effect.promise(() =>
+    authClient.deleteUser({}, { onError: retry.onError })
+  )
   if (error)
-    return { _tag: "Failed", message: "Couldn't send the link. Try again." }
+    return {
+      _tag: "Failed",
+      message: yield* retry.messageFor(
+        error,
+        "Couldn't send the link. Try again."
+      ),
+    }
   const lifetime = yield* linkLifetime("delete")
   return {
     _tag: "Done",

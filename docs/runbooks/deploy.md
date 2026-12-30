@@ -112,7 +112,7 @@ Create account and Send reset link carry a Turnstile widget. Production and Stag
 1. Before the first Production and Staging deploys with auth, give both the `prod` and the `staging` Cloudflare tokens (step 2) the Turnstile write permission in their Entire Account policy. As observed 2026-11-07 on the edit-policy screen, searching the policy for "Turnstile" finds the group; the exact row name (Alchemy's docs call it Turnstile Sites Write) is unverified. Step 2's policy lacks it, so until then the deploy fails creating the widget. Previews need nothing new.
 2. After each deploy, list the account's widgets with the stage's token (`scripts/deploy-setup.sh` does this as `check_turnstile_widget`): `curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/challenges/widgets"` must list the stage's hostname under a widget's `domains`. Then check that Create account on that stage shows the widget.
 
-The auth routes are also rate-limited per client IP in the stage's D1 (sign-in 10 per minute, sign-up 5 per hour, resend verification and reset request 3 per hour), and each address gets at most 5 verification or reset mails a day. Nothing to set up: the tables come with the D1 migrations.
+The auth routes are also rate-limited per client IP in the stage's D1 (sign-in 10 per minute, sign-up 5 per hour, resend verification, reset request, change of email and delete link 3 per hour), and each address gets at most 5 auth mails a day. Nothing to set up: the tables come with the D1 migrations.
 
 ## 12. The relay extension ⬜
 

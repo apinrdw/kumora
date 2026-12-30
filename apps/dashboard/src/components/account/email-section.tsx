@@ -5,6 +5,7 @@ import type { FormEvent } from "react"
 
 import { KButton, KInput } from "@/components/k"
 import { authClient } from "@/lib/auth-client"
+import { retryAfter } from "@/lib/retry-after"
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
 
 import {
@@ -28,11 +29,12 @@ const changeEmail = Effect.fnUntraced(function* (
   email: string
 ): Effect.fn.Return<Outcome> {
   const { newEmail } = yield* formFields(form, ["newEmail"])
+  const retry = yield* retryAfter()
   const { error } = yield* Effect.promise(() =>
-    authClient.changeEmail({
-      newEmail: newEmail.trim(),
-      callbackURL: ACCOUNT_PATH,
-    })
+    authClient.changeEmail(
+      { newEmail: newEmail.trim(), callbackURL: ACCOUNT_PATH },
+      { onError: retry.onError }
+    )
   )
   if (error)
     return {
@@ -40,7 +42,10 @@ const changeEmail = Effect.fnUntraced(function* (
       message:
         error.status === 400
           ? "Enter an email other than the current one."
-          : "Couldn't start the change. Try again.",
+          : yield* retry.messageFor(
+              error,
+              "Couldn't start the change. Try again."
+            ),
     }
   yield* Effect.sync(() => form.reset())
   return {
