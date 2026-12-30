@@ -1,6 +1,8 @@
+import type { Locator, Page } from "@playwright/test"
+
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { volumeInk } from "../support/chart"
-import { marketNow, wibTime } from "../support/clock"
+import { marketNow, untilMinuteHasRoom, wibTime } from "../support/clock"
 import { signInUrl } from "../support/flows"
 import {
   ajaibTradeToday,
@@ -20,6 +22,34 @@ const PAGE = "/market-ocean"
 const LIVE = `${PAGE}?code=BBCA`
 // Ajaib's trades enter after 5 s without Stockbit's; the rest is slack.
 const TAKEOVER = 15_000
+
+// A chart's visible logical range, in bars.
+const range = async (chart: Locator) => ({
+  from: Number(await chart.getAttribute("data-from")),
+  to: Number(await chart.getAttribute("data-to")),
+})
+
+// The candle and the footprint chart's ranges, once neither has moved for a
+// moment.
+const settled = async (page: Page) => {
+  const ranges = async () =>
+    [
+      await range(page.locator('[data-chart="candles"]')),
+      await range(page.locator('[data-chart="footprint"]')),
+    ] as const
+  let last: Awaited<ReturnType<typeof ranges>> | undefined
+  await expect
+    .poll(
+      async () => {
+        const before = JSON.stringify(last)
+        last = await ranges()
+        return JSON.stringify(last) === before
+      },
+      { intervals: [250] }
+    )
+    .toBe(true)
+  return last!
+}
 
 test.describe("signed in", () => {
   test.use({ storageState: MEMBER.storageState })
@@ -233,43 +263,14 @@ test.describe("signed in", () => {
     await expect(footprint).toContainText("Footprint minutes: 20")
     const candleChart = page.locator('[data-chart="candles"]')
     const footprintChart = page.locator('[data-chart="footprint"]')
-    // Each chart's visible logical range, in bars.
-    const range = async (chart: typeof candleChart) => {
-      const [from, to] = await Promise.all([
-        chart.getAttribute("data-from"),
-        chart.getAttribute("data-to"),
-      ])
-      return { from: Number(from), to: Number(to) }
-    }
     const width = async (chart: typeof candleChart) => {
       const { from, to } = await range(chart)
       return to - from
     }
 
-    // Both charts' ranges, once neither has moved for a moment: a pan is
-    // measured from there.
-    const settled = async () => {
-      let last = ""
-      await expect
-        .poll(
-          async () => {
-            const current = JSON.stringify([
-              await range(candleChart),
-              await range(footprintChart),
-            ])
-            const still = current === last
-            last = current
-            return still
-          },
-          { intervals: [250] }
-        )
-        .toBe(true)
-      return [await range(candleChart), await range(footprintChart)] as const
-    }
-
     // Exactly 10 whole minutes: a range 9 bars wide.
     await expect.poll(() => width(footprintChart)).toBe(9)
-    const [opened1, opened2] = await settled()
+    const [opened1, opened2] = await settled(page)
     expect(Number.isInteger(opened2.from)).toBe(true)
 
     // Dragging the candle chart moves the footprint chart by the same minutes,
@@ -333,7 +334,7 @@ test.describe("signed in", () => {
     await expect(ladder.locator("tr[data-here]")).toHaveCount(1)
 
     // Dragging the footprint chart moves the candle chart by the same minutes.
-    const [dragged1, dragged2] = await settled()
+    const [dragged1, dragged2] = await settled(page)
     const y2 = box2.y + 120
     await page.mouse.move(box2.x + box2.width / 2, y2)
     await page.mouse.down()
@@ -405,36 +406,13 @@ test.describe("signed in", () => {
     )
     const candleChart = page.locator('[data-chart="candles"]')
     const footprintChart = page.locator('[data-chart="footprint"]')
-    const range = async (chart: typeof candleChart) => ({
-      from: Number(await chart.getAttribute("data-from")),
-      to: Number(await chart.getAttribute("data-to")),
-    })
-    // Both charts' ranges, once neither has moved for a moment.
-    const settled = async () => {
-      let last = ""
-      await expect
-        .poll(
-          async () => {
-            const current = JSON.stringify([
-              await range(candleChart),
-              await range(footprintChart),
-            ])
-            const still = current === last
-            last = current
-            return still
-          },
-          { intervals: [250] }
-        )
-        .toBe(true)
-      return [await range(candleChart), await range(footprintChart)] as const
-    }
     await expect
       .poll(async () => {
         const { from, to } = await range(footprintChart)
         return to - from
       })
       .toBe(9)
-    const [, opened2] = await settled()
+    const [, opened2] = await settled(page)
 
     // The footprint chart dragged back, its newest minute out of view; then the
     // pointer rests on the candle chart, on the minute 8 before that one.
@@ -449,7 +427,7 @@ test.describe("signed in", () => {
     await expect
       .poll(async () => (await range(footprintChart)).from)
       .toBeLessThan(opened2.from - 1)
-    const [rested1, rested2] = await settled()
+    const [rested1, rested2] = await settled(page)
     const bars = rested1.to - rested1.from + 1
     await page.mouse.move(
       box1.x +
@@ -463,7 +441,7 @@ test.describe("signed in", () => {
     await expect
       .poll(async () => (await range(candleChart)).from)
       .toBeCloseTo(rested1.from + 1, 1)
-    expect((await settled())[1]).toEqual(rested2)
+    expect((await settled(page))[1]).toEqual(rested2)
     // The footprint chart's header goes on to that minute, not to the pointed
     // one.
     await expect(
@@ -474,6 +452,78 @@ test.describe("signed in", () => {
     ).toHaveCount(0)
     relay.close()
   })
+
+  // The gap's minute is on the charts as a blank one, after the code's last
+  // candle, and the code's next trade takes its place.
+  for (const [opened, reload] of [
+    ["open through", false],
+    ["opened after", true],
+  ] as const)
+    test(`on a page ${opened} a relay gap, both charts go on to the code's next trade, in the minute the gap left blank`, async ({
+      page,
+    }) => {
+      const relay = await openIngest()
+      const base = freshTradeNumbers()
+      const code = freshCode("RG")
+      const trade = (seq: number, at: number) =>
+        stockbitTradeToday({
+          seq: base + seq,
+          time: wibTime(at),
+          ticker: code,
+          price: 500,
+          lot: 10,
+        })
+      // 20 minutes up to the one before now.
+      const traded = marketNow() - 60_000
+      await relay.sendStockbit(
+        Array.from({ length: 20 }, (_, index) =>
+          trade(index + 1, traded - (19 - index) * 60_000)
+        )
+      )
+      await page.setViewportSize({ width: 1920, height: 1080 })
+      await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+      const footprintChart = page.locator('[data-chart="footprint"]')
+      // The footprint chart's last column is the minute of `at`: its ladder
+      // names it.
+      const expectLastColumn = (at: number) =>
+        expect(async () => {
+          const box = (await footprintChart.boundingBox())!
+          // The price scale is 72 px wide.
+          await page.mouse.move(box.x + 5, box.y + 120)
+          await page.mouse.move(box.x + (box.width - 72) * 0.95, box.y + 120)
+          await expect(
+            page.getByRole("tooltip", { name: "Footprint ladder" })
+          ).toContainText(`${wibTime(at).slice(0, 5)} WIB`, { timeout: 500 })
+        }).toPass({ timeout: 10_000 })
+      await expectLastColumn(traded)
+
+      // The gap opens and closes in one minute, so it leaves one blank.
+      await page.waitForTimeout(untilMinuteHasRoom(10_000))
+      const gapAt = marketNow()
+      const pill = page.getByRole("group", { name: "Feed", exact: true })
+      await relay.report("Stockbit", "closed")
+      await expect(pill).toContainText("UNAVAILABLE")
+      await relay.report("Stockbit", "alive")
+      await expect(pill).toContainText("LIVE")
+      if (reload) await page.reload()
+      await expectLastColumn(traded)
+
+      const [rested1, rested2] = await settled(page)
+      await relay.sendStockbit([trade(21, gapAt)])
+      await expectLastColumn(gapAt)
+      // The candle chart goes on by as many bars: more than one when another
+      // test's gap left a minute between them blank too.
+      await expect
+        .poll(async () => {
+          const [one, two] = await Promise.all([
+            range(page.locator('[data-chart="candles"]')),
+            range(footprintChart),
+          ])
+          return Math.abs(two.from - rested2.from - (one.from - rested1.from))
+        })
+        .toBeLessThan(0.05)
+      relay.close()
+    })
 
   test("the candle chart's volume pane splits each minute into buy and sell lots", async ({
     page,

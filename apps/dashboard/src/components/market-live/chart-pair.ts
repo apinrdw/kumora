@@ -89,8 +89,9 @@ export interface ChartPair {
   // link lands on an event as its code's first snapshot arrives.
   readonly landOn: (minute: number) => void
   // The footprint chart to its window ending at the last minute at or before
-  // `minute`: its opening window, and a recorded day's cursor.
-  readonly showUpTo: (minute: number) => void
+  // `minute`, which is read as the window moves, a frame later: its opening
+  // window, and a recorded day's cursor.
+  readonly showUpTo: (minute: () => number) => void
   // The footprint chart to its window around its middle: its window's width
   // changed.
   readonly refit: () => void
@@ -103,7 +104,7 @@ type Fit =
       readonly minute: number
       readonly landing: boolean
     }
-  | { readonly _tag: "UpTo"; readonly minute: number }
+  | { readonly _tag: "UpTo"; readonly minute: () => number }
   | { readonly _tag: "Middle"; readonly logical: number }
 
 // A touch pan goes on for 3 s after the last finger lifts.
@@ -158,8 +159,9 @@ export const makeChartPair = () =>
       if (fit._tag === "Middle")
         return Effect.runSync(windowAround(fit.logical, count))
       const minutes = footprint?.minutes() ?? []
+      const minute = fit._tag === "UpTo" ? fit.minute() : fit.minute
       let index = -1
-      while (index + 1 < minutes.length && minutes[index + 1]! <= fit.minute)
+      while (index + 1 < minutes.length && minutes[index + 1]! <= minute)
         index++
       if (minutes.length === 0) return undefined
       // Before the first minute: the window opens on it.
