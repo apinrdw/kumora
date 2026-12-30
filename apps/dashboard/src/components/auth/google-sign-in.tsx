@@ -4,7 +4,7 @@ import { clientRuntime } from "@workspace/client"
 import { Effect } from "effect"
 import { useState } from "react"
 
-import { KButton } from "@/components/k"
+import { KButton } from "@/components/k/button"
 import { authClient } from "@/lib/auth-client"
 import { withRedirect } from "@/lib/redirect"
 

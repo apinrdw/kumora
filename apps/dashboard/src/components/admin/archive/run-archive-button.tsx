@@ -10,7 +10,8 @@ import {
   OutcomeLine,
   useAccountAction,
 } from "@/components/account/account-section"
-import { KButton, type KButtonVariant, KDialog } from "@/components/k"
+import { KButton, type KButtonVariant } from "@/components/k/button"
+import { KDialog } from "@/components/k/dialog"
 import type { RunId } from "@/server/archive/run"
 
 import { callOutcome } from "./call-outcome"

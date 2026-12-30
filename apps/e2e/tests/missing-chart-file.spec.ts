@@ -6,6 +6,8 @@ test.use({ storageState: MEMBER.storageState })
 
 // Both charts' files, as the dev server names them.
 const CHART_FILES = /\/market-live\/(chart|footprint)-canvas\.tsx/
+// The Stock page's Holdings tab's.
+const HOLDINGS_FILE = /\/stocks\/holdings-tab\.tsx/
 
 test("a page open across a Release reloads once to show Market Ocean's charts, and not when a link is hovered", async ({
   page,
@@ -30,4 +32,32 @@ test("a page open across a Release reloads once to show Market Ocean's charts, a
   await expect(page.getByText("Something went wrong!")).toBeHidden()
   expect(seen.missing).toBeGreaterThan(0)
   expect(seen.loads).toBe(2)
+})
+
+test("a Stock page open across a Release reloads once to show a tab whose file it removed, with no error on the way", async ({
+  page,
+}) => {
+  const errors: Array<string> = []
+  page.on("console", (message) => {
+    // The missing file's own 404.
+    if (message.text().startsWith("Failed to load resource")) return
+    if (message.type() === "error") errors.push(message.text())
+  })
+  page.on("pageerror", (error) => errors.push(error.message))
+  const seen = await removeChartFiles(page, HOLDINGS_FILE)
+  await page.goto(`${DASHBOARD}/stocks/BBCA`)
+  const tab = page.getByRole("tab", { name: "Holdings", exact: true })
+  // Until the page hydrates, a click does nothing.
+  await expect(async () => {
+    await tab.click()
+    await expect(page).toHaveURL(/\?tab=holdings$/, { timeout: 1000 })
+  }).toPass()
+
+  await expect(tab).toHaveAttribute("aria-selected", "true", {
+    timeout: 15_000,
+  })
+  await expect(page.getByText("Something went wrong!")).toBeHidden()
+  expect(seen.missing).toBeGreaterThan(0)
+  expect(seen.loads).toBe(2)
+  expect(errors).toEqual([])
 })
