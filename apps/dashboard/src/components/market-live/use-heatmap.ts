@@ -1,20 +1,22 @@
-import { clientRuntime, fetchRecordedHeatmap } from "@workspace/client"
+import { fetchRecordedHeatmap } from "@workspace/client"
 import {
   INDEX_CODES,
   type RecordedHeatmap,
   type StockCode,
   type WibDate,
 } from "@workspace/relay"
-import { Effect, Fiber, Option } from "effect"
+import { Effect, Option } from "effect"
 import { useEffect, useMemo, useSyncExternalStore } from "react"
 
+import { askAgain, runLoad } from "@/components/run-load"
+
 import { makeHeatmapStore, type HeatmapStore } from "./heatmap-store"
-import { loadedOrSignIn } from "./sign-in-again"
 
 // The selected code's heatmap store for the recorded `day`, or `today` live.
 // A recorded day's is seeded once, whole, by its heatmap GET. Live, the GET
 // is asked again each time the store asks (each snapshot of the code, a
-// reconnect's included), the page feeding the store its socket's messages.
+// reconnect's included), which stops the ask before it, the page feeding the
+// store its socket's messages.
 // An index has no book, so nothing is asked. A 401 sends the visitor to
 // sign in.
 export function useHeatmap(
@@ -32,37 +34,28 @@ export function useHeatmap(
   )
   useEffect(() => {
     if (INDEX_CODES.includes(code)) return
-    const fibers: Array<Fiber.Fiber<unknown>> = []
     const load = (seed: (answer: RecordedHeatmap) => void) =>
-      fibers.push(
-        clientRuntime.runFork(
-          loadedOrSignIn(
-            fetchRecordedHeatmap(date, code).pipe(
-              Effect.tap((answer) =>
-                Effect.sync(() => {
-                  if (Option.isSome(answer)) seed(answer.value)
-                })
-              )
-            ),
-            "Book heatmap"
-          )
-        )
+      runLoad(
+        Effect.map(askAgain(fetchRecordedHeatmap(date, code)), (answer) => {
+          if (Option.isSome(answer)) seed(answer.value)
+        }),
+        { what: "Book heatmap" }
       )
+    if (!live) return load(store.seed)
     let asked: number | undefined
+    let stopAsk: (() => void) | undefined
     const askIfAwaiting = () => {
       const asking = store.awaiting()
       if (asking === undefined || asking === asked) return
       asked = asking
-      load((answer) => store.answer(asking, answer))
+      stopAsk?.()
+      stopAsk = load((answer) => store.answer(asking, answer))
     }
-    let stop: (() => void) | undefined
-    if (live) {
-      stop = store.subscribe(askIfAwaiting)
-      askIfAwaiting()
-    } else load(store.seed)
+    const stopStore = store.subscribe(askIfAwaiting)
+    askIfAwaiting()
     return () => {
-      stop?.()
-      for (const fiber of fibers) clientRuntime.runFork(Fiber.interrupt(fiber))
+      stopStore()
+      stopAsk?.()
     }
   }, [store, date, code, live])
   return store

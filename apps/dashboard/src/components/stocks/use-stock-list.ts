@@ -3,7 +3,7 @@ import { clientRuntime } from "@workspace/client"
 import { Effect, Fiber } from "effect"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
 import { stockListFn } from "@/server/stocks/stocks.functions"
 

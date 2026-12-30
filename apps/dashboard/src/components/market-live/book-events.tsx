@@ -3,7 +3,6 @@
 // events the ladder marks. Live from the viewer socket, or a recorded day's
 // from its GET, dimmed past the cursor.
 import {
-  clientRuntime,
   fetchRecordedBookEvents,
   fetchRecordedOrderFlowEvents,
 } from "@workspace/client"
@@ -17,7 +16,7 @@ import {
   type WibDate,
 } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
-import { DateTime, Effect, Fiber, Option } from "effect"
+import { DateTime, Effect, Option } from "effect"
 import {
   useEffect,
   useMemo,
@@ -27,6 +26,7 @@ import {
   type RefObject,
 } from "react"
 
+import { askAgain, runLoad } from "@/components/run-load"
 import {
   BOOK_EVENTS_FROM,
   BOOK_EVENT_MARKS,
@@ -46,7 +46,6 @@ import { makeBookEventStore, type BookEventStore } from "./book-event-store"
 import { EventName } from "./event-mark"
 import { useMarketPhase } from "./market-conditions"
 import type { ReplayCursor } from "./replay-cursor"
-import { loadedOrSignIn } from "./sign-in-again"
 
 // The ladder marks a level's book events for 2 minutes. See spec
 // apinrdw/kumora#517, "Book events".
@@ -62,34 +61,26 @@ export function useBookEvents(code: StockCode, day: WibDate | undefined) {
   const store = useMemo(() => Effect.runSync(makeBookEventStore(code)), [code])
   useEffect(() => {
     if (day === undefined || INDEX_CODES.includes(code)) return
-    const fiber = clientRuntime.runFork(
-      Effect.all(
-        [
-          loadedOrSignIn(
-            fetchRecordedBookEvents(day, code).pipe(
-              Effect.tap((answer) =>
-                Effect.sync(() => {
-                  if (Option.isSome(answer)) store.load(answer.value)
-                })
-              )
-            ),
-            "Book events"
-          ),
-          loadedOrSignIn(
-            fetchRecordedOrderFlowEvents(day, code).pipe(
-              Effect.tap((answer) =>
-                Effect.sync(() => {
-                  if (Option.isSome(answer)) store.loadOrderFlow(answer.value)
-                })
-              )
-            ),
-            "Order flow events"
-          ),
-        ],
-        { concurrency: 2 }
-      )
-    )
-    return () => void clientRuntime.runFork(Fiber.interrupt(fiber))
+    const stops = [
+      runLoad(
+        Effect.map(askAgain(fetchRecordedBookEvents(day, code)), (answer) => {
+          if (Option.isSome(answer)) store.load(answer.value)
+        }),
+        { what: "Book events" }
+      ),
+      runLoad(
+        Effect.map(
+          askAgain(fetchRecordedOrderFlowEvents(day, code)),
+          (answer) => {
+            if (Option.isSome(answer)) store.loadOrderFlow(answer.value)
+          }
+        ),
+        { what: "Order flow events" }
+      ),
+    ]
+    return () => {
+      for (const stop of stops) stop()
+    }
   }, [store, code, day])
   return store
 }

@@ -5,7 +5,7 @@ import type { LoaderError } from "@workspace/server/loader"
 import { Cause, Clock, Effect, Fiber } from "effect"
 import { type RefObject, useEffect, useEffectEvent, useState } from "react"
 
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 
 import { useLanding, useLandingOn } from "./use-landing"
 

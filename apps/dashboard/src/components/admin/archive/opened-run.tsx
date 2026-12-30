@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 
 import { KButton } from "@/components/k/button"
 import { kFocus } from "@/components/k/styles"
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 import type { DayLogRun } from "@/lib/day-log"
 
 import { AWAITED_READS, refreshFailed, useRefresh } from "./use-live-page"

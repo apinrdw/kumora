@@ -28,7 +28,7 @@ import type {
   OrderQueueLevel,
   ShownLevel,
 } from "@/components/order-queue/order-queue-panel"
-import { makeLoads, runLoad } from "@/components/run-load"
+import { askAgain, makeLoads, runLoad } from "@/components/run-load"
 import { isIndex } from "@/lib/bubbles"
 import { dayLabel, tapeTime } from "@/lib/format"
 import { bookFiguresAt, dayStateAt, earlierBaseline } from "@/lib/recorded-day"
@@ -138,7 +138,7 @@ function followBook(
 // store.
 const loadCandles = (day: WibDate, selected: StockCode, candles: CandleStore) =>
   Effect.gen(function* () {
-    const answer = yield* fetchRecordedCandles(day, selected)
+    const answer = yield* askAgain(fetchRecordedCandles(day, selected))
     if (Option.isSome(answer))
       candles.apply({
         _tag: "Delta",
@@ -167,13 +167,14 @@ const makeEarlierBaseline = (day: WibDate, selected: StockCode) =>
           ? undefined
           : runLoad(
               Effect.gen(function* () {
-                const strip = yield* fetchDayStrip()
+                const strip = yield* askAgain(fetchDayStrip())
                 baseline = yield* earlierBaseline({
                   day,
                   code: selected,
                   recorded: strip.map((each) => each.day),
-                  candles: (date) => fetchRecordedCandles(date, selected),
-                  gaps: fetchRecordedGaps,
+                  candles: (date) =>
+                    askAgain(fetchRecordedCandles(date, selected)),
+                  gaps: (date) => askAgain(fetchRecordedGaps(date)),
                 })
                 for (const listener of listeners) listener()
               })
@@ -310,7 +311,9 @@ export function useRecordedDay({
   useEffect(() => {
     if (day === undefined) return
     return runLoad(
-      Effect.map(fetchRecordedGaps(day), (gaps) => setHeld({ day, gaps }))
+      Effect.map(askAgain(fetchRecordedGaps(day)), (gaps) =>
+        setHeld({ day, gaps })
+      )
     )
   }, [day])
   useEffect(() => {

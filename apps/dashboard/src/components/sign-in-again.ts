@@ -1,5 +1,5 @@
 import { isRedirect } from "@tanstack/react-router"
-import { Cause, Effect, Predicate } from "effect"
+import { Cause, Effect } from "effect"
 
 import { withRedirect } from "@/lib/redirect"
 
@@ -19,18 +19,4 @@ export const signInAgain = Effect.gen(function* () {
 export const orSignInAgain = <A, E, R>(call: Effect.Effect<A, E, R>) =>
   Effect.tapCause(call, (cause) =>
     isRedirect(Cause.squash(cause)) ? signInAgain : Effect.void
-  )
-
-// A recorded day load run for its effect: a 401 sends the visitor to sign
-// in, and any other failure is logged as `what` not loaded.
-export const loadedOrSignIn = <A, E, R>(
-  load: Effect.Effect<A, E, R>,
-  what: string
-) =>
-  load.pipe(
-    Effect.catchIf(
-      (error) => Predicate.isTagged(error, "SignInRequired"),
-      () => signInAgain
-    ),
-    Effect.catchCause((cause) => Effect.logWarning(`${what} not loaded`, cause))
   )

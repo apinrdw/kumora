@@ -5,7 +5,7 @@ import type { LoaderError } from "@workspace/server/loader"
 import { Effect, Exit } from "effect"
 
 import type { Outcome } from "@/components/account/account-section"
-import { orSignInAgain } from "@/components/market-live/sign-in-again"
+import { orSignInAgain } from "@/components/sign-in-again"
 
 export const callOutcome = <A>(
   call: Effect.Effect<A, LoaderError>,

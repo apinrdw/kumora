@@ -24,7 +24,7 @@ import {
 import { BoundedRows, ROWS_SHOWN } from "@/components/k/bounded-rows"
 import { KButton } from "@/components/k/button"
 import { kFocus } from "@/components/k/styles"
-import { orSignInAgain } from "@/components/market-live/sign-in-again"
+import { orSignInAgain } from "@/components/sign-in-again"
 import {
   announcedRun,
   type LoggedRun,

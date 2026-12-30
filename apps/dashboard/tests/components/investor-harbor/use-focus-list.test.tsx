@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { redirect } from "@tanstack/react-router"
 import { StockCode, WibDate } from "@workspace/relay"
 import { act } from "react"
 import { createRoot } from "react-dom/client"
@@ -10,6 +11,8 @@ import {
   useMapFocusList,
 } from "@/components/investor-harbor/use-focus-list"
 import type { FocusList } from "@/lib/investor-harbor-find"
+
+import { pagesOpened } from "../recorded-answer"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -24,6 +27,8 @@ vi.mock("@/server/stocks/stocks.functions", () => ({
 }))
 
 afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   mocks.list.mockReset()
 })
 
@@ -92,4 +97,45 @@ test("loads the newer day's list when the map moves onto it", async () => {
   await settle()
   expect(seen.at(-1)).toEqual({ _tag: "Ready", list: FRIDAYS })
   act(() => root.unmount())
+})
+
+// Friday's search list on a clock the test moves.
+const mount = async () => {
+  vi.useFakeTimers()
+  const seen: Array<FocusListState> = []
+  const Probe = () => {
+    seen.push(useFocusList("/investor-harbor", FRIDAY))
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  await act(async () => root.render(<Probe />))
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  await pass(20)
+  return {
+    pass,
+    state: () => seen.at(-1),
+    unmount: () => act(async () => root.unmount()),
+  }
+}
+
+test("a search list that fails to load is ready after 15 s", async () => {
+  mocks.list
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue(FRIDAYS)
+  const page = await mount()
+  expect(page.state()).toEqual({ _tag: "Loading" })
+  await page.pass(15_000)
+  expect(page.state()).toEqual({ _tag: "Ready", list: FRIDAYS })
+  await page.unmount()
+})
+
+test("a search list answered with the sign-in redirect opens sign-in and is not asked for again", async () => {
+  const opened = pagesOpened()
+  mocks.list.mockRejectedValue(redirect({ href: "/sign-in" }))
+  const page = await mount()
+  await page.pass(3_600_000)
+  expect(mocks.list).toHaveBeenCalledTimes(1)
+  expect(opened).toHaveLength(1)
+  expect(page.state()).toEqual({ _tag: "Loading" })
+  await page.unmount()
 })

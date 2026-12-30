@@ -15,7 +15,7 @@ import {
   conditionsReconnecting,
   resetConditions,
 } from "./market-conditions"
-import { signInAgain } from "./sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 
 // What a viewer socket asks the trading-day object for.
 export interface ViewerSelection {

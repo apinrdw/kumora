@@ -26,6 +26,8 @@ import { makeReplayCursor } from "@/components/market-live/replay-cursor"
 import { dayStateAt } from "@/lib/recorded-day"
 import { replayDay } from "@/lib/replay"
 
+import { answered } from "../recorded-answer"
+
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -575,6 +577,101 @@ test("a watchlist code whose Candles request fails costs only its own row", asyn
   })
   expect(rowOf(stores, TLKM)).toBeUndefined()
   unmount()
+})
+
+// The day's candles are asked for side by side (`makeLoads`): were one load to
+// stop the others, only the last code's row would show.
+test("codes whose Candles answers are out at once each get their row, the selected code's figures too", async () => {
+  recordDays()
+  for (const code of [BBCA, TLKM])
+    mocks.requests.set(
+      `${DAY} ${code}`,
+      Effect.delay(
+        Effect.sync(() =>
+          Option.fromNullishOr(mocks.candles.get(`${DAY} ${code}`))
+        ),
+        20
+      )
+    )
+  const stores = watchedStores()
+  const { unmount } = await mountShown(stores, {
+    day: DAY,
+    selected: BBCA,
+    watchlist: [TLKM],
+  })
+  await settled()
+  await settled()
+  expect(rowOf(stores, TLKM)?.volume).toBe(10)
+  expect(rowOf(stores, BBCA)?.volume).toBe(40)
+  expect(figuresOf(stores, BBCA)?.volume).toBe(40)
+  unmount()
+})
+
+test("the chart's candles and the relay gaps whose first answers are 500 land after 15 s, the figures' own asks left to the cursor", async () => {
+  recordDays()
+  const gap = {
+    from: DateTime.makeUnsafe(at("10:05:00")),
+    to: DateTime.makeUnsafe(at("10:20:00")),
+  }
+  mocks.requests.set(`${DAY} ${BBCA}`, answered(500))
+  mocks.gaps.set(DAY, answered(500))
+  vi.useFakeTimers()
+  const candles = Effect.runSync(makeCandleStore(BBCA))
+  const drawn = vi.spyOn(candles, "apply")
+  const cursor = cursorOf(DAY)
+  const book = Effect.runSync(makeOrderBookStore(BBCA))
+  const stores = watchedStores()
+  const watchlist: ReadonlyArray<StockCode> = []
+  let gaps: ReadonlyArray<RelayGap> = []
+  function Harness() {
+    gaps = useRecordedDay({
+      day: DAY,
+      cursor,
+      selected: BBCA,
+      watchlist,
+      candles,
+      book,
+      ...stores,
+    })
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  try {
+    await act(async () => root.render(<Harness />))
+    await pass(20)
+    const asked = () =>
+      mocks.candlesAsked.filter((each) => each === `${DAY} ${BBCA}`).length
+    // The chart's ask and the figures'.
+    expect(asked()).toBe(2)
+    mocks.requests.delete(`${DAY} ${BBCA}`)
+    mocks.gaps.set(DAY, Effect.succeed([gap]))
+    await pass(15_000)
+    expect(drawn).toHaveBeenCalledTimes(1)
+    expect(gaps).toEqual([gap])
+    expect(asked()).toBe(3)
+    expect(figuresOf(stores, BBCA)).toBeUndefined()
+  } finally {
+    await act(async () => root.unmount())
+    vi.useRealTimers()
+  }
+})
+
+test("a book chunk answered 500 is asked for again by the cursor alone", async () => {
+  mocks.bookChunk.mockImplementation(() => answered(500))
+  vi.useFakeTimers()
+  try {
+    const cursor = cursorOf(DAY)
+    const unmount = await mount(
+      cursor,
+      Effect.runSync(makeOrderBookStore(BBCA))
+    )
+    await act(() => vi.advanceTimersByTimeAsync(3_600_000))
+    expect(mocks.bookChunk).toHaveBeenCalledTimes(1)
+    unmount()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test("a code whose Candles request failed is asked for again at the cursor's next minute", async () => {
