@@ -1,0 +1,19 @@
+import type { Page } from "@playwright/test"
+
+/**
+ * Answers the charts' `files` as a Release that removed them does, until the
+ * page loads again, when it asks for the new Release's. Counts the page's
+ * loads and the missing files.
+ */
+export const removeChartFiles = async (page: Page, files: RegExp) => {
+  const seen = { loads: 0, missing: 0 }
+  page.on("domcontentloaded", () => {
+    seen.loads += 1
+  })
+  await page.route(files, (route) => {
+    if (seen.loads > 1) return route.fallback()
+    seen.missing += 1
+    return route.fulfill({ status: 404, body: "" })
+  })
+  return seen
+}
