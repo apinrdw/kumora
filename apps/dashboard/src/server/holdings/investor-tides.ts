@@ -16,7 +16,11 @@ import {
   REPORT_THRESHOLD,
   STRIP_PERIODS,
 } from "@/domain/holdings"
-import { ListedPrice, listedPrices } from "@/domain/share-splits"
+import {
+  holdsNewShares,
+  ListedPrice,
+  listedPrices,
+} from "@/domain/share-splits"
 
 import type { ArchiveDb } from "../archive/archive-db.ts"
 import { BrokerTotalsDb } from "../broker-totals/db.ts"
@@ -283,9 +287,16 @@ const closesOn = Effect.fnUntraced(function* (
     { concurrency: "unbounded" }
   )
   if (closes === undefined || splits === undefined) return none
+  // A split whose new shares the oldest list counts changes no close here.
+  // Left out once, or every day would go through all of them.
+  const oldest = [...closes.keys()].sort()[0]
+  if (oldest === undefined) return none
+  const recent = yield* Effect.filter(splits, ({ exDate }) =>
+    Effect.map(holdsNewShares(oldest, exDate), (held) => !held)
+  )
   const prices = new Map<WibDate, ReadonlyMap<StockCode, ListedPrice>>()
   for (const [day, on] of closes)
-    prices.set(day, yield* listedPrices(on, day, day, splits))
+    prices.set(day, yield* listedPrices(on, day, day, recent))
   return prices
 })
 
