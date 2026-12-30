@@ -19,6 +19,7 @@ import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { withString } from "../holdings/workbook.ts"
 import {
@@ -110,7 +111,13 @@ const movesOf = Effect.fnUntraced(function* (
       kind: "monthly",
       month: Month.make(month),
     }).pipe(
-      Effect.provide(Layer.merge(holdings.layer, memoryBrokerTotalsDb().layer))
+      Effect.provide(
+        Layer.mergeAll(
+          holdings.layer,
+          memoryBrokerTotalsDb().layer,
+          memoryArchiveDb().layer
+        )
+      )
     )
   )
   assert.isDefined(moves)
@@ -127,7 +134,13 @@ const mapOf = Effect.fnUntraced(function* ({ holdings }: World, key: string) {
     },
     WibDate.make("2026-11-20")
   ).pipe(
-    Effect.provide(Layer.merge(holdings.layer, memoryBrokerTotalsDb().layer))
+    Effect.provide(
+      Layer.mergeAll(
+        holdings.layer,
+        memoryBrokerTotalsDb().layer,
+        memoryArchiveDb().layer
+      )
+    )
   )
   return {
     links: links

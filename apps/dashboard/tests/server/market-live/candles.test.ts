@@ -1,8 +1,9 @@
-// Seam (a) of spec apinrdw/kumora#138, for the candle book's bound: a full
-// day's trades go through the book with a flush each minute, and the test
-// reads how many candles the book keeps and what it serves. The sweep alerts
-// (spec apinrdw/kumora#510) are read the same way where a flush, a minute
-// boundary or a restart sits between a sweep and its decision.
+// Seam (a) of spec apinrdw/kumora#138, for the candle book's bound: half an
+// hour's trades in a full day's codes go through the book with a flush each
+// minute, and the test reads how many candles the book keeps and what it
+// serves. The sweep alerts (spec apinrdw/kumora#510) are read the same way
+// where a flush, a minute boundary or a restart sits between a sweep and its
+// decision.
 import { assert, describe, it } from "@effect/vitest"
 import {
   StockCode,
@@ -17,7 +18,7 @@ import { makeCandleBook } from "@/server/market-live/candles"
 import { makeDayStore } from "@/server/market-live/day-store"
 import { noCells } from "@/server/market-live/footprint-cells"
 
-import { FULL_DAY_CODES, FULL_DAY_MINUTES } from "./full-day"
+import { FULL_DAY_CODES } from "./full-day"
 import { memorySql } from "./sql"
 
 const wib = (time: string) => DateTime.makeUnsafe(`2026-11-09T${time}+07:00`)
@@ -69,7 +70,11 @@ const flush = (
   minute: DateTime.Utc
 ) => flushAt(book, store, DateTime.toEpochMillis(minute) + 65_000)
 
-describe("the candle book over a full day", () => {
+// Enough for the bound: a book that forgets nothing passes one minute's
+// candles in the second.
+const MINUTES = 30
+
+describe("the candle book over half an hour", () => {
   it.effect(
     "holds no more than the minute being traded, serves every candle, and adds a late trade to a stored one",
     () =>
@@ -81,7 +86,7 @@ describe("the candle book over a full day", () => {
         let most = 0
         // Every code trades once a minute; a delta takes the changes, and a
         // flush writes the minute, as the trading day does.
-        for (let index = 0; index < FULL_DAY_MINUTES; index++) {
+        for (let index = 0; index < MINUTES; index++) {
           const minute = DateTime.add(first, { minutes: index })
           yield* TestClock.setTime(DateTime.toEpochMillis(minute) + 10_000)
           for (const code of codes)
@@ -97,23 +102,23 @@ describe("the candle book over a full day", () => {
         assert.isAtMost(most, FULL_DAY_CODES)
         assert.strictEqual(yield* book.retained, 0)
         const candles = yield* book.candlesOf(codes[0]!)
-        assert.lengthOf(candles, FULL_DAY_MINUTES)
+        assert.lengthOf(candles, MINUTES)
         assert.strictEqual(
           DateTime.formatIso(candles[0]!.minute),
           DateTime.formatIso(first)
         )
         assert.deepStrictEqual(
           candles.map((candle) => candle.frequency),
-          Array.from({ length: FULL_DAY_MINUTES }, () => 1)
+          Array.from({ length: MINUTES }, () => 1)
         )
         const later = yield* book.foldAfter(
           codes.at(-1)!,
           DateTime.toEpochMillis(first)
         )
-        assert.strictEqual(later?.frequency, FULL_DAY_MINUTES - 1)
+        assert.strictEqual(later?.frequency, MINUTES - 1)
         assert.strictEqual(
           later?.closeTime,
-          DateTime.toEpochMillis(wib("16:15:10"))
+          DateTime.toEpochMillis(wib("09:27:10"))
         )
 
         const late = tradeOf(
@@ -151,7 +156,7 @@ describe("the candle book over a full day", () => {
         )
         assert.strictEqual((yield* book.candlesOf(codes[0]!))[0]?.volume, 4)
       }),
-    { timeout: 120_000 }
+    { timeout: 30_000 }
   )
 })
 

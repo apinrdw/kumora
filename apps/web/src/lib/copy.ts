@@ -6,11 +6,11 @@ export const COPY = {
   en: {
     title: "KUMORA AI: see who is buying",
     description:
-      "Every IDX trade with the broker on each side, foreign or domestic. Join the waitlist.",
+      "Which brokers bought and sold each IDX stock, day by day, foreign or domestic. Join the waitlist.",
     switchTo: "Bahasa Indonesia",
     switchLabel: "Baca dalam Bahasa Indonesia",
     hook: "See who is buying. Line by line.",
-    lede: "KUMORA prints every trade on the Indonesia Stock Exchange with the broker on each side, and whether each one is foreign or domestic. Follow the money that moves the price.",
+    lede: "KUMORA shows which brokers bought and sold each stock on the Indonesia Stock Exchange, day by day, and whether the money was foreign or domestic. Follow the money that moves the price.",
     emailLabel: "Email",
     emailPlaceholder: "you@example.com",
     join: "Take a queue number",
@@ -50,15 +50,15 @@ export const COPY = {
     netSeller: "Net seller",
     indexHeading: "What else is in the book",
     indexBody:
-      "The tape is the first page. Your access opens the rest of the terminal.",
+      "Your access opens the whole terminal. Here are three parts of it.",
     index: [
       {
         name: "Market Ocean",
-        body: "One screen for the market: a live map of every stock, the Sonar reading every order book for walls and its heavy side, and charts of each minute's footprint with sweeps drawn over the book, beside the running trade with brokers on every line.",
+        body: "One screen for the market: a live map of every stock, the Sonar reading every order book for walls and its heavy side, and charts of each minute's footprint with sweeps drawn over the book. On recorded days, sweeps show the brokers behind them.",
       },
       {
         name: "Sweep alerts",
-        body: "A sound and a mark on the tape when a sweep is among the top 1% of that stock's day.",
+        body: "A sound when a sweep is among the top 1% of that stock's day, and a mark on its row for the stocks on your watchlist.",
       },
       {
         name: "Holdings",
@@ -76,11 +76,11 @@ export const COPY = {
   id: {
     title: "KUMORA AI: lihat siapa yang membeli",
     description:
-      "Setiap transaksi di BEI lengkap dengan broker di kedua sisi, asing atau domestik. Ambil nomor antrean.",
+      "Broker mana yang membeli dan menjual setiap saham di BEI, hari demi hari, asing atau domestik. Ambil nomor antrean.",
     switchTo: "English",
     switchLabel: "Read in English",
     hook: "Lihat siapa yang membeli. Baris demi\u00a0baris.",
-    lede: "KUMORA mencetak setiap transaksi di Bursa Efek Indonesia beserta broker di kedua sisi, dan apakah masing-masing asing atau domestik. Ikuti uang yang menggerakkan harga.",
+    lede: "KUMORA menunjukkan broker mana yang membeli dan menjual setiap saham di Bursa Efek Indonesia, hari demi hari, dan apakah uangnya asing atau domestik. Ikuti uang yang menggerakkan harga.",
     emailLabel: "Email",
     emailPlaceholder: "anda@contoh.com",
     join: "Ambil nomor antrean",
@@ -121,16 +121,15 @@ export const COPY = {
     netBuyer: "Pembeli bersih",
     netSeller: "Penjual bersih",
     indexHeading: "Isi buku selanjutnya",
-    indexBody:
-      "Running trade adalah halaman pertama. Akses Anda membuka seluruh terminal.",
+    indexBody: "Akses Anda membuka seluruh terminal. Berikut tiga bagiannya.",
     index: [
       {
         name: "Market Ocean",
-        body: "Satu layar untuk seluruh pasar: peta langsung setiap saham, Sonar yang membaca wall dan sisi berat setiap order book, serta chart footprint per menit dengan sweep di atas order book, di samping running trade dengan broker di setiap baris.",
+        body: "Satu layar untuk seluruh pasar: peta langsung setiap saham, Sonar yang membaca wall dan sisi berat setiap order book, serta chart footprint per menit dengan sweep di atas order book. Pada hari rekaman, sweep menampilkan broker di baliknya.",
       },
       {
         name: "Sweep alert",
-        body: "Bunyi dan tanda di running trade saat sebuah sweep masuk 1% teratas saham itu hari ini.",
+        body: "Bunyi saat sebuah sweep masuk 1% teratas saham itu hari ini, dan tanda di barisnya untuk saham di watchlist Anda.",
       },
       {
         name: "Kepemilikan",

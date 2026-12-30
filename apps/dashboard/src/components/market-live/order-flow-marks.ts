@@ -28,6 +28,7 @@ import { cursorLogical } from "@/lib/replay"
 
 import type { BookEventStore } from "./book-event-store"
 import type { CandleStore } from "./candle-store"
+import { subscribeHover } from "./chart-hover"
 import type { ChartStrip } from "./chart-strip"
 import type { ListenerStore } from "./listener-store"
 import { logicalX } from "./logical-x"
@@ -278,7 +279,7 @@ export function attachOrderFlowMarks({
   }
   const hover = (parameter: MouseEventParams<Time>) =>
     void show(parameter, false)
-  chart.subscribeCrosshairMove(hover)
+  const unhover = Effect.runSync(subscribeHover({ chart, hovered: hover }))
   return {
     click: (parameter: MouseEventParams<Time>) =>
       show(parameter, true) !== undefined,
@@ -287,7 +288,7 @@ export function attachOrderFlowMarks({
       stopCandles()
       stopCursor?.()
       cancelAnimationFrame(frame)
-      chart.unsubscribeCrosshairMove(hover)
+      unhover()
       tip.set(undefined)
       series.detachPrimitive(primitive)
     },

@@ -138,7 +138,7 @@ const projects = [
     name: "investor-harbor",
     dependencies: ["setup", ...afterChromium, "holdings-setup"],
     testMatch: INVESTOR_HARBOR_SPEC,
-    // In order, for its last test's closes, but split by --shard as
+    // In order, for its last tests' closes, but split by --shard as
     // broker-inventory is.
     // Decision: tests, not files, run in parallel; a sequence is one group or has one worker
     // (apps/e2e/docs/adr/0002-tests-not-files-are-the-unit-of-parallelism.md)
@@ -198,6 +198,7 @@ const config = defineConfig({
       : []),
     ["./support/source-changes.ts"],
     ["./support/failed-runs.ts"],
+    ["./support/deal-shards.ts"],
   ],
   // No trace by default: with "retain-on-failure" the chromium project took 2.8
   // min at 8 workers, not 2.1, and one of two runs failed two tests.

@@ -20,6 +20,14 @@ test("GET / serves the landing page", async ({ page }) => {
   await expect(
     page.getByRole("table", { name: "BBRI · 10 Nov 2026" })
   ).toBeVisible()
+  // The terminal shows brokers on a recorded day's sweeps, never on every
+  // trade, and has no tape.
+  await expect(page.getByRole("main")).not.toContainText(
+    /running trade|the tape|every trade/i
+  )
+  const ocean = page.getByRole("definition").first()
+  await ocean.scrollIntoViewIfNeeded()
+  await expect(ocean).toContainText("On recorded days")
   await expect(
     page.getByRole("link", { name: "Baca dalam Bahasa Indonesia" })
   ).toHaveCSS("color", FOIL)
@@ -46,6 +54,12 @@ test("GET /id serves the Indonesian landing page", async ({ page }) => {
   await expect(
     page.getByRole("heading", { level: 1, name: /Lihat siapa yang membeli/ })
   ).toBeVisible()
+  await expect(page.getByRole("main")).not.toContainText(
+    /running trade|setiap transaksi di/i
+  )
+  const ocean = page.getByRole("definition").first()
+  await ocean.scrollIntoViewIfNeeded()
+  await expect(ocean).toContainText("Pada hari rekaman")
 })
 
 test("joining the waitlist prints a queue number, once per email", async ({

@@ -6,6 +6,7 @@ import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import type { CustodianId, HolderKey } from "@/domain/holdings"
+import { type ListedPrice, listedPrices } from "@/domain/share-splits"
 import type {
   InvestorHarborCustodianLink,
   InvestorHarborLink,
@@ -47,10 +48,11 @@ export interface BandHolder extends MapHolder {
   // How many stocks a stock focus's holder is in, the focus with them;
   // undefined for a holder focus's stock.
   readonly stocks: number | undefined
-  // In rupiah; undefined when its stock has no close (`valueOf`).
+  // In rupiah; undefined when its stock has no close, or its split is held
+  // (`valueOf`).
   readonly value: number | undefined
   // Its shown change's shares at the same close, signed; undefined with no
-  // share change or no close.
+  // share change or no value.
   readonly moveValue: number | undefined
 }
 
@@ -93,7 +95,7 @@ export interface CustodianBook {
     // Held through it, in every stock.
     readonly shares: number
     // Those shares at their stocks' closes, summed; undefined when none has
-    // one.
+    // a value.
     readonly value: number | undefined
     // By code.
     readonly stocks: ReadonlyArray<StockCode>
@@ -168,7 +170,7 @@ export type FocusView = (
   readonly moves: ReadonlyArray<HolderMove>
   // Every above-5% holding's shares at each custodian, as read.
   readonly accounts: ReadonlyArray<InvestorHarborCustodianLink>
-  // Each stock's issuer and close: a selected node's holding is valued at
+  // Each stock's issuer and closes: a selected node's holding is valued at
   // them (lib/investor-harbor-details.ts).
   readonly stocks: Stocks
 }
@@ -211,7 +213,7 @@ const totalOf = (holders: ReadonlyArray<Pick<BandHolder, "value">>) =>
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 export const valuedOf = Effect.fnUntraced(function* (
   link: InvestorHarborLink,
-  { issuers, closes }: Stocks,
+  { issuers, prices }: Stocks,
   stocks: number | undefined
 ) {
   const shown = yield* shownOf(link, issuers)
@@ -219,11 +221,11 @@ export const valuedOf = Effect.fnUntraced(function* (
   return {
     ...shown,
     stocks,
-    value: yield* valueOf(link, closes),
+    value: yield* valueOf(link, prices),
     moveValue:
       shareChange === undefined
         ? undefined
-        : yield* valueOf({ code: link.code, shares: shareChange }, closes),
+        : yield* valueOf({ ...link, shares: shareChange }, prices),
   } satisfies BandHolder as BandHolder
 })
 
@@ -380,7 +382,7 @@ const bookOf = Effect.fnUntraced(function* (
   id: CustodianId,
   custodians: ReadonlyArray<InvestorHarborCustodianLink>,
   holdings: ReadonlyArray<InvestorHarborLink>,
-  { issuers, closes }: Stocks
+  { issuers, prices }: Stocks
 ) {
   const names = new Map(
     holdings.map((holding) => [holding.holder, holding.name])
@@ -400,7 +402,8 @@ const bookOf = Effect.fnUntraced(function* (
       value: undefined,
       stocks: new Set<StockCode>(),
     }
-    const value = yield* valueOf(link, closes)
+    // Only the above-5% report lists accounts.
+    const value = yield* valueOf({ ...link, band: "5%" }, prices)
     holder.shares += link.shares
     if (value !== undefined) holder.value = (holder.value ?? 0) + value
     holder.stocks.add(link.code)
@@ -527,7 +530,16 @@ export const investorHarborView = Effect.fnUntraced(function* (
     read.issuers.map(({ code, issuerName }) => [code, issuerName])
   )
   const closes = new Map(read.closes.map(({ code, close }) => [code, close]))
-  const stocks: Stocks = { issuers, closes }
+  // Each band's shares are its own list's: the day's, or the month's.
+  const pricesOn = (list: WibDate | undefined) =>
+    day === undefined || list === undefined
+      ? Effect.succeed(new Map<StockCode, ListedPrice>())
+      : listedPrices(closes, day, list, read.splits)
+  const stocks: Stocks = {
+    issuers,
+    closes,
+    prices: { "5%": yield* pricesOn(day), "1%": yield* pricesOn(month) },
+  }
   const bands: Array<BandSection> = []
   if (focus.kind !== "custodian") {
     const held =

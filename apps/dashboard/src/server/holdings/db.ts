@@ -6,11 +6,16 @@ import { WorkerEnv } from "@workspace/server"
 import { Context, Effect, Layer, Schema } from "effect"
 
 import { d1Batch, type D1Binding, type Statement } from "../d1.ts"
+import { storeFailure } from "../store-failure.ts"
 
 export class HoldingsDbError extends Schema.TaggedError<HoldingsDbError>()(
   "HoldingsDbError",
   { cause: Schema.Defect() }
-) {}
+) {
+  override get message() {
+    return Effect.runSync(storeFailure("HoldingsDb", this.cause))
+  }
+}
 
 export class HoldingsDb extends Context.Service<
   HoldingsDb,

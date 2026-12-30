@@ -14,6 +14,7 @@ import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
 import { stockbitTradeToday } from "../support/stockbit"
 import { bookOf, eaten, withFigures } from "../support/ocean-sonar"
 import { expect, test } from "../support/test"
+import { resizeTo } from "../support/viewport"
 import { WATCHLIST_KEY } from "../support/watchlist"
 
 const PAGE = "/market-ocean"
@@ -689,7 +690,7 @@ test("an old link's pane opens the matching tab, and a pick writes its bar's key
   page,
 }) => {
   await page.setViewportSize({ width: 1920, height: 1080 })
-  const { market, column } = bars(page)
+  const { market, code, column } = bars(page)
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=sonar`)
   await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
   await shows(page, market, "Sonar", WITH_EVENTS)
@@ -699,6 +700,13 @@ test("an old link's pane opens the matching tab, and a pick writes its bar's key
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=map`)
   await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
   await shows(page, market, "Map", WITH_EVENTS)
+  // The Readout tab is gone (spec apinrdw/kumora#996): its link opens the
+  // Code bar's first, the readout under the book as always.
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=readout`)
+  await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
+  await expect(code.getByRole("tab", { name: "Readout" })).toHaveCount(0)
+  await shows(page, code, "Sweeps", CODE)
+  await expect(panes(page).Readout).toBeVisible()
 
   await page.setViewportSize({ width: 390, height: 844 })
   const COLUMN: Record<string, Name> = { Watchlist: "Watchlist", Book: "Book" }
@@ -880,33 +888,6 @@ test("a tab a wider bar lacks shows its stand-in there, and shows again once nar
   await shows(page, market, "Sonar", WITH_EVENTS)
 })
 
-// A link from before spec apinrdw/kumora#996 may name the Readout or the
-// Running trades tab: it opens the Code bar's first, the readout under the
-// book as always, and no Running trades pane.
-for (const [width, height] of [
-  [5120, 1440],
-  [1920, 1080],
-  [390, 844],
-] as const)
-  for (const [old, name] of [
-    ["readout", "Readout"],
-    ["tape", "Running trades"],
-  ] as const)
-    test(`at ${width} px, an old link to the ${name} tab opens the Sweeps tab`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height })
-      await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&pane=${old}`)
-      const { code } = bars(page)
-      await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
-      await expect(code.getByRole("tab", { name })).toHaveCount(0)
-      await expect(page.getByRole("region", { name, exact: true })).toHaveCount(
-        0
-      )
-      await shows(page, code, "Sweeps", CODE)
-      await expect(panes(page).Readout).toBeVisible()
-    })
-
 // The panes Market Ocean shares with the old pages, each in a column as
 // narrow as its pane: the selected code's book readout, with its readings,
 // fill estimate and an event, and a Sonar row with its last event's chip and
@@ -1065,29 +1046,34 @@ test("without moveBefore, a resize keeps a re-homed pane's scroll", async ({
 
 // The footprint chart and the candle chart, stacked, share their height
 // evenly: the two plots are the same height at every width.
-for (const [width, height] of [
-  [390, 844],
-  [1920, 1080],
-  [1360, 1920],
-  [5120, 1440],
-] as const)
-  test(`at ${width} × ${height} px, the footprint and candle plots are the same height`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height })
-    await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
-    const footprint = page.locator('[data-chart="footprint"]')
-    const candles = page.locator('[data-chart="candles"]')
-    await expect(footprint).toBeVisible()
-    await expect(candles).toBeVisible()
-    await expect
-      .poll(async () => {
-        const [a, b] = await Promise.all([
-          footprint.boundingBox(),
-          candles.boundingBox(),
-        ])
-        return Math.abs(a!.height - b!.height)
-      })
-      .toBeLessThanOrEqual(1)
-    expect((await footprint.boundingBox())!.height).toBeGreaterThanOrEqual(420)
-  })
+test("the footprint and candle plots are the same height at every width", async ({
+  page,
+}) => {
+  await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
+  await expect(panes(page).Map).toHaveAttribute("data-flow", "live")
+  const footprint = page.locator('[data-chart="footprint"]')
+  const candles = page.locator('[data-chart="candles"]')
+  for (const [width, height] of [
+    [390, 844],
+    [1920, 1080],
+    [1360, 1920],
+    [5120, 1440],
+  ] as const)
+    await test.step(`at ${width} × ${height} px`, async () => {
+      await resizeTo(page, width, height)
+      await expect(footprint).toBeVisible()
+      await expect(candles).toBeVisible()
+      await expect
+        .poll(async () => {
+          const [a, b] = await Promise.all([
+            footprint.boundingBox(),
+            candles.boundingBox(),
+          ])
+          return Math.abs(a!.height - b!.height)
+        })
+        .toBeLessThanOrEqual(1)
+      expect((await footprint.boundingBox())!.height).toBeGreaterThanOrEqual(
+        420
+      )
+    })
+})

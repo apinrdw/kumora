@@ -82,6 +82,7 @@ const focus = Effect.runSync(
     custodians: [],
     issuers: [],
     closes: [],
+    splits: [],
     offList: [left("DJONI"), left("AGUNG")],
     offListCut: false,
     registerReport: undefined,

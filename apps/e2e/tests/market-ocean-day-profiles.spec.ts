@@ -1258,18 +1258,17 @@ test.describe("by touch", () => {
     relay.close()
   })
 
-  test("wherever on the candle chart a gesture is made, whatever interrupts it, a zoom keeps the minute at its place, or at the columns' edge for one on them or past them, and a pan is a pan", async ({
+  test("wherever on the candle chart a gesture is made, whatever interrupts it, a zoom keeps the minute at its place, or at the columns' edge for one on them or past them, a pan is a pan, and neither leaves the footprint chart's ladder", async ({
     page,
   }) => {
     test.setTimeout(180_000)
     const { relay, candles } = await openBusyDay(page, "DX")
     const footprint = footprintOf(page)
+    const ladder = page.getByRole("tooltip", { name: "Footprint ladder" })
     const touch = await fingersOn(page)
-    // Two fingers of which the chart makes no zoom would zoom the page, and the
-    // footprint chart's ladder of a minute out of its sight widens it, so a
-    // drag off the window scrolls it sideways.
+    // Two fingers of which the chart makes no zoom would zoom the page.
     await page.addStyleTag({
-      content: "html { touch-action: pan-x pan-y; overflow-x: clip }",
+      content: "html { touch-action: pan-x pan-y }",
     })
     // Any seed holds; mulberry32.
     let seed = 1210
@@ -1623,6 +1622,8 @@ test.describe("by touch", () => {
         )
       if (about === undefined && Math.abs(spacing - spacingOf(before)) > 0.05)
         broken.push(`${step} ${gesture}: zoomed`)
+      if ((await ladder.count()) > 0)
+        broken.push(`${step} ${gesture}: a ladder`)
       // A tap past an end of the day takes the footprint chart past its own, so
       // a click on the minute nearest the day's middle in sight follows one.
       const clickMinute = async () => {
@@ -1736,6 +1737,12 @@ test.describe("by touch", () => {
     await expect(header).toHaveText(LINE_510)
     await touch("touchEnd")
     await page.touchscreen.tap(x, y)
+    await none()
+    // The mouse's button comes up on the price axis.
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width - 20, y, { steps: 8 })
+    await page.mouse.up()
     await none()
     day.relay.close()
   })

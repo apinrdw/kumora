@@ -18,6 +18,8 @@ const ROWS =
   "spread AS (SELECT i, d, date(?, '+' || (d % ?) || ' days') AS day FROM numbered), " +
   "keyed AS (SELECT i, day, replace(day, '-', '') || '090000-V/' || d AS disclosure FROM spread) "
 
+// Both inserts go in key order, which keeps the writes to the tables and their
+// indexes in sequence: days cycle, so any other order lands all over them.
 export const seedHistory = (db: MemoryArchiveDb, last: string) => {
   const sql = db.database
   sql
@@ -38,7 +40,7 @@ export const seedHistory = (db: MemoryArchiveDb, last: string) => {
         `${ROWS}INSERT INTO disclosure_version ` +
           "(disclosure_key, language, day, object_key, stored_at) " +
           "SELECT disclosure, ?, day, 'disclosures/' || i || '/' || ?, " +
-          "day || 'T20:00:00.000Z' FROM keyed"
+          "day || 'T20:00:00.000Z' FROM keyed ORDER BY disclosure"
       )
       .run(DISCLOSURES, FIRST_DISCLOSURE_DAY, days, language, language)
   sql
@@ -46,7 +48,8 @@ export const seedHistory = (db: MemoryArchiveDb, last: string) => {
       `${ROWS}INSERT INTO disclosure_attachment ` +
         "(disclosure_key, path, day, object_key, stored_at, bytes) " +
         "SELECT disclosure, '/StaticData/' || i || '.pdf', day, " +
-        "'disclosures/files/' || i, day || 'T20:00:00.000Z', 220000 FROM keyed"
+        "'disclosures/files/' || i, day || 'T20:00:00.000Z', 220000 FROM keyed " +
+        "ORDER BY disclosure"
     )
     .run(ATTACHMENTS, FIRST_DISCLOSURE_DAY, days)
 }

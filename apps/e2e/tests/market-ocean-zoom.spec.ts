@@ -33,15 +33,17 @@ const savedZoom = (page: Page) =>
   )
 
 // A drag on `chart`'s price axis, up from 40% of its height: Lightweight
-// Charts tightens the axis.
-const dragPriceAxis = async (page: Page, chart: Locator) => {
+// Charts tightens the axis, whether or not the right button is held too.
+const dragPriceAxis = async (page: Page, chart: Locator, right = false) => {
   const box = (await chart.boundingBox())!
   const x = box.x + box.width - 20
   const y = box.y + box.height * 0.4
   await page.mouse.move(x, y)
+  if (right) await page.mouse.down({ button: "right" })
   await page.mouse.down()
   await page.mouse.move(x, y - 120, { steps: 8 })
   await page.mouse.up()
+  if (right) await page.mouse.up({ button: "right" })
 }
 
 const wheelOn = async (page: Page, chart: Locator) => {
@@ -92,7 +94,7 @@ test("each chart keeps its own time and price zoom across a reload, until a doub
   await expect.poll(() => stretchOf(candles)).toBeGreaterThan(1.2)
   await wheelOn(page, footprint)
   await expect.poll(() => widthOf(footprint)).toBeLessThan(8.5)
-  await dragPriceAxis(page, footprint)
+  await dragPriceAxis(page, footprint, true)
   await expect.poll(() => stretchOf(footprint)).toBeGreaterThan(1.2)
   // Each saved once its gesture is over: the wheel's once it rests.
   await expect

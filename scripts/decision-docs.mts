@@ -266,9 +266,6 @@ export const checkDecisionDocs = Effect.fn("checkDecisionDocs")(function* (
     "--cached",
     "--others",
     "--exclude-standard",
-    "--",
-    // repos/ is vendored upstream source, which may keep ADRs of its own.
-    ":(exclude)repos",
   ])
   const read = yield* Effect.forEach(files, (file) =>
     Effect.gen(function* () {

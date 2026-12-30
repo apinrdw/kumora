@@ -1,7 +1,7 @@
 // Runs SQL on one of the Test stage's D1s inside the dashboard's own workerd.
 // Each workerd `alchemy dev` starts listens on a debug port and records its
-// address in Alchemy's dev registry (repos/alchemy,
-// cloudflare-runtime/src/core/registry); over it another workerd, here a
+// address in Alchemy's dev registry (@alchemy.run/cloudflare-runtime,
+// src/core/registry); over it another workerd, here a
 // one-shot `workerd test`, calls the dashboard's `d1` service, which its D1
 // bindings call too.
 // Decision: e2e seeds write local D1s through the dashboard's own workerd

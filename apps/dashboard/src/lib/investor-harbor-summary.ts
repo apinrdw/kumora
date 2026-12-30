@@ -18,7 +18,7 @@ const RANKED = 3
 interface SummaryHolding {
   readonly holder: HolderKey
   readonly code: StockCode
-  // In rupiah; undefined when its stock has no close.
+  // In rupiah; undefined when its stock has no close, or its split is held.
   readonly value: number | undefined
 }
 
@@ -46,9 +46,13 @@ export interface HoldingsSummary {
   // The largest by value, most first: a holder's stocks, or the holders
   // through a custodian, each its value through it summed.
   readonly ranked: ReadonlyArray<SummaryRanked>
-  // The holdings with no value, and their stocks by code.
+  // The holdings with no value, and their stocks by code: those with no
+  // close, and those whose split is held.
   readonly without: number
-  readonly unvalued: ReadonlyArray<StockCode>
+  readonly unvalued: {
+    readonly noClose: ReadonlyArray<StockCode>
+    readonly splitHeld: ReadonlyArray<StockCode>
+  }
 }
 
 // A holder's stakes in both bands, or the holder-and-stock pairs held
@@ -82,7 +86,7 @@ const holdingsOf = Effect.fnUntraced(function* (focus: FocusView) {
     holdings.push({
       holder,
       code,
-      value: yield* valueOf({ code, shares }, focus.stocks.closes),
+      value: yield* valueOf({ code, band: "5%", shares }, focus.stocks.prices),
     })
   return holdings
 })
@@ -118,6 +122,7 @@ export const holdingsSummaryOf = Effect.fnUntraced(function* (
   const holdings = yield* holdingsOf(focus)
   const valued = holdings.filter(({ value }) => value !== undefined)
   const unvalued = holdings.filter(({ value }) => value === undefined)
+  const codes = [...new Set(unvalued.map(({ code }) => code))].sort()
   return {
     holdings: holdings.length,
     stocks: new Set(holdings.map(({ code }) => code)).size,
@@ -135,6 +140,9 @@ export const holdingsSummaryOf = Effect.fnUntraced(function* (
         : valued.reduce((sum, { value = 0 }) => sum + value, 0),
     ranked: yield* rankedOf(focus),
     without: unvalued.length,
-    unvalued: [...new Set(unvalued.map(({ code }) => code))].sort(),
+    unvalued: {
+      noClose: codes.filter((code) => !focus.stocks.closes.has(code)),
+      splitHeld: codes.filter((code) => focus.stocks.closes.has(code)),
+    },
   } satisfies HoldingsSummary as HoldingsSummary
 })

@@ -15,6 +15,7 @@
 // `broker-inventory-canvas.tsx`, drawn only in the browser.
 import type { StockCode, WibDate } from "@workspace/relay"
 import { ClientOnly } from "@tanstack/react-router"
+import { clientRuntime } from "@workspace/client"
 import { Effect } from "effect"
 import { Suspense, lazy, useState } from "react"
 
@@ -26,6 +27,7 @@ import type {
   LineKey,
   NetAxis,
 } from "@/lib/broker-inventory"
+import { loadChartFile } from "@/lib/chart-file"
 import { viewInRange } from "@/lib/days-in-view"
 import type {
   BrokerInventoryRead,
@@ -34,8 +36,10 @@ import type {
 
 // Decision: Lightweight Charts runs only in the browser, in its own chunk
 // (apps/dashboard/docs/adr/0025-lightweight-charts-runs-only-in-the-browser.md)
-const BrokerInventoryCanvas = lazy(
-  () => import("@/components/stocks/broker-inventory-canvas")
+const BrokerInventoryCanvas = lazy(() =>
+  clientRuntime.runPromise(
+    loadChartFile(() => import("@/components/stocks/broker-inventory-canvas"))
+  )
 )
 
 // One plotted line: its running net per axis day.

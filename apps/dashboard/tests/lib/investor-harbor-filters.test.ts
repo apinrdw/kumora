@@ -66,6 +66,7 @@ const read = (of: Partial<InvestorHarborRead>): InvestorHarborRead => ({
   custodians: [],
   issuers: [],
   closes: [],
+  splits: [],
   offList: [],
   offListCut: false,
   registerReport: undefined,

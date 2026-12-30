@@ -14,6 +14,7 @@ import { afterEach, describe, expect, test } from "vitest"
 import { InvestorTidesPage } from "@/components/investor-tides/investor-tides"
 import type { HolderId } from "@/lib/holder-identity"
 import type { MoveKind } from "@/domain/holdings"
+import type { ListedPrice } from "@/domain/share-splits"
 import {
   type Direction,
   type InvestorTides,
@@ -121,7 +122,7 @@ const STRIP: InvestorTides["strip"] = [
 
 const daily = (
   lines: ReadonlyArray<UnvaluedLine> = LINES,
-  closes: ReadonlyMap<StockCode, number> = CLOSES
+  closes: ReadonlyMap<StockCode, ListedPrice> = CLOSES
 ) =>
   Effect.runSync(
     investorTidesOf(
@@ -414,6 +415,22 @@ describe("Investor Tides", () => {
     expect(text()).toContain("No tide: 1 stock (no close 1)")
   })
 
+  test("says a stock's split is held, not that it has no close", async () => {
+    await render(
+      daily(
+        LINES,
+        new Map<StockCode, ListedPrice>([
+          [StockCode.make("ENRG"), 1_000],
+          [StockCode.make("NSSS"), "split held"],
+        ])
+      )
+    )
+    expect(stocks()[1]).toBe(
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor HarborNo tide · Split held"
+    )
+    expect(text()).toContain("No tide: 1 stock (split held 1)")
+  })
+
   test("says when no stock has a close", async () => {
     await render(daily(LINES, new Map()))
     expect(headline()).toEqual([
@@ -548,7 +565,7 @@ describe("Investor Tides", () => {
     const picked = await render(MOVES)
     expect(text()).toContain("Last 3 trading days")
     expect(
-      button("18 Nov 2026: no closes, 1 holder moves").getAttribute(
+      button("18 Nov 2026: no tide, 1 holder moves").getAttribute(
         "aria-pressed"
       )
     ).toBe("false")
@@ -705,9 +722,7 @@ describe("Investor Tides, Monthly", () => {
   test("tapes the last months' tides, picking one on click", async () => {
     const picked = await render(MONTHLY)
     expect(text()).toContain("Last 2 months")
-    await act<void>(() =>
-      button("Apr 2026: no closes, 17 holder moves").click()
-    )
+    await act<void>(() => button("Apr 2026: no tide, 17 holder moves").click())
     expect(picked).toEqual(["2026-04-30"])
   })
 
