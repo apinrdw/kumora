@@ -21,6 +21,8 @@
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import { ShareSplit } from "@/domain/share-splits"
+
 import { ArchiveDb } from "../archive/archive-db.ts"
 import { decodeRows, type Statement } from "../d1.ts"
 import {
@@ -98,6 +100,27 @@ export const readMarkedActions = Effect.fnUntraced(function* (
       row.status === "applied" ? { ...row, factor } : row
     )
   ).pipe(Effect.orDie)
+})
+
+const decodeSplits = Schema.decodeUnknownEffect(Schema.Array(ShareSplit))
+
+// The most splits a read takes, of the few dozen IDX has in a year. Nothing
+// caps the table, so LIMIT does, and what it cuts is the oldest.
+export const MAX_SPLITS = 1000
+
+const SPLITS_SQL = {
+  sql: "SELECT code, ex_date AS exDate, CASE status WHEN 'applied' THEN factor END AS factor FROM corporate_action WHERE kind IN ('split', 'reverse_split') AND status IN ('applied', 'held') ORDER BY ex_date DESC, code LIMIT ?",
+  params: [MAX_SPLITS],
+  // Its row budget (holdings/investor-harbor-schema.ts, `Budgeted`).
+  rows: MAX_SPLITS,
+}
+
+// Every stock's applied and held splits and reverse splits, newest first,
+// for a page that values KSEI's lists of many stocks. A rights issue leaves
+// a holder's shares alone.
+export const readSplits = Effect.gen(function* () {
+  const [rows = []] = yield* (yield* ArchiveDb).batch([SPLITS_SQL])
+  return yield* decodeSplits(rows).pipe(Effect.orDie)
 })
 
 // The basis of the factor a check applies.

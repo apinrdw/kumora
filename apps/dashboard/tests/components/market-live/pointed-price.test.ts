@@ -35,6 +35,7 @@ const paneOf = () => {
         unsubscribeCrosshairMove: () => {
           heard = () => {}
         },
+        chartElement: () => element,
       } as unknown as IChartApi,
       series: {
         getPane: () => ({ paneIndex: () => 0 }),

@@ -50,6 +50,7 @@ import { footprintLadder } from "@/lib/footprint-ladder"
 import type { BookEventStore } from "./book-event-store"
 import type { CandleStore } from "./candle-store"
 import { subscribeClicks } from "./chart-click"
+import { subscribeHover } from "./chart-hover"
 import type { ChartPair } from "./chart-pair"
 import { CHART_SCALE_WIDTH, crosshairTime, tickMark } from "./chart-time"
 import { watchZoom } from "./chart-zoom"
@@ -1088,7 +1089,7 @@ export default function FootprintCanvas({
         width: element.clientWidth,
       })
     }
-    chart.subscribeCrosshairMove(hover)
+    const unhover = Effect.runSync(subscribeHover({ chart, hovered: hover }))
 
     const stopCursor = cursor?.subscribe(() => {
       const minute = cursorMinute()
@@ -1113,7 +1114,7 @@ export default function FootprintCanvas({
       })
     })
     return () => {
-      chart.unsubscribeCrosshairMove(hover)
+      unhover()
       unclick()
       orderFlow?.detach()
       ladder.set(undefined)

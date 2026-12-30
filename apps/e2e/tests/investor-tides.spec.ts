@@ -139,7 +139,10 @@ test.describe("Investor Tides", () => {
     await expect(table(page).locator("tbody tr")).toHaveText([
       "No holder matches. Clear the search or pick All.",
     ])
-    await searchBox(page).fill("trimegah")
+    // Typed letter by letter, as a member does.
+    await searchBox(page).fill("")
+    await searchBox(page).pressSequentially("trimegah", { delay: 60 })
+    await expect(searchBox(page)).toHaveValue("trimegah")
     await expect(moves(page)).toHaveCount(1)
 
     // The stock opens ENRG's Daily holders on that day.

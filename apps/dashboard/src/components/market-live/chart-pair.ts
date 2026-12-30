@@ -14,7 +14,8 @@
 //   propagates, and neither does a range change no gesture made. The pair
 //   holds the two ranges a fixed number of minutes apart through a gesture,
 //   because range events arrive a frame late.
-// - The crosshair follows the pointer's time on the other chart.
+// - The crosshair follows the pointer's time on the other chart, unless that
+//   one has a pointer of its own.
 // - The candle chart shades the footprint chart's minutes, and a click on it
 //   moves the footprint chart there.
 //
@@ -42,6 +43,7 @@ import { windowOfLast } from "@/lib/footprint"
 
 import type { BookEventStore } from "./book-event-store"
 import { subscribeClicks } from "./chart-click"
+import { subscribeHover } from "./chart-hover"
 import { chartPartOf } from "./chart-part"
 import type { ChartStrip } from "./chart-strip"
 import { makeWindowBand } from "./window-band"
@@ -129,6 +131,9 @@ export const makeChartPair = () =>
     // the gesture holds it, so a new minute that scrolls both charts
     // mid-gesture moves the other chart once.
     let apart: number | undefined
+    // The charts a pointer is on. Both, while a drag begun on one goes on over
+    // the other, or once a finger has left its crosshair on one.
+    const pointed = new Set<IChartApi>()
     // Each chart's last reported range.
     const reported = new Map<IChartApi, BarRange>()
     // The range this pair last set on each chart. Until the chart reports
@@ -270,24 +275,26 @@ export const makeChartPair = () =>
       // as Lightweight Charts does.
       // Decision: a strip's chart is only as wide as the plot left of it
       // (apps/dashboard/docs/adr/0203-a-strips-chart-is-only-as-wide-as-the-plot-left-of-it.md)
-      const onBars = ({ target }: PointerEvent | Touch) =>
+      const onBars = ({ target }: MouseEvent | Touch) =>
         Effect.runSync(chartPartOf(chart, target))?._tag === "Plot"
       const start = (pans: boolean) => {
         if (pans) begin()
         else if (coastEnds === undefined) end()
       }
       // Lightweight Charts drags with the main button only, and a right
-      // click may never report its button coming up.
-      const press = (event: PointerEvent) => {
+      // click may never report its button coming up. Heard as it hears them, by
+      // the mouse's events: with another button held, the main one makes no
+      // pointer event.
+      const press = (event: MouseEvent) => {
         if (event.button === 0) start(onBars(event))
       }
       const touch = (event: TouchEvent) => {
         fingers = event.touches.length
         start([...event.touches].some(onBars))
       }
-      // A mouse's button comes up wherever the pointer is by then.
-      const release = (event: PointerEvent) => {
-        if (event.pointerType !== "touch") end()
+      // The button comes up wherever the pointer is by then.
+      const release = (event: MouseEvent) => {
+        if (event.button === 0) end()
       }
       const lift = (event: TouchEvent) => {
         fingers = event.touches.length
@@ -315,7 +322,7 @@ export const makeChartPair = () =>
       // In the capture phase: the chart's own handlers, below the element,
       // move it before a bubbling listener would hear the gesture.
       const capturing = { passive: true, capture: true, signal: heard.signal }
-      element.addEventListener("pointerdown", press, capturing)
+      element.addEventListener("mousedown", press, capturing)
       element.addEventListener("touchstart", touch, capturing)
       element.addEventListener("touchend", lift, capturing)
       element.addEventListener("touchcancel", lift, capturing)
@@ -324,8 +331,7 @@ export const makeChartPair = () =>
         passive: true,
         signal: heard.signal,
       })
-      window.addEventListener("pointerup", release, capturing)
-      window.addEventListener("pointercancel", release, capturing)
+      window.addEventListener("mouseup", release, capturing)
       // Whether `range` is where the pair itself last put this chart.
       const echoed = (range: BarRange) => {
         const echo = echoes.get(chart)
@@ -398,8 +404,10 @@ export const makeChartPair = () =>
       })
       // The crosshair at the pointer's time and price on the other chart.
       const crosshair = (parameter: MouseEventParams<Time>) => {
+        if (parameter.point === undefined) pointed.delete(chart)
+        else pointed.add(chart)
         const target = other()
-        if (target === undefined) return
+        if (target === undefined || pointed.has(target.chart)) return
         const price =
           parameter.point === undefined || (parameter.paneIndex ?? 0) !== 0
             ? null
@@ -429,12 +437,15 @@ export const makeChartPair = () =>
             target.series
           )
       }
-      chart.subscribeCrosshairMove(crosshair)
+      const unhover = Effect.runSync(
+        subscribeHover({ chart, hovered: crosshair })
+      )
       return () => {
         heard.abort()
         unroom?.()
         chart.timeScale().unsubscribeVisibleLogicalRangeChange(moved)
-        chart.unsubscribeCrosshairMove(crosshair)
+        unhover()
+        pointed.delete(chart)
         reported.delete(chart)
         sentTo.delete(chart)
         echoes.delete(chart)

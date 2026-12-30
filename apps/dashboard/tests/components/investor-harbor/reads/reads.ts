@@ -19,6 +19,7 @@ export const readOf = (name: keyof typeof READS) =>
   ({
     registerReport: undefined,
     unreadReport: undefined,
+    splits: [],
     ...READS[name],
   }) as unknown as InvestorHarborRead
 

@@ -4,6 +4,7 @@ import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import type { CustodianId, HolderKey, KseiType } from "@/domain/holdings"
+import type { ListedPrice } from "@/domain/share-splits"
 import type {
   InvestorHarborCustodianLink,
   InvestorHarborLink,
@@ -218,7 +219,7 @@ const STOCK_RADIUS = 18
 const SATELLITE_RADIUS = 8
 // A stake's dot: its least radius, plus its growth with the square root of
 // its value as a part of the map's largest, so a dot's area follows the
-// value; and a stake's with no close that day, or left, fixed and small.
+// value; and a stake's with no value, or left, fixed and small.
 const VALUE_LEAST = 6
 const VALUE_GROWTH = 22
 const NO_CLOSE_RADIUS = 6
@@ -248,20 +249,21 @@ export const shownChangeOf = ({
   Effect.succeed(crossing === undefined ? move : undefined)
 
 // A holding's value in rupiah: its shares at its stock's close of the as-of
-// day; undefined when it has none.
+// day, as its band's list counts them; undefined when it has none, or while a
+// split between the two is held.
 // Decision: a stake is valued at the as-of day's close, and no other
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 export const valueOf = (
-  { code, shares }: Pick<InvestorHarborLink, "code" | "shares">,
-  closes: ReadonlyMap<StockCode, number>
+  { code, band, shares }: Pick<InvestorHarborLink, "code" | "band" | "shares">,
+  prices: Stocks["prices"]
 ) =>
   Effect.sync(() => {
-    const close = closes.get(code)
-    return close === undefined ? undefined : shares * close
+    const price = prices[band].get(code)
+    return typeof price === "number" ? shares * price : undefined
   })
 
 // A stake's radius by its value, out of the map's `largest`: fixed and small
-// with none, as with no close that day.
+// with none, as with no close that day or a held split.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
 // (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 const valueRadiusOf = (value: number | undefined, largest: number) =>
@@ -323,11 +325,13 @@ const stockNode = Effect.fnUntraced(function* (
 const holderNode = (holder: HolderKey, name: string) =>
   bare("holder", holder, name, { holder })
 
-// What the read says of the stocks in view, by code: each one's issuer name
-// and its close of the as-of day.
+// What the read says of the stocks in view, by code: each one's issuer name,
+// its close of the as-of day, and that close for a share as each band's list
+// counts it, which a split sets apart (domain/share-splits.ts).
 export interface Stocks {
   readonly issuers: ReadonlyMap<StockCode, string>
   readonly closes: ReadonlyMap<StockCode, number>
+  readonly prices: Readonly<Record<Band, ReadonlyMap<StockCode, ListedPrice>>>
 }
 
 // A holding's node at its other end: a holder of a stock, or a stock of a
@@ -335,7 +339,7 @@ export interface Stocks {
 const heldNode = Effect.fnUntraced(function* (
   link: InvestorHarborLink,
   end: "holder" | "stock",
-  { issuers, closes }: Stocks
+  { issuers, prices }: Stocks
 ) {
   // As a satellite's: the focus's own are sized by value (`sizedByValue`).
   const base: MapNode =
@@ -353,7 +357,7 @@ const heldNode = Effect.fnUntraced(function* (
     holding: link,
     stakeHundredths: link.percentageHundredths,
     shares: link.shares,
-    value: yield* valueOf(link, closes),
+    value: yield* valueOf(link, prices),
     move: {
       kind: yield* shownMoveOf(link),
       percentageChange: (yield* shownChangeOf(link))?.percentageChange,
@@ -766,7 +770,7 @@ const withReported = Effect.fnUntraced(function* (
 
 // The focus's own sized by their stakes' values, out of the largest of them,
 // so a node's room on its ring, and so the layout's key, goes by the day's
-// closes; one left, or of no close that day, small.
+// closes; one left, or with no value, small.
 // Decision: Investor Harbor sizes a stake's dot by its value and names each ring in a gap
 // (apps/dashboard/docs/adr/0166-investor-harbor-sizes-a-stakes-dot-by-its-value-and-names-each-ring-in-a-gap.md)
 const sizedByValue = Effect.fnUntraced(function* (

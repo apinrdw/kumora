@@ -17,6 +17,7 @@ import {
   NAME_LENGTH,
   SplitOrigin,
 } from "@/domain/holdings"
+import { ShareSplit } from "@/domain/share-splits"
 
 import { decodeRows } from "../d1.ts"
 import { MAX_HOLDING_ROWS } from "./above-1.ts"
@@ -272,6 +273,9 @@ export const InvestorHarborRead = Schema.Struct({
   closes: Schema.Array(
     Schema.Struct({ code: StockCode, close: Schema.Number })
   ),
+  // The applied and held splits of the stocks with a close: the lists count
+  // old shares for a while after one (domain/share-splits.ts).
+  splits: Schema.Array(ShareSplit),
   // The focus's earlier holdings: off their list in their band's period and
   // in neither band now, each once, by its latest leaving. None without a
   // focus.

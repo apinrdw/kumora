@@ -14,6 +14,7 @@ import {
 import { deriveMoveDay } from "@/server/holdings/above-5-moves"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import {
   memoryBrokerTotalsDb,
   type MemoryBrokerTotalsDb,
@@ -89,7 +90,7 @@ const readWith = (totals: Layer.Layer<BrokerTotalsDb>) =>
     for (const date of DAYS)
       yield* deriveMoveDay(WibDate.make(date)).pipe(Effect.provide(db.layer))
     return yield* investorTidesRead({ kind: "daily" }).pipe(
-      Effect.provide(Layer.merge(db.layer, totals))
+      Effect.provide(Layer.mergeAll(db.layer, totals, memoryArchiveDb().layer))
     )
   })
 

@@ -16,10 +16,15 @@ import {
 } from "@/domain/holdings"
 import { placeOf } from "@/lib/investor-harbor-ids"
 
+import type { ArchiveDb } from "../archive/archive-db.ts"
 import type { BrokerTotalsDb } from "../broker-totals/db.ts"
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
-import { closesInView } from "./investor-harbor-closes.ts"
+import {
+  newestCloses,
+  newestSplits,
+  pricedInView,
+} from "./investor-harbor-closes.ts"
 import {
   custodianLinks,
   custodianNames,
@@ -444,7 +449,7 @@ const resolvedKey = (
       : undefined
   )
 
-type HoldingsRead = Omit<InvestorHarborRead, "closes">
+type HoldingsRead = Omit<InvestorHarborRead, "closes" | "splits">
 
 // A map of its periods' rows with nothing on it.
 const emptyRead = Effect.fnUntraced(function* (
@@ -629,21 +634,29 @@ const holdingsRead = Effect.fnUntraced(function* (
 })
 
 // The map of `query` as of the latest trading day, with the closes of its
-// stocks on that day. `day` draws it as of an earlier one instead: the page
-// never asks for one (ADR 0189), but the read is the same, as a custodian
-// focus pins the day its spellings are of, and the tests' worlds pin theirs.
+// stocks on that day and their splits, read beside it. `day` draws it as of an earlier one
+// instead: the page never asks for one (ADR 0189), but the read is the same,
+// as a custodian focus pins the day its spellings are of, and the tests'
+// worlds pin theirs.
 export const investorHarborRead = Effect.fnUntraced(function* (
   query: InvestorHarborQuery,
   day?: WibDate
 ): Effect.fn.Return<
   InvestorHarborRead,
   HoldingsDbError,
-  HoldingsDb | BrokerTotalsDb
+  HoldingsDb | BrokerTotalsDb | ArchiveDb
 > {
-  const read = yield* holdingsRead(query, day)
+  const [read, newest, splits] = yield* Effect.all(
+    [
+      holdingsRead(query, day),
+      query.focus === undefined ? Effect.undefined : newestCloses,
+      query.focus === undefined ? Effect.undefined : newestSplits,
+    ],
+    { concurrency: "unbounded" }
+  )
   return InvestorHarborRead.make({
     ...read,
-    closes: yield* closesInView(read),
+    ...(yield* pricedInView(read, newest, splits)),
   })
 })
 

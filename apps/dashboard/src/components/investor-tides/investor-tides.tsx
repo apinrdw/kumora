@@ -38,6 +38,7 @@ import {
   ThroughChips,
   Trend,
 } from "@/components/stocks/holder-cells"
+import { useSearchDraft } from "@/components/use-search-draft"
 import { monthOf, type MoveKind, TREND_PERIODS } from "@/domain/holdings"
 import { changeText, compactIdr, count, rupiah } from "@/lib/format"
 import {
@@ -213,6 +214,7 @@ const MOVE_LABEL: Record<MoveLine["move"], string> = {
 
 const UNTIDED: Record<Untided, string> = {
   "no close": "No close",
+  "split held": "Split held",
   "transfer only": "Transfer only",
 }
 
@@ -253,10 +255,15 @@ const rowsId = (code: StockCode) => `tide-${code}`
 
 export function InvestorTidesPage(props: InvestorTidesPageProps) {
   const { kind, moves, onKind } = props
+  // Kept here: Tides goes away for a kind with no parsed period, and would
+  // take the text along.
+  const [search, setSearch] = useSearchDraft(props.search, props.onSearch)
   return (
     <div className="flex flex-col gap-4">
       <Intro kind={kind} moves={moves} onKind={onKind} />
-      {moves && <Tides {...props} moves={moves} />}
+      {moves && (
+        <Tides {...props} moves={moves} search={search} onSearch={setSearch} />
+      )}
     </div>
   )
 }
@@ -494,7 +501,7 @@ function Tape({
                   aria-label={`${label}: ${
                     tide
                       ? `in ${idr(tide.in)}, out ${idr(tide.out)}`
-                      : "no closes"
+                      : "no tide"
                   }, ${counts.new + counts.up + counts.down + counts.transfer + counts.offList} holder moves`}
                   onClick={() => onPeriod(period)}
                   className={cn(
@@ -513,7 +520,7 @@ function Tape({
                       <Delta value={tide.in + tide.out} size={rupiahSize} />
                     ) : (
                       <span className="font-normal text-muted-foreground">
-                        No closes
+                        No tide
                       </span>
                     )}
                   </span>

@@ -82,6 +82,7 @@ const viewOf = (
       custodians: [],
       issuers: [],
       closes: [],
+      splits: [],
       offList: [],
       offListCut: false,
       registerReport: undefined,
@@ -757,6 +758,56 @@ describe("The side panel's values", () => {
     expect(textOf(panel())).toContain(
       "2 of 3 holdings have no value: BSDE and TLKM have no close on 20 Nov 2026."
     )
+  })
+
+  const split = (code: string) => ({
+    code: StockCode.make(code),
+    exDate: DAY,
+    factor: null,
+  })
+
+  test("name a holder focus's stocks whose split is held apart from those of no close", async () => {
+    await mount(
+      viewOf({
+        ...holderRead,
+        closes: [close("TRUE", 150), close("TLKM", 2_800)],
+        splits: [split("TLKM")],
+      })
+    )
+    expect(textOf(panel())).toContain(
+      "2 of 3 holdings have no value: BSDE has no close on 20 Nov 2026; a split of TLKM is held, not yet applied."
+    )
+    await mount(
+      viewOf({
+        ...holderRead,
+        closes: ["BSDE", "TLKM", "TRUE"].map((code) => close(code, 150)),
+        splits: ["BSDE", "TLKM", "TRUE"].map(split),
+      })
+    )
+    expect(figures()[0]).toEqual(["Value held", "—", "Split held"])
+    expect(textOf(panel())).toContain(
+      "3 of 3 holdings have no value: splits of BSDE, TLKM, and TRUE are held, not yet applied."
+    )
+  })
+
+  test("say a stock focus's split is held, for both bands or the 1% band alone", async () => {
+    const closes = [close("TRUE", 150)]
+    await mount(viewOf({ ...stockRead, closes, splits: [split("TRUE")] }))
+    expect(textOf(panel())).toContain(
+      "No values: a split of TRUE is held, not yet applied, so the close of 20 Nov 2026 doesn't fit the shares listed."
+    )
+    // The day's list has the new shares; the month's still hasn't.
+    await mount(
+      viewOf({
+        ...stockRead,
+        closes,
+        splits: [{ ...split("TRUE"), exDate: WibDate.make("2026-11-18") }],
+      })
+    )
+    expect(textOf(panel())).toContain(
+      "None in the 1% to 5% band: a split of TRUE is held, not yet applied."
+    )
+    expect(textOf(panel())).toContain("Values at the close of 20 Nov 2026")
   })
 
   test("show none with no close, and name no day for them", async () => {
