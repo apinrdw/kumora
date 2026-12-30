@@ -10,8 +10,10 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import {
   Fragment,
+  memo,
   type ReactNode,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react"
@@ -68,7 +70,10 @@ const NOTES = (
   </>
 )
 
-export function MajorHolders({
+// Its figures come from every month the page holds, so the memo keeps a press
+// on another panel from working them out again. Every prop has to keep its
+// identity between renders, or the memo stops nothing.
+export const MajorHolders = memo(function MajorHolders({
   code,
   months,
   holdingsMonth,
@@ -80,10 +85,14 @@ export function MajorHolders({
   const report = Effect.runSync(
     atOrBefore(reports, ({ dataDate }) => dataDate, holdingsMonth)
   )
-  const holders =
-    report === undefined
-      ? undefined
-      : Effect.runSync(majorHoldersOn(months, report.dataDate))
+  const dataDate = report?.dataDate
+  const holders = useMemo(
+    () =>
+      dataDate === undefined
+        ? undefined
+        : Effect.runSync(majorHoldersOn(months, dataDate)),
+    [months, dataDate]
+  )
   return (
     <section
       aria-labelledby="major-holders"
@@ -126,7 +135,7 @@ export function MajorHolders({
       )}
     </section>
   )
-}
+})
 
 // The month's line: its holders and their %, then the changes against the
 // month before, or why there are none.
@@ -195,7 +204,11 @@ function HoldersTable({
       return next
     })
   const { comparison, dataDate } = holders
-  const grid = Effect.runSync(everyMonth(months, dataDate))
+  // Kept while a holder's rows open and close.
+  const grid = useMemo(
+    () => Effect.runSync(everyMonth(months, dataDate)),
+    [months, dataDate]
+  )
   // The month's holders, the month before's and earlier ones, then those
   // listed only later.
   const rows = [

@@ -42,7 +42,7 @@ import {
 } from "@/lib/sweeps"
 
 import { LotsAtPrice } from "./lots-at-price"
-import type { ReplayCursor } from "./replay-cursor"
+import { sweepsUntil, type ReplayCursor } from "./replay-cursor"
 import { makeSweepStore, type SweepStore } from "./sweep-store"
 import { SweepTip } from "./sweep-tip"
 import { INVESTOR_TEXT } from "./investor-text"
@@ -85,8 +85,7 @@ function useSweepView(store: SweepStore, cursor: ReplayCursor | undefined) {
     [store, cursor]
   )
   const read = () => {
-    const at =
-      cursor === undefined ? Number.POSITIVE_INFINITY : cursor.state().at
+    const at = sweepsUntil(cursor)
     const sweeps = store.sweeps()
     const kept = store.kept()
     const pieces = store.pieces()

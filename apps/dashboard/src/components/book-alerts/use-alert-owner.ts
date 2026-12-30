@@ -10,11 +10,15 @@ const untilAborted = (signal: AbortSignal) =>
     signal.addEventListener("abort", () => resume(Effect.void), { once: true })
   })
 
-// The live page last brought to the front (shown or focused)
-// holds the Web Lock `kumora:book-alerts` and tells; others queue, a
-// recorded day's page never asks, and a grant to a replaced or unmounted
-// request lets go at once. Without Web Locks every live page tells. See
-// apinrdw/kumora#526.
+// The live page last brought to the front (shown or focused) holds the Web Lock
+// `kumora:book-alerts`: it tells book alerts and plays the Sweep alert sounds
+// (the Playing tab in GLOSSARY.md). Others queue, and the browser hands the
+// lock on when the holder closes or crashes. A recorded day's page never asks,
+// and a grant to a replaced or unmounted request lets go at once. Without Web
+// Locks every live page is the owner. See apinrdw/kumora#526.
+//
+// A page calls this once and hands the answer to both: two requests from one
+// page take the lock from each other, and one of the two stays silent.
 /** Whether this page holds the browser's alert lock, read when an event arrives. */
 export function useAlertOwner(live: boolean) {
   const owns = useRef(false)

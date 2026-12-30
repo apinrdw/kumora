@@ -1,6 +1,7 @@
 import { getRouteApi } from "@tanstack/react-router"
+import type { WibDate } from "@workspace/relay"
 import { Effect } from "effect"
-import { useMemo } from "react"
+import { useCallback, useMemo } from "react"
 
 import { DailyHolders } from "@/components/stocks/daily-holders"
 import { HolderSize } from "@/components/stocks/holder-size"
@@ -35,6 +36,16 @@ export function HoldingsTab({
   const { origin = "all", view = "bars" } = search
   const months = useMemo(() => Effect.runSync(holdingsMonths(page)), [page])
   const month = Effect.runSync(holdingsMonth(months, search.month))
+  // Stable, as Major holders' memo needs. The newest month is the default,
+  // left out of the URL.
+  const pick = useMemo(
+    (): MonthPick => ({
+      months,
+      onMonth: (next) =>
+        setSearch({ month: next === months.at(-1) ? undefined : next }),
+    }),
+    [months, setSearch]
+  )
   // A stock in no monthly report may still be in IDX's daily one.
   if (month === undefined)
     return page.dailyHolders.some(({ holders }) => holders.length > 0) ? (
@@ -44,12 +55,6 @@ export function HoldingsTab({
         No holdings data for {page.code}. Pick another stock.
       </p>
     )
-  // The newest month is the default, left out of the URL.
-  const pick: MonthPick = {
-    months,
-    onMonth: (next) =>
-      setSearch({ month: next === months.at(-1) ? undefined : next }),
-  }
   return (
     <>
       <HoldingsBar
@@ -125,16 +130,18 @@ function StockDailyHolders({
 }) {
   const { holdersDay } = route.useSearch()
   const newest = page.dailyHolders.at(-1)?.dataDate
+  // Stable, as Daily holders' memo needs.
+  const onDay = useCallback(
+    (dataDate: WibDate) =>
+      setSearch({ holdersDay: dataDate === newest ? undefined : dataDate }),
+    [newest, setSearch]
+  )
   return (
     <DailyHolders
       code={page.code}
       days={page.dailyHolders}
       day={holdersDay}
-      onDay={(dataDate) =>
-        setSearch({
-          holdersDay: dataDate === newest ? undefined : dataDate,
-        })
-      }
+      onDay={onDay}
     />
   )
 }

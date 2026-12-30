@@ -5,6 +5,9 @@ import {
   StockCode,
   type BookFigures,
   type DayState,
+  type IndicativePrice,
+  type MarketConditions,
+  type MarketPhase,
   type ViewerDown,
   type WatchedBook,
 } from "@workspace/relay"
@@ -16,6 +19,10 @@ import { afterEach, expect, test } from "vitest"
 import { makeBookReadingsStore } from "@/components/market-live/book-readings-store"
 import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
 import { makeDayStateStore } from "@/components/market-live/day-state-store"
+import {
+  applyConditions,
+  resetConditions,
+} from "@/components/market-live/market-conditions"
 import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
 import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
@@ -33,6 +40,7 @@ let root: Root | undefined
 afterEach(() => {
   act(() => root?.unmount())
   root = undefined
+  Effect.runSync(resetConditions)
   document.body.innerHTML = ""
 })
 
@@ -504,6 +512,118 @@ test("on a recorded day a watched book stays live only: the replayed day shows i
   expect(meterIn(shown(host, "BBCA"), "Net flow")?.text).toBe("none")
   expect(rvol(host, "BBCA")).toMatchObject({ text: "—", amber: false })
   expect(rvol(host, "BBCA").meter?.text).toBe("none")
+})
+
+// Tells the page the market's conditions, as a viewer message brings them.
+const tell = (told: {
+  conditions?: MarketConditions
+  indicative?: ReadonlyArray<IndicativePrice>
+}) => act(() => Effect.runSync(applyConditions({ ...delta([]), ...told })))
+
+const conditionsOf = (
+  phase: MarketPhase,
+  feeds: MarketConditions["feeds"] = { Stockbit: "live", Ajaib: "live" }
+): MarketConditions => ({ phase, relayOnline: true, feeds, gaps: [] })
+
+const indicativeAt = (price: number, time: string): IndicativePrice => ({
+  code: BBCA,
+  price,
+  volume: 1_500,
+  at: DateTime.makeUnsafe(`2026-11-09T${time}+07:00`),
+})
+
+const header = (host: HTMLElement, code: string) =>
+  shown(host, code).querySelector("header")!.textContent
+
+test("a code with an indicative price before any Day state shows the indicative price, not a dash", () => {
+  const { host } = render([BBCA])
+  expect(header(host, "BBCA")).toContain("—")
+  // Pre-opening: the first frame of BBCA's day is its indicative price.
+  tell({
+    conditions: conditionsOf("pre-opening"),
+    indicative: [indicativeAt(5_325, "08:50:01")],
+  })
+  expect(header(host, "BBCA")).toContain("Indicative5,325")
+  expect(header(host, "BBCA")).not.toContain("—")
+})
+
+test("an indicative price from pre-opening is not shown in pre-closing: only one whose time is in the auction running now", () => {
+  const { host } = render([BBCA])
+  tell({
+    conditions: conditionsOf("pre-opening"),
+    indicative: [indicativeAt(5_325, "08:50:01")],
+  })
+  expect(header(host, "BBCA")).toContain("Indicative5,325")
+  // 15:50, with no frame of the closing auction yet.
+  tell({ conditions: conditionsOf("pre-closing") })
+  expect(header(host, "BBCA")).not.toContain("Indicative")
+  tell({ indicative: [indicativeAt(5_400, "15:50:02")] })
+  expect(header(host, "BBCA")).toContain("Indicative5,400")
+})
+
+test("a Day state without a change, an index's whose frames carry no previous close, shows none rather than 0%", async () => {
+  const IHSG = StockCode.make("IHSG")
+  const { host, stores } = render([IHSG])
+  act(() =>
+    stores.dayStates.replace([
+      {
+        code: IHSG,
+        last: 4971.287,
+        open: 4955.834,
+        high: 4983.81,
+        low: 4925.101,
+        volume: 241_870_237,
+        value: 4_224_616_955_900,
+        frequency: 674_825,
+        asOf: DateTime.makeUnsafe("2026-11-09T14:19:27+07:00"),
+        provenance: "Stockbit",
+      },
+    ])
+  )
+  await settle()
+  expect(header(host, "IHSG")).toBe("IHSG4,971.29—")
+})
+
+const watchlist = (host: HTMLElement) =>
+  host.querySelector('section[aria-label="Watchlist"]')!
+
+test("figures from Ajaib's fallback tag the watchlist's header A, with a tooltip naming S and A", async () => {
+  const { host, stores } = render([BBCA])
+  const tag = () => watchlist(host).querySelector(":scope > header [title]")
+  act(() => stores.dayStates.replace([BBCA_DAY]))
+  await settle()
+  expect(tag()).toBeNull()
+  act(() => stores.dayStates.replace([{ ...BBCA_DAY, provenance: "Ajaib" }]))
+  await settle()
+  expect(tag()?.textContent).toBe("A")
+  expect(tag()?.getAttribute("title")).toBe(
+    "S's live prices are lost: figures from A and the merged tape."
+  )
+  expect(watchlist(host).querySelector("header")!.innerHTML).not.toMatch(
+    /Stockbit|Ajaib/
+  )
+})
+
+test("both feeds delayed, or one of them silent, leave the watchlist live; both silent dim it", () => {
+  const { host } = render([BBCA])
+  const staleWith = (feeds: MarketConditions["feeds"]) => {
+    tell({ conditions: conditionsOf("session-2", feeds) })
+    return {
+      marked: watchlist(host).hasAttribute("data-stale"),
+      pill: /stale/i.test(watchlist(host).querySelector("h2")!.textContent),
+      dimmed: shown(host, "BBCA").parentElement!.classList.contains(
+        "opacity-50"
+      ),
+    }
+  }
+  const live = { marked: false, pill: false, dimmed: false }
+  expect(staleWith({ Stockbit: "delayed", Ajaib: "delayed" })).toEqual(live)
+  expect(staleWith({ Stockbit: "stale", Ajaib: "live" })).toEqual(live)
+  expect(staleWith({ Stockbit: "stale", Ajaib: "unavailable" })).toEqual({
+    marked: true,
+    pill: true,
+    dimmed: true,
+  })
 })
 
 test("an agent finds every control on a watched book by name, the day figures adding none it can't name", async () => {

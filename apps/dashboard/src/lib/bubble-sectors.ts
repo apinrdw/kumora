@@ -134,7 +134,7 @@ const SETTLES = 500
 // Pushes two circles at least GAP apart, the smaller further; true when they
 // overlapped.
 // `part` and `partAll` are plain functions, not Effects: a pack
-// parts every pair of sectors up to 720 times, and the page packs each
+// parts every pair of sectors up to 1,220 times, and the page packs each
 // second. Measured 2026-11-16 on the dev machine, packing the 11 sectors:
 // 0.4 ms plain, 2.6 ms with both as Effects. packSectors stays an Effect.
 const part = (a: SectorCircle, b: SectorCircle) => {
@@ -166,10 +166,37 @@ const partAll = (circles: ReadonlyArray<SectorCircle>) => {
   return overlapped
 }
 
-// The pack relaxes from where the last one left each sector, so
-// a recompute moves the clusters only as far as their totals changed; the
-// canvas eases toward these targets. A first pack starts with the largest
-// at the centre and the rest round it.
+// A new pack takes the last one's place only when its spread is under this
+// share of the last one's. On a canvas about as wide as high, the pull and the
+// parting have no rest in common: taken each second, their packs send the
+// sectors round the middle for ever. With 0.98 some canvases still did.
+const CLOSER = 0.95
+
+// How far the sectors lie from the middle: each one's area times its squared
+// distance, with the way across counted by its pull.
+const spread = (
+  circles: ReadonlyArray<SectorCircle>,
+  cx: number,
+  cy: number,
+  across: number
+) =>
+  Effect.sync(() => {
+    let sum = 0
+    for (const { x, y, r } of circles)
+      sum += r * r * (across * (x - cx) ** 2 + (y - cy) ** 2)
+    return sum
+  })
+
+const settle = (circles: ReadonlyArray<SectorCircle>) =>
+  Effect.sync(() => {
+    for (let pass = 0; pass < SETTLES && partAll(circles); pass++);
+  })
+
+// The pack relaxes from where the last one left each sector, and is taken only
+// when it is clearly closer to the middle. Otherwise the sectors stay where
+// they were, parted only as far as their totals changed, so with the same
+// totals they come to rest. The canvas eases toward these targets. A first
+// pack starts with the largest at the centre and the rest round it.
 //
 // A canvas with no room, as a hidden tab's, places none, and a point the
 // last pack left that isn't finite starts afresh. The pull is capped at
@@ -183,26 +210,29 @@ export const packSectors = (
     { readonly x: number; readonly y: number }
   > = new Map()
 ) =>
-  Effect.sync((): Array<SectorCircle> => {
+  Effect.gen(function* () {
     if (width <= 0 || height <= 0) return []
     const cx = width / 2
     const cy = height / 2
     const sorted = [...areas].sort((a, b) => b.area - a.area)
+    const held: Array<SectorCircle> = []
     const circles = sorted.map(({ sector, area }, index): SectorCircle => {
+      const r = Math.sqrt((area * SLACK) / Math.PI) + RIM
+      const last = previous.get(sector)
+      if (
+        last !== undefined &&
+        Number.isFinite(last.x) &&
+        Number.isFinite(last.y)
+      ) {
+        held.push({ sector, x: last.x, y: last.y, r })
+        return { sector, x: last.x, y: last.y, r }
+      }
       const angle = (index / sorted.length) * Math.PI * 2
-      const held = previous.get(sector)
-      const from =
-        held !== undefined && Number.isFinite(held.x) && Number.isFinite(held.y)
-          ? held
-          : {
-              x: index === 0 ? cx : cx + Math.cos(angle) * width * 0.3,
-              y: index === 0 ? cy : cy + Math.sin(angle) * height * 0.3,
-            }
       return {
         sector,
-        x: from.x,
-        y: from.y,
-        r: Math.sqrt((area * SLACK) / Math.PI) + RIM,
+        x: index === 0 ? cx : cx + Math.cos(angle) * width * 0.3,
+        y: index === 0 ? cy : cy + Math.sin(angle) * height * 0.3,
+        r,
       }
     })
     // A wide canvas pulls less across, so the clusters spread to fill it.
@@ -214,6 +244,11 @@ export const packSectors = (
       }
       partAll(circles)
     }
-    for (let settle = 0; settle < SETTLES && partAll(circles); settle++);
-    return circles
+    yield* settle(circles)
+    // A sector without a place of its own needs the new pack.
+    if (held.length < circles.length) return circles
+    yield* settle(held)
+    const pulled = yield* spread(circles, cx, cy, across)
+    const kept = yield* spread(held, cx, cy, across)
+    return pulled < CLOSER * kept ? circles : held
   })
