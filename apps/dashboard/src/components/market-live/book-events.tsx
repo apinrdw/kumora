@@ -18,6 +18,8 @@ import {
 import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect, Option } from "effect"
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -121,20 +123,55 @@ const useMarketEvents = (store: BookEventStore) => {
   )
 }
 
+// The store's events of the last MARK_MS up to now, or up to the cursor,
+// looked at again each TICK_MS live. `read` gives the same array until one
+// comes or goes, so a second without either redraws nothing.
+const makeRecentBookEvents = (
+  store: BookEventStore,
+  cursor: ReplayCursor | undefined
+) =>
+  Effect.sync(() => {
+    let held: ReadonlyArray<BookEvent> = []
+    return {
+      read: () => {
+        const now = cursor?.state().at ?? store.now(Date.now())
+        const recent = store.events().filter((event) => {
+          const at = DateTime.toEpochMillis(event.at)
+          return at <= now && now - at < MARK_MS
+        })
+        const same =
+          recent.length === held.length &&
+          recent.every((event, index) => event === held[index])
+        if (!same) held = recent
+        return held
+      },
+      subscribe: (listener: () => void) => {
+        const stops = [store.subscribe(listener)]
+        if (cursor === undefined) {
+          const timer = setInterval(listener, TICK_MS)
+          stops.push(() => clearInterval(timer))
+        } else stops.push(cursor.subscribe(listener))
+        return () => {
+          for (const stop of stops) stop()
+        }
+      },
+    }
+  })
+
 /**
  * The events of the last 2 minutes up to now, or up to the cursor on a
- * recorded day, for the ladder's marks.
+ * recorded day, for the ladder's marks. It redraws its component only when
+ * one comes or goes.
  */
 export function useRecentBookEvents(
   store: BookEventStore,
   cursor: ReplayCursor | undefined
 ) {
-  const events = useEvents(store)
-  const now = useNow(store, cursor)
-  return events.filter((event) => {
-    const at = DateTime.toEpochMillis(event.at)
-    return at <= now && now - at < MARK_MS
-  })
+  const recent = useMemo(
+    () => Effect.runSync(makeRecentBookEvents(store, cursor)),
+    [store, cursor]
+  )
+  return useSyncExternalStore(recent.subscribe, recent.read, recent.read)
 }
 
 /** The marks of a ladder level's recent events. */
@@ -178,7 +215,9 @@ function Note({ children }: { children: string }) {
   return <p className="py-2 text-[12px] text-muted-foreground">{children}</p>
 }
 
-function EventRow({
+// Memoized, for the list looks at the clock each second: every prop stays the
+// same until the row's own text or look changes.
+const EventRow = memo(function EventRow({
   event,
   keyed,
   after,
@@ -189,14 +228,14 @@ function EventRow({
   keyed: string
   after: boolean
   picked: boolean
-  onPick: () => void
+  onPick: (key: string) => void
 }) {
   return (
     <li data-event-key={keyed}>
       <button
         type="button"
         aria-pressed={picked}
-        onClick={onPick}
+        onClick={() => onPick(keyed)}
         className={cn(
           "grid w-full grid-cols-[58px_auto_1fr] items-baseline gap-1.5 border-t border-border py-1 text-left text-[12px]",
           after && "opacity-30",
@@ -213,7 +252,7 @@ function EventRow({
       </button>
     </li>
   )
-}
+})
 
 // What the list says instead of its events: none when it lists them. A
 // quiet code with events today lists them: the note would read as if they
@@ -287,6 +326,11 @@ export function BookEventList({
     store.picked,
     store.picked
   )
+  // Picks the event, or lets go of it when it is the picked one.
+  const onPick = useCallback(
+    (key: string) => store.pick(store.picked() === key ? undefined : key),
+    [store]
+  )
   const recorded = useSyncExternalStore(
     store.subscribe,
     store.recorded,
@@ -341,7 +385,7 @@ export function BookEventList({
                   Effect.runSync(marketEventKnownAt(event)) > now
                 }
                 picked={picked === key}
-                onPick={() => store.pick(picked === key ? undefined : key)}
+                onPick={onPick}
               />
             )
           })}

@@ -21,7 +21,12 @@ import { makeBookEventStore } from "@/components/market-live/book-event-store"
 import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
 import type * as BookMetersModule from "@/components/market-live/book-meters"
 import { makeDayStateStore } from "@/components/market-live/day-state-store"
+import { makeHeatmapStore } from "@/components/market-live/heatmap-store"
 import { makeOrderBookStore } from "@/components/market-live/order-book-store"
+import {
+  makeReplayCursor,
+  type ReplayCursor,
+} from "@/components/market-live/replay-cursor"
 import {
   SelectedCodeBook,
   type SelectedCodeDay,
@@ -49,14 +54,15 @@ vi.mock("@workspace/client", async (importOriginal) => ({
   ...(await importOriginal<typeof Client>()),
   fetchOrderQueue: (
     _day: WibDate,
-    { code, price }: { code: StockCode; price: number }
+    { code, price, at }: { code: StockCode; price: number; at?: DateTime.Utc }
   ) =>
     Effect.sync(() =>
       Option.some<OrderQueueAnswer>({
-        _tag: "Fetched",
+        // A recorded day's snapshot, fetched at T0, when asked `at` a time.
+        _tag: at === undefined ? "Fetched" : "Recorded",
         code,
         price,
-        fetchedAt: DateTime.makeUnsafe(Date.now()),
+        fetchedAt: DateTime.makeUnsafe(at === undefined ? Date.now() : T0),
         marketOpen: true,
         orders: mocks.orders,
       })
@@ -92,6 +98,7 @@ vi.mock("@/components/market-live/book-meters", async (importOriginal) => ({
   },
 }))
 
+const DAY = WibDate.make("2026-11-17")
 const FOLK = StockCode.make("FOLK")
 // 09:17:00 WIB.
 const T0 = Date.parse("2026-11-17T02:17:00Z")
@@ -168,8 +175,9 @@ const press = async (name: string) => {
   await pass(50)
 }
 
-// The live book, its bid at 100 clicked and that level's Order queue shown.
-const opened = async () => {
+// The live book, or a recorded day's at `cursor`, its bid at 100 clicked and
+// that level's Order queue shown.
+const opened = async (cursor?: ReplayCursor) => {
   const book = Effect.runSync(makeOrderBookStore(FOLK))
   const bookEvents = Effect.runSync(makeBookEventStore(FOLK))
   book.replace(bookOf([100, 99], [101, 102]))
@@ -180,10 +188,11 @@ const opened = async () => {
       bookEvents,
       dayStates: clientRuntime.runSync(makeDayStateStore()),
       bookFigures: clientRuntime.runSync(makeBookFiguresStore()),
+      heatmap: Effect.runSync(makeHeatmapStore(FOLK, DAY)),
     },
-    cursor: undefined,
+    cursor,
     gaps: [],
-    today: WibDate.make("2026-11-17"),
+    today: DAY,
     codes: { _tag: "Loading" },
     selected: FOLK,
   } as unknown as SelectedCodeDay
@@ -275,12 +284,33 @@ test("a level's mark comes with its event and goes 2 minutes after it", async ()
       ],
     })
   )
-  await pass(1_000)
   expect(marks()).toEqual(["W+", "W+"])
-  await pass(57_000)
+  await pass(58_000)
   expect(marks()).toEqual(["W+", "W+"])
   await pass(2_000)
   expect(marks()).toEqual(["W+"])
   await pass(61_000)
   expect(marks()).toEqual([])
+})
+
+test("a recorded queue's age and the ladder's marks follow the cursor", async () => {
+  const cursor = Effect.runSync(
+    makeReplayCursor({
+      date: DAY,
+      start: T0 - 600_000,
+      close: T0 + 3_600_000,
+      bands: [],
+    })
+  )
+  const seek = (minutes: number) =>
+    act(() => cursor.seek(T0 + minutes * 60_000))
+  const age = () =>
+    document.body.textContent.match(/fetched [\d:]+, (.*) before/)?.[1]
+  cursor.seek(T0 + 60_000)
+  await opened(cursor)
+  expect([age(), marks()]).toEqual(["1 min", ["W+"]])
+  seek(5)
+  expect([age(), marks()]).toEqual(["5 min", []])
+  seek(0.5)
+  expect([age(), marks()]).toEqual(["under 1 min", ["W+"]])
 })
