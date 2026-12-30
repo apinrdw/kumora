@@ -23,7 +23,7 @@ import { KseiParseWorkflow } from "@/server/ksei/parse-runs"
 import type { KseiLoggedRunKey } from "@/server/ksei/logged-runs"
 import { kseiIndex } from "@/server/ksei/report-index"
 import type { KseiRunResult } from "@/server/ksei/run-result"
-import { KSEI_PARSER_VERSION } from "@/server/holdings/ksei"
+import { KSEI_PARSER_VERSION, KSEI_TABLES } from "@/server/holdings/ksei"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 
 import {
@@ -45,6 +45,7 @@ import {
 } from "../archive/runs.ts"
 import { retainedHeap } from "../../support/retained-heap.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
+import { queryPlan } from "../memory-d1.ts"
 
 const headers = (cookie?: string) =>
   new Headers(cookie === undefined ? {} : { cookie })
@@ -356,6 +357,21 @@ describe("the KSEI archive page's ArchiveDb reads", () => {
       }).pipe(Effect.provide(layer))
     }
   )
+})
+
+describe("the KSEI archive page's HoldingsDb reads", () => {
+  it.effect("go through no table of stocks", () => {
+    const { layer, mails, holdings } = archive()
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      yield* kseiArchivePage(headers(cookie))
+      const plans = holdings.statements.flatMap((statement) =>
+        queryPlan(holdings, statement)
+      )
+      assert.include(plans.join("\n"), KSEI_TABLES.month)
+      assert.notInclude(plans.join("\n"), KSEI_TABLES.stock)
+    }).pipe(Effect.provide(layer))
+  })
 })
 
 describe("the KSEI archive page's Deep backfill", () => {

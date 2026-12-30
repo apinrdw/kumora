@@ -28,6 +28,11 @@ import { ArchiveBucket } from "@/server/archive/bucket"
 import { RunId } from "@/server/archive/run"
 import { ArchiveWorkflow } from "@/server/archive/workflow"
 import type { Statement } from "@/server/d1"
+import { ABOVE_1_TABLES } from "@/server/holdings/above-1"
+import { ABOVE_5_TABLES } from "@/server/holdings/above-5"
+import { CLASSIFICATION_TABLES } from "@/server/holdings/classification"
+import { INVESTOR_TYPE_TABLES } from "@/server/holdings/investor-type"
+import type { MonthTables } from "@/server/holdings/months-to-parse"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import type { ProfileSnapshotResult } from "@/server/profile-snapshots/run-result"
 import { ProfileSnapshotWorkflow } from "@/server/profile-snapshots/runs"
@@ -37,6 +42,7 @@ import { ClassificationParseWorkflow } from "@/server/shareholding/classificatio
 import { InvestorTypeParseWorkflow } from "@/server/shareholding/investor-type-parse"
 import type { Attention } from "@/server/shareholding/archive-status"
 import { recordKey, reportKey } from "@/server/shareholding/keys"
+import type { ParsedKind } from "@/server/shareholding/kind"
 import type { ReportKind } from "@/server/shareholding/listing"
 import type { LoggedRunKey } from "@/server/shareholding/logged-runs"
 import { shareholdingIndex } from "@/server/shareholding/report-index"
@@ -67,6 +73,7 @@ import {
   shareholdingParse,
 } from "../archive/runs.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
+import { queryPlan } from "../memory-d1.ts"
 
 const headers = (cookie?: string) =>
   new Headers(cookie === undefined ? {} : { cookie })
@@ -618,6 +625,31 @@ describe("the shareholding archive page", () => {
           ),
         },
       ])
+    }).pipe(Effect.provide(layer))
+  })
+})
+
+// Each parsed kind's tables.
+const PARSED_TABLES = {
+  "above-5": ABOVE_5_TABLES,
+  "above-1": ABOVE_1_TABLES,
+  "investor-type": INVESTOR_TYPE_TABLES,
+  "investor-classification": CLASSIFICATION_TABLES,
+} as const satisfies Record<ParsedKind, MonthTables>
+
+describe("the shareholding archive page's HoldingsDb reads", () => {
+  // The above-5% holders alone gain thousands of rows a trading day.
+  it.effect("go through no table of holders or stocks", () => {
+    const { layer, mails, holdings } = archive()
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      yield* shareholdingArchivePage(headers(cookie))
+      const plans = holdings.statements.flatMap((statement) =>
+        queryPlan(holdings, statement)
+      )
+      assert.include(plans.join("\n"), ABOVE_5_TABLES.month)
+      for (const { stock } of Object.values(PARSED_TABLES))
+        assert.notInclude(plans.join("\n"), stock)
     }).pipe(Effect.provide(layer))
   })
 })
