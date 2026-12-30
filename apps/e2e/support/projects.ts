@@ -112,7 +112,7 @@ const unlike = (title: string) => {
   // Alone first, so a title that is no pattern throws: `a)|(b` would be one
   // inside the brackets.
   const pattern = new RegExp(source, flags)
-  return new RegExp(`^(?!.*(?:${pattern.source}))`, flags)
+  return new RegExp(`^(?![^]*(?:${pattern.source}))`, flags)
 }
 
 /**
@@ -129,7 +129,7 @@ export function onlyTitled<P extends Project>(
   return projects.map((project) =>
     isSetup(project.name)
       ? project
-      : // Beside the project's own, which keeps its tagged tests in or out.
+      : // Added to its own, which keeps the tagged tests of a file out.
         { ...project, grepInvert: [...patterns(project.grepInvert), others] }
   )
 }

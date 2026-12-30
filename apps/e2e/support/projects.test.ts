@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { onlyFiles, onlyProjects, onlyTitled } from "./projects"
+import { selects } from "./selects"
 
 // The config's shape in small: setup, a chromium project that ignores
 // what other projects run, and projects that wait on it.
@@ -153,20 +154,9 @@ describe("onlyTitled", () => {
     { name: "tides", dependencies: ["setup", "chromium"] },
   ]
 
-  // The projects beside setup that run a test, by Playwright's own rule: their
-  // patterns are matched against the project's name, the test's file, its
-  // titles and its tags, joined by spaces.
   const runningIn = (title: string, test: string) =>
     onlyTitled(SPLIT, title)
-      .filter((project) => project !== SETUP)
-      .map((project) => ({ grep: /.*/, grepInvert: [], ...project }))
-      .filter(({ name, grep, grepInvert }) => {
-        const text = `${name} ${test}`
-        return (
-          grep.test(text) &&
-          ![grepInvert].flat().some((pattern) => pattern.test(text))
-        )
-      })
+      .filter((project) => project !== SETUP && selects(project, test))
       .map(({ name }) => name)
 
   it("keeps a title's tests alone, in a project another one waits on too", () => {
@@ -201,6 +191,10 @@ describe("onlyTitled", () => {
     ["between slashes, by its own flags", "/READS a day/", []],
   ])("reads a title %s, as -g does", (_, title, projects) => {
     expect(runningIn(title, "a.spec.ts reads a day")).toEqual(projects)
+  })
+
+  it("reads a test's title past a line break", () => {
+    expect(runningIn("a day", "a.spec.ts reads\na day")).toHaveLength(2)
   })
 
   it("refuses a title that is no pattern", () => {

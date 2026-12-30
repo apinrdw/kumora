@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { isSetup, PROJECTS_SWITCH } from "./projects"
+import { selects } from "./selects"
 import { BROKER_INVENTORY, SWITCH, TITLE_SWITCH } from "./video"
 
 const projectsUnder = async (switches: Record<string, string>) => {
@@ -79,24 +80,29 @@ describe("the Playwright config", () => {
   })
 
   it("runs an evidence title's tests alone, in a project another one waits on too", async () => {
-    const picked = { [SWITCH]: "investor-tides.spec.ts,stocks.spec.ts" }
-    const titled = await projectsUnder({ ...picked, [TITLE_SWITCH]: "reads" })
-    const running = (test: string) =>
+    // By the names scripts/e2e-evidence.mts sets.
+    const picked = { E2E_VIDEO: "investor-tides.spec.ts,stocks.spec.ts" }
+    const titled = await projectsUnder({ ...picked, E2E_TITLE: "reads" })
+    const runningIn = (test: string) =>
       titled
-        .filter(
-          ({ grepInvert = [] }) =>
-            ![grepInvert].flat().some((pattern) => pattern.test(test))
-        )
+        .filter((project) => !isSetup(project.name ?? ""))
+        .filter((project) => selects(project, test))
         .map(({ name }) => name)
-    expect(running("a test that reads")).toEqual([
-      "setup",
+    expect(runningIn("reads a day")).toEqual([
       "chromium-video",
-      "broker-inventory",
-      "holdings-setup",
       "investor-tides",
     ])
-    expect(running("another test")).toEqual(["setup", "holdings-setup"])
-    // The order of the run is that of one without a title.
+    expect(runningIn(`reads a day ${BROKER_INVENTORY}`)).toEqual([
+      "broker-inventory",
+      "investor-tides",
+    ])
+    expect(runningIn(`steps back ${BROKER_INVENTORY}`)).toEqual([])
+    // Setup runs whole, and the order is that of a run without a title.
+    expect(
+      titled
+        .filter((project) => selects(project, "signs up"))
+        .map(({ name }) => name)
+    ).toEqual(["setup", "holdings-setup"])
     expect(titled.map(({ dependencies }) => dependencies)).toEqual(
       (await projectsUnder(picked)).map(({ dependencies }) => dependencies)
     )

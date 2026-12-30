@@ -169,9 +169,9 @@ function selected<P extends { readonly name: string }>(all: ReadonlyArray<P>) {
       `e2e: set ${SWITCH} or ${PROJECTS_SWITCH}, not both: an evidence run picks its own projects.`
     )
   if (picked.length > 0) {
+    const narrowed = onlyFiles(all, picked)
     const title = process.env[TITLE_SWITCH]
-    const files = onlyFiles(all, picked)
-    return title ? onlyTitled(files, title) : files
+    return title ? onlyTitled(narrowed, title) : narrowed
   }
   return named ? onlyProjects(all, named.split(",")) : [...all]
 }
