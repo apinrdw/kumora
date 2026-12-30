@@ -14,7 +14,7 @@ import { InsiderTab } from "@/components/stocks/insider-tab"
 import { HolderKey } from "@/domain/holdings"
 import { KseiMoveKey } from "@/domain/ownership-changes"
 import { DisclosureKey } from "@/server/disclosures/key"
-import type { BuiltSpan } from "@/lib/broker-inventory"
+import type { BuiltSpan } from "@/lib/inventory-view"
 import type { UnnamedReason } from "@/server/inferred-brokers/read"
 import type { InsiderTabRow } from "@/server/ownership-changes/insider-tab"
 import type {

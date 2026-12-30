@@ -27,7 +27,7 @@ import {
   type ColourMetric,
   type SizeMetric,
   type TopN,
-} from "@/lib/bubbles"
+} from "@/lib/bubble-view"
 import type { MarketBubblesSearch } from "@/lib/market-bubbles-search"
 
 import type { BubbleFrame } from "./use-bubble-frame"

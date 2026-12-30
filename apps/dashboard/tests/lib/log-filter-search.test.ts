@@ -7,7 +7,7 @@ import {
   logFilterSearch,
   parseLogFilterSearch,
 } from "@/lib/log-filter-search"
-import { RunLogFilter } from "@/lib/disclosure-run-log"
+import { RunLogFilter } from "@/lib/run-log-filter"
 
 describe("a log's filter in its page's search", () => {
   it.effect("is its filter, and All without one", () =>

@@ -36,7 +36,7 @@ import {
   logFilterSearch,
   parseLogFilterSearch,
 } from "@/lib/log-filter-search"
-import { RunLogFilter } from "@/lib/disclosure-run-log"
+import { RunLogFilter } from "@/lib/run-log-filter"
 import { attachmentMigrationRunFn } from "@/server/admin/attachment-migration.functions"
 import { disclosureDayFn } from "@/server/admin/disclosure-days.functions"
 import {

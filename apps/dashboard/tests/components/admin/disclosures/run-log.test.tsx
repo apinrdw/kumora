@@ -16,7 +16,7 @@ import {
   type ReadOlderRuns,
 } from "@/components/admin/disclosures/run-log"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
-import type { RunLogFilter } from "@/lib/disclosure-run-log"
+import type { RunLogFilter } from "@/lib/run-log-filter"
 import type { OpenedDisclosureRun } from "@/server/admin/disclosure-runs"
 import { RunId, type RunOutcome } from "@/server/archive/run"
 import { DisclosureKey } from "@/server/disclosures/key"

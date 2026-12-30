@@ -9,7 +9,8 @@ import type { Ref } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { sectorOf, type SectorLookup } from "@/lib/bubble-sectors"
-import { sizeFigure, type BubbleFigures, type BubbleView } from "@/lib/bubbles"
+import { sizeFigure, type BubbleFigures } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 import {
   changeText,
   compact,

@@ -9,7 +9,7 @@ import {
   useFocusList,
   useMapFocusList,
 } from "@/components/investor-harbor/use-focus-list"
-import type { FocusList } from "@/lib/investor-harbor-search"
+import type { FocusList } from "@/lib/investor-harbor-find"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })

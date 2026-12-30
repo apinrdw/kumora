@@ -2,14 +2,12 @@ import { describe, expect, it } from "@effect/vitest"
 import { BrokerCode } from "@workspace/relay"
 import { Effect } from "effect"
 
+import { type Line, pinSummary, type SummaryRow } from "@/lib/broker-inventory"
 import {
   BrokerPair,
-  type Line,
-  pinSummary,
   type Segment,
-  type SummaryRow,
   type SummarySort,
-} from "@/lib/broker-inventory"
+} from "@/lib/inventory-view"
 
 // A summary row with only its pair and net set.
 const row = (key: string, net: number): SummaryRow => ({

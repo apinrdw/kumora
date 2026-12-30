@@ -13,7 +13,7 @@ import {
   type MarketBubblesSearch,
 } from "@/lib/market-bubbles-search"
 import { parseMarketLiveSearch } from "@/lib/market-live-search"
-import { BreadthGroup } from "@/lib/market-strip"
+import { BreadthGroup } from "@/lib/breadth-group"
 
 // The Market bar's tabs.
 const MarketTab = Schema.Literals(["map", "sonar", "events", "breadth"])

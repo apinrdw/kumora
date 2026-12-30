@@ -17,7 +17,7 @@ import {
   PLAIN_TRIGGER,
   type Tip,
 } from "@/components/stocks/insider-cells"
-import type { BuiltSpan } from "@/lib/broker-inventory"
+import type { BuiltSpan } from "@/lib/inventory-view"
 import {
   type InferredSide,
   OpenTrades,

@@ -831,7 +831,7 @@ export const graphOf = Effect.fnUntraced(function* (
 
 // Whether the page draws the map: only with a node but its focus, hidden or
 // not, as the chip bar over the map shows them again. A search highlights only
-// such a node (`pickOf` in lib/investor-harbor-search.ts), so a highlight always
+// such a node (`pickOf` in lib/investor-harbor-find.ts), so a highlight always
 // has a map to show it.
 export const mapDrawn = (nodes: ReadonlyArray<{ readonly focus: boolean }>) =>
   Effect.succeed(nodes.some(({ focus }) => !focus))

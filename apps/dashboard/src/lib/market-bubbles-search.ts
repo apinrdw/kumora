@@ -11,7 +11,7 @@ import {
   SIZE_METRICS,
   TOP_NS,
   type BubbleView,
-} from "@/lib/bubbles"
+} from "@/lib/bubble-view"
 
 const Size = Schema.Literals(SIZE_METRICS)
 const Colour = Schema.Literals(COLOUR_METRICS)

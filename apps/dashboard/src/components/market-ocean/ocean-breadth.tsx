@@ -5,7 +5,8 @@ import { useState, type ReactNode } from "react"
 
 import { KTabBar } from "@/components/k/tab-bar"
 import { BreadthList, CodeSearch } from "@/components/market-ocean/breadth-list"
-import { BREADTH_GROUPS, BreadthGroup, type Breadth } from "@/lib/market-strip"
+import { BREADTH_GROUPS, type Breadth } from "@/lib/market-strip"
+import { BreadthGroup } from "@/lib/breadth-group"
 
 /**
  * Market Ocean's Breadth pane (spec apinrdw/kumora#1022, "Breadth tab"):

@@ -4,7 +4,7 @@
 import { isTradingDay, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import { shiftDay } from "../lib/broker-inventory.ts"
+import { shiftDay } from "../lib/inventory-view.ts"
 import { groupBy } from "../lib/group-by.ts"
 import type { Move } from "../lib/holder-identity.ts"
 import { type HolderKey, isRestated } from "./holdings.ts"

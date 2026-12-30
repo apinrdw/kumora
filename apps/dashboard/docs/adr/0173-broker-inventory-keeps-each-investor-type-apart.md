@@ -14,7 +14,7 @@ Undoing it means the summary keyed by broker again with a rule for its tag, `Bro
 
 Sites:
 
-- `apps/dashboard/src/lib/broker-inventory.ts`
+- `apps/dashboard/src/lib/inventory-view.ts`
 - `apps/dashboard/src/lib/stock-search.ts`
 
 Source: none

@@ -2,7 +2,12 @@
 // a PNG named for its WIB time, with a caption strip of what it shows.
 import { Effect } from "effect"
 
-import type { BubbleView, ColourMetric, SizeMetric, TopN } from "@/lib/bubbles"
+import type {
+  BubbleView,
+  ColourMetric,
+  SizeMetric,
+  TopN,
+} from "@/lib/bubble-view"
 
 const WIB = "Asia/Jakarta"
 

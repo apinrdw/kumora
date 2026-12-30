@@ -7,7 +7,7 @@ import {
   snapshotCaption,
   snapshotName,
 } from "@/lib/bubble-snapshot"
-import type { BubbleView } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 
 // The caption strip's line height, the room above and below its lines, and
 // its side padding, in CSS px: one line is 34 px.
