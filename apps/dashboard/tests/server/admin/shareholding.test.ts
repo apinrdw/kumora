@@ -1003,12 +1003,13 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
   })
 
   it.effect(
-    "reads at most READ_BUDGET of run records in a batch, at 30 days of hourly runs of the largest record",
+    "reads at most READ_BUDGET of run records in a batch, at 30 days of hourly runs, each kind's newest of the largest record",
     () => {
       const { layer, mails, db } = archive()
       const NOW = Date.parse("2026-11-14T14:00:00.000Z")
       const HOUR = 3_600_000
-      const padding = "x".repeat(STEP_RESULT_BYTES - 1024)
+      const largest = "x".repeat(STEP_RESULT_BYTES - 1024)
+      const small = "x".repeat(20 * 1024)
       for (let hour = 0; hour < 30 * 24; hour++) {
         const startedAt = new Date(NOW - (hour + 1) * HOUR).toISOString()
         const run: ArchiveRunResult = {
@@ -1017,12 +1018,12 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
           startedAt,
           finishedAt: startedAt,
           outcome: "partial",
-          notStored: [padding],
+          notStored: [hour < LARGEST_RUNS ? largest : small],
         }
         seedRun(db, SHAREHOLDING_ARCHIVE, run, { latest: hour === 0 })
       }
       // 30 days of daily parse runs of each trigger, each failing a month no
-      // report is held for at the largest message.
+      // report is held for, the newest at the largest message.
       for (const kind of PARSE_KINDS)
         for (const trigger of ["cron", "admin"] as const)
           for (let day = 0; day < 30; day++) {
@@ -1035,7 +1036,12 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
               trigger,
               startedAt,
               finishedAt: startedAt,
-              parseFailures: [{ date: "2001-01-31", message: padding }],
+              parseFailures: [
+                {
+                  date: "2001-01-31",
+                  message: day < LARGEST_RUNS / 2 ? largest : small,
+                },
+              ],
             }
             seedRun(db, shareholdingParse(kind), run, {
               latest: trigger === "admin" && day === 0,
@@ -1069,7 +1075,7 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
         Effect.provide(layer)
       )
     },
-    120_000
+    30_000
   )
 })
 
@@ -1077,6 +1083,12 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
 // a Worker's 128 MiB, as each record's row string is parsed and decoded
 // beside it.
 const READ_BUDGET = 16 * 2 ** 20
+
+// The newest runs of each kind that hold the largest record: every read of
+// runs takes the newest first, and one kind's alone pass READ_BUDGET when they
+// are read whole. The older runs hold less, since a largest record in all 960
+// took ten times as long to seed and proved no more.
+const LARGEST_RUNS = 20
 
 // The bytes of run records `statements` return, counted in the database
 // without reading them out.

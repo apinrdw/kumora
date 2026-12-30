@@ -47,6 +47,10 @@ const custodians = (count: number) =>
 const MEMBERS = EXCHANGE_MEMBERS.slice(0, 10).map(([, name]) => name)
 const MEMBER = EXCHANGE_MEMBERS[0]?.[0]
 
+const insiderTabWorker = bundled(
+  new URL("./insider-tab-worker.ts", import.meta.url)
+)
+
 describe("the Insider tab of the most rows read", () => {
   it.live.each([
     // Each of the page's rows is read whole against KSEI's record.
@@ -141,13 +145,10 @@ describe("the Insider tab of the most rows read", () => {
     `fits ${HEAP_MIB} MiB: %s`,
     ([, stock, rows]: readonly [string, Partial<InsiderTabSeed>, string]) =>
       Effect.gen(function* () {
-        const worker = yield* bundled(
-          new URL("./insider-tab-worker.ts", import.meta.url)
-        )
         const { transactions = 1 } = stock
         assert.strictEqual(
           yield* inBoundedHeap(
-            worker,
+            yield* insiderTabWorker,
             {
               holdings: HOLDINGS,
               archive: ARCHIVE,
