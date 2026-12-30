@@ -87,15 +87,15 @@ export const makeCallbackRunner = <R>(
     return (effect) => run(Effect.catchCause(effect, toBetterAuth))
   })
 
-// One mail to one address. A capped mail counts toward the address's daily
-// cap first (mail-cap.ts); over it, the send fails with TooManyMails.
+// One mail to one address. It counts toward the address's daily cap first
+// (mail-cap.ts); over it, the send fails with TooManyMails. Better Auth
+// answers 429 for a resent verification mail and only logs the rest.
 const sendMail = Effect.fnUntraced(function* (mail: {
   readonly to: string
   readonly subject: string
   readonly lines: ReadonlyArray<string>
-  readonly capped: boolean
 }) {
-  if (mail.capped) yield* (yield* MailCap).take(mail.to)
+  yield* (yield* MailCap).take(mail.to)
   yield* (yield* Mailer).send({
     to: mail.to,
     subject: mail.subject,
@@ -108,7 +108,6 @@ export const sendVerificationEmail = Effect.fn("sendVerificationEmail")(
     yield* sendMail({
       to: email,
       subject: "Verify your email for KUMORA",
-      capped: true,
       lines: [
         "Open this link to verify your email and finish creating your KUMORA account:",
         "",
@@ -129,7 +128,6 @@ export const sendResetPassword = Effect.fn("sendResetPassword")(function* (
   yield* sendMail({
     to: email,
     subject: "Reset your KUMORA password",
-    capped: true,
     lines: [
       "Open this link to choose a new password for your KUMORA account:",
       "",
@@ -150,7 +148,6 @@ export const sendSetPassword = Effect.fn("sendSetPassword")(function* (
   yield* sendMail({
     to: email,
     subject: "Set your KUMORA password",
-    capped: true,
     lines: [
       "A KUMORA account with this email exists but isn't verified yet. Open this link to set its password and verify your email:",
       "",
@@ -168,7 +165,6 @@ export const sendChangeEmailConfirmation = Effect.fn(
   yield* sendMail({
     to: email,
     subject: "Confirm your new KUMORA email",
-    capped: false,
     lines: [
       `Someone asked to move your KUMORA account to ${newEmail}.`,
       "Open this link to confirm, and we'll send a link to the new address to verify it:",
@@ -186,10 +182,6 @@ export const sendNewEmailVerification = Effect.fn("sendNewEmailVerification")(
     yield* sendMail({
       to: email,
       subject: "Verify your new KUMORA email",
-      // A verification mail, so it counts toward the new address's cap.
-      // Better Auth sends it in the background, so over the cap it is only
-      // logged.
-      capped: true,
       lines: [
         "Open this link to verify this address and make it your KUMORA account's email:",
         "",
@@ -206,7 +198,6 @@ export const sendDeleteAccountLink = Effect.fn("sendDeleteAccountLink")(
     yield* sendMail({
       to: email,
       subject: "Delete your KUMORA account",
-      capped: false,
       lines: [
         "Open this link to delete your KUMORA account, its sessions and its sign-in methods:",
         "",

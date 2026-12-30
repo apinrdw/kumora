@@ -3,7 +3,7 @@ import { Context, DateTime, Duration, Effect, Schema } from "effect"
 
 import { MAIL_CAP_MODEL } from "./options.ts"
 
-// Decision: at most 5 verification and reset mails per address per day, in D1
+// Decision: at most 5 auth mails per address per day, in D1
 // (apps/dashboard/docs/adr/0036-at-most-5-auth-mails-per-address-per-day.md)
 const MAX_MAILS = 5
 const WINDOW_MS = Duration.toMillis(Duration.days(1))
