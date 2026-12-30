@@ -195,8 +195,8 @@ const e2eEvidence = Effect.fn("e2eEvidence")(function* (
     `--workers=${workers}`,
     // A failure keeps its trace, which a red run prints (apinrdw/kumora#207).
     "--trace=retain-on-failure",
-    // Playwright runs the setup projects whole whatever the title. One
-    // argument, so a title that starts with a dash is no option.
+    // Refuses, before setup runs, a title that no test matches. One argument,
+    // so a title that starts with a dash is no option.
     ...(title === undefined ? [] : [`--grep=${title}`]),
     // No --reporter: it would replace the config's, which adds the JSON one
     // for the output file named below.
@@ -204,11 +204,15 @@ const e2eEvidence = Effect.fn("e2eEvidence")(function* (
   const exitCode = yield* runOnTerminal(
     ChildProcess.make("vp", playwright, {
       cwd: root,
-      // The video switch, as apps/e2e/support/video.ts defines it: the picked
-      // specs, comma-separated, which the config then runs alone after setup.
-      // A root script imports from no workspace, so the two name each other.
+      // The video switches, as apps/e2e/support/video.ts defines them: the
+      // picked specs, comma-separated, which the config then runs alone after
+      // setup, and the title that narrows them, since --grep leaves a project
+      // whole when one that runs waits on it. Always set, or the caller's own
+      // would narrow a run without a title. A root script imports from no
+      // workspace, so the two name each other.
       env: {
         E2E_VIDEO: specs.join(","),
+        E2E_TITLE: title ?? "",
         PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile,
       },
       extendEnv: true,
