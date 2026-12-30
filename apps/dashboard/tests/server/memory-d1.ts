@@ -83,3 +83,14 @@ export const memoryD1 = (migrations: Record<string, string>): MemoryD1 => {
   }
   return db
 }
+
+// How SQLite runs `statement` on the database, a line per table or index it
+// goes through.
+export const queryPlan = (
+  { database }: MemoryD1,
+  { sql, params }: Statement
+): ReadonlyArray<string> =>
+  database
+    .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+    .all(...(params as Array<SQLInputValue>))
+    .map(({ detail }) => String(detail))

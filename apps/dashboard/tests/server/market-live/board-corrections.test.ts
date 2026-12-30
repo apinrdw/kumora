@@ -13,12 +13,12 @@ import {
 import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
 
-import { readBrokerTotals } from "@/server/broker-totals/db"
 import { readLatestDayClose } from "@/server/day-close/db"
 import type { Sql } from "@/server/market-live/day-store"
 
 import { memoryDayBucket } from "./memory-day-bucket"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db"
+import { readBrokerTotals } from "../broker-totals/two-step-read"
 import { memoryDayCloseDb } from "../day-close/memory-day-close-db.ts"
 import {
   ajaibTrade,

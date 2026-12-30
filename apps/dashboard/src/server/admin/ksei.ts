@@ -23,6 +23,7 @@ import {
   kseiLoggedRuns,
   type OpenedKseiRun,
 } from "@/server/ksei/logged-runs"
+import type { ParsedKseiReportKey } from "@/server/ksei/kind"
 import { kseiParseRuns } from "@/server/ksei/parse-runs"
 import { kseiReportIndex } from "@/server/ksei/report-index"
 import {
@@ -137,6 +138,16 @@ export const kseiRun = Effect.fn("kseiRun")(function* (
   return run === undefined
     ? yield* GONE
     : ({ kind, run, now } satisfies OpenedKseiRun)
+})
+
+// How many stocks the parsed Securities holdings of a period end hold,
+// counted when an admin opens its month.
+export const kseiStocksParsed = Effect.fn("kseiStocksParsed")(function* (
+  headers: Headers,
+  { date }: ParsedKseiReportKey
+) {
+  yield* authorize(headers, "admin.view-ksei-archive")
+  return yield* kseiParseRuns.stocksParsed(date)
 })
 
 const KSEI_RUNS = { runIdAt: dailyRunIdAt, start: startKseiRun }

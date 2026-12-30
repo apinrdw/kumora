@@ -8,7 +8,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router"
 import { WibDate } from "@workspace/relay"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { act, useRef, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { renderToString } from "react-dom/server"
@@ -53,9 +53,12 @@ const DAILY = "Holders above 5%"
 const MONTHLY = "Holders above 1%"
 const EMPTY = "Holdings by investor type"
 
+const countStocks = () => Effect.succeed(7)
+
 const KINDS = [
   kind({
     title: DAILY,
+    countStocks,
     layout: "day",
     parseCoverage: Array.from({ length: 8 }, (_, i) => ({
       month: `2026-0${i + 1}`,
@@ -64,11 +67,12 @@ const KINDS = [
   }),
   kind({
     title: MONTHLY,
+    countStocks,
     layout: "month",
     newestFirst: true,
     parseCoverage: [{ year: 2026, months: [cell("2026-01-30")] }],
   }),
-  kind({ title: EMPTY, layout: "month", parseCoverage: [] }),
+  kind({ title: EMPTY, countStocks, layout: "month", parseCoverage: [] }),
 ]
 
 const TODAY = Schema.decodeUnknownSync(WibDate)("2026-11-14")

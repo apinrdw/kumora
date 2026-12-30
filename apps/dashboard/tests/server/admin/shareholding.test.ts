@@ -9,8 +9,8 @@ import {
   WorkerEnv,
 } from "@workspace/server"
 import type { StageKind } from "@workspace/deploy"
-import { StockCode } from "@workspace/relay"
-import { Effect, Layer, Logger, References } from "effect"
+import { StockCode, WibDate } from "@workspace/relay"
+import { Effect, Layer, Logger, References, Schema } from "effect"
 import { TestClock } from "effect/testing"
 
 import {
@@ -21,6 +21,7 @@ import {
   runArchiveNow,
   shareholdingArchivePage,
   shareholdingRun,
+  shareholdingStocksParsed,
 } from "@/server/admin/shareholding"
 import type { Mail } from "@/server/auth/mailer"
 import { ArchiveDb } from "@/server/archive/archive-db"
@@ -28,6 +29,11 @@ import { ArchiveBucket } from "@/server/archive/bucket"
 import { RunId } from "@/server/archive/run"
 import { ArchiveWorkflow } from "@/server/archive/workflow"
 import type { Statement } from "@/server/d1"
+import { ABOVE_1_TABLES } from "@/server/holdings/above-1"
+import { ABOVE_5_TABLES } from "@/server/holdings/above-5"
+import { CLASSIFICATION_TABLES } from "@/server/holdings/classification"
+import { INVESTOR_TYPE_TABLES } from "@/server/holdings/investor-type"
+import type { MonthTables } from "@/server/holdings/months-to-parse"
 import type { ParseRunResult } from "@/server/holdings/parse-run-result"
 import type { ProfileSnapshotResult } from "@/server/profile-snapshots/run-result"
 import { ProfileSnapshotWorkflow } from "@/server/profile-snapshots/runs"
@@ -37,6 +43,11 @@ import { ClassificationParseWorkflow } from "@/server/shareholding/classificatio
 import { InvestorTypeParseWorkflow } from "@/server/shareholding/investor-type-parse"
 import type { Attention } from "@/server/shareholding/archive-status"
 import { recordKey, reportKey } from "@/server/shareholding/keys"
+import {
+  PARSED_KINDS,
+  type ParsedKind,
+  ParsedReportKey,
+} from "@/server/shareholding/kind"
 import type { ReportKind } from "@/server/shareholding/listing"
 import type { LoggedRunKey } from "@/server/shareholding/logged-runs"
 import { shareholdingIndex } from "@/server/shareholding/report-index"
@@ -66,7 +77,11 @@ import {
   seedRun,
   shareholdingParse,
 } from "../archive/runs.ts"
-import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
+import {
+  type MemoryHoldingsDb,
+  memoryHoldingsDb,
+} from "../holdings/memory-holdings-db.ts"
+import { queryPlan } from "../memory-d1.ts"
 
 const headers = (cookie?: string) =>
   new Headers(cookie === undefined ? {} : { cookie })
@@ -620,6 +635,143 @@ describe("the shareholding archive page", () => {
       ])
     }).pipe(Effect.provide(layer))
   })
+})
+
+// Each parsed kind's tables.
+const PARSED_TABLES = {
+  "above-5": ABOVE_5_TABLES,
+  "above-1": ABOVE_1_TABLES,
+  "investor-type": INVESTOR_TYPE_TABLES,
+  "investor-classification": CLASSIFICATION_TABLES,
+} as const satisfies Record<ParsedKind, MonthTables>
+
+describe("the shareholding archive page's HoldingsDb reads", () => {
+  // The above-5% holders alone gain thousands of rows a trading day.
+  it.effect("go through no table of holders or stocks", () => {
+    const { layer, mails, holdings } = archive()
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      yield* shareholdingArchivePage(headers(cookie))
+      const plans = holdings.statements.flatMap((statement) =>
+        queryPlan(holdings, statement)
+      )
+      assert.include(plans.join("\n"), ABOVE_5_TABLES.month)
+      for (const { stock } of Object.values(PARSED_TABLES))
+        assert.notInclude(plans.join("\n"), stock)
+    }).pipe(Effect.provide(layer))
+  })
+})
+
+describe("the stocks of a parsed report", () => {
+  const DATE = WibDate.make("2026-11-20")
+  const OTHER = WibDate.make("2026-11-19")
+
+  // `rows` rows in `kind`'s stock table for each stock of `codes` on `date`,
+  // every column it needs besides set to a value its checks take.
+  const seedStocks = (
+    { database }: MemoryHoldingsDb,
+    kind: ParsedKind,
+    date: string,
+    codes: ReadonlyArray<string>,
+    rows = 1
+  ) => {
+    const { stock } = PARSED_TABLES[kind]
+    const columns = database
+      .prepare(
+        `SELECT name, type, "notnull" AS needed FROM pragma_table_info(?)`
+      )
+      .all(stock)
+      .filter(({ needed }) => needed === 1)
+    database.exec("PRAGMA ignore_check_constraints = ON")
+    for (const code of codes)
+      for (let row = 1; row <= rows; row++)
+        database
+          .prepare(
+            `INSERT INTO ${stock} (${columns.map(({ name }) => name).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+          )
+          .run(
+            ...columns.map(({ name, type }) =>
+              name === "data_date"
+                ? date
+                : name === "stock_code"
+                  ? code
+                  : type === "TEXT"
+                    ? "x"
+                    : row
+            )
+          )
+  }
+
+  it.effect("sends a visitor with no session to sign-in", () => {
+    const { layer, holdings } = archive()
+    return Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* Effect.flip(
+          shareholdingStocksParsed(headers(), { kind: "above-5", date: DATE })
+        ),
+        new Unauthorized({
+          redirectTo: "/sign-in?redirect=%2Fadmin%2Fshareholding",
+        })
+      )
+      assert.deepStrictEqual(holdings.statements, [])
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("are not found for a member, and none are counted", () => {
+    const { layer, mails, holdings } = archive()
+    seedStocks(holdings, "above-5", DATE, ["BBCA"])
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)("ayu@example.com", "Ayu")
+      for (const kind of PARSED_KINDS)
+        assert.deepStrictEqual(
+          yield* Effect.flip(
+            shareholdingStocksParsed(headers(cookie), { kind, date: DATE })
+          ),
+          new NotFound({ message: "" })
+        )
+      assert.deepStrictEqual(holdings.statements, [])
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("are each kind's own on that date, each stock once", () => {
+    const { layer, mails, holdings } = archive()
+    const codes = ["AADI", "BBCA", "BMRI", "TLKM"]
+    PARSED_KINDS.forEach((kind, index) => {
+      // The holder tables hold a row per holder.
+      const rows = kind === "above-5" || kind === "above-1" ? 3 : 1
+      seedStocks(holdings, kind, DATE, codes.slice(index), rows)
+      seedStocks(holdings, kind, OTHER, ["GOTO", "UNVR"], rows)
+    })
+    return Effect.gen(function* () {
+      const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+      const counts = yield* Effect.forEach(PARSED_KINDS, (kind) =>
+        shareholdingStocksParsed(headers(cookie), { kind, date: DATE })
+      )
+      assert.deepStrictEqual(counts, [4, 3, 2, 1])
+      // By the date its primary key starts with, never the whole table.
+      for (const statement of holdings.statements)
+        assert.match(
+          queryPlan(holdings, statement)[0] ?? "",
+          /^SEARCH \w+ USING .*\(data_date=\?\)$/
+        )
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("are asked for by a parsed kind and a calendar date alone", () =>
+    Effect.gen(function* () {
+      const accepts = Schema.is(ParsedReportKey)
+      assert.isTrue(accepts({ kind: "above-5", date: "2026-11-20" }))
+      for (const refused of [
+        { kind: "other", date: "2026-11-20" },
+        { kind: "above_5_holder", date: "2026-11-20" },
+        { kind: "above-5", date: "2026-11-31" },
+        { kind: "above-5", date: "2026-11" },
+        { kind: "above-5" },
+        undefined,
+      ])
+        assert.isFalse(accepts(refused))
+    })
+  )
 })
 
 const PARSE_KINDS = [

@@ -7,6 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
+import { Effect } from "effect"
 import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, test } from "vitest"
@@ -70,10 +71,13 @@ const ran = (
 const parseNow = () =>
   Promise.resolve({ id: RunId.make("admin-1763125032000") })
 
+const countStocks = () => Effect.succeed(7)
+
 const DAILY: ReportKindRowProps = {
   kind: "daily",
   grid: {
     title: "Holders above 5%",
+    countStocks,
     layout: "day",
     parseCoverage: [
       {
@@ -103,6 +107,7 @@ const MONTHLY: ReportKindRowProps = {
   kind: "monthly",
   grid: {
     title: "Holders above 1%",
+    countStocks,
     layout: "month",
     parseCoverage: [
       {
@@ -127,6 +132,7 @@ const LATE: ReportKindRowProps = {
   kind: "late",
   grid: {
     title: "Late",
+    countStocks,
     layout: "day",
     parseCoverage: [
       {
@@ -150,6 +156,7 @@ const EMPTY: ReportKindRowProps = {
   kind: "empty",
   grid: {
     title: "Holdings by investor type",
+    countStocks,
     layout: "month",
     parseCoverage: [],
   },
@@ -163,6 +170,7 @@ const FAILED: ReportKindRowProps = {
   kind: "failed",
   grid: {
     title: "Holdings by investor classification",
+    countStocks,
     layout: "month",
     parseCoverage: [],
   },
@@ -179,6 +187,7 @@ const RELOADED: ReadonlyArray<ReportKindRowProps> = [
     ...MONTHLY,
     grid: {
       title: "Holders above 1%",
+      countStocks,
       layout: "month",
       parseCoverage: [
         {
@@ -200,6 +209,7 @@ const LONG: ReportKindRowProps = {
   kind: "long",
   grid: {
     title: "Holders of 8 months",
+    countStocks,
     layout: "day",
     parseCoverage: Array.from({ length: 8 }, (_, i) => ({
       month: `2026-0${i + 1}`,
@@ -217,6 +227,7 @@ const YEARS: ReportKindRowProps = {
   kind: "years",
   grid: {
     title: "Holders of 2 years",
+    countStocks,
     layout: "month",
     newestFirst: true,
     parseCoverage: [

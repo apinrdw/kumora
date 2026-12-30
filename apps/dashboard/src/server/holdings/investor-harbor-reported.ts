@@ -47,7 +47,8 @@ const sameShares = (keys: string) => `
     SELECT stock_code, holder_key FROM above_5_holder
     WHERE data_date = (SELECT day FROM asof) AND ${DRAWABLE_HOLDING}
       AND (stock_code, scripless) IN (
-        SELECT stock_code, scripless FROM above_5_holder
+        SELECT stock_code, scripless
+        FROM above_5_holder INDEXED BY above_5_holder_by_holder
         WHERE data_date = (SELECT day FROM asof) AND holder_key IN (${keys})
       )`
 

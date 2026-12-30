@@ -15,6 +15,7 @@ import {
   classificationParseWorkflowBinding,
   investorTypeParseWorkflowBinding,
 } from "@/server/shareholding/bindings"
+import { ParsedReportKey } from "@/server/shareholding/kind"
 import { LoggedRunKey } from "@/server/shareholding/logged-runs"
 
 import {
@@ -25,6 +26,7 @@ import {
   runArchiveNow,
   shareholdingArchivePage,
   shareholdingRun,
+  shareholdingStocksParsed,
 } from "./shareholding.ts"
 
 const services = Layer.mergeAll(
@@ -55,6 +57,17 @@ export const shareholdingRunFn = createServerFn({ method: "GET" })
   .handler(({ data }) =>
     runServerEffect(
       shareholdingRun(getRequest().headers, data).pipe(Effect.provide(services))
+    )
+  )
+
+// The stocks of a parsed report, when an admin opens its cell.
+export const shareholdingStocksParsedFn = createServerFn({ method: "GET" })
+  .validator(Schema.decodeUnknownSync(ParsedReportKey))
+  .handler(({ data }) =>
+    runServerEffect(
+      shareholdingStocksParsed(getRequest().headers, data).pipe(
+        Effect.provide(services)
+      )
     )
   )
 

@@ -1,6 +1,9 @@
 // How the admin page names each shareholding report kind (GLOSSARY.md,
 // "Report kind"). Free of server imports, so the page's
 // components and its route can use it.
+import { WibDate } from "@workspace/relay"
+import { Schema } from "effect"
+
 import type { ReportKind } from "./listing.ts"
 
 // The report kinds a parse run reads, one row each on the admin page, in the
@@ -12,6 +15,13 @@ export const PARSED_KINDS = [
   "investor-classification",
 ] as const satisfies ReadonlyArray<ReportKind>
 export type ParsedKind = (typeof PARSED_KINDS)[number]
+
+// Names one parsed report: its kind and the date it bears.
+export const ParsedReportKey = Schema.Struct({
+  kind: Schema.Literals(PARSED_KINDS),
+  date: WibDate,
+})
+export type ParsedReportKey = typeof ParsedReportKey.Type
 
 // What each kind's reports are dated by, a date of each.
 export const PARSED_UNIT = {

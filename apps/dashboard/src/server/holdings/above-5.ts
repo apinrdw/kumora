@@ -954,7 +954,7 @@ export const parseAbove5Day = Effect.fnUntraced(function* (
   return stockCount
 })
 
-// Its parsed tables. `stock` counts a day's holder rows, not its stocks.
+// Its parsed tables. `stock` holds a row per holder, so several of one stock.
 export const ABOVE_5_TABLES: MonthTables = {
   month: "above_5_day",
   stock: "above_5_holder",
