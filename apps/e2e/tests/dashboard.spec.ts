@@ -4,6 +4,7 @@ import { expect, test } from "../support/test"
 
 import { DASHBOARD, HOME, MEMBER } from "../support/accounts"
 import { accountMenu } from "../support/flows"
+import { wibToday } from "../support/ingest"
 
 test.use({ storageState: MEMBER.storageState })
 
@@ -11,7 +12,11 @@ test.use({ storageState: MEMBER.storageState })
 function errorsOf(page: Page) {
   const errors: string[] = []
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text())
+    const { url } = message.location()
+    // Until a relay sends the day's stock code list, its request answers 404
+    // by design, which the browser logs; this project runs no relay.
+    if (url === `${DASHBOARD}/market-live/days/${wibToday()}/codes`) return
+    if (message.type() === "error") errors.push(`${message.text()} ${url}`)
   })
   page.on("pageerror", (error) => errors.push(error.message))
   return errors
