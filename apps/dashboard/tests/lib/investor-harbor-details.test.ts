@@ -74,6 +74,7 @@ const readOf = (
     code: StockCode.make(code),
     close,
   })),
+  splits: [],
   offList: [],
   offListCut: false,
   registerReport: undefined,

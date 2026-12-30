@@ -1,10 +1,13 @@
 // Investor Harbor's closes (spec apinrdw/kumora#790, "Rupiah values"): what
 // each stock in view closed at on the day the map is drawn as of, by the
-// broker totals' candles.
+// broker totals' candles, and the splits its lists may not count yet.
 import { StockCode } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import type { ShareSplit } from "@/domain/share-splits"
+
 import { BrokerTotalsDb } from "../broker-totals/db.ts"
+import { readSplits } from "../corporate-actions/store.ts"
 import type { Statement } from "../d1.ts"
 import {
   type Budgeted,
@@ -56,24 +59,34 @@ const closeRows = Effect.fnUntraced(function* (statement: Statement) {
   return rows
 })
 
-// The closes are in another database than the holdings: a failed read of
-// them is logged and leaves the map without values.
-const orNone = <A, E, R>(closes: Effect.Effect<ReadonlyArray<A>, E, R>) =>
-  Effect.catchCause(closes, (cause) =>
-    Effect.logError("Investor Harbor's closes not read", cause).pipe(
+// The closes and the splits are each in another database than the holdings:
+// a failed read of either is logged and leaves the map without values.
+const orNone = <A, E, R>(
+  what: "closes" | "splits",
+  read: Effect.Effect<ReadonlyArray<A>, E, R>
+) =>
+  Effect.catchCause(read, (cause) =>
+    Effect.logError(`Investor Harbor's ${what} not read`, cause).pipe(
       Effect.as(undefined)
     )
   )
 
 // The candles of the newest built days, read beside the map, whose day isn't
 // known yet; undefined when their read fails.
-export const newestCloses = orNone(closeRows({ ...NEWEST_SQL, params: [] }))
+export const newestCloses = orNone(
+  "closes",
+  closeRows({ ...NEWEST_SQL, params: [] })
+)
+
+// Every stock's splits, read beside the map as the closes are; undefined when
+// their read fails.
+export const newestSplits = orNone("splits", readSplits)
 
 // The closes of `read`'s stocks on its day, from `newest`, or read alone when
 // the day is older than every one there: a custodian focus's too, whose
 // selected holder's details value its holding as a stock's or holder's map
 // does. A day `newest` skips, or newer than all of it, isn't built.
-export const closesInView = Effect.fnUntraced(function* (
+const closesInView = Effect.fnUntraced(function* (
   {
     day,
     focus,
@@ -94,9 +107,23 @@ export const closesInView = Effect.fnUntraced(function* (
     return yield* storedRows(CloseRow)(
       rows.filter((row) => row.day === day && inView.has(row.stock_code))
     )
-  }).pipe(orNone, Effect.annotateLogs({ day }))
+  }).pipe((read) => orNone("closes", read), Effect.annotateLogs({ day }))
   return (closes ?? []).map(({ stock_code, close }) => ({
     code: stock_code,
     close,
   }))
+})
+
+// What values `read`'s stakes: its stocks' closes, and the splits of those
+// that have one. Neither without the other: a close alone would value old
+// shares at a new price.
+export const pricedInView = Effect.fnUntraced(function* (
+  read: Parameters<typeof closesInView>[0],
+  newest: CloseRows | undefined,
+  splits: ReadonlyArray<ShareSplit> | undefined
+) {
+  if (splits === undefined) return { closes: [], splits: [] }
+  const closes = yield* closesInView(read, newest)
+  const priced = new Set(closes.map(({ code }) => code))
+  return { closes, splits: splits.filter(({ code }) => priced.has(code)) }
 })

@@ -145,7 +145,8 @@ const stakeText = Effect.fnUntraced(function* (node: MapNode) {
       ? `held by ${node.holding.name}`
       : `of ${node.holding.code}`
   const stake = `${yield* percentOf(node.stakeHundredths)} ${of}${node.offList ? " last" : ""}`
-  // A stake with no close that day has no value, said so; one left none.
+  // A stake with no close that day, or whose split is held, shows a dash; one
+  // left nothing.
   if (node.offList) return stake
   return `${stake} · ${node.value === undefined ? "—" : yield* rupiah(node.value)}`
 })

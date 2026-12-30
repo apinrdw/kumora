@@ -8,7 +8,9 @@ import { Effect, Layer, Schema } from "effect"
 
 import { CustodianId, HolderKey } from "@/domain/holdings"
 import { investorHarborView } from "@/lib/investor-harbor"
+import { ArchiveDb } from "@/server/archive/archive-db"
 import { BrokerTotalsDb } from "@/server/broker-totals/db"
+import { MAX_SPLITS } from "@/server/corporate-actions/store"
 import type { Statement } from "@/server/d1"
 import { HoldingsDb } from "@/server/holdings/db"
 import {
@@ -19,7 +21,9 @@ import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
 
 import { retainedHeap } from "../../support/retained-heap.ts"
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
+import { seedCorporateActions } from "../corporate-actions/seed-corporate-actions.ts"
 import { seedAbove1AtCap } from "./above-1-at-cap.ts"
 import { ABOVE_5_DAY_ROWS, seedAbove5AtCap } from "./above-5-at-cap.ts"
 import {
@@ -115,6 +119,24 @@ const closes = () => {
   return db
 }
 
+// More splits than a read takes, every one of a stock in view.
+const splits = () => {
+  const db = memoryArchiveDb()
+  seedCorporateActions(
+    db,
+    Array.from({ length: MAX_SPLITS + 100 }, (_, at) => ({
+      code: STOCKS[at % STOCKS.length] ?? "",
+      kind: "split" as const,
+      exDate: new Date(Date.UTC(2020, 0, 1 + at)).toISOString().slice(0, 10),
+      oldShares: 1,
+      newShares: 2,
+      status: "applied" as const,
+      factor: 0.5,
+    }))
+  )
+  return db
+}
+
 type Rows = ReadonlyArray<ReadonlyArray<Record<string, unknown>>>
 
 // `db` with every stock's close of DAY, and each statement it ran that has
@@ -157,7 +179,19 @@ const budgeted = (db: MemoryHoldingsDb) => {
       })
     })
   ).pipe(Layer.provide(closes().layer))
-  return { over, layer: Layer.merge(holdings, totals) }
+  const archive = Layer.effect(
+    ArchiveDb,
+    Effect.gen(function* () {
+      const inner = yield* ArchiveDb
+      return ArchiveDb.of({
+        batch: (statements) =>
+          Effect.tap(inner.batch(statements), (rows) =>
+            check(statements, rows)
+          ),
+      })
+    })
+  ).pipe(Layer.provide(splits().layer))
+  return { over, layer: Layer.mergeAll(holdings, totals, archive) }
 }
 
 // How long `read` took, in seconds.

@@ -9,6 +9,7 @@ import { deriveMoveDay } from "@/server/holdings/above-5-moves"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { memoryHoldingsDb } from "./memory-holdings-db.ts"
 
@@ -86,7 +87,7 @@ const world = Effect.gen(function* () {
       1,
       DateTime.makeUnsafe("2027-01-04T10:00:00Z")
     ).pipe(Effect.provide(totals.layer))
-  const layer = Layer.merge(db.layer, totals.layer)
+  const layer = Layer.mergeAll(db.layer, totals.layer, memoryArchiveDb().layer)
   for (const day of DAYS)
     yield* deriveMoveDay(WibDate.make(day)).pipe(Effect.provide(layer))
   return layer

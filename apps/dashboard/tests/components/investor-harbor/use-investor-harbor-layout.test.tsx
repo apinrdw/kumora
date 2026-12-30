@@ -91,6 +91,7 @@ const graphOf = (names: ReadonlyArray<string>) => {
       custodians: [],
       issuers: [],
       closes: [],
+      splits: [],
       offList: [],
       offListCut: false,
       registerReport: undefined,

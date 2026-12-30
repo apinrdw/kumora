@@ -13,6 +13,7 @@ import {
 import { investorTidesRead } from "@/server/holdings/investor-tides"
 import { stockPage } from "@/server/holdings/stock-page"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { seedAbove1AtCap } from "./above-1-at-cap.ts"
 import { memoryHoldingsDb } from "./memory-holdings-db.ts"
@@ -35,7 +36,11 @@ describe("Investor Tides' Monthly, in a month with two above-1% reports", () => 
     Effect.gen(function* () {
       const lines = yield* Effect.forEach(REPORTS, deriveMoveMonth).pipe(
         Effect.provide(
-          Layer.merge(seeded().layer, memoryBrokerTotalsDb().layer)
+          Layer.mergeAll(
+            seeded().layer,
+            memoryBrokerTotalsDb().layer,
+            memoryArchiveDb().layer
+          )
         )
       )
       assert.deepStrictEqual(lines, [0, 4, 4])
@@ -55,7 +60,11 @@ describe("Investor Tides' Monthly, in a month with two above-1% reports", () => 
           })
         }).pipe(
           Effect.provide(
-            Layer.merge(seeded().layer, memoryBrokerTotalsDb().layer)
+            Layer.mergeAll(
+              seeded().layer,
+              memoryBrokerTotalsDb().layer,
+              memoryArchiveDb().layer
+            )
           )
         )
         assert.deepInclude(read, {
@@ -76,7 +85,11 @@ describe("Investor Tides' Monthly, in a month with two above-1% reports", () => 
           return yield* investorTidesRead({ kind: "monthly" })
         }).pipe(
           Effect.provide(
-            Layer.merge(seeded().layer, memoryBrokerTotalsDb().layer)
+            Layer.mergeAll(
+              seeded().layer,
+              memoryBrokerTotalsDb().layer,
+              memoryArchiveDb().layer
+            )
           )
         )
         assert.deepStrictEqual(read.periods, [REPORTS[0], REPORTS[2]])
@@ -96,7 +109,11 @@ describe("Investor Tides' Monthly, in a month with two above-1% reports", () => 
     Effect.gen(function* () {
       const page = yield* stockPage(CODE, undefined).pipe(
         Effect.provide(
-          Layer.merge(seeded().layer, memoryBrokerTotalsDb().layer)
+          Layer.mergeAll(
+            seeded().layer,
+            memoryBrokerTotalsDb().layer,
+            memoryArchiveDb().layer
+          )
         )
       )
       const held = yield* majorHolders(page.majorHolders, "2026-10")

@@ -60,6 +60,7 @@ const viewAtCap = (holders: number, accounts = 0) =>
       })),
       issuers: [],
       closes: [],
+      splits: [],
       offList: [],
       offListCut: false,
       registerReport: undefined,

@@ -35,6 +35,7 @@ import {
   listedSharesItems,
 } from "./fake-idx.ts"
 import { memoryBucket } from "../archive/memory-bucket.ts"
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { memoryHoldingsDb } from "../holdings/memory-holdings-db.ts"
 
@@ -47,7 +48,11 @@ const parsed = Effect.gen(function* () {
 
 // Its holdings, with no day built.
 const layerOf = (w: World) =>
-  Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer)
+  Layer.mergeAll(
+    w.holdings.layer,
+    memoryBrokerTotalsDb().layer,
+    memoryArchiveDb().layer
+  )
 
 const mapOf = Effect.fnUntraced(function* (
   w: World,

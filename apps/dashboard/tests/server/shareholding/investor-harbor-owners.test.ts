@@ -16,6 +16,7 @@ import { ownerRowText } from "@/lib/investor-harbor-owners"
 import { holderKey } from "@/server/holdings/holder-key"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db.ts"
 import { pathOf } from "../disclosures/fake-idx.ts"
 import { editPdf } from "../holdings/pdf-of.ts"
@@ -29,7 +30,13 @@ const readOf = (w: Parsed, code: string, day?: string) =>
     },
     day === undefined ? undefined : WibDate.make(day)
   ).pipe(
-    Effect.provide(Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer))
+    Effect.provide(
+      Layer.mergeAll(
+        w.holdings.layer,
+        memoryBrokerTotalsDb().layer,
+        memoryArchiveDb().layer
+      )
+    )
   )
 
 const focusOf = Effect.fnUntraced(function* (
@@ -739,7 +746,11 @@ describe("Investor Harbor, a register report that isn't there", () => {
         focus: { kind: "holder", key: HolderKey.make("DJONI") },
       }).pipe(
         Effect.provide(
-          Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer)
+          Layer.mergeAll(
+            w.holdings.layer,
+            memoryBrokerTotalsDb().layer,
+            memoryArchiveDb().layer
+          )
         )
       )
       const { focus } = yield* investorHarborView(read)
@@ -846,7 +857,11 @@ describe("Investor Harbor, the register report as of a day", () => {
         focus: { kind: "holder", key: HolderKey.make("EDWIN SOERYADJAYA") },
       }).pipe(
         Effect.provide(
-          Layer.merge(w.holdings.layer, memoryBrokerTotalsDb().layer)
+          Layer.mergeAll(
+            w.holdings.layer,
+            memoryBrokerTotalsDb().layer,
+            memoryArchiveDb().layer
+          )
         )
       )
       assert.isUndefined(read.registerReport)

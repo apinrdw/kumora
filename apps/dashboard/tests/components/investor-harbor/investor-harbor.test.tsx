@@ -97,6 +97,7 @@ const throughCustodian = Effect.runSync(
     ],
     issuers: [],
     closes: [],
+    splits: [],
     offList: [],
     offListCut: false,
     registerReport: undefined,
@@ -154,6 +155,7 @@ const leftEverything = Effect.runSync(
     custodians: [],
     issuers: [],
     closes: [],
+    splits: [],
     offList: [
       {
         code: StockCode.make("TRUE"),
@@ -241,6 +243,7 @@ const cutEmpty = Effect.runSync(
     custodians: [],
     issuers: [],
     closes: [],
+    splits: [],
     offList: [],
     offListCut: true,
     registerReport: undefined,
