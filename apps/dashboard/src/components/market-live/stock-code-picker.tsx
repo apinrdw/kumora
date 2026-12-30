@@ -3,7 +3,14 @@ import { searchStockCodes, type StockCode } from "@workspace/client"
 import type { ListedCode } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useId, useMemo, useState } from "react"
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import type { KeyboardEvent, Ref } from "react"
 
 import { KInput } from "@/components/k/input"
@@ -37,7 +44,8 @@ export type StockCodePickerProps = {
   placeholder?: string
   className?: string
   inputRef?: Ref<HTMLInputElement>
-  /** Called as the input takes focus, before the list shows. */
+  /** Called as the input takes focus, before the list shows, and once the page
+   * hydrates with the focus already there. */
   onFocus?: () => void
 }
 
@@ -70,6 +78,26 @@ export const comboboxKeyDown = (
   }
 }
 
+// Whether the picker's input has focus. `onTake` gets what the input holds as
+// it takes it. React hears nothing from before it hydrates the page, so an
+// input focused by then, inside `box`, takes its focus here, with what was
+// typed in it.
+function useInputFocus(onTake: (typed: string) => void) {
+  const [focused, setFocused] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const take = (input: HTMLInputElement) => {
+    onTake(input.value)
+    setFocused(true)
+  }
+  const onMount = useEffectEvent(() => {
+    const input = document.activeElement
+    if (input instanceof HTMLInputElement && box.current?.contains(input))
+      take(input)
+  })
+  useEffect(() => onMount(), [])
+  return { focused, box, take, leave: () => setFocused(false) }
+}
+
 // A combobox over the day's stock codes: type to filter, arrows to move,
 // Enter or a click to pick. Shares rank above warrants and rights.
 export function StockCodePicker({
@@ -85,7 +113,10 @@ export function StockCodePicker({
 }: StockCodePickerProps) {
   const listId = useId()
   const [query, setQuery] = useState("")
-  const [focused, setFocused] = useState(false)
+  const { focused, box, take, leave } = useInputFocus((typed) => {
+    onFocus?.()
+    setQuery(typed)
+  })
   const [active, setActive] = useState(0)
   const matches = useMemo(
     () =>
@@ -113,7 +144,7 @@ export function StockCodePicker({
     })
 
   return (
-    <div className={cn("relative", className)}>
+    <div ref={box} className={cn("relative", className)}>
       <KInput
         ref={inputRef}
         label={label}
@@ -135,11 +166,8 @@ export function StockCodePicker({
           setQuery(event.target.value)
           setActive(0)
         }}
-        onFocus={() => {
-          onFocus?.()
-          setFocused(true)
-        }}
-        onBlur={() => setFocused(false)}
+        onFocus={(event) => take(event.currentTarget)}
+        onBlur={leave}
         onKeyDown={onKeyDown}
       />
       {expanded && (

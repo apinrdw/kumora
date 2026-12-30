@@ -230,12 +230,18 @@ test("opening the tab works each panel out once, and the stock list landing afte
     majorHoldersOn: 1,
     everyMonth: 1,
   })
+  await act<void>(() =>
+    container.querySelector<HTMLElement>('[role="combobox"]')?.focus()
+  )
   expect(
     await during(async () => {
       await act<void>(() => land([{ code: "BBCA", issuerName: "BCA" }]))
       await settle()
     })
   ).toStrictEqual(QUIET)
+  expect(container.querySelector('[role="option"]')?.textContent).toBe(
+    "BBCABCA"
+  )
 })
 
 test("the origin, which neither panel shows, works out and draws neither", async () => {
