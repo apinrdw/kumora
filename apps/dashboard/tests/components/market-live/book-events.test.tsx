@@ -2,6 +2,7 @@
 import { clientRuntime } from "@workspace/client"
 import {
   StockCode,
+  WibDate,
   type BookEvent,
   type MarketPhase,
   type OrderBook,
@@ -13,6 +14,8 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, test, vi } from "vitest"
 
+import type * as EventMark from "@/components/market-live/event-mark"
+
 import { makeBookEventStore } from "@/components/market-live/book-event-store"
 import { BookEventList } from "@/components/market-live/book-events"
 import { makeBookFiguresStore } from "@/components/market-live/book-figures-store"
@@ -23,7 +26,24 @@ import {
   resetConditions,
 } from "@/components/market-live/market-conditions"
 import { makeOrderBookStore } from "@/components/market-live/order-book-store"
-import type { ReplayCursor } from "@/components/market-live/replay-cursor"
+import {
+  makeReplayCursor,
+  type ReplayCursor,
+} from "@/components/market-live/replay-cursor"
+
+// The times of the event rows drawn, in order: a row draws its event's name
+// each time it is drawn.
+const mocks = vi.hoisted(() => ({ drawn: [] as Array<number> }))
+vi.mock("@/components/market-live/event-mark", async (importOriginal) => {
+  const actual = await importOriginal<typeof EventMark>()
+  return {
+    ...actual,
+    EventName: (props: Parameters<typeof actual.EventName>[0]) => {
+      mocks.drawn.push(DateTime.toEpochMillis(props.event.at))
+      return <actual.EventName {...props} />
+    },
+  }
+})
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -366,4 +386,91 @@ test("a day recorded before book events lists its order flow events and says so"
   )
   expect(rows(host)).toHaveLength(1)
   expect(host.textContent).toContain("Book events not recorded before")
+})
+
+// Which rows `change` drew, by their events' seconds after T0.
+const drawnBy = (change: () => void) => {
+  mocks.drawn.length = 0
+  act(change)
+  return mocks.drawn.map((at) => (at - T0) / 1000)
+}
+
+// One second at a time: React draws once for all that one `act` holds.
+const drawnInTenSeconds = () =>
+  Array.from({ length: 10 }, () =>
+    drawnBy(() => vi.advanceTimersByTime(1_000))
+  ).flat()
+
+test("ten quiet seconds draw no event row, and a pick draws only the rows it changes", () => {
+  const store = heard(40_000, "session-1", EVENTS)
+  const host = render(<BookEventList store={store} cursor={undefined} />)
+  const click = (row: number) => () =>
+    host.querySelectorAll<HTMLElement>("li button")[row]!.click()
+  const picked = () => rows(host).map((row) => row.picked)
+  expect(drawnInTenSeconds()).toEqual([])
+  expect(drawnBy(click(1))).toEqual([44])
+  expect(picked()).toEqual([false, true, false])
+  expect(drawnInTenSeconds()).toEqual([])
+  // Another row: the first lets go.
+  expect(drawnBy(click(0))).toEqual([75, 44])
+  expect(picked()).toEqual([true, false, false])
+  // The same row again: none is picked.
+  expect(drawnBy(click(0))).toEqual([75])
+  expect(picked()).toEqual([false, false, false])
+  expect(store.picked()).toBeUndefined()
+})
+
+test("a new event draws its own row alone", () => {
+  const store = heard(40_000, "session-1", EVENTS)
+  const host = render(<BookEventList store={store} cursor={undefined} />)
+  const arrive = () =>
+    store.apply({
+      _tag: "Delta",
+      at: DateTime.makeUnsafe(T0 + 90_000),
+      tape: [],
+      candles: [],
+      bookEvents: [appeared(90, 97)],
+    })
+  expect(drawnBy(arrive)).toEqual([90])
+  expect(rows(host)[0]!.text).toContain("50 K lots at 97")
+})
+
+test("a moved cursor dims and lights only the rows it passes", () => {
+  const store = Effect.runSync(makeBookEventStore(FOLK))
+  store.load({ code: FOLK, recorded: true, events: EVENTS })
+  const cursor = Effect.runSync(
+    makeReplayCursor({
+      date: WibDate.make("2026-11-17"),
+      start: T0,
+      close: T0 + 3_600_000,
+      bands: [],
+    })
+  )
+  const host = render(<BookEventList store={store} cursor={cursor} />)
+  const dimmed = () => rows(host).map((row) => row.dimmed)
+  expect(dimmed()).toEqual([false, false, false])
+  expect(drawnBy(() => cursor.seek(T0 + 50_000))).toEqual([75])
+  expect(dimmed()).toEqual([true, false, false])
+  expect(drawnBy(() => cursor.seek(T0 + 55_000))).toEqual([])
+  expect(drawnBy(() => cursor.seek(T0 + 80_000))).toEqual([75])
+  expect(dimmed()).toEqual([false, false, false])
+})
+
+test("the picked state and the pick follow a store that replaces the last one", () => {
+  const loaded = () => {
+    const store = Effect.runSync(makeBookEventStore(FOLK))
+    store.load({ code: FOLK, recorded: true, events: EVENTS })
+    return store
+  }
+  const first = loaded()
+  const host = render(<BookEventList store={first} cursor={undefined} />)
+  const click = () =>
+    act(() => host.querySelectorAll<HTMLElement>("li button")[1]!.click())
+  click()
+  const next = loaded()
+  act(() => root!.render(<BookEventList store={next} cursor={undefined} />))
+  expect(rows(host).map((row) => row.picked)).toEqual([false, false, false])
+  click()
+  expect(rows(host).map((row) => row.picked)).toEqual([false, true, false])
+  expect(next.picked()).toBe(`FOLK|appeared|bid|99|${T0 + 44_000}`)
 })
