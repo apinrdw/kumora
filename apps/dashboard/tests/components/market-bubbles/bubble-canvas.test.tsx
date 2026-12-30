@@ -29,6 +29,8 @@ let boxRings = 0
 // the last circle filled.
 let blurred = 0
 let filled = 0
+// How often it was painted.
+let paints = 0
 // The text it was last told to write, and a glyph's width as it measures one.
 let written: Array<string> = []
 let glyph = 6
@@ -41,6 +43,7 @@ const surfaceContext = () => {
   const held: Record<string, unknown> = {
     strokeStyle: "",
     clearRect: () => {
+      paints++
       rings = []
       boxRings = 0
       written = []
@@ -117,6 +120,14 @@ const openTab = vi.fn<typeof window.open>()
 
 // Whether the person asks for reduced motion.
 let reduced = false
+
+// Tells the map's IntersectionObserver whether the canvas is near the screen.
+let tellNear = (_near: boolean) => {}
+// The canvas scrolled far under the screen, and the observer told so.
+const scrollAway = () => {
+  canvasAt = { x: FRAME.left, y: 5_000 }
+  tellNear(false)
+}
 
 let root: Root
 let host: HTMLElement
@@ -241,6 +252,16 @@ beforeEach(async () => {
   fonts = new EventTarget()
   Object.defineProperty(document, "fonts", { value: fonts, configurable: true })
   canvasAt = { x: FRAME.left, y: FRAME.top }
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(told: (entries: ReadonlyArray<object>) => void) {
+        tellNear = (isIntersecting) => told([{ isIntersecting }])
+      }
+      observe() {}
+      disconnect() {}
+    }
+  )
   vi.spyOn(window, "matchMedia").mockImplementation(
     (media) =>
       ({
@@ -373,6 +394,23 @@ describe("the drawing", () => {
     vi.stubGlobal("devicePixelRatio", 1)
     await frames(1)
     expect(surface().width).toBe(800)
+  })
+})
+
+describe("off the screen", () => {
+  test("it paints nothing, until the frame that brings it back", async () => {
+    scrollAway()
+    await frames(1)
+    paints = 0
+    await frames(60)
+    expect(paints).toBe(0)
+    // Scrolled back to: the observer is told only after that frame.
+    canvasAt = { x: FRAME.left, y: 700 }
+    await frames(1)
+    expect(paints).toBe(1)
+    tellNear(true)
+    await frames(10)
+    expect(paints).toBe(11)
   })
 })
 
@@ -938,6 +976,18 @@ describe("under reduced motion", () => {
     expect(placeOf(host.querySelector<HTMLElement>("button")!)).toEqual(
       labelled
     )
+  })
+
+  test("a map that nothing changes is painted at most once, and a new figure at once", async () => {
+    await frames(1)
+    paints = 0
+    await frames(60)
+    expect(paints).toBeLessThanOrEqual(1)
+    paints = 0
+    await draw([figuresOf("AAAA", 100), ...MARKET.slice(1, 3)])
+    await frames(2)
+    expect(paints).toBe(1)
+    expect(written).not.toContain("DDDD")
   })
 
   test("a code that joins is there at once, at its size", async () => {
