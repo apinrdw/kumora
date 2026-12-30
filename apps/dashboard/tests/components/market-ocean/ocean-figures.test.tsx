@@ -76,6 +76,15 @@ const ocean = (onSelect = (_code: StockCode) => {}) => (
   />
 )
 
+// Before the day's figures are in.
+const waiting = () => (
+  <OceanFigures
+    figures={undefined}
+    selected={StockCode.make("GOTO")}
+    onSelect={() => {}}
+  />
+)
+
 test("each count is a button named for its group, with its count", () => {
   mount(ocean())
   expect(buttons()).toEqual(["Up 2", "Down 1", "Unchanged 3"])
@@ -134,4 +143,22 @@ test("the popover keeps its list as the figures refresh", () => {
     )
   )
   expect(codesShown()).toHaveLength(3)
+})
+
+test("each figure is a dash until the day's figures are in, never a zero", () => {
+  const container = mount(waiting())
+  const figure = (name: string) =>
+    container.querySelector(`[aria-label="${name}"]`)?.textContent
+  expect(figure("Value")).toBe("Value —")
+  expect(figure("Freq")).toBe("Freq —")
+  expect(buttons()).toEqual(["Up —", "Down —", "Unchanged —"])
+})
+
+test("a list opened before the day's figures are in is loading, and fills as they come", () => {
+  mount(waiting())
+  click(countButton("Up —"))
+  expect(dialog()?.querySelector('[role="status"]')).not.toBeNull()
+  expect(dialog()?.textContent).not.toContain("No codes are up")
+  act(() => root?.render(ocean()))
+  expect(codesShown()).toEqual(["BBCA", "TLKM"])
 })

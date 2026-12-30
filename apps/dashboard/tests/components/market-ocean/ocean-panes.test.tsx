@@ -92,7 +92,7 @@ test("the strip shows the market phase once the socket tells it", () => {
   const container = mount(
     <OceanStrip
       dayStates={clientRuntime.runSync(makeDayStateStore())}
-      figures={undefined}
+      figures="The live day's figures"
       days={undefined}
       sealedDays={[]}
       date={WibDate.make("2026-12-03")}

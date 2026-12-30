@@ -193,3 +193,16 @@ test("a click back to the group still shown is picked", () => {
   })
   expect(picked).toEqual(["down", "up"])
 })
+
+test("before the day's figures are in it counts nothing and says no group is empty", () => {
+  const container = mount(
+    <Picked
+      breadth={undefined}
+      selected={StockCode.make("BBCA")}
+      onSelect={() => {}}
+    />
+  )
+  expect(tabs(container)).toEqual(["Up —", "Down —", "Unchanged —"])
+  expect(container.querySelector('[role="status"]')).not.toBeNull()
+  expect(container.textContent).not.toContain("No codes are up")
+})
