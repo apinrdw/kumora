@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { BrokerCode, type InvestorType, WibDate } from "@workspace/relay"
+import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import {
@@ -9,7 +9,7 @@ import {
   plottedLines,
   plottedValues,
   plotRow,
-  runningNets,
+  netsThrough,
   summaryColumns,
   brokersToDate,
   avgLines,
@@ -30,63 +30,11 @@ import {
 } from "@/lib/inventory-view"
 import type { BrokerInventoryRead } from "@/server/broker-totals/inventory"
 
-type Row = readonly [
-  day: number,
-  broker: string,
-  investorType: InvestorType,
-  buyLots: number,
-  sellLots: number,
-  price?: number,
-  buyFreq?: number,
-  sellFreq?: number,
-]
-
-// A read over `days`, each built unless named in `gaps`. A row's lots are
-// at its price, 1,000 a share unless it names one, so a lot's value is
-// 100 times the price. Its trades bought and sold in are 0 unless it names
-// them.
-const read = (
-  days: ReadonlyArray<string>,
-  gaps: ReadonlyArray<string>,
-  rows: ReadonlyArray<Row>
-): BrokerInventoryRead => {
-  // A read holds only its own days' rows.
-  rows = rows.filter(([day]) => day < days.length)
-  const brokers = [...new Set(rows.map(([, broker]) => broker))].sort()
-  return {
-    from: WibDate.make(days[0] ?? "2026-11-02"),
-    to: WibDate.make(days.at(-1) ?? "2026-11-02"),
-    earliest: WibDate.make(days[0] ?? "2026-11-02"),
-    pending: undefined,
-    days: days.map((day) => WibDate.make(day)),
-    built: days.map((day) => !gaps.includes(day)),
-    missingTrades: days.map(() => 0),
-    candles: {
-      day: [],
-      open: [],
-      high: [],
-      low: [],
-      close: [],
-      volume: [],
-      value: [],
-      trades: [],
-    },
-    brokers: brokers.map((broker) => BrokerCode.make(broker)),
-    totals: {
-      day: rows.map(([day]) => day),
-      broker: rows.map(([, broker]) => brokers.indexOf(broker)),
-      investorType: rows.map(([, , type]) => type),
-      buyLots: rows.map(([, , , buy]) => buy),
-      buyValue: rows.map(([, , , buy, , price = 1000]) => buy * price * 100),
-      sellLots: rows.map(([, , , , sell]) => sell),
-      sellValue: rows.map(([, , , , sell, price = 1000]) => sell * price * 100),
-      buyFreq: rows.map(([, , , , , , buyFreq = 0]) => buyFreq),
-      sellFreq: rows.map(([, , , , , , , sellFreq = 0]) => sellFreq),
-    },
-    averageFactor: days.map(() => 1),
-    exDates: [],
-  }
-}
+import {
+  inventoryRead as read,
+  type Row,
+  seededRead,
+} from "../support/inventory-read"
 
 const LOTS = { measure: "lots", investor: "all" } as const
 const VALUE = { measure: "value", investor: "all" } as const
@@ -570,22 +518,61 @@ describe("the Broker summary's columns", () => {
     ]
   )
 
+  // Each pair's running net through `day`, as the Broker inventory tab reads
+  // it from the sums it already has.
+  const netsOn = Effect.fnUntraced(function* (
+    of: BrokerInventoryRead,
+    lens: Lens,
+    day: number
+  ) {
+    const pairs = yield* brokerSummary(of, lens)
+    return yield* netsThrough(yield* brokersToDate(of, lens, pairs), day)
+  })
+
   it.effect(
     "gives each pair its running net from the range's start through the marked day, as the old legend did",
     () =>
       Effect.gen(function* () {
-        const through = yield* runningNets(week, LOTS, 3)
+        const through = yield* netsOn(week, LOTS, 3)
         expect(Object.fromEntries(through)).toStrictEqual({
           "AA.F": -40,
           "YP.D": -15,
           "PD.F": 5,
         })
         // In value, 1,000 a share: 100,000 a lot.
-        const value = yield* runningNets(week, VALUE, 0)
+        const value = yield* netsOn(week, VALUE, 0)
         expect(Object.fromEntries(value)).toStrictEqual({
           "YP.D": 1_000_000,
           "AA.F": -4_000_000,
         })
+      })
+  )
+
+  it.effect(
+    "gives each pair the net a Broker summary from the range's start sums, on every day under every filter, and none before its first trade",
+    () =>
+      Effect.gen(function* () {
+        const of = seededRead()
+        let absent = 0
+        for (const measure of ["lots", "value"] as const)
+          for (const investor of ["all", "foreign", "domestic"] as const) {
+            const lens = { measure, investor }
+            const pairs = yield* brokerSummary(of, lens)
+            // A plotted broker code alone has no pair, so no running net.
+            const toDate = yield* brokersToDate(of, lens, [
+              ...pairs,
+              ...lines("AA"),
+            ])
+            for (let day = 0; day < of.days.length; day++) {
+              const summed = yield* brokerSummary(of, lens, [0, day])
+              const nets = yield* netsThrough(toDate, day)
+              expect(Object.fromEntries(nets)).toStrictEqual(
+                Object.fromEntries(summed.map(({ key, net }) => [key, net]))
+              )
+              absent += pairs.length - nets.size
+            }
+          }
+        expect(absent).toBeGreaterThan(0)
       })
   )
 
@@ -596,7 +583,7 @@ describe("the Broker summary's columns", () => {
         // Friday's rows: only AA traded.
         const friday = yield* brokerSummary(week, LOTS, [4, 4])
         const rows = [...friday, ...(yield* brokerSummary(week, LOTS, [1, 1]))]
-        const running = yield* runningNets(week, LOTS, 4)
+        const running = yield* netsOn(week, LOTS, 4)
         const keys = (dir: "asc" | "desc") =>
           pinSummary(
             { rows, range: rows },
