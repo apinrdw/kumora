@@ -1,6 +1,6 @@
 import { cn } from "@workspace/ui/lib/utils"
 
-import type { BreadthGroup } from "@/lib/market-strip"
+import type { BreadthGroup } from "@/lib/breadth-group"
 
 /** Breadth's groups as a proportion bar lays them out, each in its colour. */
 export const BREADTH_FILLS = [

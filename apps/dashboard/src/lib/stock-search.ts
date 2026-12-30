@@ -39,7 +39,7 @@ import {
   SortDir,
   SummaryColumn,
   type SummarySort,
-} from "@/lib/broker-inventory"
+} from "@/lib/inventory-view"
 
 // The origin the panel or the chart shows: one, or combined (GLOSSARY.md
 // "Origin"), which the origin switch labels All.

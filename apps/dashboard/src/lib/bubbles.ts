@@ -13,41 +13,11 @@ import {
   type MarketPhase,
   type RecordedBubbles,
   type RunningTrade,
-  type SectorName,
   type StockCode,
   type ViewerDown,
 } from "@workspace/relay"
 import { DateTime, Effect, Record as Records } from "effect"
-
-export const BUBBLE_WINDOWS = [
-  "30s",
-  "1m",
-  "5m",
-  "15m",
-  "30m",
-  "1h",
-  "D",
-] as const
-export type BubbleWindow = (typeof BUBBLE_WINDOWS)[number]
-
-export const SIZE_METRICS = ["value", "volume", "freq"] as const
-export type SizeMetric = (typeof SIZE_METRICS)[number]
-
-// The colour metrics as the URL names them: "delta" is Buy/Sell delta %.
-export const COLOUR_METRICS = ["delta", "change"] as const
-export type ColourMetric = (typeof COLOUR_METRICS)[number]
-
-export const TOP_NS = [100, 50, "all"] as const
-export type TopN = (typeof TOP_NS)[number]
-
-export interface BubbleView {
-  readonly size: SizeMetric
-  readonly colour: ColourMetric
-  readonly window: BubbleWindow
-  readonly top: TopN
-  // One sector's codes, or every sector's when none.
-  readonly sector?: SectorName | undefined
-}
+import type { BubbleView, BubbleWindow, SizeMetric } from "@/lib/bubble-view"
 
 // One code's figures over a window. Change is against the price before the
 // window; none when that price isn't known. Day change is against the

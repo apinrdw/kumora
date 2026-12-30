@@ -28,9 +28,9 @@ import {
   makeMarketFlow,
   missingFromBackfill,
   windowEnd,
-  type BubbleView,
   type MarketFlow,
 } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 import { marketStrip } from "@/lib/market-strip"
 
 // 10:00:00 WIB on a trading day.

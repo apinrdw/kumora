@@ -9,10 +9,10 @@ import { Effect, Layer } from "effect"
 import { HolderKey } from "@/domain/holdings"
 import { investorHarborView } from "@/lib/investor-harbor"
 import {
-  findFoci,
   type InvestorHarborSearch,
   queryOf,
 } from "@/lib/investor-harbor-search"
+import { findFoci } from "@/lib/investor-harbor-find"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"

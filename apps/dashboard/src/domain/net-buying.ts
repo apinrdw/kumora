@@ -9,7 +9,7 @@
 import { SHARES_PER_LOT, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
-import { rangeStart } from "../lib/broker-inventory.ts"
+import { rangeStart } from "../lib/inventory-view.ts"
 import type { HolderKey } from "./holdings.ts"
 import { insiderIsPerson } from "./insider-person.ts"
 import { purposeGroup } from "./insider-purpose.ts"

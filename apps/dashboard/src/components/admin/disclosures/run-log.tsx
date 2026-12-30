@@ -32,10 +32,10 @@ import {
   RUN_NAMES,
   type RunLogDay,
   runLogDays,
-  type RunLogFilter,
   sinceDay,
   unfoldedRows,
 } from "@/lib/disclosure-run-log"
+import type { RunLogFilter } from "@/lib/run-log-filter"
 import { count, dayLabel, wibClock } from "@/lib/format"
 import { RETENTION_DAYS } from "@/server/archive/retention"
 import { RECENT_DAYS } from "@/server/disclosures/disclosure-day"

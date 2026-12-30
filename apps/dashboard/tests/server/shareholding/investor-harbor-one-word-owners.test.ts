@@ -7,7 +7,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 
-import { findFoci, pickOf } from "@/lib/investor-harbor-search"
+import { findFoci, pickOf } from "@/lib/investor-harbor-find"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
 
 import {

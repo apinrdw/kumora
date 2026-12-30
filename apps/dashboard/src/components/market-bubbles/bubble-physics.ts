@@ -20,8 +20,8 @@ import {
   bubbleScale,
   THREE_LINE_RADIUS,
   type BubbleFigures,
-  type SizeMetric,
 } from "@/lib/bubbles"
+import type { SizeMetric } from "@/lib/bubble-view"
 
 import { LABEL_BAND, type BubbleLabels } from "./bubble-labels"
 

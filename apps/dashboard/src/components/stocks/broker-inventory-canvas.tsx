@@ -54,8 +54,8 @@ import {
   lastClose,
   type LineKey,
   plottedValues,
-  type Scale,
 } from "@/lib/broker-inventory"
+import type { Scale } from "@/lib/inventory-view"
 import { type View, clampView, daysInView, showsAll } from "@/lib/days-in-view"
 import { shortDay } from "@/lib/format"
 import { AXIS_FONT_SIZE, lineTag, signedNet } from "@/lib/line-tags"
