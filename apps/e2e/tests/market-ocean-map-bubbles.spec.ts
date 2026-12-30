@@ -653,6 +653,7 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
 test("with nothing trading the map comes to rest, and a hover moves it again", async ({
   page,
 }) => {
+  test.setTimeout(90_000)
   await page.setViewportSize(WIDE)
   // As under reduced motion above: a sector shown alone, over the whole day.
   const sector = "Properties & Real Estate"
@@ -672,10 +673,11 @@ test("with nothing trading the map comes to rest, and a hover moves it again", a
   const bubble = bubbleOf(page, codes[0]!)
   await expect(bubble).toBeVisible()
 
-  // About ten seconds after the last change, more on a busy machine.
+  // 600 frames after the last change: ten seconds at 60 a second, but twenty
+  // on CI's machines, which draw about 30.
   await expect
     .poll(() => picturesDuring(page, () => Promise.resolve()), {
-      timeout: 20_000,
+      timeout: 60_000,
     })
     .toBe(1)
   const at = await settledAt(bubble)
