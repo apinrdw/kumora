@@ -74,13 +74,13 @@ import {
   type StockSearch,
   tabSearch,
 } from "@/lib/stock-search"
+import { MOST_LAG } from "@/domain/most-lag"
 import {
   type InsiderFilter,
   NO_INSIDER_FILTER,
   type PageKey,
   reportKey,
 } from "@/domain/ownership-changes"
-import { MOST_LAG } from "@/domain/ksei-moves"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
   FiledTabRow,

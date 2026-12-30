@@ -8,6 +8,7 @@ import { shiftDay } from "../lib/broker-inventory.ts"
 import { groupBy } from "../lib/group-by.ts"
 import type { Move } from "../lib/holder-identity.ts"
 import { type HolderKey, isRestated } from "./holdings.ts"
+import { MOST_LAG } from "./most-lag.ts"
 
 // What the holder did, as its Daily holders line says.
 export const KseiMoveKind = Schema.Literals([
@@ -62,10 +63,6 @@ export interface FiledTrades {
     readonly date: string | null
   }>
 }
-
-// The most trading days KSEI's record follows a transaction by: most settle
-// two after.
-export const MOST_LAG = 3
 
 // The days a transaction can fall on for KSEI's record to show it on `day`;
 // none past the baked schedule, where the lag can't be judged.
