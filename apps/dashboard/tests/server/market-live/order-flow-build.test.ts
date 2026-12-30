@@ -9,7 +9,7 @@ import { DateTime, Effect, Exit } from "effect"
 import { TestClock } from "effect/testing"
 
 import type { Sql } from "@/server/market-live/day-store"
-import { SEALED_CACHE } from "@/server/market-live/routes"
+import { CORRECTABLE_CACHE, SEALED_CACHE } from "@/server/market-live/routes"
 
 import {
   sealedBeforeOrderFlow,
@@ -162,7 +162,12 @@ describe("the one-off build of a day sealed before order flow", () => {
     () =>
       Effect.gen(function* () {
         const expected = yield* recordedWithRows
-        assert.isTrue(expected.every(([cache]) => cache === SEALED_CACHE))
+        assert.deepStrictEqual(
+          expected.map(([cache]) => cache),
+          RESOURCES.map(({ _tag }) =>
+            _tag === "Heatmap" ? SEALED_CACHE : CORRECTABLE_CACHE
+          )
+        )
         assert.include(expected[0]![1], '["buy","')
         assert.include(expected[1]![1], '"cells":[{')
         assert.include(expected[2]![1], '"levels":[[')

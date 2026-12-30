@@ -132,7 +132,7 @@ The toolbar badge shows the worst target state: `KEY` for a rejected token, `RLD
 
 ## 13. Edge caching of recorded days ⬜
 
-Recorded day loads are cached in the browser only (`Cache-Control: private, immutable` on a sealed day). Before anyone adds edge caching through the Cache API, run this check on Staging, since `workers.dev` may not support the Cache API (spec apinrdw/kumora#138, "Recorded day loads"):
+Recorded day loads are cached in the browser only (the `Cache-Control` values are in `apps/dashboard/src/server/market-live/routes.ts`). Before anyone adds edge caching through the Cache API, run this check on Staging, since `workers.dev` may not support the Cache API (spec apinrdw/kumora#138, "Recorded day loads"):
 
 1. In a throwaway route deployed to Staging, `put` a response under a URL with `caches.default.put(url, response)`, then `match` the same URL in a later request.
 2. Only if `match` returns the stored response does edge caching go in, keyed on the URL alone and checked after the gate. If it returns `undefined`, keep the browser cache as the only cache and record the result, with its date, in this step.

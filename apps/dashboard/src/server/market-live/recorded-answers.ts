@@ -1,8 +1,9 @@
 // A trading day's recorded day GETs (spec apinrdw/kumora#138, "Recorded day
 // loads"), answered from its day store. A day not sealed yet answers what it
-// flushed, not cached; a sealed day's answers never change, except the
-// bubbles answer (bubblesAnswer): built once more after the seal, it 404s
-// from midnight.
+// flushed, not cached. A sealed day's answers change only while it takes
+// broker codes: Stockbit's walk may correct a trade's board
+// (board-corrections.ts), and the bubbles answer (bubblesAnswer), built again
+// after the seal and each correction, 404s from midnight.
 import {
   encodeRecordedBookEvents,
   encodeRecordedBrokerCodes,
@@ -28,7 +29,7 @@ import { codeListAnswer, type CodeListStore } from "./code-list.ts"
 import { Fact, type makeDayStore } from "./day-store.ts"
 import { heatEndOf } from "../../lib/heatmap.ts"
 import { heatmapAnswer, type HeatRow } from "./heat-rows.ts"
-import { SEALED_CACHE, recordedCache } from "./routes.ts"
+import { CORRECTABLE_CACHE, SEALED_CACHE, recordedCache } from "./routes.ts"
 import type { SweepBrokersStore } from "./sweep-brokers.ts"
 
 // The newest trades a viewer's snapshot carries, and a tape GET at a cursor.
@@ -138,6 +139,17 @@ interface RecordedDayOf {
   }>
 }
 
+// The caching of an answer a walk may still correct.
+// Decision: Stockbit's walk corrects the board of trades only Ajaib supplied
+// (apps/dashboard/docs/adr/0206-stockbit-s-walk-corrects-the-board-of-ajaib-s-own-trades.md)
+const correctableCache = Effect.fnUntraced(function* (
+  day: Pick<RecordedDayOf, "sealed" | "takesCodes">
+) {
+  return day.sealed && (yield* day.takesCodes)
+    ? CORRECTABLE_CACHE
+    : yield* recordedCache(day.sealed)
+})
+
 export const recordedAnswer = Effect.fnUntraced(function* (
   // Bubbles and the Order queue are answered live (trading-day.ts).
   resource: Exclude<
@@ -148,6 +160,7 @@ export const recordedAnswer = Effect.fnUntraced(function* (
 ) {
   const { store } = day
   const cacheControl = yield* recordedCache(day.sealed)
+  const correctable = yield* correctableCache(day)
   switch (resource._tag) {
     case "Codes":
       return yield* codeListAnswer(day.codeList, day.date)
@@ -156,7 +169,7 @@ export const recordedAnswer = Effect.fnUntraced(function* (
         yield* encodeRecordedTape({
           trades: yield* store.tradesAt(resource, SNAPSHOT_TRADES),
         }),
-        cacheControl
+        correctable
       )
     // Decision: broker codes and sweep brokers are their own resources, not immutable
     // (apps/dashboard/docs/adr/0093-late-arriving-broker-data-are-their-own-cached-resources.md)
@@ -182,7 +195,7 @@ export const recordedAnswer = Effect.fnUntraced(function* (
           candles: yield* store.candlesOf(resource.code),
           footprints: yield* store.footprintsOf(resource.code),
         }),
-        cacheControl
+        correctable
       )
     }
     case "Sweeps":
@@ -191,7 +204,7 @@ export const recordedAnswer = Effect.fnUntraced(function* (
           code: resource.code,
           sweeps: yield* day.sweeps(resource.code),
         }),
-        cacheControl
+        correctable
       )
     // Decision: broker codes and sweep brokers are their own resources, not immutable
     // (apps/dashboard/docs/adr/0093-late-arriving-broker-data-are-their-own-cached-resources.md)

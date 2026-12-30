@@ -1,7 +1,7 @@
 // The day's sweep alerts while a trade of theirs is on the tape (spec
 // apinrdw/kumora#510, "Snapshot"), so a viewer's snapshot marks the same rows
 // a delta marked. The page never plays a snapshot's alerts.
-import type { RunningTrade, SweepAlert } from "@workspace/relay"
+import type { RunningTrade, SweepAlert, TradeNumber } from "@workspace/relay"
 import { TradeNumberOrder } from "@workspace/relay"
 import { Effect } from "effect"
 
@@ -36,5 +36,14 @@ export const makeKeptAlerts = Effect.sync(() => {
       )
     })
 
-  return { keep, on }
+  // Drops the alerts holding any of `numbers`: trades a board correction took
+  // off the regular board, or put on it.
+  const drop = (numbers: ReadonlySet<TradeNumber>) =>
+    Effect.sync(() => {
+      kept = kept.filter(
+        (alert) => !alert.tradeNumbers.some((number) => numbers.has(number))
+      )
+    })
+
+  return { keep, on, drop }
 })

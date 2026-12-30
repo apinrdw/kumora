@@ -98,9 +98,10 @@ const keepMinute = (
 export const makeBubbleBook = Effect.sync(() => {
   const codes = new Map<StockCode, CodeBubbles>()
 
-  // The day as the store held it, into a book that has settled nothing.
+  // The day as the store holds it, in place of what the book held.
   const restore = (stored: StoredBubbles) =>
     Effect.sync(() => {
+      codes.clear()
       for (const { code, sums } of stored.days)
         codes.set(code, { day: sums, minutes: new Map() })
       for (const { code, minute, figures } of stored.minutes)

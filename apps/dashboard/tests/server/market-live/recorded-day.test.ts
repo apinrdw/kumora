@@ -1286,7 +1286,7 @@ describe("the recorded order book", () => {
 
 describe("the seal", () => {
   it.effect(
-    "at 17:00 WIB writes the index row, stops ingest and makes the answers immutable",
+    "at 17:00 WIB writes the index row, stops ingest, and keeps for good the answers no walk may correct",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(wib("15:59:00").epochMilliseconds)
@@ -1346,7 +1346,7 @@ describe("the seal", () => {
         assert.lengthOf(numbers, 30)
         assert.strictEqual(
           response.headers.get("Cache-Control"),
-          "private, max-age=31536000, immutable"
+          "private, max-age=60"
         )
 
         const candles = yield* decodeRecordedCandles(
@@ -1489,14 +1489,14 @@ describe("the seal", () => {
           days.map((row) => [row.day, row.trades]),
           [[DAY, 10]]
         )
-        // Sealed: a late print is not taken, and the answers are immutable.
+        // Sealed: a late print is not taken, and the answers are cached.
         yield* day.ajaib([ajaibTrade({ seq: 11, time: "16:59:30" })])
         yield* pastFlush
         const { response, numbers } = yield* tapeAt(day.get, wib("17:03:00"))
         assert.deepStrictEqual(numbers, range(1, 10).map(String))
         assert.strictEqual(
           response.headers.get("Cache-Control"),
-          "private, max-age=31536000, immutable"
+          "private, max-age=60"
         )
         const bbca = yield* decodeRecordedCandles(
           yield* textOf(
@@ -1530,7 +1530,7 @@ describe("the seal", () => {
       assert.deepStrictEqual(numbers, ["1"])
       assert.strictEqual(
         response.headers.get("Cache-Control"),
-        "private, max-age=31536000, immutable"
+        "private, max-age=60"
       )
     })
   )

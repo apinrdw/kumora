@@ -67,12 +67,16 @@ A running trade's time, stock code, price, lots, board and aggressor side: what 
 _Avoid_: Trade details, trade row
 
 **Held trade**:
-A trade of a trading day that has its broker codes and its trade fields. The fields come from the day's tape, or, for a trade the tape lacks, from a walk after the close; a trade the tape holds always uses the tape's fields, and for one it lacks, the first walk's fields are kept. On a day the relay recorded, fields from a walk never join the tape or anything Market Ocean shows; a day whose tape source is the walks takes their fields as its tape until it is sealed, and once buildable becomes a recorded day. Once a day is sealed, whatever its tape source, a walk's fields of a trade its tape lacks hold that trade without joining the tape, as on a day the relay recorded.
+A trade of a trading day that has its broker codes and its trade fields. The fields come from the day's tape, or, for a trade the tape lacks, from a walk after the close; a trade the tape holds always uses the tape's fields, and for one it lacks, the first walk's fields are kept. On a day the relay recorded, fields from a walk never join the tape or anything Market Ocean shows, a board correction aside; a day whose tape source is the walks takes their fields as its tape until it is sealed, and once buildable becomes a recorded day. Once a day is sealed, whatever its tape source, a walk's fields of a trade its tape lacks hold that trade without joining the tape, as on a day the relay recorded.
 _Avoid_: Covered trade (covered counts the cross-check's agreements)
 
 **Tape source**:
-Where a trading day's tape comes from, set once and never changed: the relay, when its first trade of the day arrives before 17:00 WIB, or the walks, when a walk sends trade fields for a day the relay sent no trade of. Until either happens it is unknown, and a day whose tape source is unknown is never sealed. The walks fill a day's tape only until it is sealed; a sealed day's tape never changes.
+Where a trading day's tape comes from, set once and never changed: the relay, when its first trade of the day arrives before 17:00 WIB, or the walks, when a walk sends trade fields for a day the relay sent no trade of. Until either happens it is unknown, and a day whose tape source is unknown is never sealed. The walks fill a day's tape only until it is sealed. A sealed day's tape changes only by a **board correction**.
 _Avoid_: Tape mode, feed (a feed is one broker site's stream)
+
+**Board correction**:
+Taking the board of a sealed day's trade that only Ajaib supplied from Stockbit's walk: Ajaib names no board, so the day had to assume one. `apps/dashboard/src/server/market-live/board-corrections.ts` decides it.
+_Avoid_: Cross-check (that compares broker codes and changes nothing), reclassification
 
 **Complete** (a day's broker codes):
 Every trade 1..N of the day, N its highest trade number, is a held trade. A day that isn't complete lists its missing trades, tape holes with codes but no walk's fields among them, and the walks fetch those again.
@@ -537,7 +541,7 @@ The part of the trading day the exchange is in: pre-opening, session 1, break, s
 _Avoid_: Market status, session (for the whole day)
 
 **Recorded day**:
-A past trading day the terminal kept, fixed after the day closes, that a viewer can replay.
+A past trading day the terminal kept, fixed after the day closes but for a **board correction**, that a viewer can replay.
 _Avoid_: History, archive day
 
 **Partial day**:
