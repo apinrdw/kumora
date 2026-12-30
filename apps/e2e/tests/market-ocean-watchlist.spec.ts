@@ -11,7 +11,12 @@ import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow } from "../support/clock"
-import { freshCode, openIngest, storeRecordedCodeList } from "../support/ingest"
+import {
+  freshCode,
+  openIngest,
+  storeRecordedCodeList,
+  wibToday,
+} from "../support/ingest"
 import {
   stockbitIndexFrameNow,
   stockbitLivePriceFrameNow,
@@ -42,10 +47,7 @@ async function recordSelects(page: Page) {
   return { last: () => selects.at(-1) }
 }
 
-// A failure here keeps its trace on the dev machine too, as every one in CI
-// does: now and then the Watchlist filter's field stays empty after its test
-// typed in it, so far on the dev machine alone (apinrdw/kumora#1229).
-test.use({ storageState: MEMBER.storageState, trace: "retain-on-failure" })
+test.use({ storageState: MEMBER.storageState })
 
 test.beforeEach(({ request }) => storeRecordedCodeList(request))
 
@@ -364,6 +366,71 @@ test("the Watchlist filter and the Add code picker each draw one 36 px field, an
   await expect(filter).toHaveValue("")
   await expect(filter).toBeFocused()
   await expect(clear).toBeHidden()
+})
+
+// Keeps back every task the page's React asks the browser for, as a busy page
+// does, until `draw`: React asks for each through a MessageChannel.
+const holdDrawing = (page: Page) =>
+  page.evaluate(() => {
+    const port: {
+      postMessage: (this: MessagePort, message: unknown) => void
+    } = MessagePort.prototype
+    const { postMessage } = port
+    const asked: Array<() => void> = []
+    port.postMessage = function (message) {
+      asked.push(() => postMessage.call(this, message))
+    }
+    Object.assign(window, {
+      draw: () => {
+        port.postMessage = postMessage
+        for (const ask of asked) ask()
+      },
+    })
+  })
+const draw = (page: Page) =>
+  page.evaluate(() => (Reflect.get(window, "draw") as () => void)())
+
+// The browser hands the page a key press before its waiting tasks, and React
+// then draws the press and a waiting update at once. ui-sdk's input group heard
+// the press before the field did, so React drew in between and put the field's
+// old text back (apinrdw/kumora#1229).
+//
+// Decision: ui-sdk's fix for a lost first letter is carried in the patch
+// (docs/adr/0030-ui-sdk-s-fix-for-a-lost-first-letter-is-carried-in-the-patch.md)
+test("the first letter typed into the Watchlist filter stays when the page has an update to draw", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    ([key, seeded]) => window.localStorage.setItem(key, JSON.stringify(seeded)),
+    [WATCHLIST_KEY, ["BBCA", "BBRI", "GOTO"]] as const
+  )
+  // The day's code list, which updates the whole page, waits for the test.
+  const list = `${DASHBOARD}/market-live/days/${wibToday()}/codes`
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  await page.route(list, async (route) => {
+    await answered
+    await route.continue()
+  })
+  await openMarketOcean(page)
+  const watchlist = page.getByRole("region", { name: "Watchlist" })
+  const filter = watchlist.getByRole("searchbox", { name: "Filter watchlist" })
+  await filter.focus()
+
+  await holdDrawing(page)
+  const landing = page.waitForResponse(list)
+  answer()
+  await (await landing).finished()
+  // The page reads the list and hands it to React, which waits.
+  await page.waitForTimeout(300)
+  await filter.pressSequentially("bank")
+  await expect(filter).toHaveValue("bank")
+
+  await draw(page)
+  await expect(watchlist.getByText("2 of 3")).toBeVisible()
+  await expect(filter).toHaveValue("bank")
 })
 
 test("a watched book's last price fills from Ajaib's PRICE while Stockbit is lost, and the relay is asked for its code", async ({

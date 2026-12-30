@@ -212,7 +212,7 @@ catalogs:
       version: 4.1.2
 
 patchedDependencies:
-  '@ui-sdk/core@0.1.0-beta.17': 6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48
+  '@ui-sdk/core@0.1.0-beta.17': ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73
 
 importers:
 
@@ -296,10 +296,10 @@ importers:
         version: 1.169.7(esbuild@0.28.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(rolldown@1.2.13)(rollup@2.80.0)(supports-color@10.2.2)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))
       '@ui-sdk/core':
         specifier: 0.1.0-beta.17
-        version: 0.1.0-beta.17(patch_hash=6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48)
+        version: 0.1.0-beta.17(patch_hash=ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73)
       '@ui-sdk/react':
         specifier: 0.1.0-beta.17
-        version: 0.1.0-beta.17(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.17(patch_hash=6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.1.0-beta.17(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.17(patch_hash=ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@workspace/client':
         specifier: workspace:*
         version: link:../../packages/client
@@ -423,10 +423,10 @@ importers:
         version: 3.49.0(react@19.3.0)
       '@ui-sdk/core':
         specifier: 0.1.0-beta.17
-        version: 0.1.0-beta.17(patch_hash=6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48)
+        version: 0.1.0-beta.17(patch_hash=ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73)
       '@ui-sdk/react':
         specifier: 0.1.0-beta.17
-        version: 0.1.0-beta.17(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.17(patch_hash=6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.1.0-beta.17(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.17(patch_hash=ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@workspace/relay':
         specifier: workspace:*
         version: link:../../packages/relay
@@ -678,10 +678,10 @@ importers:
         version: 3.49.0(react@19.3.0)
       '@ui-sdk/core':
         specifier: 0.1.0-beta.17
-        version: 0.1.0-beta.17(patch_hash=6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48)
+        version: 0.1.0-beta.17(patch_hash=ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73)
       '@ui-sdk/react':
         specifier: 0.1.0-beta.17
-        version: 0.1.0-beta.17(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.17(patch_hash=6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.1.0-beta.17(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.17(patch_hash=ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -5978,11 +5978,11 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@ui-sdk/core@0.1.0-beta.17(patch_hash=6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48)': {}
+  '@ui-sdk/core@0.1.0-beta.17(patch_hash=ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73)': {}
 
-  '@ui-sdk/react@0.1.0-beta.17(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.17(patch_hash=6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@ui-sdk/react@0.1.0-beta.17(@types/react@19.3.0)(@ui-sdk/core@0.1.0-beta.17(patch_hash=ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@ui-sdk/core': 0.1.0-beta.17(patch_hash=6eaceb6cb5f7b50d78f0608cd3421cd4f5a61c93284f78a58db2b72f4bc5fe48)
+      '@ui-sdk/core': 0.1.0-beta.17(patch_hash=ddce2f8b9d2468260a89272e57b3b4c62cdda640d57f98ad46320dc533b40b73)
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
     optionalDependencies:
