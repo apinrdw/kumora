@@ -387,7 +387,7 @@ describe("a click on the candle chart of a recorded day", () => {
       for (const listener of listeners) listener(at(x, paneIndex))
     })
 
-  const shown = async () => {
+  const shown = async (late = sell) => {
     series.length = 0
     mouse.clicks.clear()
     mouse.dblClicks.clear()
@@ -399,7 +399,7 @@ describe("a click on the candle chart of a recorded day", () => {
       candles: [candle("09:00", 1_000)],
     })
     const sweeps = Effect.runSync(makeSweepStore(BBCA))
-    sweeps.answer(0, { code: BBCA, sweeps: [buy, sell] })
+    sweeps.answer(0, { code: BBCA, sweeps: [buy, late] })
     const cursor = Effect.runSync(
       marketPhases(DAY).pipe(
         Effect.flatMap((phases) => replayDay(DAY, phases)),
@@ -433,6 +433,28 @@ describe("a click on the candle chart of a recorded day", () => {
     // Off every bubble, a click still moves the cursor to its minute.
     await fire(mouse.clicks, 300)
     expect(cursor.state().at).not.toBe(before)
+    await act<void>(() => root.unmount())
+  })
+
+  test("a bubble shows for the whole second its sweep happened in, as its row in the log does", async () => {
+    const late = sweepAt("2", "09:00:30.600", "sell")
+    const { sweeps, cursor, root } = await shown(late)
+    const moveTo = (time: string) =>
+      act(async () => {
+        cursor.seek(
+          DateTime.toEpochMillis(
+            DateTime.makeUnsafe(`2026-11-09T${time}+07:00`)
+          )
+        )
+        // The bubbles are drawn again on the next frame.
+        await new Promise((drawn) => requestAnimationFrame(drawn))
+      })
+    await moveTo("09:00:29.750")
+    await fire(mouse.clicks, 130)
+    expect(sweeps.selected()).toBeUndefined()
+    await moveTo("09:00:30")
+    await fire(mouse.clicks, 130)
+    expect(sweeps.selected()).toBe(late.firstTrade)
     await act<void>(() => root.unmount())
   })
 

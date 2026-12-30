@@ -18,7 +18,7 @@ import {
   useStoredLevel,
   type LevelFilter,
 } from "./standout-level-picker"
-import type { ReplayCursor } from "./replay-cursor"
+import { sweepsUntil, type ReplayCursor } from "./replay-cursor"
 import type { StandoutStore } from "./standout-store"
 import {
   makeWatchlistSweepsStore,
@@ -37,17 +37,9 @@ const NO_LEVELS: Pick<StandoutStore, "level" | "heldUpTo" | "subscribe"> = {
   subscribe: () => () => {},
 }
 
-// The second a recorded day's cursor is in, as its end, so a sweep shows
-// for the whole second it happened in and the list redraws once a second
-// while it plays; live, the end of time.
+// `sweepsUntil` of the cursor, redrawing the list as it changes.
 function useCursorSecond(cursor: ReplayCursor | undefined) {
-  const second = useCallback(
-    () =>
-      cursor === undefined
-        ? Number.POSITIVE_INFINITY
-        : Math.floor(cursor.state().at / 1000) * 1000 + 999,
-    [cursor]
-  )
+  const second = useCallback(() => sweepsUntil(cursor), [cursor])
   return useSyncExternalStore(cursor?.subscribe ?? unheard, second, second)
 }
 
