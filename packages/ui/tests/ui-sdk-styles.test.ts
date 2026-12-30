@@ -9,7 +9,8 @@ const styles = readFileSync(
 ).replace(/\/\*[\s\S]*?\*\//g, "")
 
 // `.a :has(> svg)` has the browser ask every element of the page what it
-// holds, and style all that is round an inserted element again.
+// holds, and, beside Tailwind's `group-has-*`, style all that is round an
+// inserted element again.
 // `:is(.a *):has(> svg)` matches the same elements, and asks only those in
 // `.a`.
 //
