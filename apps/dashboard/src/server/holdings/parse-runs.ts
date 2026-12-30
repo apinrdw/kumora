@@ -45,8 +45,8 @@ import { parseCoverageCells } from "./parse-coverage.ts"
 import {
   ParseRunResult,
   ParseRunSummary,
-  ParseTrigger,
   runningParseResult,
+  type ParseTrigger,
 } from "./parse-run-result.ts"
 import {
   type Derived,
@@ -58,14 +58,6 @@ import {
 } from "./parse-steps.ts"
 
 type ParseRun = Run<ParseTrigger>
-
-// The cutover import brings along each trigger's last finished run, however
-// old, so the newest of them, which the parse coverage reads, is in ArchiveDb.
-const finished = (run: ParseRunResult) => run.outcome !== "running"
-const FINISHED = { cron: finished, admin: finished } satisfies Record<
-  ParseTrigger,
-  typeof finished
->
 
 // A kind's Workflow, as its own service.
 type ParseWorkflow<Self> = Context.Key<
@@ -83,9 +75,6 @@ export const parseRunsOf = <Self, R = never>(kind: {
   readonly runName: string
   readonly archive: RunArchive
   readonly runKind: RunKind
-  // Where its run records and latest pointer lived in its archive's bucket,
-  // for the cutover import.
-  readonly runsPrefix: string
   readonly months: MonthSource<R>
   // Each archived date, oldest first, with its newest version's SHA-256,
   // from the report index: what the parse coverage reads in place of a
@@ -100,13 +89,10 @@ export const parseRunsOf = <Self, R = never>(kind: {
     runName: kind.runName,
     archive: kind.archive,
     runKind: kind.runKind,
-    runsPrefix: kind.runsPrefix,
-    triggers: ParseTrigger.literals,
     runIdAt: dailyRunIdAt,
     result: ParseRunResult,
     summary: ParseRunSummary,
     summaryCounts: { parseFailureCount: "parseFailures" },
-    readersPastRetention: FINISHED,
     running: runningParseResult,
   } satisfies ArchiveSource<ParseTrigger, ParseRunSummary, ParseRunResult>
 

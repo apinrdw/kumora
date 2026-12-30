@@ -7,7 +7,6 @@ import { hourlyRunIdAt, RunId } from "@/server/archive/run"
 import { lastRecordedRead } from "@/server/archive/runs"
 import {
   ArchiveRunResult,
-  ArchiveTrigger,
   runningResult,
   RunSummary,
 } from "@/server/shareholding/run-result"
@@ -28,13 +27,10 @@ const lastRecorded = readAlone(
   lastRecordedRead({
     ...SHAREHOLDING_ARCHIVE,
     runName: "Archive run",
-    runsPrefix: "runs/",
-    triggers: ArchiveTrigger.literals,
     runIdAt: hourlyRunIdAt,
     result: ArchiveRunResult,
     summary: RunSummary,
     summaryCounts: { notStoredCount: "notStored" },
-    readersPastRetention: {},
     running: runningResult,
   })
 )

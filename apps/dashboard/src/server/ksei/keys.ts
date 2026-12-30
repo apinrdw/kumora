@@ -4,8 +4,8 @@
 //   reports/<kind>/<period-end>/<sha256>.<fetched-at>.<seen>.json
 //                                                          one per (filename, ETag)
 //   runs/<run-id>.json, runs/latest.json                   runs before ArchiveDb
-//   parse-runs/<run-id>.json, parse-runs/latest.json       held them, read once
-//                                                          (../archive/run-import.ts)
+//   parse-runs/<run-id>.json, parse-runs/latest.json       held them, never
+//                                                          read again
 //
 // Nothing under reports/ is ever overwritten or deleted.
 // Decision: the KSEI archive keeps November 2018 on, probed up to KSEI's lists

@@ -6,10 +6,7 @@ import { Effect, Layer, Schema } from "effect"
 import { archiveDbD1 } from "@/server/archive/archive-db"
 import { attachmentMigrationWorkflowBinding } from "@/server/attachment-migration/bindings"
 import { Auth } from "@/server/auth/auth"
-import {
-  disclosureBucketR2,
-  disclosureWorkflowBinding,
-} from "@/server/disclosures/bindings"
+import { disclosureWorkflowBinding } from "@/server/disclosures/bindings"
 import { ParsedCategory } from "@/server/disclosures/parsed-categories"
 import { ownershipChangeParseWorkflowBinding } from "@/server/ownership-changes/bindings"
 import { registerReportParseWorkflowBinding } from "@/server/register-reports/bindings"
@@ -23,7 +20,6 @@ import {
 const services = Layer.mergeAll(
   Auth.layer,
   archiveDbD1,
-  disclosureBucketR2,
   disclosureWorkflowBinding,
   registerReportParseWorkflowBinding,
   ownershipChangeParseWorkflowBinding,

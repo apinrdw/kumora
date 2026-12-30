@@ -13,8 +13,8 @@ import { categoryParseRunsOf } from "../disclosures/category-parse-runs.ts"
 import {
   OwnershipChangeResult,
   OwnershipChangeSummary,
-  OwnershipChangeTrigger,
   runningOwnershipChangeResult,
+  type OwnershipChangeTrigger,
 } from "./run-result.ts"
 
 // The ownership-change parse run's Workflow, OWNERSHIP_CHANGE_PARSE
@@ -28,15 +28,12 @@ const OWNERSHIP_CHANGE_RUNS = {
   runName: "Ownership-change parse run",
   archive: "disclosure",
   runKind: "parse-ownership-change",
-  runsPrefix: "parse-runs/ownership-change/",
-  triggers: OwnershipChangeTrigger.literals,
   // The parse cron's run and the catch-up cron's, both named by their hour,
   // so the two firing at 14:00 start one run between them.
   runIdAt: hourlyRunIdAt,
   result: OwnershipChangeResult,
   summary: OwnershipChangeSummary,
   summaryCounts: {},
-  readersPastRetention: {},
   running: runningOwnershipChangeResult,
 } satisfies ArchiveSource<
   OwnershipChangeTrigger,

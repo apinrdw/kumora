@@ -411,8 +411,6 @@ describe("the shareholding archive page", () => {
         yield* withGap(bucket)
         yield* indexed
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-        // The first load imports the runs.
-        yield* shareholdingArchivePage(headers(cookie))
         const before = db.batches
         const page = yield* shareholdingArchivePage(headers(cookie))
         assert.strictEqual(db.batches, before + 1)
@@ -1018,8 +1016,6 @@ describe("the shareholding archive page's ArchiveDb reads", () => {
         yield* indexed
         yield* TestClock.setTime(Date.parse("2026-11-14T15:00:00.000Z"))
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
-        // The first load imports the kinds with no run seeded.
-        yield* shareholdingArchivePage(headers(cookie))
         const before = db.batches
         const page = yield* shareholdingArchivePage(headers(cookie))
         assert.strictEqual(db.batches - before, 1)

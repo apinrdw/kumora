@@ -5,7 +5,6 @@ import { runServerEffectResult } from "@workspace/server"
 import { Effect, Layer } from "effect"
 
 import { archiveDbD1 } from "../archive/archive-db.ts"
-import { disclosureBucketR2 } from "../disclosures/bindings.ts"
 import { ownershipChangeParseWorkflowBinding } from "./bindings.ts"
 import { catchUpOwnershipChangeRun } from "./runs.ts"
 
@@ -15,11 +14,7 @@ export const runOwnershipChangeCatchUpCron = (scheduledTime: number) =>
   runServerEffectResult(
     catchUpOwnershipChangeRun(scheduledTime).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          disclosureBucketR2,
-          archiveDbD1,
-          ownershipChangeParseWorkflowBinding
-        )
+        Layer.mergeAll(archiveDbD1, ownershipChangeParseWorkflowBinding)
       )
     )
   )

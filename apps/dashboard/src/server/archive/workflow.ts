@@ -86,11 +86,7 @@ export const readOnWorkflow =
   <Self>(
     service: Context.Key<Self, Context.Service.Shape<typeof ArchiveWorkflow>>
   ) =>
-  <Kinds, A, E>(
-    read: Omit<PageRead<A, E, ArchiveWorkflow>, "kinds"> & {
-      readonly kinds: Kinds
-    }
-  ) => ({
+  <A, E>(read: PageRead<A, E, ArchiveWorkflow>) => ({
     ...read,
     read: (rows: ReadonlyArray<Rows>) => onWorkflow(service)(read.read(rows)),
   })
