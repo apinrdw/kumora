@@ -1,6 +1,6 @@
 # Reading production data
 
-Use this when research, a measurement or a parser's test needs real data from a deployed stage. Rows in D1 and files in R2 need no cookie: see **Stored rows and files**. The rest is for a sealed day's trades, candles or book chunks, whose GETs are read-only and signed-in. `packages/relay/src/recorded-day.ts` lists their paths, and `target.ts` in `packages/deploy` builds each stage's URL.
+Use this when research, a measurement or a parser's test needs real data from a deployed stage. Rows in D1 and files in R2 need no cookie: see **Stored rows and files**. Neither do Production's logs: see **Workers Logs**. The rest is for a sealed day's trades, candles or book chunks, whose GETs are read-only and signed-in. `packages/relay/src/recorded-day.ts` lists their paths, and `target.ts` in `packages/deploy` builds each stage's URL.
 
 ## The session cookie
 
@@ -16,6 +16,11 @@ The owner's saved wrangler login reads both. It can also write, so send only `SE
 - **Rows.** `wrangler d1 execute <database id> --remote --json --command "SELECT …"`.
 - **Files.** `wrangler r2 object get "<bucket>/<key>" --remote --file <path>`. Take the key from its row (`disclosure_attachment.object_key` in ArchiveDb), and write each `%` in it as `%25`, or wrangler answers "The specified key does not exist".
 - **IDX's own copy.** `https://www.idx.id/<path>` answers curl; `www.idx.co.id` answers 403.
+
+## Workers Logs
+
+- **Read Production's Workers Logs through the owner's Alchemy profile.** `~/.alchemy/profiles/default/cloudflare.json` holds an OAuth login with `workers-observability.read`. When it has expired, refresh it at `https://dash.cloudflare.com/oauth2/token` (`grant_type=refresh_token` with the profile's `clientId`) and write both new tokens back, since the refresh token rotates. Then POST `/accounts/<accountId>/workers/observability/telemetry/query` with `view: "events"` and a filter on `$metadata.service` = `kumora-dashboard`. Filters on `$workers.event.path` = `/ingest`, `$metadata.message` = `close` (with `$workers.event.code`) and `$workers.cpuTimeMs` find reconnects, socket closes and long turns. Issue #603 was settled this way.
+- **A trading-day log line's time can be another event's.** The Worker's clock stands still while it computes, and Effect fibers forked from a timer log under whichever event is running. A close handler that runs while the :05 flush holds the turn therefore logs at the flush's instant. Many forked fibers' lines are never kept at all (the per-minute "Rows written" mostly don't appear). Use each event's `wallTimeMs` and `cpuTimeMs` rather than the log lines' times.
 
 ## Where the files go
 
