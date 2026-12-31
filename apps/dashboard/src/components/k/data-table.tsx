@@ -31,8 +31,9 @@ import { isActivationKey } from "./keyboard"
 import { sortRows } from "./sort"
 import type { KSort } from "./sort"
 import { kFocus } from "./styles"
-import type { Density } from "./ticker-row"
 import { KTooltip } from "./tooltip"
+
+type Density = "compact" | "comfortable"
 
 /** Built-in cell formats. `ticker` shows `row.name` under the symbol when present. */
 export type CellKind =
