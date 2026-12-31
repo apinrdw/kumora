@@ -330,6 +330,8 @@ export default defineConfig({
         // Root scripts hold none of the exceptions to CODING_STANDARDS.md's
         // "Every non-component function returns an Effect" but the ones the
         // next override names, so lint holds the rule there.
+        // Decision: every non-component function returns an Effect, pure helpers too
+        // (docs/adr/0031-pure-helpers-return-effects-too.md)
         files: ["scripts/**"],
         jsPlugins: [plugin],
         rules: {
