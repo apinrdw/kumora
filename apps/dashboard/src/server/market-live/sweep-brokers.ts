@@ -448,9 +448,8 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
     })
 
   // The build goes minute by minute, each minute's rows and its
-  // progress in one transaction, as the order flow build does
-  // (order-flow-build.ts): a build that dies reruns from the minute after
-  // the last that landed. A day with no tape has no minute and builds
+  // progress in one transaction: a build that dies reruns from the minute
+  // after the last that landed. A day with no tape has no minute and builds
   // nothing. See spec apinrdw/kumora#343, "The one-off build".
   const build = Effect.gen(function* () {
     const progress = yield* store.fact(Fact.sweepBrokersBuilt)

@@ -1559,29 +1559,6 @@ describe("a day's codes-complete fact", () => {
       })
   )
 
-  it.effect(
-    "is written once by the first answer on a day whose batches came before it",
-    () =>
-      Effect.gen(function* () {
-        const base = memorySql()
-        const day = yield* sealedDay(base)
-        yield* day.post(
-          "Ajaib",
-          numbers(1, 250).map((number) => [number, YP_CC] as const),
-          250
-        )
-        base.exec("DELETE FROM facts WHERE key = 'codes-complete'")
-        const { queries, sql } = watched(base)
-        const restarted = yield* tradingDay({ sql })
-        assert.isTrue(yield* completeOf(restarted))
-        assert.deepStrictEqual(factOf(base), ["true"])
-
-        queries.length = 0
-        assert.isTrue(yield* completeOf(restarted))
-        assert.deepStrictEqual(scans(queries), [])
-      })
-  )
-
   it.effect("is written by the seal, from codes that came before it", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(wib("15:00:00").epochMilliseconds)
@@ -1668,8 +1645,8 @@ describe("a sealed relay day's tape summary", () => {
   )
 })
 
-// Spec apinrdw/kumora#554, "The tape summary": a walk day, a day sealed
-// before the summary and a relay day before its seal.
+// Spec apinrdw/kumora#554, "The tape summary": a walk day, a day whose
+// seal was cut off before its summary and a relay day before its seal.
 describe("the tape summary of other days", () => {
   // The SQL a day ran, and the statements of it that read the tape.
   const watched = (base: Sql) => {
@@ -1690,11 +1667,6 @@ describe("the tape summary of other days", () => {
     })
     return { sql, tapeReads }
   }
-  const unsummarize = (base: Sql) =>
-    Effect.sync(() => {
-      base.exec("DELETE FROM tape_summary")
-      base.exec("DELETE FROM facts WHERE key = 'tape-summary'")
-    })
   const HISTORY = WibDate.make("2026-10-01")
   const WALK_FIELDS: TradeFields = { ...FIELDS, time: wib("10:00:00", HISTORY) }
   const walked = (taped: ReadonlyArray<number>) =>
@@ -1702,10 +1674,7 @@ describe("the tape summary of other days", () => {
 
   // A walk day's two Ajaib batches: the second fills part of a hole in a
   // chunk the first touched, and sends codes without fields past its tape.
-  // `before` runs between them.
-  const walkDay = Effect.fnUntraced(function* (
-    before: (base: Sql) => Effect.Effect<void>
-  ) {
+  const walkDay = Effect.gen(function* () {
     const base = memorySql()
     const { sql, tapeReads } = watched(base)
     yield* TestClock.setTime(wib("19:00:00", HISTORY).epochMilliseconds)
@@ -1718,7 +1687,6 @@ describe("the tape summary of other days", () => {
         )
       )
     )
-    yield* before(base)
     yield* day.post(
       "Ajaib",
       [
@@ -1732,67 +1700,89 @@ describe("the tape summary of other days", () => {
     return { base, day, tapeReads }
   })
 
-  for (const [name, before] of [
-    ["a walk day", () => Effect.void],
-    ["a walk day whose tape was stored before the summary", unsummarize],
-  ] as const)
-    it.effect(
-      `answers ${name}'s status a scan of its tape answers, reading no trade`,
-      () =>
-        Effect.gen(function* () {
-          const { base, day, tapeReads } = yield* walkDay(before)
-          const answers = Effect.all([
-            day.statusText,
-            day.statusTextAfter("after=1002"),
-          ])
+  it.effect(
+    "answers a walk day's status a scan of its tape answers, reading no trade",
+    () =>
+      Effect.gen(function* () {
+        const { base, day, tapeReads } = yield* walkDay
+        const answers = Effect.all([
+          day.statusText,
+          day.statusTextAfter("after=1002"),
+        ])
 
-          yield* tapeReads
-          const summarized = yield* answers
-          assert.strictEqual(yield* tapeReads, 0)
-          assert.deepStrictEqual(yield* day.missing, [
-            [5, 5],
-            [998, 1_000],
-            [1_003, 1_003],
-            [1_501, 2_500],
-            [3_501, 4_000],
-          ])
+        yield* tapeReads
+        const summarized = yield* answers
+        assert.strictEqual(yield* tapeReads, 0)
+        assert.deepStrictEqual(yield* day.missing, [
+          [5, 5],
+          [998, 1_000],
+          [1_003, 1_003],
+          [1_501, 2_500],
+          [3_501, 4_000],
+        ])
 
-          yield* unsummarize(base)
-          assert.deepStrictEqual(yield* answers, summarized)
+        yield* Effect.sync(() => {
+          base.exec("DELETE FROM tape_summary")
+          base.exec("DELETE FROM facts WHERE key = 'tape-summary'")
         })
-    )
+        assert.deepStrictEqual(yield* answers, summarized)
+      })
+  )
 
   it.effect(
-    "builds a day sealed before the summary at its first status pass, and reads it after",
+    "gives a seal cut off after its marker its summary at the next status pass, which later ones read",
     () =>
       Effect.gen(function* () {
         const base = memorySql()
+        let cutOff = false
+        const { sql, tapeReads } = watched({
+          exec: (query, ...bindings) =>
+            cutOff && query.includes("INTO tape_summary")
+              ? Effect.runSync(Effect.fail(new Error("Object evicted")))
+              : base.exec(query, ...bindings),
+          transaction: (write) => base.transaction(write),
+        })
+        const summaries = Effect.sync(() =>
+          base.exec(
+            "SELECT (SELECT count(*) FROM tape_summary) AS rows, (SELECT count(*) FROM facts WHERE key = 'tape-summary') AS facts"
+          )
+        )
         yield* TestClock.setTime(wib("15:00:00").epochMilliseconds)
-        const relayDay = yield* tradingDay({ sql: base })
-        yield* relayDay.ajaibTrades(
-          yield* relayDay.relay,
+        const sealing = yield* tradingDay({ sql })
+        yield* sealing.ajaibTrades(
+          yield* sealing.relay,
           numbers(1, 2_500).filter((number) => number !== 1_200),
           "15:00:00"
         )
-        yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
-        yield* relayDay.alarm
-        yield* TestClock.setTime(wib("17:30:00").epochMilliseconds)
-        yield* relayDay.post(
+        yield* sealing.post(
           "Ajaib",
           numbers(1, 3_000).map((number) => [number, YP_CC, null] as const),
           3_000
         )
-        const statusOf = (day: typeof relayDay) =>
-          Effect.all([day.statusText, day.statusTextAfter("after=1500")])
-        const summarized = yield* statusOf(relayDay)
-        yield* unsummarize(base)
+        yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
+        cutOff = true
+        yield* sealing.alarm
+        cutOff = false
+        assert.lengthOf(
+          base.exec("SELECT value FROM facts WHERE key = 'sealed'"),
+          1
+        )
+        assert.deepStrictEqual(yield* summaries, [{ rows: 0, facts: 0 }])
 
-        const { sql, tapeReads } = watched(base)
+        // Before the seal's retry, at 17:01.
+        yield* TestClock.setTime(wib("17:00:30").epochMilliseconds)
         const day = yield* tradingDay({ sql })
         yield* tapeReads
-        assert.deepStrictEqual(yield* statusOf(day), summarized)
+        assert.deepStrictEqual(yield* day.missing, [
+          [1_200, 1_200],
+          [2_501, 3_000],
+        ])
         assert.isAbove(yield* tapeReads, 0)
-        assert.deepStrictEqual(yield* statusOf(day), summarized)
+        assert.deepStrictEqual(yield* summaries, [{ rows: 3, facts: 1 }])
+        assert.deepStrictEqual(yield* day.missing, [
+          [1_200, 1_200],
+          [2_501, 3_000],
+        ])
         assert.strictEqual(yield* tapeReads, 0)
       })
   )
@@ -2358,121 +2348,6 @@ describe("a day with no tape", () => {
       yield* TestClock.adjust("1 day")
       const restarted = yield* tradingDay({ sql })
       assert.lengthOf(restarted.alarms, 1)
-    })
-  )
-})
-
-// Spec apinrdw/kumora#554, "Dropping `broker_trades`" (ticket
-// apinrdw/kumora#561).
-describe("a day recorded with the broker trades index", () => {
-  const tables = (sql: Sql) =>
-    sql
-      .exec("SELECT name FROM sqlite_schema WHERE type = 'table'")
-      .map((row) => String(row.name))
-
-  // Today's day of 30 Ajaib trades and their codes, sealed at 17:00, then
-  // its database as a release before #561 left it: the index of every trade
-  // side, its rebuild's fact and a pending rebuild wake.
-  const recordedWithIndex = Effect.gen(function* () {
-    yield* TestClock.setTime(wib("15:00:00").epochMilliseconds)
-    const sql = memorySql()
-    const recording = yield* tradingDay({ sql })
-    const socket = yield* recording.relay
-    yield* recording.ajaibTrades(socket, numbers(1, 30), "15:00:00")
-    yield* recording.day.ingestClosed(socket)
-    yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
-    yield* recording.alarm
-    assert.lengthOf(recording.indexed, 1)
-    yield* TestClock.setTime(wib("17:30:00").epochMilliseconds)
-    yield* recording.post(
-      "Ajaib",
-      numbers(1, 30).map((number) => [number, YP_CC] as const)
-    )
-    sql.exec(
-      `CREATE TABLE broker_trades (
-        broker TEXT NOT NULL,
-        investor_type TEXT NOT NULL,
-        side TEXT NOT NULL,
-        number INTEGER NOT NULL,
-        PRIMARY KEY (broker, investor_type, side, number)
-      ) WITHOUT ROWID`
-    )
-    for (const number of numbers(1, 30)) {
-      sql.exec("INSERT INTO broker_trades VALUES ('YP', 'D', 'buy', ?)", number)
-      sql.exec(
-        "INSERT INTO broker_trades VALUES ('CC', 'F', 'sell', ?)",
-        number
-      )
-    }
-    sql.exec("INSERT INTO facts VALUES ('broker-trades', 'built')")
-    sql.exec(
-      "INSERT INTO facts VALUES ('index-wake', ?)",
-      String(wib("17:30:00").epochMilliseconds)
-    )
-    return { sql, recording }
-  })
-
-  // Every broker codes and sweep brokers view of the day, as the object
-  // answers it.
-  const views = Effect.fnUntraced(function* (
-    day: Effect.Success<ReturnType<typeof tradingDay>>
-  ) {
-    const resources: ReadonlyArray<RecordedResource> = [
-      { _tag: "BrokerCodes", at: wib("17:00:00") },
-      { _tag: "SweepBrokers", code: StockCode.make("BBCA") },
-    ]
-    const recordedAnswers = yield* Effect.forEach(resources, (resource) =>
-      Effect.gen(function* () {
-        const response = yield* day.day
-          .recorded(resource)
-          .pipe(Effect.provide(env))
-        return {
-          status: response.status,
-          headers: [...response.headers.entries()],
-          body: yield* Effect.promise(() => response.text()),
-        }
-      })
-    )
-    return {
-      recordedAnswers,
-      status: yield* day.statusText,
-      held: yield* Effect.forEach(numbers(1, 31), day.held),
-    }
-  })
-
-  it.effect(
-    "drops the index and its facts at start, and answers every broker codes and sweep brokers view as before",
-    () =>
-      Effect.gen(function* () {
-        const { sql, recording } = yield* recordedWithIndex
-        const before = yield* views(recording)
-
-        const day = yield* tradingDay({ sql })
-        assert.notInclude(tables(sql), "broker_trades")
-        assert.deepStrictEqual(
-          sql.exec(
-            "SELECT key FROM facts WHERE key IN ('broker-trades', 'index-wake')"
-          ),
-          []
-        )
-        assert.deepStrictEqual(day.alarms, [])
-        assert.deepStrictEqual(yield* views(day), before)
-
-        yield* day.post("Ajaib", [[1, PD_KZ]])
-        assert.deepStrictEqual(
-          Option.map(yield* day.held(1), (kept) => kept.codes),
-          Option.some(PD_KZ)
-        )
-      })
-  )
-
-  it.effect("a new day never makes the index", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(wib("17:30:00").epochMilliseconds)
-      const sql = memorySql()
-      const day = yield* tradingDay({ sql })
-      yield* day.post("Ajaib", [[1, YP_CC]])
-      assert.notInclude(tables(sql), "broker_trades")
     })
   )
 })

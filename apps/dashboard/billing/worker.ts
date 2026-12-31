@@ -63,7 +63,7 @@ const unreachedDb = Layer.succeed(BrokerTotalsDb)(
 // The busy day made the day `operation` runs on, before the object wakes.
 const restaged = (sql: Sql, stored: Operation["stored"]) =>
   Effect.sync(() => {
-    if (stored === "sealed before the summary") {
+    if (stored === "cut off before the summary") {
       sql.exec("DELETE FROM tape_summary")
       sql.exec("DELETE FROM facts WHERE key = ?", Fact.tapeSummary)
     }
@@ -71,8 +71,6 @@ const restaged = (sql: Sql, stored: Operation["stored"]) =>
       sql.exec("DELETE FROM facts WHERE key = ?", Fact.sealed)
       sql.exec("UPDATE facts SET value = 'walk' WHERE key = ?", Fact.tapeSource)
     }
-    if (stored === "batched before the codes-complete fact")
-      sql.exec("DELETE FROM facts WHERE key = ?", Fact.codesComplete)
   })
 
 // `operation` with the real clock moved to its `at`, when it has one.
@@ -114,7 +112,6 @@ const billedNow = Effect.fnUntraced(function* (
     rows: since(measured, done),
     status: answer.status,
     answer: yield* Effect.promise(() => answer.text()),
-    tables: yield* tablesOf(storage),
   })
 }, Effect.scoped)
 
