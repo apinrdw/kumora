@@ -269,7 +269,7 @@ describe("a month's lines across a 1:5 split", () => {
         assert.approximately(strip.at(-1)?.tide?.out ?? 0, -12.5 * M * 1_000, 1)
         // The Stock page's panel says the same.
         const panel = yield* majorHolders(
-          (yield* stockPage(CODE, undefined)).majorHolders,
+          (yield* stockPage(CODE)).majorHolders,
           "2026-12"
         )
         assert.deepStrictEqual(
@@ -375,7 +375,7 @@ describe("a day's lines across a 1:5 split", () => {
           350 * M
         )
         const panel = yield* dailyHolders(
-          (yield* stockPage(CODE, undefined)).dailyHolders,
+          (yield* stockPage(CODE)).dailyHolders,
           undefined
         )
         assert.deepStrictEqual(
@@ -475,7 +475,7 @@ describe("a day's lines across a 1:5 split", () => {
         yield* deriveDays
         assert.deepStrictEqual(yield* linesOf("daily"), new Map())
         const panel = yield* dailyHolders(
-          (yield* stockPage(CODE, undefined)).dailyHolders,
+          (yield* stockPage(CODE)).dailyHolders,
           undefined
         )
         assert.deepStrictEqual(

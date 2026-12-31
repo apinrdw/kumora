@@ -109,7 +109,7 @@ const runRecord = ({ bucket }: World, id: string) =>
   )
 
 const page = ({ holdings }: World, code: string) =>
-  stockPage(StockCode.make(code), undefined).pipe(
+  stockPage(StockCode.make(code)).pipe(
     Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer))
   )
 

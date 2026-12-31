@@ -23,11 +23,6 @@ import {
   type ShareSplit,
 } from "@/domain/share-splits"
 import { groupBy } from "@/lib/group-by"
-import {
-  compositionOn,
-  holdingsMonth,
-  holdingsMonths,
-} from "@/lib/holdings-month"
 
 import { readSplitsOf } from "../corporate-actions/store.ts"
 import { HoldingsDb } from "./db.ts"
@@ -718,13 +713,8 @@ const splitsOrNone = (code: StockCode) =>
     )
   )
 
-// Everything the stock page shows for a code. `month` and `composition` are
-// for a tab left open since an earlier Release, which sends the URL's month
-// and shows the composition answered: apinrdw/kumora#1440 takes both out.
-export const stockPage = Effect.fnUntraced(function* (
-  code: StockCode,
-  month: Month | undefined
-) {
+// Everything the stock page shows for a code.
+export const stockPage = Effect.fnUntraced(function* (code: StockCode) {
   const [batch, splits] = yield* Effect.all(
     [pageRows(code), splitsOrNone(code)],
     { concurrency: "unbounded" }
@@ -810,11 +800,6 @@ export const stockPage = Effect.fnUntraced(function* (
   return {
     ...page,
     dailyHolders: yield* unchangedOnce(page.dailyHolders),
-    // Two of `compositions`, so sent as references to them.
-    composition: yield* compositionOn(
-      page,
-      yield* holdingsMonth(yield* holdingsMonths(page), month)
-    ),
   }
 })
 

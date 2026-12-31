@@ -4,7 +4,7 @@ import { runServerEffect } from "@workspace/server"
 import { WibDate } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 
-import { InvestorHarborQuery, Month, MovesSelection } from "@/domain/holdings"
+import { InvestorHarborQuery, MovesSelection } from "@/domain/holdings"
 import { InsiderFilter, PageKey } from "@/domain/ownership-changes"
 import { RANGE_PRESETS } from "@/lib/inventory-view"
 import { safeRedirect } from "@/lib/redirect"
@@ -35,8 +35,6 @@ const services = Layer.mergeAll(
 const decodeStockPage = Schema.decodeUnknownSync(
   Schema.Struct({
     code: Schema.String,
-    // Sent only by a tab left open since an earlier Release (`stockPage`).
-    month: Schema.optional(Month),
   })
 )
 
@@ -45,7 +43,7 @@ export const stockPageFn = createServerFn({ method: "GET" })
   .validator(decodeStockPage)
   .handler(({ data }) =>
     runServerEffect(
-      stockPageView(getRequest().headers, data.code, data.month).pipe(
+      stockPageView(getRequest().headers, data.code).pipe(
         Effect.provide(services)
       )
     )

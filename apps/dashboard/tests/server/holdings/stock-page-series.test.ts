@@ -48,9 +48,8 @@ const parsed = Effect.gen(function* () {
 const series = (code: string) =>
   Effect.gen(function* () {
     const layer = yield* parsed
-    return (yield* stockPage(StockCode.make(code), undefined).pipe(
-      Effect.provide(layer)
-    )).series
+    return (yield* stockPage(StockCode.make(code)).pipe(Effect.provide(layer)))
+      .series
   })
 
 describe("the stock page's KSEI series", () => {

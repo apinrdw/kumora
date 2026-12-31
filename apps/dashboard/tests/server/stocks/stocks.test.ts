@@ -67,9 +67,7 @@ describe("the stock page", () => {
   it.effect("sends a visitor with no session to sign-in", () => {
     const { layer } = stocks()
     return Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        stockPageView(headers(), "BBCA", undefined)
-      )
+      const error = yield* Effect.flip(stockPageView(headers(), "BBCA"))
       assert.deepStrictEqual(
         error,
         new Unauthorized({
@@ -100,7 +98,7 @@ describe("the stock page", () => {
     const { layer, mails } = stocks()
     return Effect.gen(function* () {
       const cookie = yield* signedUp(mails, email)
-      const page = yield* stockPageView(headers(cookie), "BBCA", undefined)
+      const page = yield* stockPageView(headers(cookie), "BBCA")
       assert.strictEqual(page.code, "BBCA")
       assert.deepStrictEqual(
         yield* stockListView(headers(cookie), "/stocks/BBCA"),
@@ -148,9 +146,7 @@ describe("the stock page", () => {
     const { layer, mails } = stocks()
     return Effect.gen(function* () {
       const cookie = yield* signedUp(mails, "ayu@example.com")
-      const error = yield* Effect.flip(
-        stockPageView(headers(cookie), "bbca", undefined)
-      )
+      const error = yield* Effect.flip(stockPageView(headers(cookie), "bbca"))
       assert.strictEqual(error._tag, "NotFound")
       const inventory = yield* Effect.flip(
         brokerInventoryView(headers(cookie), "bbca", { range: "3M" })

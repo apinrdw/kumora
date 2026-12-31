@@ -93,22 +93,18 @@ const parsed = Effect.gen(function* () {
 })
 
 // The stock's page with the composition its Holdings tab shows for the URL's
-// `month`, which a tab left open since an earlier Release is answered too.
+// `month`.
 const read = (code: string, month?: string) =>
   Effect.gen(function* () {
     const layer = yield* parsed
     const requested = month === undefined ? undefined : Month.make(month)
-    const page = yield* stockPage(StockCode.make(code), undefined).pipe(
+    const page = yield* stockPage(StockCode.make(code)).pipe(
       Effect.provide(layer)
     )
     const composition = yield* compositionOn(
       page,
       yield* holdingsMonth(yield* holdingsMonths(page), requested)
     )
-    const old = yield* stockPage(StockCode.make(code), requested).pipe(
-      Effect.provide(layer)
-    )
-    assert.deepStrictEqual(old.composition, composition)
     return { ...page, composition }
   })
 
@@ -182,24 +178,12 @@ describe("the stock page read", () => {
     })
   )
 
-  it.effect("sends an old tab's composition as two of the page's months", () =>
-    Effect.gen(function* () {
-      const { compositions, composition } = yield* stockPage(
-        StockCode.make("BBCA"),
-        Month.make("2026-09")
-      ).pipe(Effect.provide(yield* parsed))
-      // The same objects, which the serializers write once.
-      assert.strictEqual(composition?.month, compositions[2])
-      assert.strictEqual(composition?.previous, compositions[1])
-    })
-  )
-
   it.effect(
     "reads the holdings by month and stock, never the table whole",
     () =>
       Effect.gen(function* () {
         const db = memoryHoldingsDb()
-        yield* stockPage(StockCode.make("BBCA"), undefined).pipe(
+        yield* stockPage(StockCode.make("BBCA")).pipe(
           Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
         )
         const plan = db.statements
@@ -280,10 +264,9 @@ describe("the stock page read", () => {
           bytes,
           "2026-11-15T00:00:00Z"
         ).pipe(Effect.provide(holdings.layer))
-        const { month } =
-          (yield* stockPage(StockCode.make("ZERO"), undefined).pipe(
-            Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer))
-          )).composition ?? {}
+        const [month] = (yield* stockPage(StockCode.make("ZERO")).pipe(
+          Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer))
+        )).compositions
         assert.strictEqual(month?.totalScripless, 0)
         assert.isTrue(month?.split)
         assert.isTrue(
@@ -571,7 +554,7 @@ const dailyOf = (days: Readonly<Record<string, ReadonlyArray<Block>>>) => {
       )
     })
   })
-  return stockPage(StockCode.make("CAPS"), undefined).pipe(
+  return stockPage(StockCode.make("CAPS")).pipe(
     Effect.provide(Layer.merge(layer, memoryArchiveDb().layer)),
     Effect.map(({ dailyHolders }) => dailyHolders)
   )

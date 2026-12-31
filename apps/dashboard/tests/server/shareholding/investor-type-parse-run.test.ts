@@ -135,7 +135,7 @@ interface StockMonth {
 // A stock's month of `dataDate` as the stock page reads it; undefined when
 // that month's report has no row for it.
 const read = ({ holdings }: World, dataDate: string, code: string) =>
-  stockPage(StockCode.make(code), undefined).pipe(
+  stockPage(StockCode.make(code)).pipe(
     Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer)),
     Effect.map(({ holderSize }): StockMonth | undefined => {
       const month = holderSize.find((each) => each.dataDate === dataDate)
