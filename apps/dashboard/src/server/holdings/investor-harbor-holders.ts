@@ -141,7 +141,8 @@ export const listedHolders = Effect.fnUntraced(function* (
   const [blocks] = yield* above5Days(
     [{ data_date: day, listed_shares: null }],
     holders,
-    accounts
+    accounts,
+    []
   )
   const folded = []
   for (const block of yield* dayHolders(blocks?.holders ?? []))

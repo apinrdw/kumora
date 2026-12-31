@@ -132,12 +132,12 @@ const world = Effect.fnUntraced(function* (
       90_000_000,
       90_000_000
     )
-  for (const date of days)
-    yield* deriveMoveDay(WibDate.make(date)).pipe(
-      Effect.provide(holdings.layer)
-    )
   const actionsDb = memoryArchiveDb()
   seedCorporateActions(actionsDb, actions)
+  for (const date of days)
+    yield* deriveMoveDay(WibDate.make(date)).pipe(
+      Effect.provide(Layer.merge(holdings.layer, actionsDb.layer))
+    )
   return Layer.mergeAll(
     holdings.layer,
     totals.layer,

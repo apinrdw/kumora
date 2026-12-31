@@ -4,6 +4,7 @@
 import { Effect } from "effect"
 
 import { CLASSIFICATIONS, KSEI_TYPE_LABELS } from "@/domain/holdings"
+import { sharesAcross } from "@/domain/share-splits"
 import {
   earlierHolders,
   type HolderId,
@@ -13,6 +14,7 @@ import {
   type Move,
   type MoveRule,
   type PeriodMoves,
+  stakeChange,
   trendOf,
   type Unlisted,
 } from "@/lib/holder-identity"
@@ -45,6 +47,9 @@ export interface HolderLine {
   // The change of its % against the month before, × 100: up, down or
   // unchanged only.
   readonly percentageChange: number | undefined
+  // In the month's own shares, whatever split is between it and the month
+  // before: up, down or unchanged, and all of an off-list holder's out.
+  // Undefined also while that split's share factor is unknown.
   readonly shareChange: number | undefined
   // An earlier holder's: the month after its last listing.
   readonly offListSince: string | undefined
@@ -108,17 +113,33 @@ const labelOf = ({ classification, type }: Row) =>
 // Decision: a holder matches by key, then as returning; a month has no rename
 // pass (apps/dashboard/docs/adr/0129-a-renamed-or-returning-holder-keeps-its-identity.md)
 const BY_PERCENTAGE: MoveRule<Above1Holder> = {
-  change: (before, now) =>
-    Effect.succeed(now.percentageHundredths - before.percentageHundredths),
+  change: stakeChange,
   shares: (holder) => Effect.succeed(holder.total),
+  // Decision: corporate actions adjust on read, to today's basis
+  // (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
+  acrossSplit: {
+    restate: (factor, before, now) =>
+      Effect.map(
+        sharesAcross(
+          factor,
+          before.total,
+          now?.total,
+          // Each row sums scripless shares and scrip.
+          2 * before.rows.length
+        ),
+        (total) => ({ ...before, total })
+      ),
+    stakeChange,
+  },
 }
 
 // Every month's moves, in `months`' order.
 export const monthMoves = (months: ReadonlyArray<MajorHoldersMonth>) =>
   holderMoves(
     // A month without the stock has no report for it.
-    months.map(({ dataDate, holders }) => ({
+    months.map(({ dataDate, holders, shareFactor }) => ({
       period: dataDate,
+      shareFactor,
       holders: holders.length === 0 ? undefined : holders,
     })),
     BY_PERCENTAGE
@@ -128,6 +149,7 @@ const lineOf = Effect.fnUntraced(function* (
   holder: HolderId,
   now: Above1Holder,
   before: Above1Holder | undefined,
+  shareChange: number | undefined,
   change: Move | undefined,
   offListSince: string | undefined
 ) {
@@ -146,7 +168,7 @@ const lineOf = Effect.fnUntraced(function* (
     change,
     percentageChange:
       before && now.percentageHundredths - before.percentageHundredths,
-    shareChange: before && now.total - before.total,
+    shareChange,
     offListSince,
   } satisfies HolderLine
 })
@@ -177,12 +199,16 @@ export const majorHoldersOn = Effect.fnUntraced(function* (
   const index = months.indexOf(selected)
   const moves = periods[index]
   if (moves === undefined) return undefined
-  const listedLine = ({ holder, now, before, move }: Listed<Above1Holder>) =>
-    lineOf(holder, now, before, move, undefined)
+  const listedLine = (listed: Listed<Above1Holder>) => {
+    const { holder, now, before, from, move } = listed
+    const shareChange = from && now.total - from.total
+    return lineOf(holder, now, before, shareChange, move, undefined)
+  }
   const unlistedLine = (
     { holder, last }: Unlisted<Above1Holder>,
+    shareChange: number | undefined,
     offListSince: string | undefined
-  ) => lineOf(holder, last, undefined, "off list", offListSince)
+  ) => lineOf(holder, last, undefined, shareChange, "off list", offListSince)
   const comparison: Comparison =
     moves.comparison.kind === "first"
       ? moves.comparison
@@ -193,13 +219,13 @@ export const majorHoldersOn = Effect.fnUntraced(function* (
   )
   const offList = yield* mostFirst(
     yield* Effect.forEach(moves.offList, (each) =>
-      unlistedLine(each, undefined)
+      unlistedLine(each, each.from && -each.from.total, undefined)
     ),
     ({ percentageHundredths }) => percentageHundredths
   )
   const unsorted = yield* Effect.forEach(
     yield* earlierHolders(periods, index),
-    (each) => unlistedLine(each, each.since)
+    (each) => unlistedLine(each, undefined, each.since)
   )
   const history = unsorted.sort(
     (a, b) =>

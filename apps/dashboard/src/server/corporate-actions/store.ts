@@ -109,19 +109,25 @@ const decodeSplits = Schema.decodeUnknownEffect(Schema.Array(ShareSplit))
 export const MAX_SPLITS = 1000
 
 const SPLITS_SQL = {
-  sql: "SELECT code, ex_date AS exDate, CASE status WHEN 'applied' THEN factor END AS factor FROM corporate_action WHERE kind IN ('split', 'reverse_split') AND status IN ('applied', 'held') ORDER BY ex_date DESC, code LIMIT ?",
+  sql: "SELECT code, ex_date AS exDate, CASE status WHEN 'applied' THEN factor END AS factor, CASE WHEN status = 'applied' AND factor_basis IS NOT 'close' THEN factor END AS shareFactor FROM corporate_action WHERE kind IN ('split', 'reverse_split') AND status IN ('applied', 'held') ORDER BY ex_date DESC, code LIMIT ?",
   params: [MAX_SPLITS],
   // Its row budget (holdings/investor-harbor-schema.ts, `Budgeted`).
   rows: MAX_SPLITS,
 }
 
 // Every stock's applied and held splits and reverse splits, newest first,
-// for a page that values KSEI's lists of many stocks. A rights issue leaves
-// a holder's shares alone.
+// for what reads KSEI's lists of many stocks. A rights issue leaves a holder's
+// shares alone.
 export const readSplits = Effect.gen(function* () {
   const [rows = []] = yield* (yield* ArchiveDb).batch([SPLITS_SQL])
   return yield* decodeSplits(rows).pipe(Effect.orDie)
 })
+
+// `code`'s own.
+export const readSplitsOf = (code: StockCode) =>
+  Effect.map(readSplits, (splits) =>
+    splits.filter((split) => split.code === code)
+  )
 
 // The basis of the factor a check applies.
 const TERMS: typeof FactorBasis.Type = "terms"

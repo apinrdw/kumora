@@ -42,7 +42,7 @@ const parsed = Effect.gen(function* () {
     ),
     run("cron-2026-11-14T04")
   )
-  return holdings.layer
+  return Layer.merge(holdings.layer, memoryArchiveDb().layer)
 })
 
 const series = (code: string) =>

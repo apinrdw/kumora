@@ -13,8 +13,14 @@ import {
   isRestated,
   REPORT_THRESHOLD,
 } from "@/domain/holdings"
+import {
+  accountsAcross,
+  type ShareFactor,
+  sharesAcross,
+} from "@/domain/share-splits"
 import { placeOf } from "@/lib/investor-harbor-ids"
 
+import type { ArchiveDb } from "../archive/archive-db.ts"
 import { type Account, custodianOf } from "./investor-harbor-custodians.ts"
 import {
   type KeyHolder,
@@ -139,7 +145,63 @@ interface DayHolders {
   // Whether the stock had a block on a day before: on its first, nothing
   // is compared, as Investor Tides compares nothing there.
   readonly compared: boolean
+  // The stock's splits between the two days (`shareFactors`), read only for a
+  // key of several blocks.
+  readonly shareFactor: Effect.Effect<ShareFactor | undefined, never, ArchiveDb>
 }
+
+// `before` in the shares of `now`'s day.
+//
+// Decision: corporate actions adjust on read, to today's basis
+// (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
+const inSharesOf = Effect.fnUntraced(function* (
+  now: Listed,
+  before: Listed,
+  factor: number
+) {
+  return {
+    ...before,
+    shares: yield* sharesAcross(
+      factor,
+      before.shares,
+      now.shares,
+      before.accounts.length
+    ),
+    accounts: yield* accountsAcross(factor, before.accounts, now.accounts),
+  }
+})
+
+// What a key's blocks summed changed by against the day before's, in the
+// day's shares, whatever split is between the two; by their % alone while that
+// split's share factor is unknown.
+const summedMove = Effect.fnUntraced(function* (
+  now: Listed,
+  before: Listed,
+  factor: ShareFactor | undefined
+): Effect.fn.Return<typeof InvestorHarborMove.Type | undefined> {
+  const percentageChange = now.hundredths - before.hundredths
+  if (factor === "unknown")
+    return percentageChange === 0
+      ? undefined
+      : {
+          kind: percentageChange > 0 ? "up" : "down",
+          shareChange: undefined,
+          percentageChange,
+        }
+  const from =
+    factor === undefined ? before : yield* inSharesOf(now, before, factor)
+  if (yield* isRestated(from, now)) return undefined
+  const shareChange = now.shares - from.shares
+  if (shareChange !== 0)
+    return {
+      kind: shareChange > 0 ? "up" : "down",
+      shareChange,
+      percentageChange,
+    }
+  return (yield* crossedCustodians(from.accounts, now.accounts))
+    ? { kind: "transfer", shareChange, percentageChange }
+    : undefined
+})
 
 // A 5%-band link's move. A key of one block on the day and at most one on
 // the day before is one identity: its stored move (ADR 0134). A key of
@@ -147,7 +209,7 @@ interface DayHolders {
 // one holder: New with none the day before, none when its shares were only
 // restated, else Up or Down by its shares, its % change every block's on both
 // days, else a Transfer when shares crossed custodians between its accounts,
-// whichever blocks they sit in.
+// whichever blocks they sit in (`summedMove`).
 //
 // Decision: Investor Harbor matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-investor-harbor-matches-holders-across-stocks-and-reports-by-holder-key.md)
@@ -168,22 +230,7 @@ const dayMove = Effect.fnUntraced(function* (
           percentageChange: undefined,
         } satisfies typeof InvestorHarborMove.Type)
       : undefined
-  if (yield* isRestated(before.sum, now.sum)) return undefined
-  const shareChange = now.sum.shares - before.sum.shares
-  const percentageChange = now.sum.hundredths - before.sum.hundredths
-  if (shareChange !== 0)
-    return {
-      kind: shareChange > 0 ? "up" : "down",
-      shareChange,
-      percentageChange,
-    } satisfies typeof InvestorHarborMove.Type
-  return (yield* crossedCustodians(before.sum.accounts, now.sum.accounts))
-    ? ({
-        kind: "transfer",
-        shareChange,
-        percentageChange,
-      } satisfies typeof InvestorHarborMove.Type)
-    : undefined
+  return yield* summedMove(now.sum, before.sum, yield* day.shareFactor)
 })
 
 // Whether shares left some custodians for others between two days'

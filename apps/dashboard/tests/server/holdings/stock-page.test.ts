@@ -89,7 +89,7 @@ const parsed = Effect.gen(function* () {
       ),
       run("cron-2026-11-14", "2026-11-14T14:00:00Z")
     )
-  return holdings.layer
+  return Layer.merge(holdings.layer, memoryArchiveDb().layer)
 })
 
 // The stock's page with the composition its Holdings tab shows for the URL's
@@ -200,7 +200,7 @@ describe("the stock page read", () => {
       Effect.gen(function* () {
         const db = memoryHoldingsDb()
         yield* stockPage(StockCode.make("BBCA"), undefined).pipe(
-          Effect.provide(db.layer)
+          Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
         )
         const plan = db.statements
           .filter(({ sql }) => sql.includes("FROM classification_holding"))
@@ -282,7 +282,7 @@ describe("the stock page read", () => {
         ).pipe(Effect.provide(holdings.layer))
         const { month } =
           (yield* stockPage(StockCode.make("ZERO"), undefined).pipe(
-            Effect.provide(holdings.layer)
+            Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer))
           )).composition ?? {}
         assert.strictEqual(month?.totalScripless, 0)
         assert.isTrue(month?.split)
@@ -572,7 +572,7 @@ const dailyOf = (days: Readonly<Record<string, ReadonlyArray<Block>>>) => {
     })
   })
   return stockPage(StockCode.make("CAPS"), undefined).pipe(
-    Effect.provide(layer),
+    Effect.provide(Layer.merge(layer, memoryArchiveDb().layer)),
     Effect.map(({ dailyHolders }) => dailyHolders)
   )
 }

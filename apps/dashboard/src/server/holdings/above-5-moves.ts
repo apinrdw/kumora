@@ -12,6 +12,7 @@
 import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import type { ShareSplit } from "@/domain/share-splits"
 import {
   type DailyHolderLine,
   dailyHolders,
@@ -133,7 +134,7 @@ const moveLine = Effect.fnUntraced(function* (line: DailyHolderLine) {
     aliases: line.aliases,
     renamedFrom: line.renamedFrom,
     move,
-    custodians: yield* movedCustodians(line.accounts),
+    custodians: yield* movedCustodians(line),
     shareChange: line.shareChange,
     stake: line.stake,
     percentageChange: line.percentageChange,
@@ -150,14 +151,16 @@ const dailyLines = Effect.fnUntraced(function* (
   rows: StockRows,
   code: StockCode,
   read: ReadonlyArray<WibDate>,
-  day: WibDate
+  day: WibDate,
+  splits: ReadonlyArray<ShareSplit>
 ) {
   const blocks = yield* decodeRows(HolderOfStock)(rows.holders.get(code) ?? [])
   const held = yield* dailyHolders(
     yield* above5Days(
       read.map((data_date) => ({ data_date, listed_shares: null })),
       blocks,
-      yield* decodeRows(AccountOfStock)(rows.accounts.get(code) ?? [])
+      yield* decodeRows(AccountOfStock)(rows.accounts.get(code) ?? []),
+      splits
     ),
     day
   )
@@ -175,10 +178,11 @@ const DAILY: MovesSource<StockRows> = {
   // every day again.
   // 2: a holder move may be a Transfer.
   // 3: a stock split or the like is no holder move.
+  // 4: a change across a split is in its new shares.
   //
   // Decision: a Transfer is shares crossing brokers with the total unchanged
   // (apps/dashboard/docs/adr/0135-a-transfer-is-shares-crossing-brokers-with-the-total-unchanged.md)
-  version: 3,
+  version: 4,
   window: DAILY_WINDOW,
   lines: "above_5_move",
   derived: "above_5_move_day",

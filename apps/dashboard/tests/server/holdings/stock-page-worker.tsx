@@ -19,6 +19,7 @@ import { Effect } from "effect"
 import { Month } from "@/domain/holdings"
 import { DailyHolders } from "@/components/stocks/daily-holders"
 import { MajorHolders } from "@/components/stocks/major-holders"
+import { ArchiveDb } from "@/server/archive/archive-db"
 import { HoldingsDb } from "@/server/holdings/db"
 import { stockPage } from "@/server/holdings/stock-page"
 
@@ -27,7 +28,7 @@ import { seedAbove1AtCap, seedAbove1Churn } from "./above-1-at-cap.ts"
 import { seedAbove5AtCap, seedAbove5Churn } from "./above-5-at-cap.ts"
 import { seedCompositionsAtCap } from "./composition-at-cap.ts"
 import { serverRender } from "./server-render.ts"
-import { workerHoldingsDb } from "./worker-holdings-db.ts"
+import { workerArchiveDb, workerHoldingsDb } from "./worker-holdings-db.ts"
 
 export interface StockPageSeed {
   readonly migrations: Record<string, string>
@@ -114,6 +115,7 @@ Effect.runFork(
     Effect.tap((message) =>
       Effect.sync(() => parentPort?.postMessage(message))
     ),
-    Effect.provideService(HoldingsDb, workerHoldingsDb(db))
+    Effect.provideService(HoldingsDb, workerHoldingsDb(db)),
+    Effect.provideService(ArchiveDb, workerArchiveDb)
   )
 )
