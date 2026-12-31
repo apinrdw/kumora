@@ -19,9 +19,15 @@ import { TestClock } from "effect/testing"
 
 import { answerKey } from "@/server/market-live/cold-bucket"
 import { moveStep, type DayToMove } from "@/server/market-live/cold-days"
+import type { Sql } from "@/server/market-live/day-store"
 
 import { retainedBytes } from "../../support/retained-heap.ts"
-import { env, stockbitTrade, tradingDay } from "./day-harness"
+import {
+  codesBeforeSweepBrokers,
+  env,
+  stockbitTrade,
+  tradingDay,
+} from "./day-harness"
 import { memoryDayBucket } from "./memory-day-bucket"
 import { memorySql } from "./sql"
 
@@ -132,7 +138,86 @@ describe("the busiest code's sweep brokers", () => {
   )
 })
 
+// Three market minutes of 12,000 trades each, over more codes than a move's
+// step reads at once.
+const HEAVY_MINUTES = 3
+const TRADES_A_MINUTE = 12_000
+const HEAVY_CODES = Array.from({ length: 24 }, (_, index) => `H${100 + index}`)
+
+// A sealed day of heavy minutes with every code in, its sweep brokers still
+// to build, on `sql`.
+const heavyUnbuiltDay = Effect.fnUntraced(function* (sql: Sql) {
+  yield* at(`09:0${HEAVY_MINUTES}:10`)
+  const sealed = yield* tradingDay(sql)
+  for (let minute = 0; minute < HEAVY_MINUTES; minute++) {
+    const trades = Array.from({ length: TRADES_A_MINUTE }, (_, index) =>
+      stockbitTrade({
+        number: minute * TRADES_A_MINUTE + index + 1,
+        time: `09:0${minute}:${String(Math.floor(index / 1000)).padStart(2, "0")}.000`,
+        code: HEAVY_CODES[index % HEAVY_CODES.length]!,
+        price: 100,
+        lots: 3,
+        side: "buy",
+      })
+    )
+    yield* sealed.trades(trades)
+  }
+  yield* at("17:00:00")
+  yield* sealed.alarm
+  yield* at("17:30:00")
+  const count = HEAVY_MINUTES * TRADES_A_MINUTE
+  const BATCH = 4_000
+  for (let from = 0; from < count; from += BATCH)
+    yield* sealed.brokerCodes(
+      "Ajaib",
+      Array.from(
+        { length: BATCH },
+        (_, index) => [from + index + 1, "AK F BK D"] as const
+      ),
+      count
+    )
+  yield* sealed.evicted
+  yield* codesBeforeSweepBrokers(sql)
+})
+
 describe("the move to R2", () => {
+  // apinrdw/kumora#1466: each of the eight answers a step writes at once built
+  // the whole day itself, and eight market minutes outgrew the isolate.
+  it.effect(
+    "holds at most one market minute while it builds a heavy day's sweep brokers",
+    () =>
+      Effect.gen(function* () {
+        const sql = memorySql()
+        yield* heavyUnbuiltDay(sql)
+        const days = memoryDayBucket()
+        let base = 0
+        let held = 0
+        const day = yield* tradingDay(
+          {
+            ...sql,
+            exec: (query, ...bindings) => {
+              // One build is about to write a minute: what any other build
+              // underway read is still held.
+              if (
+                bindings[0] === "sweep-brokers-built" &&
+                bindings.length === 2
+              )
+                held = Math.max(held, retainedBytes() - base)
+              return sql.exec(query, ...bindings)
+            },
+          },
+          [],
+          undefined,
+          { bucket: Effect.succeed(days.bucket), markCold: Effect.void }
+        )
+        base = retainedBytes()
+        assert.isTrue(yield* day.movedToR2)
+        assert.isAbove(held, 0)
+        assert.isBelow(held, 12 * MIB, `${(held / MIB).toFixed(1)} MiB held`)
+      }),
+    { timeout: 60_000 }
+  )
+
   it.effect(
     "gzips an answer as it streams, never holding it whole",
     () =>

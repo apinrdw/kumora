@@ -25,7 +25,7 @@ import {
   type TradeCodes,
   MINUTE_MS,
 } from "@workspace/relay"
-import { DateTime, Effect } from "effect"
+import { DateTime, Effect, Semaphore } from "effect"
 
 import type { BrokerCodesStore, HeldReads } from "./broker-codes.ts"
 import {
@@ -485,14 +485,25 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
     built = true
   }
 
-  // The rows built first, if the day still needs its one-off build.
+  // The rows built first, if the day still needs its one-off build. Callers at
+  // once share one build: a build holds a whole market minute, and a cold
+  // move asks for several codes' answers together.
+  // Decision: a cold move takes one bounded step per alarm
+  // (apps/dashboard/docs/adr/0067-a-cold-move-takes-one-bounded-step-per-alarm.md)
+  const building = yield* Semaphore.make(1)
   const builtFirst = Effect.suspend(() =>
     built
       ? Effect.void
-      : Effect.tap(build, () =>
-          Effect.sync(() => {
-            built = true
-          })
+      : building.withPermit(
+          Effect.suspend(() =>
+            built
+              ? Effect.void
+              : Effect.tap(build, () =>
+                  Effect.sync(() => {
+                    built = true
+                  })
+                )
+          )
         )
   )
 

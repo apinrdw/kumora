@@ -59,14 +59,29 @@ export const leavingAt = Effect.fnUntraced(function* (date: WibDate) {
     if ((yield* trading(day)) && ++before === WINDOW) return day
 })
 
-// A move runs outside Streaming hours, so its reads and R2 writes
-// never share the object with live ingest: a step due inside them waits
-// for their end. A date past the baked schedule has none. See spec
+// The minutes over which the days whose moves waited for Streaming hours to
+// end start them.
+const START_MINUTES = 60
+const DAY_MS = 86_400_000
+
+// When the move of `date` may run a step due at `at`. A move runs outside
+// Streaming hours, so its reads and R2 writes never share the object with
+// live ingest: a step due inside them waits for their end, and then for the
+// day's own minute. A date past the baked schedule has none. See spec
 // apinrdw/kumora#556, "The move".
-export const outsideStreaming = Effect.fnUntraced(function* (at: DateTime.Utc) {
+// Decision: an alarm duty's next try is stored before it runs
+// (apps/dashboard/docs/adr/0181-an-alarm-duty-s-next-try-is-stored-before-it-runs.md)
+export const moveMayRun = Effect.fnUntraced(function* (
+  date: WibDate,
+  at: DateTime.Utc
+) {
   const moment = yield* marketMomentAt(at).pipe(
     Effect.catchTag("ScheduleYearMissing", () => Effect.succeed(undefined))
   )
   if (moment === undefined || !moment.streaming) return at
-  return DateTime.add(yield* streamingEndOf(moment.date), { milliseconds: 1 })
+  const day = DateTime.toEpochMillis(DateTime.makeUnsafe(date)) / DAY_MS
+  return DateTime.add(yield* streamingEndOf(moment.date), {
+    minutes: day % START_MINUTES,
+    milliseconds: 1,
+  })
 })

@@ -143,7 +143,7 @@ import {
   type DayToMove,
   type MovedResource,
 } from "./cold-days.ts"
-import { leavingAt, outsideStreaming, pastWindow } from "./cold-window.ts"
+import { leavingAt, moveMayRun, pastWindow } from "./cold-window.ts"
 import {
   SNAPSHOT_TRADES,
   bubblesAnswer,
@@ -1963,7 +1963,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         return yield* wakes.set("move", undefined)
       const cold = options.cold
       if (cold.anyHour === undefined || !(yield* cold.anyHour)) {
-        const at = yield* outsideStreaming(now)
+        const at = yield* moveMayRun(options.date, now)
         if (DateTime.isLessThan(now, at)) return yield* wakes.defer("move", at)
       }
       // Read before `tried` counts this try: a try of this step failed.

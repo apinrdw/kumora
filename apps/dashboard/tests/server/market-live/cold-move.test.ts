@@ -15,10 +15,15 @@ import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
 
 import { answerKey, dayKeys } from "@/server/market-live/cold-bucket"
+import { moveMayRun } from "@/server/market-live/cold-window"
 import { makeDayIndex } from "@/server/market-live/day-index"
 
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db"
-import { stockbitTrade, tradingDay } from "./day-harness"
+import {
+  codesBeforeSweepBrokers,
+  stockbitTrade,
+  tradingDay,
+} from "./day-harness"
 import { memoryDayBucket } from "./memory-day-bucket"
 import { memorySql } from "./sql"
 
@@ -307,17 +312,45 @@ describe("a sealed day's move to R2", () => {
       })
   )
 
-  it.effect("waits for Streaming hours to end, a step at a time", () =>
+  it.effect(
+    "waits for Streaming hours to end and its own minute after, a step at a time",
+    () =>
+      Effect.gen(function* () {
+        const { day } = yield* sealedDay()
+        yield* at("2026-11-24T09:00:00")
+        assert.isTrue(yield* day.move)
+        yield* day.alarm
+        assert.deepStrictEqual(
+          day.alarms.at(-1),
+          instant("2026-11-24T16:41:00")
+        )
+        assert.isFalse(yield* day.emptied)
+        yield* at("2026-11-24T16:41:00")
+        yield* dueAlarms(day)
+        assert.isTrue(yield* day.emptied)
+      })
+  )
+
+  // apinrdw/kumora#1466: 15 to 19 days whose moves failed all tried again in
+  // the same seconds, each time Streaming hours ended.
+  it.effect("waits for a minute no other day of its two months has", () =>
     Effect.gen(function* () {
-      const { day } = yield* sealedDay()
-      yield* at("2026-11-24T09:00:00")
-      assert.isTrue(yield* day.move)
-      yield* day.alarm
-      assert.deepStrictEqual(day.alarms.at(-1), instant("2026-11-24T16:35:00"))
-      assert.isFalse(yield* day.emptied)
-      yield* at("2026-11-24T16:35:00")
-      yield* dueAlarms(day)
-      assert.isTrue(yield* day.emptied)
+      const now = instant("2026-11-24T09:00:00")
+      const first = DateTime.makeUnsafe("2026-09-25")
+      const starts = yield* Effect.forEach(
+        Array.from({ length: 60 }, (_, days) =>
+          WibDate.make(DateTime.formatIsoDate(DateTime.add(first, { days })))
+        ),
+        (date) => moveMayRun(date, now)
+      )
+      const minutes = new Set(starts.map(DateTime.toEpochMillis))
+      assert.strictEqual(minutes.size, starts.length)
+      const ended = DateTime.toEpochMillis(instant("2026-11-24T16:35:00"))
+      assert.strictEqual(Math.min(...minutes), ended)
+      assert.strictEqual(Math.max(...minutes), ended + 59 * 60_000)
+      // Outside Streaming hours a step runs at once.
+      const evening = instant("2026-11-24T19:00:00")
+      assert.deepStrictEqual(yield* moveMayRun(DAY, evening), evening)
     })
   )
 
@@ -343,10 +376,11 @@ describe("a sealed day's move to R2", () => {
           yield* TestClock.setTime(DateTime.toEpochMillis(due))
         }
         // The tenth try, at 08:31, fails; the next is due at 14:31, waits for
-        // Streaming hours to end at 16:35, fails there and waits 6 hours.
+        // the day's minute after Streaming hours, 16:41, fails there and waits 6
+        // hours.
         assert.deepStrictEqual(
           waits,
-          [1, 2, 4, 8, 16, 32, 64, 128, 256, 360, 124, 360]
+          [1, 2, 4, 8, 16, 32, 64, 128, 256, 360, 130, 360]
         )
         days.refused.clear()
         yield* dueAlarms(day)
@@ -581,6 +615,69 @@ describe("a sealed day's move to R2", () => {
       Effect.gen(function* () {
         const { day } = yield* sealedDay()
         assert.deepStrictEqual(day.asked, [])
+      })
+  )
+})
+
+// Decision in sweep-brokers.ts: callers that find a day unbuilt share one
+// build. A day whose last trades came after its codes leaves the build to
+// its move, whose step reads several codes' sweep brokers at once.
+describe("the move of a day whose sweep brokers are still to build", () => {
+  const MINUTES = 30
+  const CODES = Array.from({ length: 12 }, (_, index) => `C${100 + index}`)
+  const time = (minute: number) =>
+    `09:${String(minute).padStart(2, "0")}:10.000`
+
+  it.effect(
+    "builds each minute once, whichever codes' answers wait for it",
+    () =>
+      Effect.gen(function* () {
+        yield* at("2026-11-09T09:31:10")
+        const sql = memorySql()
+        const sealed = yield* tradingDay(sql)
+        const trades = Array.from({ length: MINUTES }, (_, minute) =>
+          CODES.map((code, index) =>
+            stockbitTrade({
+              number: minute * CODES.length + index + 1,
+              time: time(minute),
+              code,
+              price: 100,
+              lots: 3,
+              side: "buy",
+            })
+          )
+        ).flat()
+        yield* sealed.trades(trades)
+        yield* at("2026-11-09T17:00:00")
+        yield* sealed.alarm
+        yield* at("2026-11-09T17:30:00")
+        yield* sealed.brokerCodes(
+          "Ajaib",
+          trades.map(({ tradeNumber }) => [tradeNumber, "AK F BK D"] as const),
+          trades.length
+        )
+        yield* sealed.evicted
+        yield* codesBeforeSweepBrokers(sql)
+
+        const days = memoryDayBucket()
+        const reached: Array<string> = []
+        const day = yield* tradingDay(
+          {
+            ...sql,
+            exec: (query, ...bindings) => {
+              if (bindings[0] === "sweep-brokers-built" && bindings.length > 1)
+                reached.push(String(bindings[1]))
+              return sql.exec(query, ...bindings)
+            },
+          },
+          [],
+          undefined,
+          { bucket: Effect.succeed(days.bucket), markCold: Effect.void }
+        )
+        assert.isTrue(yield* day.movedToR2)
+        // Each minute's progress, then the mark that the build ended.
+        assert.lengthOf(reached, MINUTES + 1)
+        assert.strictEqual(new Set(reached).size, reached.length)
       })
   )
 })
