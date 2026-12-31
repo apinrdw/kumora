@@ -6,7 +6,6 @@ import { DateTime, Duration, Effect, flow, Schema, Struct } from "effect"
 
 import type { PageRead, Rows } from "../archive/page-read.ts"
 import { kindParams, OF_KIND } from "../archive/run-rows.ts"
-import { importedKind } from "../archive/run-import.ts"
 import { decodeRows, type Statement } from "../d1.ts"
 import { recentFromOn, UNAVAILABLE_AFTER } from "./disclosure-day.ts"
 import { FIRST_FAILURE, NOT_FOUND, WAITING } from "./disclosure-index.ts"
@@ -247,7 +246,6 @@ export const stuckDay = Effect.fnUntraced(function* (
 ) {
   const { recentFrom, sinceMs } = yield* judgedFrom(now)
   return {
-    kinds: [],
     statements: [
       attachmentsStatement(stuckBefore(now), day),
       ...(day < recentFrom
@@ -263,7 +261,6 @@ export const stuckDay = Effect.fnUntraced(function* (
 export const stuckDays = Effect.fnUntraced(function* (now: DateTime.Utc) {
   const { recentFrom, sinceMs } = yield* judgedFrom(now)
   return {
-    kinds: [importedKind(DISCLOSURE_RUNS)],
     statements: [
       attachmentsStatement(stuckBefore(now)),
       unlistedStatement(recentFrom, sinceMs),
@@ -277,7 +274,6 @@ export const stuckDays = Effect.fnUntraced(function* (now: DateTime.Utc) {
 // failed first.
 export const stuckPaths = (now: DateTime.Utc) =>
   ({
-    kinds: [],
     statements: [
       {
         sql:

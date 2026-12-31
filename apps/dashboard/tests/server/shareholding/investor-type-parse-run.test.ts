@@ -13,6 +13,7 @@ import { archiveRun } from "@/server/shareholding/archive-run"
 import { classificationParseRuns } from "@/server/shareholding/classification-parse"
 import { investorTypeParseRuns } from "@/server/shareholding/investor-type-parse"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import {
   type BrokenInvestorTypeFixture,
   classificationFixture,
@@ -135,7 +136,7 @@ interface StockMonth {
 // that month's report has no row for it.
 const read = ({ holdings }: World, dataDate: string, code: string) =>
   stockPage(StockCode.make(code), undefined).pipe(
-    Effect.provide(holdings.layer),
+    Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer)),
     Effect.map(({ holderSize }): StockMonth | undefined => {
       const month = holderSize.find((each) => each.dataDate === dataDate)
       const holding = month?.holding

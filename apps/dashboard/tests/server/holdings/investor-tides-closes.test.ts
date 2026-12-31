@@ -88,7 +88,9 @@ const readWith = (totals: Layer.Layer<BrokerTotalsDb>) =>
   Effect.gen(function* () {
     const db = holdings()
     for (const date of DAYS)
-      yield* deriveMoveDay(WibDate.make(date)).pipe(Effect.provide(db.layer))
+      yield* deriveMoveDay(WibDate.make(date)).pipe(
+        Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
+      )
     return yield* investorTidesRead({ kind: "daily" }).pipe(
       Effect.provide(Layer.mergeAll(db.layer, totals, memoryArchiveDb().layer))
     )

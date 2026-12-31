@@ -9,10 +9,7 @@ import { NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
-import {
-  authorizeArchive,
-  importingAsConflict,
-} from "@/server/admin/archive-access"
+import { authorizeArchive } from "@/server/admin/archive-access"
 import { parseNow, startNow } from "@/server/admin/start-now"
 import { timePart } from "@/server/admin/part-timing"
 import { sectorTable } from "@/server/admin/sectors"
@@ -93,7 +90,7 @@ export const shareholdingArchivePage = Effect.fn("shareholdingArchivePage")(
         above5ParseCoverage: above5ParseRuns.parseCoverageCells,
       },
       timed
-    ).pipe(timed("reads"), importingAsConflict)
+    ).pipe(timed("reads"))
     const { read, sectors } = yield* Effect.all(
       { read: reads, sectors: sectorTable.pipe(timed("sectors")) },
       { concurrency: "unbounded" }
@@ -201,9 +198,7 @@ export const shareholdingRun = Effect.fn("shareholdingRun")(function* (
   )
   const now = DateTime.formatIso(yield* DateTime.now)
   if (kind === "archive") {
-    const { run } = yield* readPage({ run: archiveRun(id) }, timedRun).pipe(
-      importingAsConflict
-    )
+    const { run } = yield* readPage({ run: archiveRun(id) }, timedRun)
     return run === undefined
       ? yield* GONE
       : ({ kind, run, now } satisfies OpenedRun)
@@ -212,15 +207,12 @@ export const shareholdingRun = Effect.fn("shareholdingRun")(function* (
     const { run } = yield* readPage(
       { run: profileSnapshotRunById(id) },
       timedRun
-    ).pipe(importingAsConflict)
+    )
     return run === undefined
       ? yield* GONE
       : ({ kind, run, now } satisfies OpenedRun)
   }
-  const { run } = yield* readPage(
-    { run: PARSE_RUNS[kind].byId(id) },
-    timedRun
-  ).pipe(importingAsConflict)
+  const { run } = yield* readPage({ run: PARSE_RUNS[kind].byId(id) }, timedRun)
   return run === undefined
     ? yield* GONE
     : ({ kind, run, now } satisfies OpenedRun)

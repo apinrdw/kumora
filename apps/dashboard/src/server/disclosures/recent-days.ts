@@ -34,7 +34,6 @@ export const recentDisclosureDays = Effect.fnUntraced(function* (
   const today = yield* wibDateAt(now)
   const from = yield* recentFromOn(today)
   return {
-    kinds: [],
     statements: [
       {
         sql:

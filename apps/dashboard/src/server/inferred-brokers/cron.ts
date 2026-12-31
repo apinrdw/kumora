@@ -6,7 +6,6 @@ import { Effect, Layer } from "effect"
 
 import { archiveDbD1 } from "../archive/archive-db.ts"
 import { boundArchiveWorkflow } from "../archive/workflow-binding.ts"
-import { disclosureBucketR2 } from "../disclosures/bindings.ts"
 import { scheduledInferredBrokerRun } from "./runs.ts"
 
 // Decision: a cron runner returns a Promise, standing in for scheduled
@@ -16,7 +15,6 @@ export const runInferredBrokerCron = (scheduledTime: number) =>
     scheduledInferredBrokerRun(scheduledTime).pipe(
       Effect.provide(
         Layer.mergeAll(
-          disclosureBucketR2,
           archiveDbD1,
           boundArchiveWorkflow((env) => env.INFERRED_BROKER_MATCH)
         )

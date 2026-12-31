@@ -17,6 +17,11 @@ import {
   SplitOrigin,
 } from "@/domain/holdings"
 
+import {
+  ShareFactor,
+  shareFactors,
+  type ShareSplit,
+} from "@/domain/share-splits"
 import { groupBy } from "@/lib/group-by"
 import {
   compositionOn,
@@ -24,6 +29,7 @@ import {
   holdingsMonths,
 } from "@/lib/holdings-month"
 
+import { readSplitsOf } from "../corporate-actions/store.ts"
 import { HoldingsDb } from "./db.ts"
 import { pageReadFrom } from "./holders-window.ts"
 
@@ -144,6 +150,9 @@ export type Above1Holder = typeof Above1Holder.Type
 // none when the report has no row for the stock.
 const MajorHoldersMonth = Schema.Struct({
   dataDate: Schema.String,
+  // The stock's splits between the month before and this one, by when the
+  // lists count their new shares; absent with none.
+  shareFactor: Schema.optional(ShareFactor),
   holders: Schema.Array(Above1Holder),
 })
 export type MajorHoldersMonth = typeof MajorHoldersMonth.Type
@@ -179,6 +188,8 @@ const DailyHoldersDay = Schema.Struct({
   // The newest parsed investor-type report's on or before the day;
   // undefined when none lists the stock.
   listedShares: Schema.UndefinedOr(Schema.Number),
+  // As a month's (MajorHoldersMonth), against the day before.
+  shareFactor: Schema.optional(ShareFactor),
   holders: Schema.Array(Above5Holder),
 })
 export type DailyHoldersDay = typeof DailyHoldersDay.Type
@@ -344,10 +355,12 @@ const publishedRow = (row: Above1HoldingRow) =>
     percentageHundredths: row.percentage_hundredths,
   })
 
-// Each above-1% month's rows grouped into holders by holder key.
+// Each above-1% month's rows grouped into holders by holder key, with the
+// stock's `splits` between the months, which are oldest first.
 export const above1Months = Effect.fnUntraced(function* (
   monthRows: ReadonlyArray<typeof Above1MonthRow.Type>,
-  holdingRows: Iterable<Above1HoldingRow>
+  holdingRows: Iterable<Above1HoldingRow>,
+  splits: ReadonlyArray<ShareSplit>
 ) {
   const byMonth = new Map<string, Map<string, Above1Holder>>(
     monthRows.map(({ data_date }) => [data_date, new Map()])
@@ -373,11 +386,18 @@ export const above1Months = Effect.fnUntraced(function* (
       rows: [...held.rows, yield* publishedRow(row)],
     })
   }
+  const factors = yield* shareFactors([...byMonth.keys()], splits)
   return [...byMonth].map(([dataDate, holders]): MajorHoldersMonth => ({
     dataDate,
+    ...factorOn(factors, dataDate),
     holders: [...holders.values()],
   }))
 })
+
+const factorOn = (factors: ReadonlyMap<string, ShareFactor>, list: string) => {
+  const shareFactor = factors.get(list)
+  return shareFactor === undefined ? {} : { shareFactor }
+}
 
 // `rows` decoded one at a time, in order, each let go once it is taken.
 // Rows as read weigh more than the holders made of them, and the page's
@@ -439,45 +459,51 @@ export const Above5SecuritiesAccountRow = Schema.Struct({
 })
 
 // Each of `dayRows`' days with the stock's blocks, each with its
-// securities accounts; none on a day without a block.
-export const above5Days = (
+// securities accounts; none on a day without a block. `splits` are the stock's,
+// and the days oldest first.
+export const above5Days = Effect.fnUntraced(function* (
   dayRows: ReadonlyArray<typeof Above5DayRow.Type>,
   holderRows: ReadonlyArray<typeof Above5HolderRow.Type>,
-  accountRows: ReadonlyArray<typeof Above5SecuritiesAccountRow.Type>
-) =>
-  Effect.sync(() => {
-    const accounts = new Map<string, Array<Above5SecuritiesAccount>>()
-    for (const row of accountRows) {
-      const block = `${row.data_date} ${row.no}`
-      accounts.set(block, [
-        ...(accounts.get(block) ?? []),
-        {
-          custodian: row.custodian,
-          name: row.account_name,
-          origin: row.origin,
-          domicile: row.domicile ?? undefined,
-          scripless: row.scripless,
-        },
-      ])
-    }
-    const holders = new Map<string, Array<Above5Holder>>()
-    for (const row of holderRows)
-      holders.set(row.data_date, [
-        ...(holders.get(row.data_date) ?? []),
-        {
-          name: row.holder_name,
-          key: row.holder_key,
-          scripless: row.scripless,
-          percentageHundredths: row.percentage_hundredths,
-          accounts: accounts.get(`${row.data_date} ${row.no}`) ?? [],
-        },
-      ])
-    return dayRows.map(({ data_date, listed_shares }): DailyHoldersDay => ({
-      dataDate: data_date,
-      listedShares: listed_shares ?? undefined,
-      holders: holders.get(data_date) ?? [],
-    }))
-  })
+  accountRows: ReadonlyArray<typeof Above5SecuritiesAccountRow.Type>,
+  splits: ReadonlyArray<ShareSplit>
+) {
+  const accounts = new Map<string, Array<Above5SecuritiesAccount>>()
+  for (const row of accountRows) {
+    const block = `${row.data_date} ${row.no}`
+    accounts.set(block, [
+      ...(accounts.get(block) ?? []),
+      {
+        custodian: row.custodian,
+        name: row.account_name,
+        origin: row.origin,
+        domicile: row.domicile ?? undefined,
+        scripless: row.scripless,
+      },
+    ])
+  }
+  const holders = new Map<string, Array<Above5Holder>>()
+  for (const row of holderRows)
+    holders.set(row.data_date, [
+      ...(holders.get(row.data_date) ?? []),
+      {
+        name: row.holder_name,
+        key: row.holder_key,
+        scripless: row.scripless,
+        percentageHundredths: row.percentage_hundredths,
+        accounts: accounts.get(`${row.data_date} ${row.no}`) ?? [],
+      },
+    ])
+  const factors = yield* shareFactors(
+    dayRows.map(({ data_date }) => data_date),
+    splits
+  )
+  return dayRows.map(({ data_date, listed_shares }): DailyHoldersDay => ({
+    dataDate: data_date,
+    listedShares: listed_shares ?? undefined,
+    ...factorOn(factors, data_date),
+    holders: holders.get(data_date) ?? [],
+  }))
+})
 
 // Compares by the schema's fields. `Equal.equals` keeps a hash of every object
 // it meets and the result of every pair, as long as the page lives.
@@ -658,15 +684,51 @@ const compositionMonth = Effect.fnUntraced(function* (
   })
 })
 
+// One batch, so each month reads whole while a parse run replaces
+// it (apinrdw/kumora#355, #402).
+const pageRows = Effect.fnUntraced(function* (code: StockCode) {
+  const read = yield* (yield* HoldingsDb).batch([
+    { sql: MONTHS, params: [code] },
+    { sql: HOLDINGS, params: [code] },
+    { sql: SERIES_MONTHS, params: [code] },
+    { sql: SERIES_HOLDINGS, params: [code] },
+    { sql: HOLDER_SIZE_MONTHS, params: [code] },
+    { sql: HOLDER_SIZE_HOLDINGS, params: [code] },
+    { sql: ABOVE_1_MONTHS, params: [code] },
+    { sql: ABOVE_1_HOLDINGS, params: [code] },
+    { sql: ABOVE_5_DAYS, params: [code] },
+    { sql: ABOVE_5_HOLDERS, params: [code] },
+    { sql: ABOVE_5_ACCOUNTS, params: [code] },
+  ])
+  // Its own copy of each statement's rows, to let them go as they are taken
+  // (drained).
+  return read.map((rows): Array<Record<string, unknown> | undefined> => [
+    ...rows,
+  ])
+})
+
+// The stock's splits are in another database than its holders: a failed read is
+// logged and leaves the page up, its changes compared as if none had split. The
+// derivation, which stores its changes, fails instead (derived-moves.ts).
+const splitsOrNone = (code: StockCode) =>
+  Effect.catchCause(readSplitsOf(code), (cause) =>
+    Effect.logError("The stock page's splits not read", cause).pipe(
+      Effect.annotateLogs({ code }),
+      Effect.as<ReadonlyArray<ShareSplit>>([])
+    )
+  )
+
 // Everything the stock page shows for a code. `month` and `composition` are
 // for a tab left open since an earlier Release, which sends the URL's month
 // and shows the composition answered: apinrdw/kumora#1440 takes both out.
-// One batch, so each month reads whole while a parse run replaces
-// it (apinrdw/kumora#355, #402).
 export const stockPage = Effect.fnUntraced(function* (
   code: StockCode,
   month: Month | undefined
 ) {
+  const [batch, splits] = yield* Effect.all(
+    [pageRows(code), splitsOrNone(code)],
+    { concurrency: "unbounded" }
+  )
   const [
     monthRows = [],
     holdingRows = [],
@@ -679,23 +741,7 @@ export const stockPage = Effect.fnUntraced(function* (
     above5DayRows = [],
     above5HolderRows = [],
     above5AccountRows = [],
-  ] = (yield* (yield* HoldingsDb).batch([
-    { sql: MONTHS, params: [code] },
-    { sql: HOLDINGS, params: [code] },
-    { sql: SERIES_MONTHS, params: [code] },
-    { sql: SERIES_HOLDINGS, params: [code] },
-    { sql: HOLDER_SIZE_MONTHS, params: [code] },
-    { sql: HOLDER_SIZE_HOLDINGS, params: [code] },
-    { sql: ABOVE_1_MONTHS, params: [code] },
-    { sql: ABOVE_1_HOLDINGS, params: [code] },
-    { sql: ABOVE_5_DAYS, params: [code] },
-    { sql: ABOVE_5_HOLDERS, params: [code] },
-    { sql: ABOVE_5_ACCOUNTS, params: [code] },
-  ])).map(
-    // Its own copy of each statement's rows, to let them go as they are
-    // taken (drained).
-    (rows): Array<Record<string, unknown> | undefined> => [...rows]
-  )
+  ] = batch
   const above5Holders = Schema.decodeUnknownSync(Schema.Array(Above5HolderRow))(
     above5HolderRows
   )
@@ -730,7 +776,8 @@ export const stockPage = Effect.fnUntraced(function* (
       yield* drained(
         above1HoldingRows,
         Schema.decodeUnknownSync(Above1HoldingRow)
-      )
+      ),
+      splits
     ),
   }
   const holdingsOf = yield* groupBy(holdings, ({ data_date }) => data_date)
@@ -754,7 +801,8 @@ export const stockPage = Effect.fnUntraced(function* (
       above5Holders,
       Schema.decodeUnknownSync(Schema.Array(Above5SecuritiesAccountRow))(
         above5AccountRows
-      )
+      ),
+      splits
     ),
   })
   // After `make`, which copies every array and object it is given: what is

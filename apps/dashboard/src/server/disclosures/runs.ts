@@ -1,14 +1,12 @@
 // The disclosure archive's runs on the shared run machinery
 // (src/server/archive/): its runs in ArchiveDb, starts, and the last run and
-// recent runs its admin page reads in one ArchiveDb batch. Its bucket never
-// held run records, so the cutover import finds none and only marks the
-// kind imported.
+// recent runs its admin page reads in one ArchiveDb batch.
 import { wibDateAt, wibDayStart } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
 import { RETENTION_DAYS } from "../archive/retention.ts"
-import { type ArchiveSource, type RunId, RUNS_PREFIX } from "../archive/run.ts"
+import { type ArchiveSource, type RunId } from "../archive/run.ts"
 import {
   lastRunRead,
   lastRunsRead,
@@ -21,22 +19,19 @@ import { recentFromOn } from "./disclosure-day.ts"
 import {
   DisclosureRunResult,
   DisclosureRunSummary,
-  DisclosureTrigger,
   disclosureRunIdAt,
   runningDisclosureResult,
+  type DisclosureTrigger,
 } from "./run-result.ts"
 
 export const DISCLOSURE_RUNS = {
   runName: "Disclosure run",
   archive: "disclosure",
   runKind: "archive",
-  runsPrefix: RUNS_PREFIX,
-  triggers: DisclosureTrigger.literals,
   runIdAt: disclosureRunIdAt,
   result: DisclosureRunResult,
   summary: DisclosureRunSummary,
   summaryCounts: { notStoredCount: "notStored", unlistedCount: "unlistedDays" },
-  readersPastRetention: {},
   running: runningDisclosureResult,
 } satisfies ArchiveSource<
   DisclosureTrigger,

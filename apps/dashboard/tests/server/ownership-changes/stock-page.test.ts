@@ -458,7 +458,7 @@ describe("the Insider tab's read", () => {
   )
 
   it.effect(
-    "reads a page's titles and the oldest ownership change from ArchiveDb in one batch",
+    "reads a page's titles and the oldest ownership change from ArchiveDb in one batch, beside the stock's splits",
     () =>
       Effect.gen(function* () {
         const layer = world(
@@ -467,14 +467,14 @@ describe("the Insider tab's read", () => {
         yield* stockOwnershipChanges(BBCA, undefined, {}).pipe(
           Effect.provide(layer)
         )
-        assert.strictEqual(layer.archive.batches, 1)
-        assert.strictEqual(layer.archive.statements.length, 2)
+        assert.strictEqual(layer.archive.batches, 2)
+        assert.strictEqual(layer.archive.statements.length, 3)
         yield* stockOwnershipChanges(
           StockCode.make("BBRI"),
           undefined,
           {}
         ).pipe(Effect.provide(layer))
-        assert.strictEqual(layer.archive.batches, 2)
+        assert.strictEqual(layer.archive.batches, 4)
       })
   )
 

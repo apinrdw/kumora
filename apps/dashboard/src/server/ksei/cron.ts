@@ -5,20 +5,14 @@ import { runServerEffectResult } from "@workspace/server"
 import { Effect, Layer } from "effect"
 
 import { archiveDbD1 } from "../archive/archive-db.ts"
-import {
-  kseiBucketR2,
-  kseiParseWorkflowBinding,
-  kseiWorkflowBinding,
-} from "./bindings.ts"
+import { kseiParseWorkflowBinding, kseiWorkflowBinding } from "./bindings.ts"
 import { kseiParseRuns } from "./parse-runs.ts"
 import { scheduledKseiRun } from "./runs.ts"
 
 export const runKseiCron = (scheduledTime: number) =>
   runServerEffectResult(
     scheduledKseiRun(scheduledTime).pipe(
-      Effect.provide(
-        Layer.mergeAll(kseiBucketR2, archiveDbD1, kseiWorkflowBinding)
-      )
+      Effect.provide(Layer.mergeAll(archiveDbD1, kseiWorkflowBinding))
     )
   )
 
@@ -28,8 +22,6 @@ export const runKseiParseCron = (scheduledTime: number) =>
     kseiParseRuns
       .scheduled(scheduledTime)
       .pipe(
-        Effect.provide(
-          Layer.mergeAll(kseiBucketR2, archiveDbD1, kseiParseWorkflowBinding)
-        )
+        Effect.provide(Layer.mergeAll(archiveDbD1, kseiParseWorkflowBinding))
       )
   )

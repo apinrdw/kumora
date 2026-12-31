@@ -2,10 +2,7 @@
 // and an opened run (spec apinrdw/kumora#854, tickets #857 and #858).
 import { DateTime, Effect } from "effect"
 
-import {
-  authorizeArchive,
-  importingAsConflict,
-} from "@/server/admin/archive-access"
+import { authorizeArchive } from "@/server/admin/archive-access"
 import { DISCLOSURES_PATH } from "@/server/admin/disclosures"
 import { type OpenedRun, openedRun } from "@/server/admin/opened-run"
 import { timePart } from "@/server/admin/part-timing"
@@ -29,7 +26,7 @@ export const olderDisclosureRunsPage = Effect.fn("olderDisclosureRunsPage")(
     const { olderRuns } = yield* readPage(
       { olderRuns: yield* olderDisclosureRuns(yield* DateTime.now) },
       timed
-    ).pipe(importingAsConflict)
+    )
     return olderRuns
   }
 )

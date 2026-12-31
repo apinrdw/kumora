@@ -48,8 +48,8 @@ export const stackName = Effect.fnUntraced(function* (
 })
 
 // The account's workers.dev subdomain. docs/runbooks/deploy.md, "Checking a
-// stage", curls the same host, and its sections 9.5 and 10.1 send the auth
-// mail check and Google's redirect URIs to the URL built from it.
+// stage", curls the same host. Its "Dashboard auth mail" check and the redirect
+// URIs of its "Google sign-in" use the URL built from it.
 const WORKERS_DEV_SUBDOMAIN = "kumora"
 
 const MAX_WORKER_NAME = 54

@@ -1,7 +1,6 @@
 // One disclosure run: `plan`, `fields`, `categories`, one `list:<day>` step per
 // disclosure day of the last RECENT_DAYS, newest first, `backfill`, a
-// `list:<day>` step per older day it takes up that isn't listed whole, a
-// `recheck:<day>` step per older complete day it lists once more for revisions,
+// `list:<day>` step per older day it takes up that isn't listed whole,
 // `waiting`, one `files:<n>` step per FILES_PER_STEP waiting attachments, then
 // `summary`. Each step's body is an Effect; the run itself only orders the
 // steps, so it holds nothing a Workflow replay could change. Spec
@@ -20,16 +19,14 @@
 // the failure of a `files:<n>` step.
 // `fields` fills versions stored without their fields, and `categories`
 // decides again the categories of versions decided under older rules; both
-// ask IDX nothing. With budget left after the backfill, a `recheck:<day>`
-// step lists each of up to MAX_RECHECK_DAYS complete days no run has listed
-// for revisions.
+// ask IDX nothing.
 import {
   STEP_RESULT_BYTES,
   type StepConfig,
   type StepFailed,
   type WorkflowSteps,
 } from "@workspace/server"
-import { WibDate, wibDateAt } from "@workspace/relay"
+import { type WibDate, wibDateAt } from "@workspace/relay"
 import { DateTime, Duration, Effect, Schema } from "effect"
 import type { HttpClient } from "effect/http"
 
@@ -68,10 +65,8 @@ import {
   recordDayListed,
   recordDigests,
   recordDaysComplete,
-  recordRevisionsChecked,
   revisionsAddedBy,
   pendingFields,
-  uncheckedDays,
   versionsIndexedBy,
   type WaitingAttachment,
   waitingAttachments,
@@ -117,10 +112,10 @@ type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 // The most days one run walks back to from the recent ones, beside the begun
 // days it takes up without listing. A day of ~200 disclosures waits ~500
 // attachments, so the budget stops a run after two or three; the cap bounds a
-// run's steps (at most RECENT_DAYS + 31 `list:`, MAX_RECHECK_DAYS `recheck:`,
-// 40 `files:`, a `not-stored:` each, and 5 more, against a Workflow's default
-// 10,000) where days hold nothing, as before IDX's first disclosure or on a
-// holiday. MAX_UNLISTED_DAYS (stuck.ts) is sized for it: raise that with it.
+// run's steps (at most RECENT_DAYS + 31 `list:`, 40 `files:`, a `not-stored:`
+// each, and 5 more, against a Workflow's default 10,000) where days hold
+// nothing, as before IDX's first disclosure or on a holiday.
+// MAX_UNLISTED_DAYS (stuck.ts) is sized for it: raise that with it.
 // Decision: each disclosure run backfills the newest incomplete days with its leftover budget
 // (apps/dashboard/docs/adr/0142-disclosure-runs-backfill-the-newest-incomplete-days.md)
 const MAX_BACKFILL_DAYS = 31
@@ -154,21 +149,6 @@ export const RETRIES_PER_RUN = Math.floor(FILES_PER_RUN / 4)
 // Versions a `list:` step stores at once: each is a check and a put, a
 // stored reply's read, or a revision's put and its batch.
 const VERSION_CONCURRENCY = 10
-
-// The first day the pass over the older days lists again for revisions:
-// IDX's re-listings were first seen in December 2026, and the owner set
-// the pass to reach back to April.
-// Decision: a disclosure version keeps every revision IDX lists
-// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
-const FIRST_RECHECKED_DAY = WibDate.make("2026-04-01")
-
-// The most complete days one run lists again for revisions. Each takes a
-// listing in both languages and, for every version stored before
-// revisions, ~400 a day, a read of its stored reply, VERSION_CONCURRENCY at
-// a time: a few seconds a day. The ~260 days from FIRST_RECHECKED_DAY to
-// December 2026 then take ~65 runs, under a day of runs every 15 minutes,
-// and a run takes no more than a minute longer.
-export const MAX_RECHECK_DAYS = 4
 
 // The most versions a run's `fields` step fills, FIELDS_CONCURRENCY at a
 // time: ~8 minutes at STORE_SLOWEST_ANSWER a read and a write, and seconds
@@ -483,19 +463,6 @@ const listDay = Effect.fnUntraced(function* (day: WibDate, run: RunId) {
   }
 })
 
-// A `recheck:` step: lists `day`, a complete day no run has listed for
-// revisions, and records it so. What its listing skips was counted when
-// the day was first listed, so it neither counts again nor makes the run
-// partial; the attachments it indexes reopen their days, which the
-// backfill of the runs after takes up.
-// Decision: a disclosure version keeps every revision IDX lists
-// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
-const recheckDay = Effect.fnUntraced(function* (day: WibDate, run: RunId) {
-  yield* listVersions(day, run)
-  yield* recordRevisionsChecked(day, yield* nowIso)
-  return { versionsAdded: yield* versionsIndexedBy(day, run) }
-})
-
 // A day the run may backfill: whether it is listed whole already, and if so
 // how many of its waiting attachments the run may try.
 interface BackfillDay {
@@ -585,8 +552,7 @@ const walkedDays = Effect.fnUntraced(function* (
 
 // How many attachments of the run's recent days wait, the days older than
 // them that aren't complete, in the order the run takes them up: those begun,
-// then those it walks back to, and the complete days it may list again for
-// revisions.
+// then those it walks back to.
 const backfill = Effect.fnUntraced(function* (recent: ReadonlyArray<WibDate>) {
   const before = recent.at(-1) ?? FIRST_DISCLOSURE_DAY
   const rows = yield* listedDays(FIRST_DISCLOSURE_DAY)
@@ -598,11 +564,6 @@ const backfill = Effect.fnUntraced(function* (recent: ReadonlyArray<WibDate>) {
   return {
     recentWaiting,
     days: [...begun, ...(yield* walkedDays(rows, before))],
-    unchecked: yield* uncheckedDays(
-      FIRST_RECHECKED_DAY,
-      before,
-      MAX_RECHECK_DAYS
-    ),
   }
 })
 
@@ -882,27 +843,6 @@ export const disclosureRun = Effect.fn("disclosureRun")(function* (
     budget -= taken
     backfillDays.push(day)
   }
-  // What the backfill leaves of it lists complete days again for
-  // revisions, once each. One that can't be listed is left for the next
-  // run, and fails nothing.
-  // Decision: a disclosure version keeps every revision IDX lists
-  // (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
-  if (budget > 0)
-    for (const day of older.unchecked)
-      progress.versionsAdded += yield* steps
-        .do(`recheck:${day}`, recheckDay(day, run.id), listConfig)
-        .pipe(
-          Effect.map(({ versionsAdded }) => versionsAdded),
-          Effect.catchTag("StepFailed", (error) =>
-            Effect.as(
-              Effect.logWarning(
-                "A disclosure run couldn't list a day again for revisions",
-                error
-              ),
-              0
-            )
-          )
-        )
   const waiting = yield* steps.do(
     "waiting",
     waitingAttachments(days, backfillDays, {

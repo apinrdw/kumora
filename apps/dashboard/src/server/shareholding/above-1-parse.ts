@@ -30,7 +30,6 @@ export const above1ParseRuns = parseRunsOf({
   // parse-runs/<kind>/, as keys.ts lays out.
   archive: "shareholding",
   runKind: `parse-${KIND}`,
-  runsPrefix: `parse-runs/${KIND}/`,
   months: {
     prefix: kindPrefix(KIND),
     reportKey: (dataDate, sha256) => reportKey(KIND, dataDate, sha256),

@@ -1,33 +1,38 @@
-// Seam (1) of spec apinrdw/kumora#263 for the one-off build of sealed days
-// (ticket apinrdw/kumora#270): a day recorded and sealed through the ingest
-// socket, then stripped back to what a day sealed before order flow shipped
-// holds. Its object, restarted the next day, answers the footprint, sweeps and
-// heatmap GETs as the day recorded with the rows did.
+// Seam (1) of spec apinrdw/kumora#437, "A History walk day becomes a recorded
+// day": a walked day's seal builds its candles, footprints and sweeps from its
+// tape. Its object, restarted the next day, answers their GETs as a day the
+// relay recorded the same trades on does.
 import { assert, describe, it } from "@effect/vitest"
-import { StockCode, type RecordedResource } from "@workspace/relay"
-import { DateTime, Effect, Exit } from "effect"
+import {
+  StockCode,
+  type RecordedResource,
+  type TradeFields,
+} from "@workspace/relay"
+import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
 
 import type { Sql } from "@/server/market-live/day-store"
-import { CORRECTABLE_CACHE, SEALED_CACHE } from "@/server/market-live/routes"
+import { TRADE_CHUNK } from "@/server/market-live/tape-chunks"
 
-import {
-  sealedBeforeOrderFlow,
-  stockbitBook,
-  stockbitTrade,
-  tradingDay,
-} from "./day-harness"
+import { stockbitTrade, tradingDay } from "./day-harness"
 import { memorySql } from "./sql"
 
+const wib = (date: string, time: string) =>
+  DateTime.makeUnsafe(`${date}T${time}+07:00`)
 const at = (date: string, time: string) =>
-  TestClock.setTime(
-    DateTime.toEpochMillis(DateTime.makeUnsafe(`${date}T${time}+07:00`))
-  )
+  TestClock.setTime(DateTime.toEpochMillis(wib(date, time)))
 const onDay = (time: string) => at("2026-11-09", time)
 const nextDay = at("2026-11-10", "10:00:00")
 
-const UNTR = StockCode.make("UNTR")
-const BBCA = StockCode.make("BBCA")
+interface Trade {
+  readonly number: number
+  readonly time: string
+  readonly code: string
+  readonly price: number
+  readonly lots: number
+  readonly side: "buy" | "sell"
+  readonly board: "RG" | "TN"
+}
 
 const trade = (
   number: number,
@@ -35,330 +40,210 @@ const trade = (
   code: string,
   price: number,
   lots: number,
-  side?: "buy" | "sell",
-  board?: "TN"
-) =>
-  stockbitTrade({
-    number,
-    time,
-    code,
-    price,
-    lots,
-    ...(side === undefined ? {} : { side }),
-    ...(board === undefined ? {} : { board }),
-  })
+  side: "buy" | "sell",
+  board: "RG" | "TN" = "RG"
+): Trade => ({ number, time, code, price, lots, side, board })
 
-// UNTR and BBCA trading over two minutes, UNTR's book changing in them, then
-// the seal.
-const sealedDay = (sql: Sql) =>
+// UNTR and BBCA trading over three minutes: the opening auction's match,
+// which has no side and no sweep, a negotiated trade, and 7, timed a second
+// before 6, across the minute.
+const TRADES: ReadonlyArray<Trade> = [
+  trade(1, "08:58:00.000", "UNTR", 23300, 40, "buy"),
+  trade(2, "09:00:10.100", "UNTR", 23300, 2, "buy"),
+  trade(3, "09:00:10.200", "BBCA", 8000, 7, "sell"),
+  trade(4, "09:00:10.500", "UNTR", 23325, 3, "buy"),
+  trade(5, "09:00:11.000", "UNTR", 23300, 5, "sell", "TN"),
+  trade(6, "09:01:00.000", "UNTR", 23325, 4, "buy"),
+  trade(7, "09:00:59.000", "UNTR", 23300, 1, "sell"),
+  trade(8, "09:01:20.300", "BBCA", 8025, 2, "buy"),
+]
+
+// `trades`, `size` or fewer at a time.
+const pagesOf = (trades: ReadonlyArray<Trade>, size: number) =>
+  Array.from({ length: Math.ceil(trades.length / size) }, (_, page) =>
+    trades.slice(page * size, (page + 1) * size)
+  )
+
+// The day the relay recorded `trades` on, sealed.
+const relayDay = (sql: Sql, trades: ReadonlyArray<Trade>) =>
   Effect.gen(function* () {
-    yield* onDay("08:59:58.750")
+    yield* onDay("10:01:59.500")
     const day = yield* tradingDay(sql)
-    yield* day.viewer("UNTR")
-    yield* day.trades([
-      // The opening auction's match: no side, no sweep.
-      trade(30001, "08:58:00.000", "UNTR", 23300, 40),
-      trade(40001, "09:00:10.100", "UNTR", 23300, 2, "buy"),
-      trade(40002, "09:00:10.200", "BBCA", 8000, 7, "sell"),
-      trade(40003, "09:00:10.500", "UNTR", 23325, 3, "buy"),
-      trade(40004, "09:00:10.600", "UNTR", 23300, 1, "sell"),
-      trade(40005, "09:00:11.000", "UNTR", 23300, 5, "sell", "TN"),
-      trade(40006, "09:01:20.000", "UNTR", 23325, 4, "buy"),
-      trade(40007, "09:01:20.300", "BBCA", 8025, 2, "buy"),
-    ])
-    yield* day.frames([
-      stockbitBook({
-        side: "BID",
-        levels: [[23_300, 3, 50]],
-        time: "08:59:58",
-      }),
-      stockbitBook({
-        side: "OFFER",
-        levels: [[23_325, 2, 40]],
-        time: "08:59:58",
-      }),
-    ])
-    yield* TestClock.adjust("250 millis")
-    yield* onDay("09:00:30.750")
-    yield* day.frames([
-      stockbitBook({
-        side: "BID",
-        levels: [[23_300, 5, 90]],
-        time: "09:00:30",
-      }),
-    ])
-    yield* TestClock.adjust("250 millis")
+    for (const page of pagesOf(trades, 1_000))
+      yield* day.trades(page.map(stockbitTrade))
     yield* onDay("17:00:00")
     yield* day.alarm
     yield* day.evicted
   })
 
-const RESOURCES: ReadonlyArray<RecordedResource> = [
-  { _tag: "Sweeps", code: UNTR },
-  { _tag: "Candles", code: UNTR },
-  { _tag: "Heatmap", code: UNTR },
-  { _tag: "Sweeps", code: BBCA },
-  { _tag: "Candles", code: BBCA },
-]
-
-type Day = Effect.Success<ReturnType<typeof tradingDay>>
-
-// Every order flow GET's Cache-Control and body, in RESOURCES' order.
-const answers = (day: Day) =>
-  Effect.forEach(RESOURCES, (resource) =>
-    Effect.gen(function* () {
-      const response = yield* day.recorded(resource)
-      return [
-        response.headers.get("Cache-Control"),
-        yield* Effect.promise(() => response.text()),
-      ]
-    })
-  )
-
-// `sql` counting its writes. The transaction numbered `crashAt` never lands:
-// SQLite fails it before it writes, as an object evicted mid-build.
-const watched = (sql: Sql, crashAt = Infinity) => {
-  const counts = { writes: 0, transactions: 0 }
-  const watchedSql: Sql = {
-    exec: (query, ...bindings) => {
-      if (/^\s*(INSERT|DELETE|UPDATE|REPLACE)/i.test(query)) counts.writes++
-      return sql.exec(query, ...bindings)
-    },
-    transaction: (write) => {
-      counts.transactions++
-      sql.transaction(
-        counts.transactions === crashAt
-          ? () => void sql.exec("SELECT * FROM object_evicted_mid_build")
-          : write
+// The day the relay missed, `trades` walked in the evening, its seal due.
+const walkedDay = (sql: Sql, trades: ReadonlyArray<Trade>) =>
+  Effect.gen(function* () {
+    yield* onDay("19:00:00")
+    const day = yield* tradingDay(sql)
+    // A walk goes newest first, so its trades come out of time order.
+    for (const page of pagesOf(trades, 5_000).reverse())
+      yield* day.brokerCodes(
+        "Stockbit",
+        page.map(({ number, time, code, price, lots, side, board }) => [
+          number,
+          "AK D YP D",
+          {
+            time: wib("2026-11-09", time),
+            code: StockCode.make(code),
+            price,
+            lots,
+            side,
+            board,
+          } satisfies TradeFields,
+        ]),
+        trades.length
       )
-    },
-  }
-  return { sql: watchedSql, counts }
-}
+    return day
+  })
 
-// The answers of the sealed day as its own object recorded them, read the
-// next day.
-const recordedWithRows = Effect.gen(function* () {
-  const sql = memorySql()
-  yield* sealedDay(sql)
-  yield* nextDay
-  const day = yield* tradingDay(sql)
-  const answered = yield* answers(day)
-  yield* day.evicted
-  return answered
-})
+const resourcesOf = (
+  codes: ReadonlyArray<string>
+): ReadonlyArray<RecordedResource> =>
+  codes
+    .map((code) => StockCode.make(code))
+    .flatMap((code) => [
+      { _tag: "Sweeps" as const, code },
+      { _tag: "Candles" as const, code },
+    ])
 
-// Each test replays a day to its 17:00 seal, some twice: past Vitest's 5 s
-// when the suite runs its files side by side.
-const REPLAYS_A_DAY = 30_000
+// The next day's answers of a restarted object on `sql`, for `codes`.
+const answersOf = (sql: Sql, codes: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    yield* nextDay
+    const day = yield* tradingDay(sql)
+    const answers = yield* Effect.forEach(resourcesOf(codes), (resource) =>
+      Effect.flatMap(day.recorded(resource), (response) =>
+        Effect.promise(() => response.text())
+      )
+    )
+    yield* day.evicted
+    return answers
+  })
+
+// The answers for `codes` of the day the relay recorded `trades` on.
+const relayAnswers = (
+  trades: ReadonlyArray<Trade>,
+  codes: ReadonlyArray<string>
+) =>
+  Effect.gen(function* () {
+    const sql = memorySql()
+    yield* relayDay(sql, trades)
+    return yield* answersOf(sql, codes)
+  })
 
 // The whole market's trades in its busiest minute, about what a busy day
 // peaks at (CODING_STANDARDS.md, "Bounded memory on a Worker").
 const BUSIEST_MINUTE = 30_000
 
-describe("the one-off build of a day sealed before order flow", () => {
-  it.effect(
-    "answers every footprint, sweeps and heatmap GET as the day recorded with the rows did, cached",
-    () =>
-      Effect.gen(function* () {
-        const expected = yield* recordedWithRows
-        assert.deepStrictEqual(
-          expected.map(([cache]) => cache),
-          RESOURCES.map(({ _tag }) =>
-            _tag === "Heatmap" ? SEALED_CACHE : CORRECTABLE_CACHE
-          )
-        )
-        assert.include(expected[0]![1], '["buy","')
-        assert.include(expected[1]![1], '"cells":[{')
-        assert.include(expected[2]![1], '"levels":[[')
+describe("a walked day's candles and order flow, built at its seal", () => {
+  it.effect("answer every candles and sweeps GET as a relay day's do", () =>
+    Effect.gen(function* () {
+      const codes = ["UNTR", "BBCA"]
+      const expected = yield* relayAnswers(TRADES, codes)
+      assert.include(expected[0]!, '["sell","')
+      assert.include(expected[1]!, '"cells":[{')
 
-        const sql = memorySql()
-        yield* sealedDay(sql)
-        yield* sealedBeforeOrderFlow(sql)
-        yield* nextDay
-        const day = yield* tradingDay(sql)
-        assert.deepStrictEqual(yield* answers(day), expected)
-      }),
-    REPLAYS_A_DAY
+      const sql = memorySql()
+      const day = yield* walkedDay(sql, TRADES)
+      yield* day.alarm
+      yield* day.evicted
+      assert.deepStrictEqual(yield* answersOf(sql, codes), expected)
+    })
   )
 
-  it.effect(
-    "a second build changes nothing and writes nothing",
-    () =>
-      Effect.gen(function* () {
-        const sql = memorySql()
-        yield* sealedDay(sql)
-        yield* sealedBeforeOrderFlow(sql)
-        yield* nextDay
-        const built = yield* answers(yield* tradingDay(sql))
+  it.effect("are whole after a build that died halfway and its retry", () =>
+    Effect.gen(function* () {
+      const codes = ["UNTR", "BBCA"]
+      const expected = yield* relayAnswers(TRADES, codes)
 
-        const again = watched(sql)
-        const restarted = yield* tradingDay(again.sql)
-        const before = again.counts.writes
-        assert.deepStrictEqual(yield* answers(restarted), built)
-        assert.strictEqual(again.counts.writes, before)
-      }),
-    REPLAYS_A_DAY
-  )
-
-  it.effect(
-    "a day recorded with the rows is never built again",
-    () =>
-      Effect.gen(function* () {
-        const sql = memorySql()
-        yield* sealedDay(sql)
-        yield* nextDay
-        const again = watched(sql)
-        const restarted = yield* tradingDay(again.sql)
-        const before = again.counts.writes
-        yield* answers(restarted)
-        assert.strictEqual(again.counts.writes, before)
-      }),
-    REPLAYS_A_DAY
-  )
-
-  it.effect(
-    "builds the minute of a trade stored up to a second before the first-numbered trade",
-    () =>
-      Effect.gen(function* () {
-        // Ajaib rounds to the second: 50002 is stored a second before 50001,
-        // across the minute, and the day stored no book chunk.
-        const skewedDay = (sql: Sql) =>
-          Effect.gen(function* () {
-            yield* onDay("10:00:00.500")
-            const day = yield* tradingDay(sql)
-            yield* day.trades([
-              trade(50001, "10:00:00.000", "UNTR", 23300, 2, "buy"),
-              trade(50002, "09:59:59.000", "UNTR", 23325, 3, "sell"),
-              trade(50003, "10:01:00.000", "UNTR", 23300, 4, "buy"),
-            ])
-            yield* onDay("17:00:00")
-            yield* day.alarm
-            yield* day.evicted
-          })
-        const untr: ReadonlyArray<RecordedResource> = [
-          { _tag: "Sweeps", code: UNTR },
-          { _tag: "Candles", code: UNTR },
-        ]
-        const bodies = (day: Day) =>
-          Effect.forEach(untr, (resource) =>
-            Effect.flatMap(day.recorded(resource), (response) =>
-              Effect.promise(() => response.text())
-            )
-          )
-
-        const recordedSql = memorySql()
-        yield* skewedDay(recordedSql)
-        yield* nextDay
-        const recorded = yield* tradingDay(recordedSql)
-        const expected = yield* bodies(recorded)
-        yield* recorded.evicted
-        assert.include(expected[0]!, '["sell","')
-
-        const sql = memorySql()
-        yield* skewedDay(sql)
-        yield* sealedBeforeOrderFlow(sql)
-        yield* nextDay
-        assert.deepStrictEqual(yield* bodies(yield* tradingDay(sql)), expected)
-      }),
-    REPLAYS_A_DAY
-  )
-
-  it.effect(
-    "builds a day whose busiest minute holds 30,000 trades, reading at most that minute's at once",
-    () =>
-      Effect.gen(function* () {
-        // The whole market's busiest minute, 30,000 regular-board trades over
-        // 600 codes, then a quieter one.
-        const busyDay = (sql: Sql) =>
-          Effect.gen(function* () {
-            yield* onDay("10:01:59.500")
-            const day = yield* tradingDay(sql)
-            for (const [minute, count] of [
-              ["10:00", BUSIEST_MINUTE],
-              ["10:01", 5_000],
-            ] as const) {
-              const start = minute === "10:00" ? 60_000 : 90_000
-              for (let from = 0; from < count; from += 1_000)
-                yield* day.trades(
-                  Array.from({ length: 1_000 }, (_, i) => {
-                    const n = from + i
-                    return trade(
-                      start + n,
-                      `${minute}:${String(Math.floor((n * 60) / count)).padStart(2, "0")}.000`,
-                      `C${String(n % 600).padStart(3, "0")}`,
-                      1_000 + (n % 7) * 5,
-                      1 + (n % 9),
-                      n % 3 === 0 ? "sell" : "buy"
-                    )
-                  })
-                )
-            }
-            yield* onDay("17:00:00")
-            yield* day.alarm
-            yield* day.evicted
-          })
-        const sampled: ReadonlyArray<RecordedResource> = ["C000", "C599"]
-          .map((code) => StockCode.make(code))
-          .flatMap((code) => [
-            { _tag: "Sweeps" as const, code },
-            { _tag: "Candles" as const, code },
-          ])
-        const bodies = (day: Day) =>
-          Effect.forEach(sampled, (resource) =>
-            Effect.flatMap(day.recorded(resource), (response) =>
-              Effect.promise(() => response.text())
-            )
-          )
-
-        const recordedSql = memorySql()
-        yield* busyDay(recordedSql)
-        yield* nextDay
-        const recorded = yield* tradingDay(recordedSql)
-        const expected = yield* bodies(recorded)
-        yield* recorded.evicted
-
-        const sql = memorySql()
-        yield* busyDay(sql)
-        yield* sealedBeforeOrderFlow(sql)
-        yield* nextDay
-        let largestRead = 0
-        const measured: Sql = {
+      const sql = memorySql()
+      let left = Infinity
+      const day = yield* walkedDay(
+        {
           ...sql,
-          exec: (query, ...bindings) => {
-            const rows = sql.exec(query, ...bindings)
-            largestRead = Math.max(largestRead, rows.length)
-            return rows
-          },
-        }
-        assert.deepStrictEqual(
-          yield* bodies(yield* tradingDay(measured)),
-          expected
-        )
-        assert.isAtMost(largestRead, BUSIEST_MINUTE)
-      }),
-    REPLAYS_A_DAY
+          exec: (query, ...bindings) =>
+            query.includes("INTO footprints") && left-- <= 0
+              ? Effect.runSync(Effect.fail(new Error("Storage down")))
+              : sql.exec(query, ...bindings),
+        },
+        TRADES
+      )
+      // The second minute's rows never land.
+      left = 1
+      yield* day.alarm
+      assert.lengthOf(
+        sql.exec("SELECT DISTINCT minute FROM footprints"),
+        1,
+        "the first minute's rows alone"
+      )
+
+      left = Infinity
+      yield* onDay("19:01:00")
+      yield* day.alarm
+      yield* day.evicted
+      assert.deepStrictEqual(yield* answersOf(sql, codes), expected)
+    })
   )
 
   it.effect(
-    "a build that dies halfway reruns, on the next GET, to the same answers",
+    "are built of a busiest minute of 30,000 trades, reading that minute's trade chunks alone",
     () =>
       Effect.gen(function* () {
-        const expected = yield* recordedWithRows
-        const sql = memorySql()
-        yield* sealedDay(sql)
-        yield* sealedBeforeOrderFlow(sql)
-        yield* nextDay
-        // The build's second transaction never lands.
-        const crashing = watched(sql, 2)
-        const crashed = yield* tradingDay(crashing.sql)
-        const exit = yield* Effect.exit(
-          crashed.recorded({ _tag: "Sweeps", code: UNTR })
+        // 30,000 regular-board trades over 600 codes in one minute, then a
+        // quieter one.
+        const trades = [
+          ["10:00", BUSIEST_MINUTE, 1],
+          ["10:01", 15_000, BUSIEST_MINUTE + 1],
+        ] as const
+        const busy = trades.flatMap(([minute, count, first]) =>
+          Array.from({ length: count }, (_, n) =>
+            trade(
+              first + n,
+              `${minute}:${String(Math.floor((n * 60) / count)).padStart(2, "0")}.000`,
+              `C${String(n % 600).padStart(3, "0")}`,
+              1_000 + (n % 7) * 5,
+              1 + (n % 9),
+              n % 3 === 0 ? "sell" : "buy"
+            )
+          )
         )
-        assert.isTrue(Exit.isFailure(exit))
+        const sampled = ["C000", "C599"]
+        const expected = yield* relayAnswers(busy, sampled)
 
-        assert.deepStrictEqual(yield* answers(yield* tradingDay(sql)), expected)
+        const sql = memorySql()
+        // The most trade chunks one read of a span of the tape took since the
+        // last minute's rows landed, and before any minute's.
+        let read = 0
+        let most = 0
+        const day = yield* walkedDay(
+          {
+            ...sql,
+            exec: (query, ...bindings) => {
+              const rows = sql.exec(query, ...bindings)
+              if (query.includes("FROM trade_chunks WHERE chunk BETWEEN"))
+                read = Math.max(read, rows.length)
+              if (query.includes("INTO footprints")) {
+                most = Math.max(most, read)
+                read = 0
+              }
+              return rows
+            },
+          },
+          busy
+        )
+        read = 0
+        yield* day.alarm
+        yield* day.evicted
+        // The minute's chunks and the one at its edge, of the day's 45.
+        assert.strictEqual(most, BUSIEST_MINUTE / TRADE_CHUNK + 1)
+        assert.deepStrictEqual(yield* answersOf(sql, sampled), expected)
       }),
-    REPLAYS_A_DAY
+    30_000
   )
 })

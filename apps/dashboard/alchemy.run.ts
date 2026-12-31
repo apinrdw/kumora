@@ -384,6 +384,9 @@ declare module "@workspace/server" {
   }
 }
 
+// A resource that needs a Cloudflare permission the deploy tokens lack adds it
+// to docs/runbooks/deploy.md, "Cloudflare API tokens", in the same PR: the
+// yearly rotation makes the new tokens from that list alone.
 export default Alchemy.Stack(
   // Alchemy.Stack takes its name and options as values; both are pure.
   Effect.runSync(stackName("dashboard")),

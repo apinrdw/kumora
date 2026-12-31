@@ -1,7 +1,6 @@
 // The profile snapshot runs on the shared run machinery (src/server/archive/):
 // rows in ArchiveDb, starts and last run. They are a run kind of the shareholding
-// archive, IDX's, whose bucket the cutover import lists: it never held a
-// profile snapshot run's record, so the import only marks the kind imported.
+// archive, IDX's.
 import { Context, type DateTime, Effect } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
@@ -18,8 +17,8 @@ import { type ArchiveWorkflow, onWorkflow } from "../archive/workflow.ts"
 import {
   ProfileSnapshotResult,
   ProfileSnapshotSummary,
-  ProfileSnapshotTrigger,
   runningProfileSnapshot,
+  type ProfileSnapshotTrigger,
 } from "./run-result.ts"
 
 // The run's Workflow, as its own service: the admin page holds other runs'
@@ -35,13 +34,10 @@ const PROFILE_SNAPSHOT_RUNS = {
   runName: "Profile snapshot run",
   archive: "shareholding",
   runKind: "profile-snapshot",
-  runsPrefix: "profile-snapshot-runs/",
-  triggers: ProfileSnapshotTrigger.literals,
   runIdAt: dailyRunIdAt,
   result: ProfileSnapshotResult,
   summary: ProfileSnapshotSummary,
   summaryCounts: { failureCount: "failures", keptCount: "kept" },
-  readersPastRetention: {},
   running: runningProfileSnapshot,
 } satisfies ArchiveSource<
   ProfileSnapshotTrigger,
@@ -53,11 +49,7 @@ export const writeProfileSnapshotRun = (result: ProfileSnapshotResult) =>
   writeRunRow(PROFILE_SNAPSHOT_RUNS, result)
 
 // `read` with the run's own Workflow as its ArchiveWorkflow.
-const onOwn = <Kinds, A, E>(
-  read: Omit<PageRead<A, E, ArchiveWorkflow>, "kinds"> & {
-    readonly kinds: Kinds
-  }
-) => ({
+const onOwn = <A, E>(read: PageRead<A, E, ArchiveWorkflow>) => ({
   ...read,
   read: (rows: ReadonlyArray<Rows>) => onSnapshotWorkflow(read.read(rows)),
 })

@@ -7,7 +7,6 @@ import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"
 import { holdingsDbD1 } from "@/server/holdings/db"
 import {
-  kseiBucketR2,
   kseiParseWorkflowBinding,
   kseiWorkflowBinding,
 } from "@/server/ksei/bindings"
@@ -27,7 +26,6 @@ const services = Layer.mergeAll(
   Auth.layer,
   archiveDbD1,
   holdingsDbD1,
-  kseiBucketR2,
   kseiWorkflowBinding,
   kseiParseWorkflowBinding
 )

@@ -136,7 +136,6 @@ export const workersAiSpendRead = Effect.fnUntraced(function* (
   now: DateTime.Utc
 ) {
   return {
-    kinds: [],
     statements: [
       { sql: SPENT_ON, params: [yield* wibDateAt(now)] },
       {

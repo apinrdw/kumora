@@ -28,7 +28,6 @@ export const kseiParseRuns = parseRunsOf({
   runName: "KSEI parse run",
   archive: "ksei",
   runKind: `parse-${KIND}`,
-  runsPrefix: "parse-runs/",
   months: {
     prefix: kindPrefix(KIND),
     reportKey: (periodEnd, sha256) => reportKey(KIND, periodEnd, sha256),

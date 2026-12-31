@@ -8,19 +8,11 @@
 import { Effect } from "effect"
 
 import type { Statement } from "../d1.ts"
-import type { ArchiveDb, ArchiveDbError } from "./archive-db.ts"
-import {
-  type ImportedKind,
-  readRuns,
-  type RunsImporting,
-} from "./run-import.ts"
+import { ArchiveDb, type ArchiveDbError } from "./archive-db.ts"
 
 export type Rows = ReadonlyArray<Record<string, unknown>>
 
 export interface PageRead<A, E = never, R = never> {
-  // The run kinds its statements read, each imported first should ArchiveDb
-  // not have imported it (run-import.ts).
-  readonly kinds: ReadonlyArray<ImportedKind<E, R>>
   readonly statements: ReadonlyArray<Statement>
   // Its value, from each of its statements' rows, in order. Only a run
   // that says running reads more: its Workflow instance's status.
@@ -33,13 +25,10 @@ type ValueOf<P extends AnyRead> = Effect.Success<ReturnType<P["read"]>>
 
 type ErrorOf<P extends AnyRead> =
   | Effect.Error<ReturnType<P["read"]>>
-  | Effect.Error<P["kinds"][number]["importRuns"]>
   | ArchiveDbError
-  | RunsImporting
 
 type ServicesOf<P extends AnyRead> =
   | Effect.Services<ReturnType<P["read"]>>
-  | Effect.Services<P["kinds"][number]["importRuns"]>
   | ArchiveDb
 
 // Times a part of the page's load (timePart, ../admin/part-timing.ts).
@@ -51,7 +40,6 @@ export type Timed = (
 const allReads = <A, E, R>(
   parts: ReadonlyArray<PageRead<A, E, R>>
 ): PageRead<ReadonlyArray<A>, E, R> => ({
-  kinds: parts.flatMap((part) => part.kinds),
   statements: parts.flatMap((part) => part.statements),
   read: (rows) =>
     Effect.forEach(
@@ -71,7 +59,6 @@ export const bothReads = <A, B, E1, R1, E2, R2>(
   first: PageRead<A, E1, R1>,
   second: PageRead<B, E2, R2>
 ): PageRead<readonly [A, B], E1 | E2, R1 | R2> => ({
-  kinds: [...first.kinds, ...second.kinds],
   statements: [...first.statements, ...second.statements],
   read: (rows) =>
     Effect.all([
@@ -91,8 +78,7 @@ export const mapRead = <A, B, E1, R1, E2, R2>(
 
 // Every part's value, keyed as `parts` is: their statements in one
 // ArchiveDb batch, one that several parts give sent once, timed as `archiveDb`, then each part's read, timed by
-// its key. Only the first load after a kind's cutover sends more batches,
-// and fails with RunsImporting while its import is unfinished.
+// its key.
 export const readPage = <const P extends Record<string, AnyRead>>(
   parts: P,
   timed: Timed
@@ -114,9 +100,9 @@ export const readPage = <const P extends Record<string, AnyRead>>(
     const sent = new Map(
       page.statements.map((statement, index) => [keys[index], statement])
     )
-    const rows = yield* readRuns(page.kinds, [...sent.values()]).pipe(
-      timed("archiveDb")
-    )
+    const rows = yield* (yield* ArchiveDb)
+      .batch([...sent.values()])
+      .pipe(timed("archiveDb"))
     const rowsOf = new Map([...sent.keys()].map((key, i) => [key, rows[i]]))
     const values = yield* page.read(keys.map((key) => rowsOf.get(key) ?? []))
     // Object.fromEntries keeps no key's own type, so the page's value is

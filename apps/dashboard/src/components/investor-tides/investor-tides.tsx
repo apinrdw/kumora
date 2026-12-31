@@ -222,6 +222,7 @@ const UNTIDED: Record<NoTide, string> = {
   "not read": "Closes not read",
   "no close": "No close",
   "split held": "Split held",
+  "split ratio unknown": "Split ratio not known",
   "transfer only": "Transfer only",
 }
 

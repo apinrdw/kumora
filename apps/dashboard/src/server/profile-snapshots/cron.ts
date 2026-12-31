@@ -5,7 +5,6 @@ import { runServerEffectResult } from "@workspace/server"
 import { Effect, Layer } from "effect"
 
 import { archiveDbD1 } from "../archive/archive-db.ts"
-import { archiveBucketR2 } from "../shareholding/bindings.ts"
 import { profileSnapshotWorkflowBinding } from "./bindings.ts"
 import { scheduledProfileSnapshotRun } from "./runs.ts"
 
@@ -15,11 +14,7 @@ export const runProfileSnapshotCron = (scheduledTime: number) =>
   runServerEffectResult(
     scheduledProfileSnapshotRun(scheduledTime).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          archiveBucketR2,
-          archiveDbD1,
-          profileSnapshotWorkflowBinding
-        )
+        Layer.mergeAll(archiveDbD1, profileSnapshotWorkflowBinding)
       )
     )
   )

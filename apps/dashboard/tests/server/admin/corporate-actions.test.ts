@@ -3,7 +3,12 @@
 // seam and memory D1s, each resolve read back through the Broker inventory
 // read (seam 1).
 import { assert, describe, it } from "@effect/vitest"
-import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
+import {
+  BrokerCode,
+  IngestProtocolVersion,
+  StockCode,
+  WibDate,
+} from "@workspace/relay"
 import { Unauthorized } from "@workspace/server"
 import { DateTime, Effect, Layer } from "effect"
 
@@ -19,7 +24,8 @@ import { ArchiveDb } from "@/server/archive/archive-db"
 import type { Mail } from "@/server/auth/mailer"
 import { writeBuiltDay, type DayBuild } from "@/server/broker-totals/db"
 import { brokerInventory } from "@/server/broker-totals/inventory"
-import { parseKeptReplies } from "@/server/corporate-actions/parse"
+import { parseReply } from "@/server/corporate-actions/parse"
+import { keepReply } from "@/server/corporate-actions/replies"
 import { writeDayClose } from "@/server/day-close/db"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
@@ -637,31 +643,32 @@ describe("the Corporate actions page", () => {
   it.effect(
     "restores an action the parse applied to its factor from the terms",
     () => {
-      const { layer, mails, archive } = corporateActions([])
-      archive.database
-        .prepare(
-          "INSERT INTO corporate_action_reply (type, received_at, body) VALUES ('stocksplit', '2026-12-01T01:40:00.000Z', ?)"
-        )
-        .run(
-          JSON.stringify({
-            data: {
-              stocksplit: [
-                {
-                  stocksplit_id: "5001",
-                  company_symbol: "RMKE",
-                  stocksplit_exdate: "2026-07-17",
-                  stocksplit_old: "1",
-                  stocksplit_new: "5",
-                },
-              ],
-            },
-          })
-        )
+      const { layer, mails } = corporateActions([])
       return Effect.gen(function* () {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         yield* dayClose("2026-07-16", 2_480)
         yield* dayClose("2026-07-17", 500, 496)
-        yield* parseKeptReplies
+        yield* parseReply(
+          yield* keepReply({
+            _tag: "CorporateActionReply",
+            protocolVersion: IngestProtocolVersion,
+            type: "stocksplit",
+            receivedAt: DateTime.makeUnsafe("2026-12-01T01:40:00.000Z"),
+            body: JSON.stringify({
+              data: {
+                stocksplit: [
+                  {
+                    stocksplit_id: "5001",
+                    company_symbol: "RMKE",
+                    stocksplit_exdate: "2026-07-17",
+                    stocksplit_old: "1",
+                    stocksplit_new: "5",
+                  },
+                ],
+              },
+            }),
+          })
+        )
         const parsed = (yield* corporateActionsPage(headers(cookie))).actions
         assert.deepStrictEqual(
           parsed.map(({ status, factor, factorBasis, resolvedBy }) => [

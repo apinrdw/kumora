@@ -6,7 +6,6 @@ import { Effect, Layer, Schema } from "effect"
 import { archiveDbD1 } from "@/server/archive/archive-db"
 import { RunId } from "@/server/archive/run"
 import { Auth } from "@/server/auth/auth"
-import { disclosureBucketR2 } from "@/server/disclosures/bindings"
 import { holdingsDbD1 } from "@/server/holdings/db"
 import { ownershipChangeParseWorkflowBinding } from "@/server/ownership-changes/bindings"
 
@@ -20,7 +19,6 @@ const services = Layer.mergeAll(
   Auth.layer,
   archiveDbD1,
   holdingsDbD1,
-  disclosureBucketR2,
   ownershipChangeParseWorkflowBinding
 )
 

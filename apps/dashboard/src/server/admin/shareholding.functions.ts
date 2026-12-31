@@ -10,7 +10,6 @@ import { profileSnapshotWorkflowBinding } from "@/server/profile-snapshots/bindi
 import {
   above1ParseWorkflowBinding,
   above5ParseWorkflowBinding,
-  archiveBucketR2,
   archiveWorkflowBinding,
   classificationParseWorkflowBinding,
   investorTypeParseWorkflowBinding,
@@ -33,7 +32,6 @@ const services = Layer.mergeAll(
   Auth.layer,
   archiveDbD1,
   holdingsDbD1,
-  archiveBucketR2,
   archiveWorkflowBinding,
   classificationParseWorkflowBinding,
   investorTypeParseWorkflowBinding,

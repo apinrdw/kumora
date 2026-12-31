@@ -231,7 +231,9 @@ describe("Investor Tides, Monthly, as the above-1% parse run derives them", () =
   it.effect("derives each parsed month once", () =>
     Effect.gen(function* () {
       const w = yield* parsed
-      const stale = staleMoveMonths().pipe(Effect.provide(w.holdings.layer))
+      const stale = staleMoveMonths().pipe(
+        Effect.provide(Layer.merge(w.holdings.layer, memoryArchiveDb().layer))
+      )
       assert.deepStrictEqual(yield* stale, [])
       w.holdings.statements.length = 0
       const again = yield* parseAbove1(w, "cron-2026-11-26")

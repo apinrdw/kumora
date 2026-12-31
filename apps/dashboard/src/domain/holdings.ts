@@ -327,11 +327,11 @@ export const REPORT_THRESHOLD = {
 export const tideShares = (
   kind: MoveKind,
   move: "new" | "up" | "down" | "transfer" | "off list",
-  shareChange: number | undefined,
+  shareChange: number,
   stake: { readonly before?: number; readonly now?: number }
 ) =>
   Effect.sync(() => {
-    if (move === "transfer" || shareChange === undefined) return 0
+    if (move === "transfer") return 0
     if (move === "up" || move === "down") return shareChange
     const crossed = move === "new" ? stake.now : stake.before
     if (crossed === undefined || crossed <= 0) return 0
@@ -347,8 +347,10 @@ interface ListedStake {
 }
 
 // Whether a holder's shares were restated between two above-5% lists, by a
-// stock split or the like, and not traded: they change by over 1% and its
-// percentage is the same to two decimals. No trade does that at 5% or more.
+// stock dividend or a split nobody listed, and not traded: they change by over
+// 1% and its percentage is the same to two decimals. No trade does that at 5%
+// or more. A split the corporate actions hold is taken out first, which tells
+// what a holder also traded (share-splits.ts).
 //
 // Decision: Holder moves are derived at parse time
 // (apps/dashboard/docs/adr/0134-holder-moves-are-derived-at-parse-time.md)
