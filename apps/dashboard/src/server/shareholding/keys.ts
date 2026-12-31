@@ -4,8 +4,8 @@
 //   reports/<kind>/<data-date>/<sha256>.<fetched-at>.<listing>.json
 //                                                          one per listing seen
 //   runs/<run-id>.json, runs/latest.json                   runs before ArchiveDb
-//   parse-runs/<kind>/<run-id>.json,                       held them, read once
-//   parse-runs/<kind>/latest.json                          (../archive/run-import.ts)
+//   parse-runs/<kind>/<run-id>.json,                       held them, never
+//   parse-runs/<kind>/latest.json                          read again
 //
 // Nothing under reports/ is ever overwritten or deleted.
 import { Effect } from "effect"

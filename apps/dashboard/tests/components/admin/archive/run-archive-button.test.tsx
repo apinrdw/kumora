@@ -23,8 +23,7 @@ import { mountAt } from "../../../support/render-at.tsx"
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
-const IMPORTING =
-  "This archive's runs are still being copied into ArchiveDb. Try again to continue."
+const REFUSAL = "A run is in progress."
 
 describe("while a run that starts disables it", () => {
   const show = async (
@@ -99,7 +98,7 @@ test("a refused start says the server's refusal", async () => {
   // A Conflict, as a server function's caller receives it.
   const start = () =>
     Promise.reject(
-      Response.json({ error: "Conflict", message: IMPORTING }, { status: 409 })
+      Response.json({ error: "Conflict", message: REFUSAL }, { status: 409 })
     )
   const rootRoute = createRootRoute({
     component: () => (
@@ -125,9 +124,7 @@ test("a refused start says the server's refusal", async () => {
     container.querySelector("button")?.click()
   })
   await vi.waitFor(() =>
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      IMPORTING
-    )
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(REFUSAL)
   )
   await act(async () => {
     root.unmount()

@@ -1,6 +1,5 @@
-// What an archive's runs read and write in tests: its bucket (for the
-// cutover import), its Workflow and ArchiveDb in one layer, and the run rows
-// a test seeds or checks, by archive and run kind.
+// What an archive's runs read and write in tests: its Workflow and
+// ArchiveDb in one layer, and the run rows a test seeds or checks, by archive and run kind.
 import { Layer } from "effect"
 
 import type { RunBase } from "@/server/archive/run"
@@ -9,7 +8,6 @@ import type { ParseTrigger } from "@/server/holdings/parse-run-result"
 
 import { fakeWorkflow } from "./fake-workflow.ts"
 import { memoryArchiveDb, type MemoryArchiveDb } from "./memory-archive-db.ts"
-import { memoryBucket } from "./memory-bucket.ts"
 
 export const SHAREHOLDING_ARCHIVE: ArchiveRunKind = {
   archive: "shareholding",
@@ -60,28 +58,25 @@ export const shareholdingParse = (
 export const parseTriggerOf = (id: string): ParseTrigger =>
   id.startsWith("admin-") ? "admin" : "cron"
 
-// One archive's bucket and Workflow, with `db` as its ArchiveDb, which both
+// One archive's Workflow, with `db` as its ArchiveDb, which both
 // archives share on a stage.
 export const runStores = (db: MemoryArchiveDb = memoryArchiveDb()) => {
-  const bucket = memoryBucket()
   const workflow = fakeWorkflow()
   return {
-    bucket,
     workflow,
     db,
-    layer: Layer.mergeAll(bucket.layer, workflow.layer, db.layer),
+    layer: Layer.mergeAll(workflow.layer, db.layer),
   }
 }
 
 // Seeds `record` as a run of `kind`, as the one its last start claimed when
-// `latest`, and marks the kind imported, as on a stage past the cutover.
+// `latest`.
 export const seedRun = (
   db: MemoryArchiveDb,
   kind: ArchiveRunKind,
   record: RunBase,
   { latest = false }: { readonly latest?: boolean } = {}
 ) => {
-  markImported(db, kind)
   if (latest)
     db.database
       .prepare(
@@ -103,13 +98,6 @@ export const seedRun = (
       JSON.stringify(record)
     )
 }
-
-const markImported = (db: MemoryArchiveDb, kind: ArchiveRunKind) =>
-  db.database
-    .prepare(
-      "INSERT OR IGNORE INTO run_import (archive, run_kind) VALUES (?, ?)"
-    )
-    .run(kind.archive, kind.runKind)
 
 // The record of `kind`'s run `id`, parsed: undefined without a row.
 export const storedRun = (
@@ -134,16 +122,6 @@ export const latestRunId = (db: MemoryArchiveDb, kind: ArchiveRunKind) =>
       )
       .get(kind.archive, kind.runKind) as { id: string } | undefined
   )?.id
-
-// How many rows of `kind`'s runs ArchiveDb holds.
-export const runCount = (db: MemoryArchiveDb, kind: ArchiveRunKind) =>
-  (
-    db.database
-      .prepare(
-        "SELECT COUNT(*) AS runs FROM run WHERE archive = ? AND run_kind = ?"
-      )
-      .get(kind.archive, kind.runKind) as { runs: number }
-  ).runs
 
 const databases = new WeakMap<object, MemoryArchiveDb>()
 

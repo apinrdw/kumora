@@ -460,7 +460,6 @@ export type DisclosureCategories = typeof DisclosureCategories.Type
 // category, and a count of the partial index of versions on older rules,
 // none once every one is decided.
 export const disclosureCategoriesRead = {
-  kinds: [],
   statements: [
     {
       sql:
@@ -834,7 +833,6 @@ export const listedDays = (from: WibDate) =>
 // listedDays as a part of an admin page's read.
 export const listedDaysRead = (from: WibDate) =>
   ({
-    kinds: [],
     statements: [listedDaysStatement(from)],
     read: ([rows = []]) => decodeListedDays(rows),
   }) satisfies PageRead<ReadonlyArray<ListedDay>>
@@ -843,7 +841,6 @@ export const listedDaysRead = (from: WibDate) =>
 // reads the first entry of the index disclosure_version_day
 // (archive-migrations/0005_disclosure_index.sql), not the table.
 export const earliestDayRead = {
-  kinds: [],
   statements: [
     { sql: "SELECT MIN(day) AS day FROM disclosure_version", params: [] },
   ],
@@ -1148,7 +1145,6 @@ export const isNewlyUnavailable = (
 // (apps/dashboard/docs/adr/0183-a-not-found-attachment-never-asks-for-attention.md)
 export const unavailableAttachmentsRead = (now: DateTime.Utc) =>
   ({
-    kinds: [],
     statements: [
       {
         sql:
@@ -1186,7 +1182,6 @@ export const unavailableAttachmentsRead = (now: DateTime.Utc) =>
 // unavailable.
 export const unavailableAttachmentRead = (attachment: WaitingAttachment) =>
   ({
-    kinds: [],
     statements: [
       {
         sql:

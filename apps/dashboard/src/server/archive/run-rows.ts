@@ -113,13 +113,8 @@ const DONE = [
   "partial",
 ] as const satisfies ReadonlyArray<RunOutcome>
 
-// The rows of the runs that isDone takes, to AND with others.
+// The rows of the runs that ended complete or partial, to AND with others.
 export const IS_DONE = `outcome IN (${DONE.map((done) => `'${done}'`).join(", ")})`
-
-// Whether a run ended complete or partial. A source whose lastDoneStatement is
-// read has it as each trigger's reader past retention (run.ts).
-export const isDone = ({ outcome }: Pick<RunBase, "outcome">) =>
-  DONE.some((done) => done === outcome)
 
 // When the newest of the kind's runs to end complete or partial started, epoch
 // ms, however old: no row before any. Runs are never deleted.
@@ -131,9 +126,9 @@ export const lastDoneStatement = (kind: ArchiveRunKind): Statement => ({
 })
 
 // A page of `trigger`'s runs, newest first.
-export const triggerRunsStatement = <Trigger extends string>(
-  kind: ArchiveRunKind & { readonly triggers: ReadonlyArray<Trigger> },
-  trigger: NoInfer<Trigger>,
+export const triggerRunsStatement = (
+  kind: ArchiveRunKind,
+  trigger: string,
   page: { readonly offset: number; readonly limit: number }
 ): Statement => ({
   sql:

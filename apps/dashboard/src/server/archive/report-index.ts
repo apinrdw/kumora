@@ -215,7 +215,6 @@ export const reportIndexOf = <Kind extends string>(
     // keeps the one listed first: the lower SHA-256.
     newestVersions: (kind: Kind) =>
       ({
-        kinds: [],
         statements: [
           {
             sql:
@@ -234,7 +233,6 @@ export const reportIndexOf = <Kind extends string>(
     // file's bytes count once however many records it has, each record's
     // bytes once, as a listing of reports/ counted them.
     kindTotals: {
-      kinds: [],
       statements: [
         {
           sql:

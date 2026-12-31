@@ -15,7 +15,7 @@ import {
 import { readPage } from "@/server/archive/page-read"
 import { runError } from "@/server/archive/run"
 
-import { authorizeArchive, importingAsConflict } from "./archive-access.ts"
+import { authorizeArchive } from "./archive-access.ts"
 import { DISCLOSURES_PATH, runInProgress } from "./disclosures.ts"
 import { timePart } from "./part-timing.ts"
 
@@ -56,7 +56,7 @@ export const retryUnavailableAttachment = Effect.fn(
   const { lastRun, attachment } = yield* readPage(
     { lastRun: lastDisclosureRun, attachment: unavailableAttachmentRead(ref) },
     (part) => timePart("disclosure-retry", part)
-  ).pipe(importingAsConflict)
+  )
   if (lastRun?.inProgress) return yield* runInProgress
   if (attachment === undefined)
     return yield* new Conflict({

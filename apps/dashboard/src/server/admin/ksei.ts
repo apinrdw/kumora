@@ -7,10 +7,7 @@ import { NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
-import {
-  authorizeArchive,
-  importingAsConflict,
-} from "@/server/admin/archive-access"
+import { authorizeArchive } from "@/server/admin/archive-access"
 import { readPage } from "@/server/archive/page-read"
 import { dailyRunIdAt } from "@/server/archive/run"
 import type { Action } from "@/server/auth/policy"
@@ -66,7 +63,7 @@ export const kseiArchivePage = Effect.fn("kseiArchivePage")(function* (
       parseCoverage: kseiParseRuns.parseCoverageCells,
     },
     timed
-  ).pipe(timed("reads"), importingAsConflict)
+  ).pipe(timed("reads"))
   const { withFinds, ended } = read.lastDeepBackfill
   const coverage = yield* kseiCoverage(
     read.reportIndex.versions,
@@ -124,17 +121,12 @@ export const kseiRun = Effect.fn("kseiRun")(function* (
   )
   const now = DateTime.formatIso(yield* DateTime.now)
   if (kind === "archive") {
-    const { run } = yield* readPage({ run: kseiRunById(id) }, timedRun).pipe(
-      importingAsConflict
-    )
+    const { run } = yield* readPage({ run: kseiRunById(id) }, timedRun)
     return run === undefined
       ? yield* GONE
       : ({ kind, run, now } satisfies OpenedKseiRun)
   }
-  const { run } = yield* readPage(
-    { run: kseiParseRuns.byId(id) },
-    timedRun
-  ).pipe(importingAsConflict)
+  const { run } = yield* readPage({ run: kseiParseRuns.byId(id) }, timedRun)
   return run === undefined
     ? yield* GONE
     : ({ kind, run, now } satisfies OpenedKseiRun)

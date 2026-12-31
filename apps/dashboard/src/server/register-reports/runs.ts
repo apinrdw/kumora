@@ -1,6 +1,5 @@
 // The register-report parse runs (../disclosures/category-parse-runs.ts): a
-// run kind of the disclosure archive, whose bucket never held run records,
-// so the cutover import finds none and only marks the kind imported.
+// run kind of the disclosure archive.
 //
 // Decision: each parsed category has a parse run of its own
 // (apps/dashboard/docs/adr/0195-each-parsed-category-has-a-parse-run-of-its-own.md)
@@ -12,8 +11,8 @@ import { categoryParseRunsOf } from "../disclosures/category-parse-runs.ts"
 import {
   RegisterReportResult,
   RegisterReportSummary,
-  RegisterReportTrigger,
   runningRegisterReportResult,
+  type RegisterReportTrigger,
 } from "./run-result.ts"
 
 // The register-report parse run's Workflow, REGISTER_REPORT_PARSE
@@ -27,13 +26,10 @@ const REGISTER_REPORT_RUNS = {
   runName: "Register-report parse run",
   archive: "disclosure",
   runKind: "parse-register-report",
-  runsPrefix: "parse-runs/register-report/",
-  triggers: RegisterReportTrigger.literals,
   runIdAt: dailyRunIdAt,
   result: RegisterReportResult,
   summary: RegisterReportSummary,
   summaryCounts: {},
-  readersPastRetention: {},
   running: runningRegisterReportResult,
 } satisfies ArchiveSource<
   RegisterReportTrigger,

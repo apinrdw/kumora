@@ -63,7 +63,6 @@ const parsingOf = Effect.fnUntraced(function* (rows: Rows) {
 
 // The parsed categories as a part of an admin page's read.
 export const parsingRead = {
-  kinds: [],
   statements: [SELECT_SET],
   read: ([rows = []]) => parsingOf(rows),
 } satisfies PageRead<ReadonlyArray<Parsing>>

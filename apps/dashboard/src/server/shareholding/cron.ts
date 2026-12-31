@@ -10,7 +10,6 @@ import { registerReportParseWorkflowBinding } from "../register-reports/bindings
 import {
   above1ParseWorkflowBinding,
   above5ParseWorkflowBinding,
-  archiveBucketR2,
   archiveWorkflowBinding,
   classificationParseWorkflowBinding,
   investorTypeParseWorkflowBinding,
@@ -23,9 +22,7 @@ import { scheduledArchiveRun } from "./runs.ts"
 export const runArchiveCron = (scheduledTime: number) =>
   runServerEffectResult(
     scheduledArchiveRun(scheduledTime).pipe(
-      Effect.provide(
-        Layer.mergeAll(archiveBucketR2, archiveDbD1, archiveWorkflowBinding)
-      )
+      Effect.provide(Layer.mergeAll(archiveDbD1, archiveWorkflowBinding))
     )
   )
 
@@ -36,7 +33,6 @@ export const runParseCron = (scheduledTime: number) =>
     scheduledParseRuns(scheduledTime).pipe(
       Effect.provide(
         Layer.mergeAll(
-          archiveBucketR2,
           archiveDbD1,
           classificationParseWorkflowBinding,
           investorTypeParseWorkflowBinding,

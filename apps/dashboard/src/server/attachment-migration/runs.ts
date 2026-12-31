@@ -1,7 +1,6 @@
 // The attachment migration runs on the shared run machinery
 // (src/server/archive/): rows in ArchiveDb, starts and last run. They are a
-// run kind of the disclosure archive, whose bucket never held run records,
-// so the cutover import finds none and only marks the kind imported.
+// run kind of the disclosure archive.
 import { Context, type DateTime } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
@@ -13,8 +12,8 @@ import { type ArchiveWorkflow, onWorkflow } from "../archive/workflow.ts"
 import {
   AttachmentMigrationResult,
   AttachmentMigrationSummary,
-  AttachmentMigrationTrigger,
   runningAttachmentMigrationResult,
+  type AttachmentMigrationTrigger,
 } from "./run-result.ts"
 
 // The attachment migration run's Workflow, ATTACHMENT_MIGRATION
@@ -30,13 +29,10 @@ const ATTACHMENT_MIGRATION_RUNS = {
   runName: "Attachment migration run",
   archive: "disclosure",
   runKind: "migrate-attachments",
-  runsPrefix: "migration-runs/attachments/",
-  triggers: AttachmentMigrationTrigger.literals,
   runIdAt: dailyRunIdAt,
   result: AttachmentMigrationResult,
   summary: AttachmentMigrationSummary,
   summaryCounts: {},
-  readersPastRetention: {},
   running: runningAttachmentMigrationResult,
 } satisfies ArchiveSource<
   AttachmentMigrationTrigger,
@@ -49,11 +45,7 @@ export const writeAttachmentMigrationRun = (
 ) => writeRunRow(ATTACHMENT_MIGRATION_RUNS, result)
 
 // `read` with the run's own Workflow as its ArchiveWorkflow.
-const onOwn = <Kinds, A, E>(
-  read: Omit<PageRead<A, E, ArchiveWorkflow>, "kinds"> & {
-    readonly kinds: Kinds
-  }
-) => ({
+const onOwn = <A, E>(read: PageRead<A, E, ArchiveWorkflow>) => ({
   ...read,
   read: (rows: ReadonlyArray<Rows>) => onMigrationWorkflow(read.read(rows)),
 })

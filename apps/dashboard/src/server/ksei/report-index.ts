@@ -36,7 +36,6 @@ export type KseiVersion = typeof KseiVersion.Type
 // about MAX_LISTED_OBJECTS / 2 at most (../archive/bucket.ts): a run that
 // lists more stores none.
 const versions = {
-  kinds: [],
   statements: [
     {
       sql:

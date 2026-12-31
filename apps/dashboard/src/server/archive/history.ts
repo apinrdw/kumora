@@ -7,7 +7,6 @@ import { DateTime, Effect } from "effect"
 import { RETENTION_MS } from "./retention.ts"
 import { type RunBase, type ArchiveSource, type RunSummaryBase } from "./run.ts"
 import type { Rows } from "./page-read.ts"
-import { importedKind } from "./run-import.ts"
 import { decodeRuns, recentRunsStatement } from "./run-rows.ts"
 import { endedRunError } from "./run-view.ts"
 import { ArchiveWorkflow, type WorkflowError } from "./workflow.ts"
@@ -25,7 +24,6 @@ export const recentRunsRead = <
   sinceMs: number = DateTime.toEpochMillis(now) - RETENTION_MS,
   beforeMs?: number
 ) => ({
-  kinds: [importedKind(source)],
   statements: [
     recentRunsStatement(
       source,
