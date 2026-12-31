@@ -134,11 +134,11 @@ const closing: ReadonlyArray<Stretch> = [
 ]
 
 // Session times from IDX Rule II-A, Kep-00158/BEI/10-2026 (in force
-// 20 Oct 2026), section IV.2. Only Friday differs, with a longer break; there
-// are no Ramadan hours and no half days. Pre-closing runs through the closing
-// match. See apinrdw/kumora#56. Kep-00003/BEI/04-2025 before it set the same
-// hours, but shorter ones in Ramadan: 2025's Ramadan weeks read as regular
-// days here.
+// 20 Oct 2026), section IV.2, which Kep-00186/BEI/12-2026 (in force 1 Jan
+// 2027) keeps. Only Friday differs, with a longer break; there are no Ramadan
+// hours and no half days. Pre-closing runs through the closing match. See
+// apinrdw/kumora#56. Kep-00003/BEI/04-2025 before it set the same hours, but
+// shorter ones in Ramadan: 2025's Ramadan weeks read as regular days here.
 const mondayToThursday: ReadonlyArray<Stretch> = [
   ...opening,
   { phase: "session-1", first: "09:00:00", last: "12:00:00" },

@@ -262,11 +262,6 @@
         "name": "color-transition",
         "value": "transition-colors (150ms, Tailwind default)",
         "purpose": "Hover and selection on controls."
-      },
-      {
-        "name": "marquee",
-        "value": "marquee 42s linear infinite",
-        "purpose": "Defined in styles.css; no component uses it yet."
       }
     ],
     "breakpoints": [

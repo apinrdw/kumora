@@ -407,7 +407,6 @@ export default defineConfig({
       "CLAUDE.md",
       "**/fixtures/**/*.json",
       "docs/research/**/*.json",
-      "docs/research/**/*.html",
       "**/.impeccable/",
       // A byte-for-byte copy of a package's file, to compare with newer ones.
       "packages/ui/src/styles/shadcn.css",

@@ -4,13 +4,13 @@ Research for [#56](https://github.com/apinrdw/kumora/issues/56), part of the Mar
 
 ## Answer
 
-- **Schedule:** IDX Rule II-A sets the session times. The current text is Kep-00158/BEI/10-2026, issued and in force on 20 October 2026. The times have no seasonal variants: no Ramadan hours and no half days. Only Friday differs, with a longer break.
+- **Schedule:** IDX Rule II-A sets the session times. The current text is Kep-00186/BEI/12-2026, issued on 23 December 2026 and in force from 1 January 2027. It keeps the times of Kep-00158/BEI/10-2026, in force since 20 October 2026. The times have no seasonal variants: no Ramadan hours and no half days. Only Friday differs, with a longer break.
 - **Holidays:** IDX publishes one calendar per year. It comes as a signed PDF announcement, plus a JPG of the same table on the "Jadwal Libur Bursa" page. There is no machine-readable feed. The 2026 and 2027 calendars are both out.
 - **Recommendation: bake both in.** Put the session table and each year's holiday dates in code that the extension and the dashboard Worker share. Ajaib's `trading-day/detail` can be a passive cross-check that logs a mismatch. It should not be the source.
 
 ## Session times (Regular Market, WIB = UTC+7, no DST)
 
-Source: Rule II-A, sections IV.2.1 (Monday–Thursday) and IV.2.2 (Friday), in [Kep-00158/BEI/10-2026](https://www.idx.co.id/Media/stumk2gi/signed_peraturan_nomor_ii_a_tentang_perdagangan_efek_bersifat_ekuitas-261020.pdf). The decree was issued and took effect on 20 October 2026. It replaced Kep-00157/BEI/10-2026 of 19 October 2026. The reasons both decrees give concern Auto Rejection limits, not session times. IDX's [trading hours page](https://www.idx.id/id/produk-layanan/jam-dan-mekanisme-perdagangan/) shows the same table and cites the same decree.
+Source: Rule II-A, sections IV.2.1 (Monday–Thursday) and IV.2.2 (Friday), in [Kep-00158/BEI/10-2026](https://www.idx.co.id/Media/stumk2gi/signed_peraturan_nomor_ii_a_tentang_perdagangan_efek_bersifat_ekuitas-261020.pdf). The decree was issued and took effect on 20 October 2026. It replaced Kep-00157/BEI/10-2026 of 19 October 2026. The reasons both decrees give concern Auto Rejection limits, not session times. [Kep-00186/BEI/12-2026](https://www.idx.co.id/Media/hrqg0vk5/signed_peraturan_nomor_ii_a_tentang_perdagangan_efek_bersifat_ekuitas.pdf), in force from 1 January 2027, has the same times in both sections (read on 31 December 2026). IDX's [trading hours page](https://www.idx.id/id/produk-layanan/jam-dan-mekanisme-perdagangan/) shows the same table and cites the same decree.
 
 | Phase                                           | Mon–Thu           | Fri               | Ajaib `trading-day/detail` phase |
 | ----------------------------------------------- | ----------------- | ----------------- | -------------------------------- |
