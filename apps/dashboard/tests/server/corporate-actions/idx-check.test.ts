@@ -4,13 +4,15 @@
 // here are IDX's recorded replies for those dates, cut to four codes (AADI,
 // ABBA, BAJA, BMAS).
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer } from "effect"
+import { IngestProtocolVersion } from "@workspace/relay"
+import { DateTime, Effect, Layer } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 
 import { ArchiveDb } from "@/server/archive/archive-db"
 import { checkHeldAgainstIdx } from "@/server/corporate-actions/idx-check"
-import { parseKeptReplies } from "@/server/corporate-actions/parse"
+import { parseReply } from "@/server/corporate-actions/parse"
+import { keepReply } from "@/server/corporate-actions/replies"
 import { CHECK_PAGE } from "@/server/corporate-actions/store"
 
 import { memoryArchiveDb } from "../archive/memory-archive-db"
@@ -111,17 +113,14 @@ const setup = (
     reply: ReadonlyArray<unknown>,
     receivedAt = "2026-12-23T01:40:00.000Z"
   ) =>
-    Effect.gen(function* () {
-      archive.database
-        .prepare(
-          "INSERT INTO corporate_action_reply (type, year, received_at, body) VALUES ('rightissue', 2026, ?, ?)"
-        )
-        .run(
-          receivedAt,
-          JSON.stringify({ data: { rightissue: reply }, message: "ok" })
-        )
-      yield* parseKeptReplies.pipe(Effect.provide(layer))
-    })
+    keepReply({
+      _tag: "CorporateActionReply",
+      protocolVersion: IngestProtocolVersion,
+      type: "rightissue",
+      year: 2026,
+      receivedAt: DateTime.makeUnsafe(receivedAt),
+      body: JSON.stringify({ data: { rightissue: reply }, message: "ok" }),
+    }).pipe(Effect.flatMap(parseReply), Effect.provide(layer))
   const check = checkHeldAgainstIdx({ spacing: "0 millis" }).pipe(
     Effect.provide(layer)
   )
