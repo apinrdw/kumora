@@ -134,7 +134,7 @@ test("the day strip opens a recorded day at its close, it replays, and Today · 
 
   const strip = page.getByRole("combobox", { name: "Trading day" })
   await strip.click()
-  await page.getByRole("option", { name: /IHSG 0\.50% naik/ }).click()
+  await page.getByRole("option", { name: /IHSG 0\.50% up/ }).click()
   await expect(page).toHaveURL(new RegExp(`[?&]day=${day}(&|$)`))
   await expect(conditions).toContainText("RECORDED")
   await expect(conditions).toContainText("at the close")

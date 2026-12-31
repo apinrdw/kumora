@@ -73,8 +73,7 @@ test("shows the latest sealed day's date, IHSG and Breadth", async ({
 
   const ihsg = page.getByRole("region", { name: "IHSG" })
   await expect(ihsg.getByText("7,070", { exact: true })).toBeVisible()
-  await expect(ihsg).toContainText("▲ 1.00%")
-  await expect(ihsg).toContainText("naik")
+  await expect(ihsg).toContainText("▲ 1.00% up")
 
   const breadth = page.getByRole("region", { name: "Breadth" })
   for (const [group, count] of [
@@ -161,7 +160,7 @@ test("shows each sector's Sector change, value and Breadth, and Unclassified", a
     sectors.getByRole("row", { name: /Basic Materials/ }).getByRole("cell")
   ).toHaveText([
     "Basic Materials",
-    "▲ 5.00% naik",
+    "▲ 5.00% up",
     "Rp4 B",
     "1 Up · 0 Unchanged · 1 Down",
   ])
@@ -169,7 +168,7 @@ test("shows each sector's Sector change, value and Breadth, and Unclassified", a
     sectors.getByRole("row", { name: /Unclassified/ }).getByRole("cell")
   ).toHaveText([
     "Unclassified",
-    "0.00% tidak berubah",
+    "0.00% unchanged",
     "Rp1 B",
     "0 Up · 1 Unchanged · 0 Down",
   ])
@@ -250,13 +249,13 @@ test("lists Top gainers, Top losers and Most active, each code opening its stock
   const gainers = page.getByRole("region", { name: "Top gainers" })
   await expect(gainers).toContainText("Rp1 B+ on the regular board")
   await expect(top("Top gainers")).toContainText("BBRI")
-  await expect(top("Top gainers")).toContainText("▲ 5.00% naik")
+  await expect(top("Top gainers")).toContainText("▲ 5.00% up")
   await expect(gainers.getByRole("link", { name: "PUMP" })).toHaveCount(0)
 
   const losers = page.getByRole("region", { name: "Top losers" })
   await expect(losers).toContainText("Rp1 B+ on the regular board")
   await expect(top("Top losers")).toContainText("TLKM")
-  await expect(top("Top losers")).toContainText("▼ 3.33% turun")
+  await expect(top("Top losers")).toContainText("▼ 3.33% down")
   await expect(losers.getByRole("link", { name: "DUMP" })).toHaveCount(0)
 
   // Value first; the toggle ranks by frequency, then by volume from the

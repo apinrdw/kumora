@@ -112,7 +112,7 @@ test("the strip asks for the days again, fresh, a minute after the loader says t
     })
     return days
   }
-  expect(await links()).toEqual(["Today · live", "Fri, Nov 6IHSG ▲ 0.50% naik"])
+  expect(await links()).toEqual(["Today · live", "Fri, Nov 6IHSG ▲ 0.50% up"])
   expect(mocks.fetchDayStrip.mock.calls).toEqual([[false]])
 
   // 17:00: the loader turns to the recorded view of today.
@@ -129,8 +129,8 @@ test("the strip asks for the days again, fresh, a minute after the loader says t
   expect(mocks.fetchDayStrip.mock.calls).toEqual([[false], [true]])
   expect(await links()).toEqual([
     "Today · live",
-    "Mon, Nov 9IHSG ▲ 0.50% naik",
-    "Fri, Nov 6IHSG ▲ 0.50% naik",
+    "Mon, Nov 9IHSG ▲ 0.50% up",
+    "Fri, Nov 6IHSG ▲ 0.50% up",
   ])
 
   // Midnight and 08:40 change the loader's answer, not the days recorded.

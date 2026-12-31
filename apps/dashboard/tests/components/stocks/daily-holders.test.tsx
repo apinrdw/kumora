@@ -203,12 +203,12 @@ describe("Daily holders", () => {
     ])
     expect(holderRows()).toEqual([
       // Only the KB account moved.
-      ["PT ALPHA", "Up", "CP", "▲ 1 naik", "10.00% → 11.00%", "▲ 1.00% naik"],
-      ["BETA", "Up", "ZP", "▲ 0.2 naik", "7.00% → 7.20%", "▲ 0.20% naik"],
+      ["PT ALPHA", "Up", "CP", "▲ 1 up", "10.00% → 11.00%", "▲ 1.00% up"],
+      ["BETA", "Up", "ZP", "▲ 0.2 up", "7.00% → 7.20%", "▲ 0.20% up"],
       // Every account of a New holder, largest first.
-      ["DELTA LTD", "New", "YU SQ", "▲ 5.5 naik", "under 5% → 5.50%", "—"],
+      ["DELTA LTD", "New", "YU SQ", "▲ 5.5 up", "under 5% → 5.50%", "—"],
       // The accounts an Off-list holder held the day before.
-      ["GAMMA", "Off list", "Custodian", "▼ 6 turun", "6.00% → under 5%", "—"],
+      ["GAMMA", "Off list", "Custodian", "▼ 6 down", "6.00% → under 5%", "—"],
     ])
     expect(text()).toContain(
       "3 holders hold 23.70% of listed shares · vs 17 Nov 2026: 1 new, 2 up, 0 down, 1 off list"
@@ -243,14 +243,14 @@ describe("Daily holders", () => {
         "CP",
         "PT KB VALBURY SEKURITASALPHA",
         "Local · INDONESIA",
-        "▲ 1 naik",
+        "▲ 1 up",
         "7 lots",
       ],
       [
         "BR",
         "PT TRUST SEKURITASALPHA",
         "Local · INDONESIA",
-        "0 tidak berubah",
+        "0 unchanged",
         "4 lots",
       ],
     ])

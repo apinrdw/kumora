@@ -336,8 +336,8 @@ describe("Investor Tides", () => {
     ])
     expect(text()).toContain("IDX above-5% report·Valued at the day's close")
     expect(stocks()).toEqual([
-      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naik",
-      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M up",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B up",
     ])
     // Within a stock, the largest value first.
     expect(rows()).toEqual([
@@ -345,32 +345,32 @@ describe("Investor Tides", () => {
         "MAYBANK SEKURITAS INDONESIARenamed from PT MAYBANK SEKURITAS INDONESIA - REGISTRAR",
         "Up",
         "ZP",
-        "▲ Rp20 M naik",
-        "▲ 200 naik",
-        "6.57% → 6.58%▲ 0.01% naik",
+        "▲ Rp20 M up",
+        "▲ 200 up",
+        "6.57% → 6.58%▲ 0.01% up",
       ],
       [
         "CGS INTERNATIONAL SEKURITAS INDONESIA",
         "Down",
         "YU",
-        "▼ Rp500 K turun",
-        "▼ 5 turun",
-        "6.85% → 6.84%▼ 0.01% turun",
+        "▼ Rp500 K down",
+        "▼ 5 down",
+        "6.85% → 6.84%▼ 0.01% down",
       ],
       [
         "PT SAMUEL TUMBUH BERSAMA",
         "New",
         "IF",
-        "at least▲ Rp697.3 B naik",
-        "▲ 81,629,405 naik",
+        "at least▲ Rp697.3 B up",
+        "▲ 81,629,405 up",
         "under 5% → 34.30%",
       ],
       [
         "PARADISO RESOURCES LTD",
         "Off list",
         "Custodian",
-        "at least▼ Rp7.38 B turun",
-        "▼ 12,638,000 turun",
+        "at least▼ Rp7.38 B down",
+        "▼ 12,638,000 down",
         "5.31% → under 5%",
       ],
     ])
@@ -488,7 +488,7 @@ describe("Investor Tides", () => {
     expect(rows().map((row) => row[0])).toEqual(["PARADISO RESOURCES LTD"])
     // A stock keeps its whole tide while its rows narrow.
     expect(stocks()).toEqual([
-      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B up",
     ])
   })
 
@@ -500,7 +500,7 @@ describe("Investor Tides", () => {
       ])
     )
     await radio("Direction", "Out").click()
-    expect(stocks()).toEqual(["TRUETRUE TBKInvestor Harbor▼ Rp50 M turun"])
+    expect(stocks()).toEqual(["TRUETRUE TBKInvestor Harbor▼ Rp50 M down"])
     await radio("Direction", "In").click()
     expect(stocks().map((each) => each?.slice(0, 4))).toEqual(["ENRG", "NSSS"])
   })
@@ -537,7 +537,7 @@ describe("Investor Tides", () => {
         "Custodian RG",
         "—",
         "2,900,000",
-        "9.22% → 9.22%0.00% tidak berubah",
+        "9.22% → 9.22%0.00% unchanged",
       ],
     ])
     expect(container.querySelector("[data-through]")?.textContent).toBe(
@@ -549,12 +549,12 @@ describe("Investor Tides", () => {
   test("gives a stock without a close no tide, and its values none", async () => {
     await render(daily(LINES, new Map([[StockCode.make("ENRG"), 1_000]])))
     expect(stocks()).toEqual([
-      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naik",
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M up",
       "NSSSNSSS TBKCrossings 1 in · 1 outInvestor HarborNo tide · No close",
     ])
     expect(rows().map((row) => row[3])).toEqual([
-      "▲ Rp20 M naik",
-      "▼ Rp500 K turun",
+      "▲ Rp20 M up",
+      "▼ Rp500 K down",
       "—",
       "—",
     ])
@@ -621,42 +621,42 @@ describe("Investor Tides", () => {
       )
     )
     expect(stocks()).toEqual([
-      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naikKSEI's list still counts the shares from before the split of 19 Nov 2026.",
-      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M upKSEI's list still counts the shares from before the split of 19 Nov 2026.",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B up",
     ])
   })
 
   test("picks a stock from its tide, and again to drop it", async () => {
     await render(MOVES)
     const nsss = () => container.querySelector('tbody[data-stock="NSSS"]')
-    await act<void>(() => button("▲ Rp689.92 B naik").click())
+    await act<void>(() => button("▲ Rp689.92 B up").click())
     expect(nsss()?.hasAttribute("data-picked")).toBe(true)
-    await act<void>(() => button("▲ Rp689.92 B naik").click())
+    await act<void>(() => button("▲ Rp689.92 B up").click())
     expect(nsss()?.hasAttribute("data-picked")).toBe(false)
   })
 
   test("lists the shown stocks' largest moves, brokers, stake changes and crossings", async () => {
     await render(MOVES)
     expect(panel("Largest holder moves")).toEqual([
-      "PT SAMUEL TUMBUH BERSAMANSSS · Newat least▲ Rp697.3 B naik",
-      "PARADISO RESOURCES LTDNSSS · Off listat least▼ Rp7.38 B turun",
-      "MAYBANK SEKURITAS INDONESIAENRG · Up▲ Rp20 M naik",
-      "CGS INTERNATIONAL SEKURITAS INDONESIAENRG · Down▼ Rp500 K turun",
+      "PT SAMUEL TUMBUH BERSAMANSSS · Newat least▲ Rp697.3 B up",
+      "PARADISO RESOURCES LTDNSSS · Off listat least▼ Rp7.38 B down",
+      "MAYBANK SEKURITAS INDONESIAENRG · Up▲ Rp20 M up",
+      "CGS INTERNATIONAL SEKURITAS INDONESIAENRG · Down▼ Rp500 K down",
     ])
     // Each move's whole value counts toward its first broker.
     expect(panel("Brokers")).toEqual([
-      "IF1 move▲ Rp697.3 B naik",
-      "Custodian1 move▼ Rp7.38 B turun",
-      "ZP1 move▲ Rp20 M naik",
-      "YU1 move▼ Rp500 K turun",
+      "IF1 move▲ Rp697.3 B up",
+      "Custodian1 move▼ Rp7.38 B down",
+      "ZP1 move▲ Rp20 M up",
+      "YU1 move▼ Rp500 K down",
     ])
     expect(panel("Biggest stake changes")).toEqual([
-      "MAYBANK SEKURITAS INDONESIAENRG · 6.57% → 6.58%▲ 0.01% naik",
-      "CGS INTERNATIONAL SEKURITAS INDONESIAENRG · 6.85% → 6.84%▼ 0.01% turun",
+      "MAYBANK SEKURITAS INDONESIAENRG · 6.57% → 6.58%▲ 0.01% up",
+      "CGS INTERNATIONAL SEKURITAS INDONESIAENRG · 6.85% → 6.84%▼ 0.01% down",
     ])
     expect(panel("Crossings")).toEqual([
-      "PT SAMUEL TUMBUH BERSAMANSSS · Newat least▲ Rp697.3 B naik",
-      "PARADISO RESOURCES LTDNSSS · Off listat least▼ Rp7.38 B turun",
+      "PT SAMUEL TUMBUH BERSAMANSSS · Newat least▲ Rp697.3 B up",
+      "PARADISO RESOURCES LTDNSSS · Off listat least▼ Rp7.38 B down",
     ])
     // A row picks its stock.
     await act<void>(() => button("PARADISO RESOURCES LTD").click())
@@ -870,22 +870,22 @@ describe("Investor Tides, Monthly", () => {
       [
         "DANANTARA",
         "New",
-        "at least▲ Rp14,709.13 B naik",
-        "▲ 50,000,000 naik",
+        "at least▲ Rp14,709.13 B up",
+        "▲ 50,000,000 up",
         "under 1% → 51.57%",
       ],
       [
         "THE BANK OF NEW YORK MELLON",
         "Up",
-        "▲ Rp1,088.67 B naik",
-        "▲ 3,628,890 naik",
-        "5.94% → 6.31%▲ 0.37% naik",
+        "▲ Rp1,088.67 B up",
+        "▲ 3,628,890 up",
+        "5.94% → 6.31%▲ 0.37% up",
       ],
       [
         "DJONI",
         "Off list",
-        "at least▼ Rp8.04 B turun",
-        "▼ 2,000,000 turun",
+        "at least▼ Rp8.04 B down",
+        "▼ 2,000,000 down",
         "5.09% → under 1%",
       ],
     ])

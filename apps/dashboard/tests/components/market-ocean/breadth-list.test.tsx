@@ -138,7 +138,7 @@ test("shows each row's code, last, change, change %, value, volume in lots, RVOL
     "10,000",
     // Only the % change carries a triangle; the rupiah change keeps its colour.
     "500",
-    "▲ 5.26% naik",
+    "▲ 5.26% up",
     "Rp5 B",
     "5 K",
     "1.3x",
