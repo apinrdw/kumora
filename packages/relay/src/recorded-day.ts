@@ -99,6 +99,39 @@ const cursorQuery = Effect.fnUntraced(function* (cursor: TapeCursor) {
   return cursor.before === undefined ? at : `${at}&before=${cursor.before}`
 })
 
+// The days whose stored boards were corrected after the browser may have
+// kept their answers for good (issue apinrdw/kumora#1223).
+// Decision: a repaired day's changed answers are asked at a new path
+// (packages/relay/docs/adr/0038-a-repaired-day-s-changed-answers-are-asked-at-a-new-path.md)
+const REPAIRED_DAYS: ReadonlySet<string> = new Set([
+  "2026-11-12",
+  "2026-11-13",
+  "2026-11-16",
+  "2026-11-17",
+  "2026-11-18",
+  "2026-11-19",
+  "2026-11-20",
+  "2026-11-23",
+  "2026-11-27",
+  "2026-11-30",
+  "2026-12-01",
+  "2026-12-02",
+  "2026-12-03",
+  "2026-12-07",
+  "2026-12-08",
+  "2026-12-10",
+  "2026-12-11",
+])
+
+// `path` as a browser that kept the answer from before the day's repair asks
+// it: with the repair's number. `recordedDayRequest` ignores it.
+const repairedPath = (date: WibDate, path: string) =>
+  Effect.sync(() =>
+    REPAIRED_DAYS.has(date)
+      ? `${path}${path.includes("?") ? "&" : "?"}r=1`
+      : path
+  )
+
 export const recordedDayPath = (date: WibDate, resource: RecordedResource) =>
   Effect.gen(function* () {
     const base = `${DAYS}/${date}`
@@ -106,17 +139,26 @@ export const recordedDayPath = (date: WibDate, resource: RecordedResource) =>
       case "Codes":
         return `${base}/codes`
       case "Tape":
-        return `${base}/trades?${yield* cursorQuery(resource)}`
+        return yield* repairedPath(
+          date,
+          `${base}/trades?${yield* cursorQuery(resource)}`
+        )
       case "BrokerCodes":
         return `${base}/broker-codes?${yield* cursorQuery(resource)}`
       // Decision: a recorded day's path carries the viewer protocol version
       // (packages/relay/docs/adr/0021-the-recorded-day-path-carries-the-viewer-protocol-version.md)
       case "Candles":
-        return `${base}/candles/${resource.code}?v=${ViewerProtocolVersion}`
+        return yield* repairedPath(
+          date,
+          `${base}/candles/${resource.code}?v=${ViewerProtocolVersion}`
+        )
       case "Sweeps":
-        return `${base}/sweeps/${resource.code}`
+        return yield* repairedPath(date, `${base}/sweeps/${resource.code}`)
       case "SweepBrokers":
-        return `${base}/sweep-brokers/${resource.code}`
+        return yield* repairedPath(
+          date,
+          `${base}/sweep-brokers/${resource.code}`
+        )
       case "Book":
         return `${base}/books/${resource.code}?minute=${DateTime.toEpochMillis(resource.minute)}`
       case "Gaps":
