@@ -75,7 +75,7 @@ Where a trading day's tape comes from, set once and never changed: the relay, wh
 _Avoid_: Tape mode, feed (a feed is one broker site's stream)
 
 **Board correction**:
-Taking the board of a sealed day's trade that only Ajaib supplied from Stockbit's walk: Ajaib names no board, so the day had to assume one. `apps/dashboard/src/server/market-live/board-corrections.ts` decides it.
+Taking the board of a sealed day's trade that only Ajaib supplied from Stockbit's walk: Ajaib names no board, so the day had to assume one. `apps/dashboard/src/server/market-live/board-corrections.ts` decides it. The days recorded before it existed are corrected once, in R2, from Stockbit's own list of trades.
 _Avoid_: Cross-check (that compares broker codes and changes nothing), reclassification
 
 **Complete** (a day's broker codes):

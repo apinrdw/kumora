@@ -4,6 +4,7 @@ import { DateTime, Effect, Option } from "effect"
 import {
   StockCode,
   TradeNumber,
+  ViewerProtocolVersion,
   WibDate,
   decodeAjaibCodeList,
   decodeStockCodeList,
@@ -100,6 +101,63 @@ describe("recorded day paths", () => {
         assert.deepStrictEqual(
           yield* recordedDayRequest(locationOf(beforeFootprints)),
           Option.some({ date: day, resource })
+        )
+      })
+  )
+
+  it.effect(
+    "the trades, candles, sweeps and sweep brokers of a day corrected in R2 are asked at a path no browser cached before; its other answers, and other days, keep theirs",
+    () =>
+      Effect.gen(function* () {
+        const code = StockCode.make("BREN")
+        const at = DateTime.makeUnsafe(1796958000000)
+        const corrected = WibDate.make("2026-12-11")
+        const pathOf = (resource: RecordedResource) =>
+          recordedDayPath(corrected, resource)
+        const changed = [
+          [
+            { _tag: "Tape", at },
+            "/market-live/days/2026-12-11/trades?at=1796958000000&r=1",
+          ],
+          [
+            { _tag: "Tape", at, before: TradeNumber.make("41") },
+            "/market-live/days/2026-12-11/trades?at=1796958000000&before=41&r=1",
+          ],
+          [
+            { _tag: "Candles", code },
+            `/market-live/days/2026-12-11/candles/BREN?v=${ViewerProtocolVersion}&r=1`,
+          ],
+          [
+            { _tag: "Sweeps", code },
+            "/market-live/days/2026-12-11/sweeps/BREN?r=1",
+          ],
+          [
+            { _tag: "SweepBrokers", code },
+            "/market-live/days/2026-12-11/sweep-brokers/BREN?r=1",
+          ],
+        ] as const
+        for (const [resource, path] of changed) {
+          assert.strictEqual(yield* pathOf(resource), path)
+          assert.deepStrictEqual(
+            yield* recordedDayRequest(locationOf(path)),
+            Option.some({ date: corrected, resource })
+          )
+        }
+        assert.strictEqual(
+          yield* pathOf({ _tag: "BrokerCodes", at }),
+          "/market-live/days/2026-12-11/broker-codes?at=1796958000000"
+        )
+        assert.strictEqual(
+          yield* pathOf({ _tag: "Heatmap", code }),
+          "/market-live/days/2026-12-11/heatmap/BREN"
+        )
+        // 9 December needed no correction.
+        assert.strictEqual(
+          yield* recordedDayPath(WibDate.make("2026-12-09"), {
+            _tag: "Sweeps",
+            code,
+          }),
+          "/market-live/days/2026-12-09/sweeps/BREN"
         )
       })
   )
