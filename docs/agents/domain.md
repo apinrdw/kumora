@@ -11,24 +11,7 @@ If a context's `GLOSSARY.md` doesn't exist yet, **proceed silently**. Don't flag
 
 ## File structure
 
-This is a **multi-context** repo. Contexts are the pnpm workspaces under `apps/*` and `packages/*`.
-
-```
-/
-├── GLOSSARY-MAP.md                    ← index of contexts
-├── apps/
-│   ├── dashboard/
-│   │   └── GLOSSARY.md
-│   └── web/
-│       └── GLOSSARY.md
-└── packages/
-    ├── deploy/
-    │   └── GLOSSARY.md
-    ├── server/
-    │   └── GLOSSARY.md
-    └── ui/
-        └── GLOSSARY.md
-```
+This is a **multi-context** repo. Contexts are the repo root and the pnpm workspaces under `apps/*` and `packages/*`. `GLOSSARY-MAP.md` gives each one's glossary and ADR directory.
 
 A term shared by more than one context belongs in the system-wide section of `GLOSSARY-MAP.md`, not duplicated per context. When a new workspace is added, add a row to `GLOSSARY-MAP.md`.
 
@@ -74,4 +57,4 @@ When you write an entry, say what the term is and name the file that decides it.
 
 If your output contradicts an ADR, surface it explicitly rather than silently overriding:
 
-> _Contradicts the ADR behind the `Decision:` in `vite.config.ts` (no type-aware rules), but worth reopening because…_
+> _Contradicts the ADR behind the `Decision:` in `vite.config.ts` (tsrs checks types, not `tsc`), but worth reopening because…_
