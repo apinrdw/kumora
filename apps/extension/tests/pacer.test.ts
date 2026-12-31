@@ -65,7 +65,12 @@ const harness = Effect.fnUntraced(function* (
   feed: Feed,
   site: ReturnType<typeof fakeSite>
 ) {
-  const pacer = yield* makePacer({ feed, tab: site })
+  const pacer = yield* makePacer({
+    feed,
+    tab: site,
+    throttled: () => Effect.void,
+    stoppedUntil: undefined,
+  })
   const fiber = yield* Effect.forkChild(pacer.run)
   // A call from a fiber of its own, settled before the clock moves on.
   const submit = (priority: Priority, path: string) =>
@@ -169,6 +174,23 @@ describe("the pacer", () => {
       )
       yield* pacer.stop
     })
+  )
+
+  it.effect(
+    "gives a waiting backfill call a turn after two Order queue calls",
+    () =>
+      Effect.gen(function* () {
+        const site = fakeSite()
+        const pacer = yield* harness("Stockbit", site)
+        yield* pacer.submitMany("order-queue", "q", 6)
+        yield* pacer.submitMany("backfill", "b", 2)
+        yield* TestClock.adjust("3 seconds")
+        assert.deepStrictEqual(
+          site.calls.map((call) => call.path),
+          ["q0", "q1", "b0", "q2", "q3", "b1", "q4", "q5"]
+        )
+        yield* pacer.stop
+      })
   )
 
   it.effect("keeps one Ajaib call in flight", () =>
@@ -357,6 +379,7 @@ describe("a throttled site", () => {
           Effect.sync(() => {
             stopped.push(until)
           }),
+        stoppedUntil: undefined,
       })
       yield* Effect.forkChild(pacer.run)
       const walk = pacer.tab("walk")
@@ -386,6 +409,7 @@ describe("a throttled site", () => {
             Effect.sync(() => {
               stored = until
             }),
+          stoppedUntil: undefined,
         })
         const running = yield* Effect.forkChild(before.run)
         yield* before.tab("walk").request({ _tag: "page-fetch", path: "t" })
@@ -395,6 +419,7 @@ describe("a throttled site", () => {
         const after = yield* makePacer({
           feed: "Stockbit",
           tab: site,
+          throttled: () => Effect.void,
           stoppedUntil: stored,
         })
         yield* Effect.forkChild(after.run)

@@ -29,32 +29,13 @@ const decodeTrade = Schema.decodeUnknownOption(TapeTrade)
 const decodeRow = Schema.decodeUnknownOption(DetailRow)
 const decodeMatched = Schema.decodeUnknownOption(MatchedTrade)
 const decodeCode = Schema.decodeUnknownOption(StockCode)
-// A version 4 store's position on a code, whose rows had no offsets: the
-// upgrade walks that code again from its first page.
-const decodeV4Walking = Schema.decodeUnknownOption(
-  Schema.TaggedStruct("Walking", { code: StockCode })
-)
 
-// Decision: Done Details store keys trades by number; pre-v4 walks are dropped
+// Decision: Done Details store keys trades by number; an older version's walk is dropped
 // (apps/extension/docs/adr/0003-the-done-details-store-keys-trades-by-trade-number.md)
 const openDatabase = Effect.callback<IDBDatabase>((resume) => {
   const request = indexedDB.open(DATABASE, 5)
-  request.onupgradeneeded = (event) => {
+  request.onupgradeneeded = () => {
     const db = request.result
-    // Decision: a code of more than one page is walked again at 999 rows a page
-    // (apps/extension/docs/adr/0027-a-multi-page-done-details-code-is-walked-again-at-999-rows.md)
-    if (event.oldVersion === 4 && request.transaction !== null) {
-      const tx = request.transaction
-      tx.objectStore(ROWS).clear()
-      const meta = tx.objectStore(META)
-      const held = meta.get(POSITION_KEY)
-      held.onsuccess = () => {
-        const walking = decodeV4Walking(held.result)
-        if (Option.isSome(walking))
-          meta.put({ ...walking.value, pass: "first", page: 1 }, POSITION_KEY)
-      }
-      return
-    }
     for (const name of Array.from(db.objectStoreNames))
       db.deleteObjectStore(name)
     db.createObjectStore(TRADES).createIndex(BY_CODE, "code")

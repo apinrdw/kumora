@@ -518,7 +518,7 @@ describe("the extra target", () => {
             }),
         },
       })
-      const catchUp = yield* target.extra.catchUp("Ajaib", ({ post }) =>
+      const catchUp = yield* target.extra.catchUp(({ post }) =>
         Effect.sync(() => fakeWalk(post))
       )
       assert.deepStrictEqual(yield* catchUp.walk(DAY), { _tag: "stopped" })
@@ -561,13 +561,12 @@ describe("the extra target", () => {
         })
         const target = yield* harness({ production, extra })
         let walk: ReturnType<typeof fakeWalk> | undefined
-        const catchUp = yield* target.extra.catchUp("Ajaib", ({ post }) =>
+        const catchUp = yield* target.extra.catchUp(({ post }) =>
           Effect.sync(() => {
             walk = fakeWalk(post)
             return walk
           })
         )
-        assert.strictEqual(catchUp.feed, "Ajaib")
         assert.deepStrictEqual(yield* catchUp.walk(DAY), { _tag: "walked" })
         assert.deepStrictEqual(extra.written, ["2", "3", "5", "end 5"])
         assert.deepStrictEqual(production.written, [])
@@ -720,7 +719,7 @@ describe("the extra target", () => {
           production: fakeDashboard({ status: COMPLETE }),
           extra,
         })
-        const catchUp = yield* target.extra.catchUp("Ajaib", ({ post }) =>
+        const catchUp = yield* target.extra.catchUp(({ post }) =>
           Effect.sync(() => fakeWalk(post))
         )
         assert.deepStrictEqual(yield* catchUp.walk(DAY), { _tag: "walked" })
@@ -745,7 +744,7 @@ describe("the extra target", () => {
           production: fakeDashboard({ status: COMPLETE }),
           extra,
         })
-        const catchUp = yield* target.extra.catchUp("Ajaib", ({ post }) =>
+        const catchUp = yield* target.extra.catchUp(({ post }) =>
           Effect.sync(() => fakeWalk(post))
         )
         assert.deepStrictEqual(yield* catchUp.walk(DAY), { _tag: "walked" })
@@ -777,7 +776,7 @@ describe("the extra target", () => {
             settings,
           })
           let walks = 0
-          const catchUp = yield* target.extra.catchUp("Ajaib", ({ post }) =>
+          const catchUp = yield* target.extra.catchUp(({ post }) =>
             Effect.sync(() => {
               const walk = fakeWalk(post)
               return {
@@ -810,7 +809,7 @@ describe("the extra target", () => {
             production: fakeDashboard({ status: COMPLETE }),
             extra,
           })
-          const catchUp = yield* target.extra.catchUp("Ajaib", ({ post }) =>
+          const catchUp = yield* target.extra.catchUp(({ post }) =>
             Effect.sync(() => fakeWalk(post))
           )
           assert.deepStrictEqual(yield* catchUp.walk(DAY), { _tag: "stopped" })
@@ -836,7 +835,7 @@ describe("the extra target", () => {
       yield* target.post(batch([1]))
       yield* settle
       assert.lengthOf(extra.posts, 1)
-      const catchUp = yield* target.extra.catchUp("Ajaib", ({ post }) =>
+      const catchUp = yield* target.extra.catchUp(({ post }) =>
         Effect.sync(() => fakeWalk(post))
       )
       assert.deepStrictEqual(yield* catchUp.walk(DAY), { _tag: "stopped" })
@@ -861,7 +860,7 @@ describe("the extra target", () => {
           extra,
         })
         let posted = 0
-        const catchUp = yield* target.extra.catchUp("Ajaib", ({ post }) =>
+        const catchUp = yield* target.extra.catchUp(({ post }) =>
           Effect.sync(() =>
             fakeWalk((each) =>
               Effect.suspend(() => {
@@ -893,7 +892,6 @@ describe("the extra target", () => {
         })
         const reads: Array<string> = []
         const catchUp = yield* target.extra.catchUp(
-          "Ajaib",
           ({ post, status, origin }) =>
             Effect.sync(() => ({
               walk: (_day: WibDate) =>

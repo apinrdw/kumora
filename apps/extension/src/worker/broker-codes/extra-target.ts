@@ -6,7 +6,6 @@
 import type {
   BrokerCodesBatch,
   BrokerCodesStatus,
-  Feed,
   TradeNumber,
   WibDate,
 } from "@workspace/relay"
@@ -268,7 +267,6 @@ export const makeExtraTarget = Effect.fnUntraced(function* (options: {
     // nothing, when the target is unset, halted or gave no status. A stop,
     // the site walk's too, is passed on without its cause.
     catchUp: Effect.fnUntraced(function* <E, R>(
-      feed: Feed,
       make: (target: {
         readonly post: (batch: BrokerCodesBatch) => Effect.Effect<PostOutcome>
         readonly status: (
@@ -298,7 +296,6 @@ export const makeExtraTarget = Effect.fnUntraced(function* (options: {
         origin: Effect.suspend(() => originWhile(walking)),
       })
       return {
-        feed,
         walk: Effect.fnUntraced(function* (day: WibDate) {
           walking = yield* hold.settings
           const held = yield* statusOn(walking, day)

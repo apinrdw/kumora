@@ -52,7 +52,7 @@ const refusedAnswer = {
   Unauthorized: () => refused(401, "Unauthorized", "Sign in"),
   NotFound: () => refused(401, "Unauthorized", "Sign in"),
   // No access or forbidden.
-  Forbidden: () => refused(403, "Forbidden", "No access to Market Live Waves"),
+  Forbidden: () => refused(403, "Forbidden", "No access"),
 }
 
 // `answer` to a GET the gate lets through; the sector map's route

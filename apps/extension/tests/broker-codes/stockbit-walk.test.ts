@@ -149,6 +149,13 @@ const fakeStockbit = (
     buyer_type: "BROKER_TYPE_LOCAL",
     seller_type: "BROKER_TYPE_FOREIGN",
   })
+  // Each row built once: a walk pages some of them many times over.
+  const built = new Map<number, ReturnType<typeof row>>()
+  const rowOf = (number: number) => {
+    const held = built.get(number) ?? row(number)
+    built.set(number, held)
+    return held
+  }
   const page = (url: URL, now: number) => {
     const params = url.searchParams
     const limit = Number(params.get("limit"))
@@ -207,7 +214,7 @@ const fakeStockbit = (
             200,
             JSON.stringify({
               message: "Successfully loaded running trade data",
-              data: { is_open_market: open, running_trade: rows.map(row) },
+              data: { is_open_market: open, running_trade: rows.map(rowOf) },
             })
           )
         )
@@ -557,6 +564,8 @@ describe("Stockbit's full walk of a day", () => {
       const pacer = yield* makePacer({
         feed: "Stockbit",
         tab: { ...tape, awaitAnswer: tape.request },
+        throttled: () => Effect.void,
+        stoppedUntil: undefined,
       })
       yield* Effect.forkChild(pacer.run)
       const walk = yield* makeStockbitWalk({
@@ -791,7 +800,7 @@ describe("Stockbit's walk: when it starts and gives up", () => {
             catchUp: () => Effect.void,
           },
           catchUp: [],
-          gapsCatchUp: { feed: "Stockbit", walk: stockbit.gaps },
+          gapsCatchUp: { walk: stockbit.gaps },
           paused: Effect.succeed(false),
           report: (progress) =>
             progress.state === "idle"
@@ -1388,7 +1397,7 @@ describe("the History walk over Stockbit's walk", () => {
       walk: { feed: "Stockbit", walk: walk.gaps },
       store: position.store,
       incompleteDays: noIncompleteDays,
-      catchUp: { feed: "Stockbit", walk: walk.gaps },
+      catchUp: { walk: walk.gaps },
       catchUpStore: { load: Effect.succeedNone, save: () => Effect.void },
       catchUpFilledStore: {
         load: Effect.succeedNone,
@@ -1576,7 +1585,7 @@ describe("Stockbit's walk and the extra target", () => {
           hold: yield* stagingHold,
         })
         const tape = fakeStockbit()
-        const catchUp = yield* extra.catchUp("Stockbit", ({ post, status }) =>
+        const catchUp = yield* extra.catchUp(({ post, status }) =>
           stockbitCatchUp({ tab: tape, post, status })
         )
         assert.deepStrictEqual(yield* catchUp.walk(DAY), { _tag: "walked" })

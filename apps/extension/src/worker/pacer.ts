@@ -1,7 +1,8 @@
 // One REST pacer per broker site (spec apinrdw/kumora#244, "The extension:
 // shared REST pacing and throttling"). Every REST call the extension makes on
-// a site goes through it: a viewer's Order queue first, then backfill, then
-// broker codes walks with what is left.
+// a site goes through it: a viewer's Order queue first, then backfill, which
+// gets a turn between Order queue calls, then broker codes walks with what is
+// left.
 import type { Feed } from "@workspace/relay"
 import { Clock, Deferred, Effect, Fiber, Option, Queue } from "effect"
 
@@ -36,11 +37,19 @@ export interface PacedTab extends RequestingTab {
 
 // Who a call is for, first served first: a viewer's Order queue waits on
 // the click (spec apinrdw/kumora#988), backfill on a gap in the live tape,
-// and a walk on nobody.
+// and a walk on nobody. After ORDER_QUEUE_RUN Order queue calls in a row, a
+// backfill call that waits goes next, so the live feed's own calls keep their
+// turn; a walk still takes what is left.
 // Decision: on-demand fetches ride the ingest socket with a request id
 // (packages/relay/docs/adr/0035-on-demand-fetches-ride-the-ingest-socket-with-a-request-id.md)
 export type Priority = "order-queue" | "backfill" | "walk"
 const PRIORITIES: ReadonlyArray<Priority> = ["order-queue", "backfill", "walk"]
+const BACKFILL_TURN: ReadonlyArray<Priority> = [
+  "backfill",
+  "order-queue",
+  "walk",
+]
+const ORDER_QUEUE_RUN = 2
 
 // Decision: 3 calls a second per site; a throttle stops the site 5 minutes
 // (apps/extension/docs/adr/0011-the-pacer-spaces-calls-and-backs-off-on-a-throttle.md)
@@ -91,10 +100,11 @@ export const makePacer = Effect.fnUntraced(function* (options: {
   readonly tab: AnsweringTab
   // A throttle stopped the site until `until` (epoch ms), for the options
   // page.
-  readonly throttled?: (until: number) => Effect.Effect<void>
+  readonly throttled: (until: number) => Effect.Effect<void>
   // The `until` a throttle stored before the service worker restarted: the
-  // site stays stopped until then, and at half rate after it.
-  readonly stoppedUntil?: number
+  // site stays stopped until then, and at half rate after it. Required, as
+  // `throttled` is: a caller that forgot either would lose the stored stop.
+  readonly stoppedUntil: number | undefined
 }) {
   const maxInFlight = IN_FLIGHT[options.feed]
   // A call waiting for its turn, whether the dispatcher started it, and
@@ -110,6 +120,8 @@ export const makePacer = Effect.fnUntraced(function* (options: {
     walk: [],
   }
   let inFlight = 0
+  // The Order queue calls started since a call of another priority last did.
+  let orderQueueRun = 0
   let nextStart = 0
   let throttledAt =
     options.stoppedUntil === undefined
@@ -130,8 +142,7 @@ export const makePacer = Effect.fnUntraced(function* (options: {
       yield* Effect.logWarning(
         `${options.feed} throttled its REST calls: stopping for 5 minutes`
       )
-      if (options.throttled !== undefined)
-        yield* options.throttled(throttledAt + STOPPED_FOR)
+      yield* options.throttled(throttledAt + STOPPED_FOR)
     }
     return answer
   })
@@ -194,9 +205,9 @@ export const makePacer = Effect.fnUntraced(function* (options: {
   // Starts the next waiting call once the site's pace allows one.
   const dispatch = Effect.gen(function* () {
     const queue =
-      PRIORITIES.map((priority) => waiting[priority]).find(
-        (calls) => calls.length > 0
-      ) ?? waiting.walk
+      (orderQueueRun < ORDER_QUEUE_RUN ? PRIORITIES : BACKFILL_TURN)
+        .map((priority) => waiting[priority])
+        .find((calls) => calls.length > 0) ?? waiting.walk
     if (queue.length === 0 || inFlight >= maxInFlight) {
       yield* Queue.take(wakes)
       return
@@ -208,11 +219,12 @@ export const makePacer = Effect.fnUntraced(function* (options: {
       yield* Effect.sleep(ready - now)
       return
     }
-    // The first priority's: the queue is chosen again after any wait above.
+    // The queue is chosen again after any wait above.
     const turn = queue.shift()
     if (turn === undefined) return
     turn.started = true
     inFlight++
+    orderQueueRun = queue === waiting["order-queue"] ? orderQueueRun + 1 : 0
     nextStart = now + (pace._tag === "half" ? HALF_SPACING : FULL_SPACING)
     yield* Deferred.succeed(turn.start, undefined)
   })

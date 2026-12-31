@@ -393,7 +393,7 @@ const main = Effect.gen(function* () {
   yield* Effect.forkScoped(stockbitPacer.run)
   yield* Effect.forkScoped(ajaibPacer.run)
   // Ajaib's paced calls served before a walk's, and whether their tab is still
-  // there. The code list feeds Market Live Waves' search, so it goes first.
+  // there. The code list feeds Market Ocean's search, so it goes first.
   const ajaibFirstTab = {
     ...ajaibPacer.tab("backfill"),
     attached: ajaibTab.attached,
@@ -508,7 +508,7 @@ const main = Effect.gen(function* () {
     trades: progress.trades,
     signedOut: progress.signedOut,
   })
-  const ajaibCatchUp = yield* extra.catchUp("Ajaib", ({ post, origin }) =>
+  const ajaibCatchUp = yield* extra.catchUp(({ post, origin }) =>
     Effect.flatMap(ajaibCatchUpStore(origin), (store) =>
       makeAjaibWalk({ tab: ajaibWalkTab, post, store })
     )
@@ -530,15 +530,13 @@ const main = Effect.gen(function* () {
   })
   // Stockbit fills what the Ajaib catch-up left, from the extra target's
   // own missing ranges.
-  const stockbitExtraCatchUp = yield* extra.catchUp(
-    "Stockbit",
-    ({ post, status }) =>
-      stockbitCatchUp({
-        tab: stockbitWalkTab,
-        post,
-        status,
-        signedOut: progress.signedOut,
-      })
+  const stockbitExtraCatchUp = yield* extra.catchUp(({ post, status }) =>
+    stockbitCatchUp({
+      tab: stockbitWalkTab,
+      post,
+      status,
+      signedOut: progress.signedOut,
+    })
   )
   // The History walk: Stockbit's gap walk of each older day, which walks a
   // day with nothing held whole. The extra target follows it with the

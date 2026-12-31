@@ -5,8 +5,8 @@
 // fields and order numbers go to Production as one batch; `end` follows
 // once a newest-first call agrees.
 //
-// `forward`, `start` and `finish` are the walk's parts, kept apart so the
-// gap walk (cursor over missing ranges) and the History walk reuse them.
+// `start`, `forward` and `finish` are the parts the full walk, the gap walk
+// (cursor over missing ranges) and the extra target's whole walk share.
 import {
   BrokerCodesProtocolVersion,
   MISSING_RANGES,
@@ -472,10 +472,6 @@ export const makeStockbitWalk = Effect.fnUntraced(function* (options: {
           return { _tag: "walked" } satisfies WalkResult
         })
       ),
-    start,
-    forward,
-    finish,
-    status,
   }
 })
 
