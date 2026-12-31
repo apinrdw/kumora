@@ -62,8 +62,11 @@
     "@effect/platform-bun",
     "@effect/platform-node",
   ],
+  // A new page's folder and routes get a zone and a rule here: a file in no zone
+  // may import anything.
+  //
   // Decision: a page imports nothing from another page's folder
-  // (docs/adr/0031-a-page-imports-nothing-from-another-pages-folder.md)
+  // (docs/adr/0032-a-page-imports-nothing-from-another-pages-folder.md)
   "boundaries": {
     "zones": [
       {
