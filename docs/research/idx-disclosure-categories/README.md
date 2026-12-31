@@ -25,7 +25,7 @@ There are 16,956 distinct titles. 242 of them, each on 20 or more versions, cove
 
 ## The proposed list
 
-The rules are first-match-wins, over the lowercased title with `(KOREKSI)`, `(Publish)`, `(Revisi)` and `Ralat` stripped. The rules are in [rules.py.txt](rules.py.txt), and [titles.csv](titles.csv) lists the 242 large titles with their category. The owner settled three choices on 2026-12-21:
+The rules are first-match-wins, over the lowercased title with `(KOREKSI)`, `(Publish)`, `(Revisi)` and `Ralat` stripped. The rules are in [rules.py.txt](rules.py.txt), and [titles.csv](../../../apps/dashboard/tests/server/disclosures/fixtures/titles.csv), beside the test that holds the rules to it, lists the 242 large titles with their category. The owner settled three choices on 2026-12-21:
 
 - Ad proofs are a category of their own.
 - Holder lists go to shareholder structure, not ownership change.

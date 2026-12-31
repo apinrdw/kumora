@@ -3,15 +3,10 @@ import { Effect } from "effect"
 
 import { categoryOf } from "@/server/disclosures/disclosure-category"
 
+import csv from "./fixtures/titles.csv?raw"
+
 // The 242 titles IDX listed on 20 or more versions, each with the category
 // the owner approved for it (apinrdw/kumora#1100), as category,count,title.
-const [csv = ""] = Object.values(
-  import.meta.glob<string>(
-    "../../../../../docs/research/idx-disclosure-categories/titles.csv",
-    { query: "?raw", import: "default", eager: true }
-  )
-)
-
 const approved = csv
   .trim()
   .split(/\r?\n/)
