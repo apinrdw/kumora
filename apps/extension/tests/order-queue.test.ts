@@ -62,7 +62,8 @@ const harness = Effect.fnUntraced(function* (
   const pacer = yield* makePacer({
     feed: "Stockbit",
     tab,
-    ...(stoppedUntil === undefined ? {} : { stoppedUntil }),
+    throttled: () => Effect.void,
+    stoppedUntil,
   })
   const paced = yield* Effect.forkChild(pacer.run)
   const orderQueue = yield* makeOrderQueue({

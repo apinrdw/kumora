@@ -65,7 +65,12 @@ const harness = Effect.fnUntraced(function* (
   feed: Feed,
   site: ReturnType<typeof fakeSite>
 ) {
-  const pacer = yield* makePacer({ feed, tab: site })
+  const pacer = yield* makePacer({
+    feed,
+    tab: site,
+    throttled: () => Effect.void,
+    stoppedUntil: undefined,
+  })
   const fiber = yield* Effect.forkChild(pacer.run)
   // A call from a fiber of its own, settled before the clock moves on.
   const submit = (priority: Priority, path: string) =>
@@ -374,6 +379,7 @@ describe("a throttled site", () => {
           Effect.sync(() => {
             stopped.push(until)
           }),
+        stoppedUntil: undefined,
       })
       yield* Effect.forkChild(pacer.run)
       const walk = pacer.tab("walk")
@@ -403,6 +409,7 @@ describe("a throttled site", () => {
             Effect.sync(() => {
               stored = until
             }),
+          stoppedUntil: undefined,
         })
         const running = yield* Effect.forkChild(before.run)
         yield* before.tab("walk").request({ _tag: "page-fetch", path: "t" })
@@ -412,6 +419,7 @@ describe("a throttled site", () => {
         const after = yield* makePacer({
           feed: "Stockbit",
           tab: site,
+          throttled: () => Effect.void,
           stoppedUntil: stored,
         })
         yield* Effect.forkChild(after.run)

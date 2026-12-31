@@ -78,6 +78,8 @@ const harness = Effect.fnUntraced(function* (tab: ReturnType<typeof fakeTab>) {
   const stockbit = yield* makePacer({
     feed: "Stockbit",
     tab: { ...tab, awaitAnswer: tab.request },
+    throttled: () => Effect.void,
+    stoppedUntil: undefined,
   })
   const backfill = yield* makeBackfill({
     stockbit: stockbit.tab("backfill"),

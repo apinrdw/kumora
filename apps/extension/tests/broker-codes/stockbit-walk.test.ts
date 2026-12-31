@@ -557,6 +557,8 @@ describe("Stockbit's full walk of a day", () => {
       const pacer = yield* makePacer({
         feed: "Stockbit",
         tab: { ...tape, awaitAnswer: tape.request },
+        throttled: () => Effect.void,
+        stoppedUntil: undefined,
       })
       yield* Effect.forkChild(pacer.run)
       const walk = yield* makeStockbitWalk({
