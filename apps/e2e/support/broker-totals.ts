@@ -154,8 +154,8 @@ export interface SeededTotal {
 
 /**
  * Makes `day` a built day of `totals` alone, beside the days there, for
- * Market Summary's whole-day reads. The stocks spec replaces every built
- * day, so a caller retries when its day is gone.
+ * Market Summary's whole-day reads. The Broker inventory spec replaces every
+ * built day, so a caller retries when its day is gone.
  */
 export function seedBuiltDay(day: string, totals: ReadonlyArray<SeededTotal>) {
   writeTo("BrokerTotalsDb", (db) => {

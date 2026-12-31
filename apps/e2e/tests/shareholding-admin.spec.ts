@@ -608,8 +608,8 @@ test.describe("an admin's opened run", () => {
 })
 
 // Serial, and the only spec writing reports/, so the totals are
-// exact before the parse runs store reports into stocks.spec.ts's HoldingsDb,
-// unserialized: classification as Dec 2025, before its months, from a file
+// exact before the parse runs store reports into stocks-holdings.spec.ts's
+// HoldingsDb, unserialized: classification as Dec 2025, before its months, from a file
 // without BBCA, whose first month that spec checks; investor-type's AADI as
 // seeded there, TRUE never opened; Parse coverage taking that seed's mark
 // (apinrdw/kumora#404, #405); above-1%'s unseeded Feb and Apr 2026; above-5%'s
@@ -664,8 +664,8 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
 
     await page.goto(SHAREHOLDING)
     await parseFirst(page, CLASSIFICATION)
-    // Not parsed yet when stocks.spec.ts's seed, which lacks the month, lands
-    // after the parse.
+    // Not parsed yet when a seed of the stocks-*.spec.ts files, which all lack
+    // the month, lands after the parse.
     await openKind(page, CLASSIFICATION)
     await expect(
       parseCoverageMark(
@@ -685,8 +685,8 @@ test.describe.serial("an admin's report kinds and parse runs", () => {
 
     await page.goto(SHAREHOLDING)
     await parseFirst(page, INVESTOR_TYPE)
-    // Stale when stocks.spec.ts's seed, which holds the month under its own
-    // SHA-256, lands after the parse.
+    // Stale when stocks-holdings.spec.ts's seed, which holds the month under its
+    // own SHA-256, lands after the parse.
     await openKind(page, INVESTOR_TYPE)
     await expect(
       parseCoverageMark(page, INVESTOR_TYPE, /^November 2025: (Parsed|Stale) /)

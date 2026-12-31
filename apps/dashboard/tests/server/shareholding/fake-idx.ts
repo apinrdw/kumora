@@ -120,8 +120,8 @@ export const classificationIdx = () =>
 // column, and Oct 2026's split layout writing no holding as 0. Oct 2026's
 // also holds the above-5% fixtures' stocks (ASRI, BIKE, CPGT, ENRG, MAMIP,
 // NSSS), for their listed shares.
-// Nov 2025's holds only AADI, which stocks.spec.ts seeds with the
-// same rows, and TRUE, which it never opens, so shareholding-admin.spec.ts's
+// Nov 2025's holds only AADI, which stocks-holdings.spec.ts seeds
+// with the same rows, and TRUE, which it never opens, so shareholding-admin.spec.ts's
 // Parse now can parse it into the Test stage's HoldingsDb beside that spec.
 const INVESTOR_TYPE_FIXTURES = {
   "2025-11-28": "peng-11-00004-tipe.xlsx",

@@ -678,7 +678,7 @@ test.describe.serial("an admin's KSEI archive", () => {
   // Near the end: its Securities holdings reports would change the footer
   // line and the wall above, and its last parse run the jobs.
   // Its parse writes the Test stage's one HoldingsDb, which
-  // stocks.spec.ts seeds and reads, unserialized: it replaces only KSEI's
+  // stocks-holdings.spec.ts seeds and reads, unserialized: it replaces only KSEI's
   // 2026-09-30 and 2026-10-30, whose BBCA rows equal that spec's seed, and
   // its check of the wall accepts the mark that seed leaves after it.
   test("Parse now parses the held Securities holdings reports, one the parser rejected before included", async ({
@@ -716,8 +716,8 @@ test.describe.serial("an admin's KSEI archive", () => {
       job.getByRole("button", { name: "Parse now Parse run" })
     ).toBeEnabled()
 
-    // Stale when stocks.spec.ts's seed, which holds both months under its own
-    // SHA-256, lands after the parse.
+    // Stale when stocks-holdings.spec.ts's seed, which holds both months under
+    // its own SHA-256, lands after the parse.
     for (const name of ["September 2026", "October 2026"])
       await expect(month(page, name)).toHaveAccessibleName(
         /Securities holdings: (Parsed|Stale)\./

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { isSetup, PROJECTS_SWITCH } from "./projects"
 import { selects } from "./selects"
-import { BROKER_INVENTORY, SWITCH, TITLE_SWITCH } from "./video"
+import { SWITCH, TITLE_SWITCH } from "./video"
 
 const projectsUnder = async (switches: Record<string, string>) => {
   vi.resetModules()
@@ -59,29 +59,23 @@ describe("the Playwright config", () => {
     )
   })
 
-  // A test in both would run twice, and in neither never.
-  it("splits the stocks spec's tests between two projects by one tag, an evidence run's too", async () => {
-    const named = (projects: typeof FULL, wanted: string) =>
-      projects.find(({ name }) => name === wanted)
-    const video = await projectsUnder({ [SWITCH]: "stocks.spec.ts" })
-    expect(video.map(({ name }) => name)).toEqual([
-      "setup",
-      "chromium-video",
-      "broker-inventory",
-    ])
-    for (const [rest, tagged] of [
-      [named(FULL, "chromium"), named(FULL, "broker-inventory")],
-      [named(video, "chromium-video"), named(video, "broker-inventory")],
-    ]) {
-      expect(tagged?.grep).toEqual(new RegExp(BROKER_INVENTORY))
-      expect(rest?.grepInvert).toEqual(tagged?.grep)
-    }
-    expect(named(video, "broker-inventory")?.use?.video).toBeDefined()
+  // A spec in both would run twice, and in neither never.
+  it.each([
+    ["stocks-broker-inventory.spec.ts", "broker-inventory"],
+    ["stocks-holdings.spec.ts", "chromium-video"],
+    ["stocks-insider.spec.ts", "chromium-video"],
+    ["stocks-search.spec.ts", "chromium-video"],
+  ])("records the Stock page's %s in %s alone", async (spec, project) => {
+    const video = await projectsUnder({ [SWITCH]: spec })
+    expect(video.map(({ name }) => name)).toEqual(["setup", project])
+    expect(video.at(-1)?.use?.video).toBeDefined()
   })
 
   it("runs an evidence title's tests alone, in a project another one waits on too", async () => {
     // By the names scripts/e2e-evidence.mts sets.
-    const picked = { E2E_VIDEO: "investor-tides.spec.ts,stocks.spec.ts" }
+    const picked = {
+      E2E_VIDEO: "investor-tides.spec.ts,stocks-insider.spec.ts",
+    }
     const titled = await projectsUnder({ ...picked, E2E_TITLE: "reads" })
     const runningIn = (test: string) =>
       titled
@@ -92,11 +86,7 @@ describe("the Playwright config", () => {
       "chromium-video",
       "investor-tides",
     ])
-    expect(runningIn(`reads a day ${BROKER_INVENTORY}`)).toEqual([
-      "broker-inventory",
-      "investor-tides",
-    ])
-    expect(runningIn(`steps back ${BROKER_INVENTORY}`)).toEqual([])
+    expect(runningIn("steps back")).toEqual([])
     // Setup runs whole, and the order is that of a run without a title.
     expect(
       titled

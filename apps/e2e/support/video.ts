@@ -22,11 +22,8 @@ export const TRADING_DAY_SPECS = /market-(live|ocean)[\w-]*\.spec\.ts$/
 /** The spec the config's cold-day project runs. */
 export const COLD_DAY_SPEC = /cold-day\.spec\.ts$/
 
-/** The spec whose tests tagged BROKER_INVENTORY the broker-inventory project runs. */
-export const STOCKS_SPEC = /stocks\.spec\.ts$/
-
-/** The tag that takes a test out of chromium and into broker-inventory. */
-export const BROKER_INVENTORY = "@broker-inventory"
+/** The spec the config's broker-inventory project runs. */
+export const BROKER_INVENTORY_SPEC = /stocks-broker-inventory\.spec\.ts$/
 
 /** The spec the config's investor-tides project runs. */
 export const INVESTOR_TIDES_SPEC = /investor-tides\.spec\.ts$/
@@ -84,13 +81,14 @@ export function recording(
     // charts whose repaint, it measures.
     chromium: picked.filter(
       (file) =>
+        !BROKER_INVENTORY_SPEC.test(file) &&
         !TRADING_DAY_SPECS.test(file) &&
         !COLD_DAY_SPEC.test(file) &&
         !INVESTOR_TIDES_SPEC.test(file) &&
         !INVESTOR_HARBOR_SPEC.test(file) &&
         !TIMED_SPECS.some((spec) => spec.test(file))
     ),
-    brokerInventory: picked.some((file) => STOCKS_SPEC.test(file)),
+    brokerInventory: picked.some((file) => BROKER_INVENTORY_SPEC.test(file)),
     tradingDay: picked.some((file) => TRADING_DAY_SPECS.test(file)),
     coldDay: picked.some((file) => COLD_DAY_SPEC.test(file)),
     investorTides: picked.some((file) => INVESTOR_TIDES_SPEC.test(file)),

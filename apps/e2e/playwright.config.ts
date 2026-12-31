@@ -14,7 +14,7 @@ import {
   PROJECTS_SWITCH,
 } from "./support/projects"
 import {
-  BROKER_INVENTORY,
+  BROKER_INVENTORY_SPEC,
   COLD_DAY_SPEC,
   INVESTOR_HARBOR_SPEC,
   INVESTOR_TIDES_SPEC,
@@ -22,7 +22,6 @@ import {
   RELAY_LOAD_SPEC,
   REPAINT_BENCH_SPEC,
   recording,
-  STOCKS_SPEC,
   SWITCH,
   TITLE_SWITCH,
   TRADING_DAY_SPECS,
@@ -49,8 +48,6 @@ const afterChromium = [
   ...(recorded.chromium.length > 0 ? ["chromium-video"] : []),
 ]
 
-const brokerInventory = new RegExp(BROKER_INVENTORY)
-
 const projects = [
   // Signs up and verifies the shared accounts through the UI and saves
   // their signed-in state (support/accounts.ts) for the specs.
@@ -58,8 +55,8 @@ const projects = [
   {
     name: "chromium",
     dependencies: ["setup"],
-    grepInvert: brokerInventory,
     testIgnore: [
+      BROKER_INVENTORY_SPEC,
       TRADING_DAY_SPECS,
       COLD_DAY_SPEC,
       INVESTOR_TIDES_SPEC,
@@ -77,13 +74,12 @@ const projects = [
         {
           name: "chromium-video",
           dependencies: ["setup"],
-          grepInvert: brokerInventory,
           testMatch: recorded.chromium,
           use: { video },
         },
       ]
     : []),
-  // The stocks spec's Broker inventory tests, in order: the last build days the
+  // The Broker inventory spec's tests, in order: the last build days the
   // charts before them must not show. A project of its own, not a serial
   // describe, because --shard never splits one, and as one it took 8 minutes
   // (apinrdw/kumora#1185).
@@ -92,8 +88,7 @@ const projects = [
   {
     name: "broker-inventory",
     dependencies: ["setup"],
-    testMatch: STOCKS_SPEC,
-    grep: brokerInventory,
+    testMatch: BROKER_INVENTORY_SPEC,
     workers: 1,
     ...(recorded.brokerInventory ? { use: { video } } : {}),
   },
@@ -111,8 +106,8 @@ const projects = [
   },
   // The cold day spec runs after every chromium and trading-day
   // spec. Its walk day's broker totals build writes the one BrokerTotalsDb,
-  // whose built days and missing trades the stocks spec counts over every
-  // window.
+  // whose built days and missing trades the Broker inventory spec
+  // counts over every window.
   {
     name: "cold-day",
     dependencies: ["setup", ...afterChromium, "trading-day"],
@@ -124,7 +119,7 @@ const projects = [
   // before either, so `-g` on one of their tests still finds them. It runs
   // after every chromium spec too: it parses into the one HoldingsDb with
   // Parse now, which the shareholding admin spec expects no run of yet, and
-  // which the stocks spec's seed empties.
+  // which the stocks-holdings spec's seed empties.
   {
     name: "holdings-setup",
     dependencies: ["setup", ...afterChromium],

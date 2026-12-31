@@ -478,8 +478,8 @@ test("with no Day close yet, says the first summary comes after the next close",
 const DAY = 86_400_000
 
 // The first trading day after today on the Test stage's market clock. Its
-// broker totals sit past every day the stocks spec reads, which reads up to
-// today and keeps today unbuilt.
+// broker totals sit past every day the Broker inventory spec reads, which
+// reads up to today and keeps today unbuilt.
 const nextTradingDay = () => {
   for (let ahead = 1; ; ahead++) {
     const day = wibDate(marketNow() + ahead * DAY)
@@ -501,8 +501,8 @@ test("on a built day, shows Foreign flow's figures, its largest net buys and sel
     },
   ])
   const flow = page.getByRole("region", { name: "Foreign flow" })
-  // The stocks spec's seed replaces every built day: seed again until the
-  // page reads this one.
+  // The Broker inventory spec's seed replaces every built day: seed again until
+  // the page reads this one.
   await expect(async () => {
     seedBuiltDay(day, [
       {
