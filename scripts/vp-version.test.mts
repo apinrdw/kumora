@@ -19,7 +19,7 @@ const setupVp = (input?: string) =>
   [
     "      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76",
     "        with:",
-    "          node-version: 24",
+    "          node-version-file: .node-version",
     ...(input === undefined ? [] : [`          ${input}`]),
   ].join("\n")
 

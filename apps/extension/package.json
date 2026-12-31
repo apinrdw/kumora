@@ -1,6 +1,6 @@
 {
   "name": "extension",
-  "version": "0.0.85",
+  "version": "0.0.86",
   "type": "module",
   "private": true,
   "scripts": {
@@ -23,7 +23,7 @@
     "@effect/vitest": "catalog:",
     "@tailwindcss/vite": "^4",
     "@types/chrome": "^0.3.7",
-    "@types/node": "^22",
+    "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6",
