@@ -39,3 +39,16 @@ export const expectHome = (page: Page) =>
 
 export const signInUrl = (redirect: string) =>
   `${DASHBOARD}/sign-in?redirect=${encodeURIComponent(redirect)}`
+
+/**
+ * Opens the command palette by its shortcut on a page just loaded, retried
+ * until the page is hydrated and lets it open.
+ */
+export async function openPalette(page: Page) {
+  const palette = page.getByRole("dialog", { name: "Command palette" })
+  await expect(async () => {
+    await page.keyboard.press("Control+k")
+    await expect(palette).toBeVisible({ timeout: 1000 })
+  }).toPass()
+  return palette
+}
