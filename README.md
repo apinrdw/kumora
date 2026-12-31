@@ -6,25 +6,23 @@ A market terminal for the Indonesian stock exchange, built as a pnpm + Turborepo
 
 ## Workspaces
 
-| Workspace         | Package             | Purpose                                                                                          |
-| ----------------- | ------------------- | ------------------------------------------------------------------------------------------------ |
-| `apps/dashboard`  | `dashboard`         | The terminal. Only its shell today, with no pages. Port 3001 in dev.                             |
-| `apps/web`        | `web`               | Public site. Still the starter landing page. Port 3000 in dev.                                   |
-| `apps/e2e`        | `e2e`               | Playwright smoke tests. Starts both apps with dummy values, so no secret is needed.              |
-| `packages/deploy` | `@workspace/deploy` | Branch to stage, Worker names, the Alchemy stack options, and the deploy and teardown scripts.   |
-| `packages/server` | `@workspace/server` | The Effect bridge server functions run through: `runServerEffect`, `WorkerEnv`, the HTTP errors. |
-| `packages/ui`     | `@workspace/ui`     | Shared shadcn/ui components, hooks, and the Tailwind styles of the dashboard and the extension.  |
+- `apps/dashboard`: the terminal, with its market pages, the stock page and the admin pages. Port 3001 in dev.
+- `apps/web`: the public site, a landing page with the waitlist. Port 3000 in dev.
+- `apps/extension`: the relay, an unpacked Chrome extension that feeds the terminal from the owner's broker tabs. Never deployed.
+- `apps/e2e`: the Playwright suite. Starts both apps with dummy values, so no secret is needed.
+
+`GLOSSARY-MAP.md` lists every workspace, the shared `packages/*` included, with its purpose, glossary and decisions.
 
 ## Commands
 
 Run from the repo root. The `vp run` scripts fan out through Turborepo to every workspace.
 
 ```bash
-vp run dev        # start both apps with `bun alchemy dev` (needs Bun, see .bun-version)
+vp run dev        # start both apps with `bun alchemy dev` (needs Bun, see .bun-version) and rebuild the extension on each change
 vp check          # format, lint and type-check the whole repo (vp check --fix applies fixes)
 vp run test
 vp run test:e2e  # first run: vp exec --filter e2e playwright install chromium
-vp run check      # everything CI runs
+vp run check      # CI's static checks and unit tests, without the E2E suite
 ```
 
 CI checks every ready pull request and every push to `main` or `staging`: `.github/workflows/ci.yml` runs the static checks and the unit tests, and `e2e.yml` the E2E suite. Both say when they skip a suite. On your machine, `vp run e2e:evidence <spec...>` runs the named specs, posts their videos to the PR and sets its `e2e-evidence` status (rules in `scripts/e2e-evidence-plan.mts`). `.github/workflows/e2e-evidence.yml` sets that status on PRs that have none. Workers Builds deploys each push: `main` to production, `staging` to staging, any other branch to a preview. PRs target `staging`, the default branch, and reach `main` when the owner publishes a GitHub Release on a tried `staging` commit, which fast-forwards it. See `docs/runbooks/deploy.md`.

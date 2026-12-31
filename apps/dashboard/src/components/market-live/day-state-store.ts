@@ -61,7 +61,7 @@ export interface DayStateStore extends CodeStore<HeldDayState> {
 }
 
 // Its server snapshot is empty: the page's route loader has no Day state to
-// give it (market-live.tsx says why).
+// give it (selected-code-day.tsx says why).
 export const makeDayStateStore = Effect.fnUntraced(function* () {
   const states = yield* makeQueuedStore<DayState>()
   const marketLive: DayStateStore = {

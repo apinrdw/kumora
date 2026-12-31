@@ -211,9 +211,9 @@ A cool, low-chroma navy ground (hue ≈255) with a single teal accent and a rese
 
 ### Semantic
 
-- **Up green** (`semantic-up`, #51dda2) and **Down red** (`semantic-down`, #ff7987): price up/down, buy/sell aggressor on the tape, positive/negative delta. Down red is also the error and destructive color.
-- **Amber** (`semantic-warning`, #f4c36e): warnings, DELAYED and STALE, and **foreign** investors on the tape.
-- **Blue** (`semantic-info`, #7dbcf5): info, EOD and RECORDED, and **domestic** investors on the tape.
+- **Up green** (`semantic-up`, #51dda2) and **Down red** (`semantic-down`, #ff7987): price up/down, buy/sell aggressor, positive/negative delta. Down red is also the error and destructive color.
+- **Amber** (`semantic-warning`, #f4c36e): warnings, DELAYED and STALE, and **foreign** investors, on a broker's code.
+- **Blue** (`semantic-info`, #7dbcf5): info, EOD and RECORDED, and **domestic** investors, on a broker's code.
 - **Neutral gray** (`semantic-neutral`, #a8b8c8): flat change, neutral badges, demo data.
 
 ### Chart
@@ -280,7 +280,7 @@ A fixed radius scale (overriding shadcn's `calc()` radii on purpose): 4px (xs) f
 
 ## Components
 
-The kit lives in `apps/dashboard/src/components/k/` (`KButton`, `KChip`, `KBadge`, `KStatusPill`, `KInput`, `KSelect`, `KDataTable`, `KDialog`, `KEmptyState`, `KSourceLine`, `Delta`, `KTooltip`, `KSkeleton`). New screens compose these rather than raw shadcn primitives.
+The kit lives in `apps/dashboard/src/components/k/` (`KButton`, `KChip`, `KBadge`, `KStatusPill`, `KInput`, `KSelect`, `KDataTable`, `KDialog`, `KEmptyState`, `KSourceLine`, `Delta`, `KTooltip`, `KSkeleton`, `KMeter`, `KSegmentedControl`, `KTabBar`, `KToast`, `BoundedRows`, `ChartCredit`). New screens compose these rather than raw shadcn primitives.
 
 ### Buttons
 
@@ -344,15 +344,6 @@ Flat, square-ended data marks with a 4px radius, in the colors reserved for what
 - **Diverging bar** (`KMeter shape="diverging"`): a signed figure drawn from a centre line at zero over a Canvas track, Up green to the right and Down red to the left. Every row of a table shares one scale, its largest size either way.
 - **Mirrored bars** (Foreign flow): two ranked lists back to back round one centre line on one scale, sells to the left and buys to the right, their codes at the outer edges.
 - **Held place:** a chart or list still waiting on its figures keeps its size as a dashed box that says what it waits on, so the page doesn't move when they come.
-
-### Running Trade Tape (signature)
-
-- **Rows:** fixed 22px rows, virtualized, every value tabular. Price, lots and value take the aggressor's color (Up green for buy, Down red for sell); the side is also given as screen-reader text.
-- **Broker codes:** each side reads `AK [F]`, colored Amber for foreign or Blue for domestic; the bracketed letter carries the meaning without color.
-- **Big trades:** a row worth at least Rp1 B is tinted at 15% of its side's color with a 3px inset bar of that color on the left.
-- **Sweep alerts:** a ▲ or ▼ in the side's color marks an alerted trade.
-- **Auction matches:** the opening and closing match rows fold into a Blue band at 10% tint.
-- **Feeds:** small dots show which feed saw each trade; a stale tape drops to 50% opacity rather than disappearing.
 
 ### Select
 
