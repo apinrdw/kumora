@@ -10,7 +10,7 @@ Rejected:
 - Dropping a stray `tab` silently, without a redirect: the old link's `tab` would stay in the address bar and in every link copied from it.
 - Each link to a panel naming `tab=holdings` itself: one link that forgets it opens a tab without the panel, as Investor Tides' links did when this change first landed.
 
-Undoing it means a `tab` for Broker inventory again (Insider keeps its own), the redirect turned around for `?tab=holdings` links shared since, and the e2e tests that open either tab by URL (`apps/e2e/tests/stocks.spec.ts`), and Investor Tides' links to Holdings panels, which name the tab themselves.
+Undoing it means a `tab` for Broker inventory again (Insider keeps its own), the redirect turned around for `?tab=holdings` links shared since, and the e2e tests that open either tab by URL (`apps/e2e/tests/stocks-*.spec.ts`), and Investor Tides' links to Holdings panels, which name the tab themselves.
 
 Sites:
 

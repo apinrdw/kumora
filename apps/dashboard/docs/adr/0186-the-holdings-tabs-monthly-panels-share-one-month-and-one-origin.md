@@ -8,7 +8,7 @@ Rejected:
 - A shared month with a per-panel override: two ways to set one panel's month, and a URL that can hold both.
 - Offering only the months every report has: a stock new to one report would hide its newer months in the others.
 
-Undoing it means the per-panel params again, the redirect turned off for links shared since, a read of the page for each month picked, and the e2e tests that set a month or origin by URL (`apps/e2e/tests/stocks.spec.ts`, `apps/e2e/tests/investor-tides.spec.ts`).
+Undoing it means the per-panel params again, the redirect turned off for links shared since, a read of the page for each month picked, and the e2e tests that set a month or origin by URL (`apps/e2e/tests/stocks-holdings.spec.ts`, `apps/e2e/tests/investor-tides.spec.ts`).
 
 Sites:
 

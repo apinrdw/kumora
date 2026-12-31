@@ -47,7 +47,7 @@ const ABOVE_1_MONTHS = [
  * fixture the parse runs read, so they parse into these alone.
  */
 export async function seedHoldingsFixtures() {
-  // The stocks spec seeds parsed periods no archive holds, which a parse
+  // The stocks-holdings spec seeds parsed periods no archive holds, which a parse
   // keeps: its Jul 2026, with no TRUE rows, made TRUE's Aug a gap after
   // Apr, so no move, Djoni's Off list among them, was derived for it.
   seedAbove1Months({})

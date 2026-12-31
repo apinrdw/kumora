@@ -32,8 +32,8 @@ const clampWidth = (width: number) =>
 // (apps/dashboard/docs/adr/0021-each-browser-keeps-its-own-settings-in-localstorage.md)
 //
 // The localStorage key of the width the member gave the docked panel.
-// apps/e2e/tests/stocks.spec.ts writes it too, as a literal: e2e can't
-// import the dashboard.
+// apps/e2e/tests/stocks-broker-inventory.spec.ts writes it too, as a literal:
+// e2e can't import the dashboard.
 export const WIDTH_KEY = "kumora:stocks:broker-summary-width"
 
 // The width the member gave the docked panel, in px; none until they drag

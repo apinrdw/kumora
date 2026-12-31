@@ -1459,8 +1459,8 @@ test.describe.serial("an admin's register reports", () => {
     const card = page.getByRole("region", {
       name: "Register reports by month",
     })
-    // The stocks spec replaces the classification months beside this one, so
-    // which are missing is the unit tests'
+    // The stocks-*.spec.ts files replace the classification months beside this
+    // one, so which are missing is the unit tests'
     // (apps/dashboard/tests/server/admin/register-reports.test.ts).
     const may = card.getByText(/^May 2026/)
     const parsed = card.getByRole("region", { name: "Parsed (2)" })

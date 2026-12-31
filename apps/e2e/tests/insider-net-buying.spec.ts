@@ -139,8 +139,9 @@ const open = (page: Page, stock: string) =>
   page.goto(`${DASHBOARD}/stocks/${stock}?tab=ownership-changes`)
 
 // E2NB's one close, near enough its newer trades and not its oldest, and its
-// listed shares. The stocks spec replaces both tables once, at any moment:
-// seed again until the page reads them.
+// listed shares. The Broker inventory spec replaces the first table once and
+// the stocks-holdings spec the second, at any moment: seed again until the page
+// reads them.
 const openPriced = async (page: Page) => {
   const [day] = tradingDaysBeforeToday(10) as [string]
   await expect(async () => {

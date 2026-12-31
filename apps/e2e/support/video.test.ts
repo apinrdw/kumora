@@ -5,7 +5,8 @@ import { recording } from "./video"
 const FILES = [
   "account.spec.ts",
   "sign-in.spec.ts",
-  "stocks.spec.ts",
+  "stocks-broker-inventory.spec.ts",
+  "stocks-holdings.spec.ts",
   "market-ocean.spec.ts",
   "market-ocean-watchlist.spec.ts",
   "relay-load.spec.ts",
@@ -41,9 +42,9 @@ describe("recording", () => {
     })
   })
 
-  it("records both projects that run the stocks spec when it is picked", () => {
-    expect(recording("stocks.spec.ts", FILES)).toEqual({
-      chromium: ["stocks.spec.ts"],
+  it("records the broker-inventory project, not chromium, when its spec is picked", () => {
+    expect(recording("stocks-broker-inventory.spec.ts", FILES)).toEqual({
+      chromium: [],
       brokerInventory: true,
       tradingDay: false,
       coldDay: false,
