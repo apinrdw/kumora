@@ -120,6 +120,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 1
         with:
+          # Decision: .node-version pins Node, and every other mention follows it
+          # (docs/adr/0034-node-version-pins-node-and-every-other-mention-follows-it.md)
           node-version-file: .node-version
           cache: true
           run-install: false
