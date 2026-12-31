@@ -490,7 +490,8 @@ describe("a restarted trading day", () => {
 
       const restarted = yield* tradingDay(sql)
       yield* restarted.ajaib([ajaibTrade({ seq: 20, time: "09:02:10" })])
-      yield* TestClock.adjust("6 seconds")
+      // 20 enters after 5 s, and the gap below it is asked for 5 s later.
+      yield* TestClock.adjust("11 seconds")
       const asked = (yield* restarted.requests).flatMap((message) =>
         message._tag === "Backfill" ? [[message.from, message.to]] : []
       )
@@ -899,6 +900,7 @@ describe("a trade older than the tape", () => {
           ajaibTrade({ seq, time: "09:05:00", ticker: "TLKM" })
         )
       )
+      yield* TestClock.adjust("5 seconds")
       const late = ajaibTrade({
         seq: 50,
         time: "09:00:30",
@@ -1284,7 +1286,7 @@ describe("the recorded order book", () => {
 
 describe("the seal", () => {
   it.effect(
-    "at 17:00 WIB writes the index row, stops ingest and makes the answers immutable",
+    "at 17:00 WIB writes the index row, stops ingest, and keeps for good the answers no walk may correct",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(wib("15:59:00").epochMilliseconds)
@@ -1344,7 +1346,7 @@ describe("the seal", () => {
         assert.lengthOf(numbers, 30)
         assert.strictEqual(
           response.headers.get("Cache-Control"),
-          "private, max-age=31536000, immutable"
+          "private, max-age=60"
         )
 
         const candles = yield* decodeRecordedCandles(
@@ -1456,10 +1458,10 @@ describe("the seal", () => {
     "a seal whose final flush or sealed marker didn't land is retried a minute later, then two",
     () =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(wib("16:58:00").epochMilliseconds)
+        yield* TestClock.setTime(wib("16:58:10").epochMilliseconds)
         const index = yield* makeDayIndex(memorySql())
         const sql = memorySql()
-        // The minute's flush at 16:58:05 is the first transaction. The seal's
+        // The minute's flush at 16:59:05 is the first transaction. The seal's
         // final flush is the second; the fourth, after the retry's flush, is
         // its sealed marker.
         const day = yield* tradingDay(flakySql(sql, [2, 4]), index.record)
@@ -1468,6 +1470,7 @@ describe("the seal", () => {
             ajaibTrade({ seq, time: "16:58:00", ticker: "BBCA" })
           )
         )
+        yield* TestClock.adjust("5 seconds")
         yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
         yield* day.alarm
         yield* TestClock.setTime(wib("17:01:00").epochMilliseconds)
@@ -1486,14 +1489,14 @@ describe("the seal", () => {
           days.map((row) => [row.day, row.trades]),
           [[DAY, 10]]
         )
-        // Sealed: a late print is not taken, and the answers are immutable.
+        // Sealed: a late print is not taken, and the answers are cached.
         yield* day.ajaib([ajaibTrade({ seq: 11, time: "16:59:30" })])
         yield* pastFlush
         const { response, numbers } = yield* tapeAt(day.get, wib("17:03:00"))
         assert.deepStrictEqual(numbers, range(1, 10).map(String))
         assert.strictEqual(
           response.headers.get("Cache-Control"),
-          "private, max-age=31536000, immutable"
+          "private, max-age=60"
         )
         const bbca = yield* decodeRecordedCandles(
           yield* textOf(
@@ -1527,7 +1530,7 @@ describe("the seal", () => {
       assert.deepStrictEqual(numbers, ["1"])
       assert.strictEqual(
         response.headers.get("Cache-Control"),
-        "private, max-age=31536000, immutable"
+        "private, max-age=60"
       )
     })
   )
@@ -1771,7 +1774,7 @@ describe("the seal's Day close", () => {
 
   it.effect("a seal run again writes no second row for a code", () =>
     Effect.gen(function* () {
-      yield* TestClock.setTime(wib("16:58:00").epochMilliseconds)
+      yield* TestClock.setTime(wib("16:58:10").epochMilliseconds)
       const db = memoryDayCloseDb()
       // The seal's sealed marker, the third transaction after the minute's
       // flush and the seal's final flush, fails: the seal runs again a
@@ -1787,6 +1790,7 @@ describe("the seal's Day close", () => {
           ajaibTrade({ seq, time: "16:58:00", ticker: "BBCA" })
         )
       )
+      yield* TestClock.adjust("5 seconds")
       yield* TestClock.setTime(wib("17:00:00").epochMilliseconds)
       yield* day.alarm
       yield* TestClock.setTime(wib("17:01:00").epochMilliseconds)

@@ -289,14 +289,14 @@ describe("the books' figures", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("300 millis")
+        yield* TestClock.adjust("5300 millis")
         for (const page of [a, b])
           assert.isTrue(
             (yield* held(page)).figures.has(UNTR),
             "the regular-board trade gives figures"
           )
         // Stockbit's copy, inside the merge window, puts it on another board.
-        yield* at("09:00:02.000")
+        yield* at("09:00:07.000")
         yield* day.trades([
           stockbitTrade({
             number: 1,

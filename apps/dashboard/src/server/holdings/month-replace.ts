@@ -29,7 +29,7 @@ export interface MonthReplace {
   readonly dateColumn: string
   readonly date: string
   readonly tables: ReadonlyArray<MonthRows>
-  // Upserted last, keyed by `dateColumn`.
+  // Upserted last, keyed by `dateColumn`, in the kind's month record table.
   readonly record: {
     readonly table: string
     readonly values: Readonly<Record<string, SqlValue>>
@@ -100,6 +100,13 @@ export const replaceMonth = Effect.fnUntraced(function* ({
         date,
         ...recordColumns.map((column) => record.values[column] ?? null),
       ],
+    },
+    // An admin's run can parse the very version an earlier one rejected.
+    // Decision: a rejected report waits for a new version or an admin's run
+    // (apps/dashboard/docs/adr/0165-a-rejected-report-waits-for-a-new-version.md)
+    {
+      sql: "DELETE FROM unparsed_month WHERE month_table = ? AND date = ?",
+      params: [record.table, date],
     },
   ])
 })

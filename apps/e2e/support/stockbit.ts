@@ -7,7 +7,7 @@ import {
 } from "../../dashboard/tests/server/market-live/protobuf.ts"
 
 import { marketNow, wibInstant } from "./clock"
-import { wibToday } from "./ingest"
+import { wibToday, type TradeToday } from "./ingest"
 
 // Recorded Stockbit running trades from 2026-11-09, shared with the
 // trading-day Durable Object's tests.
@@ -44,6 +44,29 @@ const runningTrade = (row: StockbitRow, date: string) => {
     ...varintField(9, row.tradeNumber),
     ...varintField(10, row.board),
   ]
+}
+
+const BOARDS = { RG: 1, TN: 2, NG: 3 } as const
+
+/**
+ * One `running_trade_batch` frame of a trade for today, numbered `seq` at WIB
+ * `time` (HH:MM:SS), a regular-board buy unless named otherwise. Today's
+ * object takes it at once; Ajaib's (`ajaibTradeToday`) stands by.
+ */
+export function stockbitTradeToday(trade: TradeToday): Uint8Array {
+  const row = runningTrade(
+    {
+      tradeWib: `${trade.time}.000`,
+      code: trade.ticker,
+      price: trade.price,
+      volume: trade.lot * 100,
+      action: trade.type === "SELL" ? 2 : 1,
+      board: BOARDS[trade.board ?? "RG"],
+      tradeNumber: trade.seq,
+    },
+    wibToday()
+  )
+  return Uint8Array.from(messageField(8, messageField(1, row)))
 }
 
 /**

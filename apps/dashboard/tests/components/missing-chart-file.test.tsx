@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
-import { StockCode, WibDate } from "@workspace/relay"
-import { Effect } from "effect"
+import type * as Client from "@workspace/client"
+import {
+  IHSG,
+  StockCode,
+  WibDate,
+  type RecordedCandles,
+} from "@workspace/relay"
+import { DateTime, Effect, Option } from "effect"
 import { act, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
@@ -28,6 +34,38 @@ vi.mock("@/lib/chart-file", async (importOriginal) => {
       ),
   }
 })
+
+const mocks = vi.hoisted(() => ({
+  candles: undefined as unknown as Effect.Effect<
+    Option.Option<RecordedCandles>
+  >,
+}))
+
+// The recorded day GETs of the page that draws IHSG's line.
+vi.mock("@workspace/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof Client>()),
+  fetchRecordedGaps: () => Effect.succeed([]),
+  fetchRecordedCandles: () => Effect.suspend(() => mocks.candles),
+}))
+
+const IHSG_CANDLES: RecordedCandles = {
+  code: IHSG,
+  candles: [
+    {
+      code: IHSG,
+      minute: DateTime.makeUnsafe("2026-11-10T09:00:00+07:00"),
+      open: 7_000,
+      high: 7_000,
+      low: 7_000,
+      close: 7_000,
+      volume: 0,
+      value: 0,
+      buyValue: 0,
+      sellValue: 0,
+      frequency: 0,
+    },
+  ],
+}
 
 const BBCA = StockCode.make("BBCA")
 const DAY = WibDate.make("2026-11-10")
@@ -98,10 +136,38 @@ const brokerInventoryChart = async () => {
   )
 }
 
+// On its page, which starts the file's import before the chart shows.
+const ihsgLine = async () => {
+  const { MarketSummaryPage } =
+    await import("@/components/market-summary/market-summary-page")
+  const unavailable = { state: "unavailable" } as const
+  return () => (
+    <MarketSummaryPage
+      summary={{
+        _tag: "Day",
+        day: DAY,
+        totalValue: 0,
+        todayPending: false,
+        refreshIn: 60_000,
+        parts: {
+          ihsg: unavailable,
+          breadth: unavailable,
+          gainersAndLosers: unavailable,
+          mostActive: unavailable,
+          sectors: unavailable,
+          foreignFlow: unavailable,
+          topBrokers: unavailable,
+        },
+      }}
+    />
+  )
+}
+
 const reload = vi.fn<() => void>()
 
 beforeEach(() => {
   sessionStorage.clear()
+  mocks.candles = Effect.succeed(Option.some(IHSG_CANDLES))
   vi.spyOn(window.location, "reload").mockImplementation(reload)
   // React and the router report the error a page ends on.
   vi.spyOn(console, "error").mockImplementation(none)
@@ -130,6 +196,7 @@ test.each([
   ["live chart", liveChart],
   ["footprint chart", footprintChart],
   ["Broker inventory chart", brokerInventoryChart],
+  ["IHSG line chart", ihsgLine],
 ])(
   "the %s reloads the page once when a Release removed its file, and not again for the same file",
   async (_name, chart) => {
@@ -142,3 +209,9 @@ test.each([
     expect(reload).toHaveBeenCalledTimes(1)
   }
 )
+
+test("the IHSG line chart's file is asked for while its candles load", async () => {
+  mocks.candles = Effect.never
+  await openPage(ihsgLine)
+  expect(reload).toHaveBeenCalledTimes(1)
+})

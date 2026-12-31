@@ -1,10 +1,11 @@
 import { clientRuntime } from "@workspace/client"
 import { Effect } from "effect"
-import { useCallback, useEffect, useMemo, useRef } from "react"
+import { useCallback, useEffect, useMemo, type RefObject } from "react"
 
 import { useMarketPhase } from "@/components/market-live/market-conditions"
 import { inSector } from "@/lib/bubble-sectors"
-import type { BubbleFigures, BubbleView, MarketFlow } from "@/lib/bubbles"
+import type { BubbleFigures, MarketFlow } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 import { tapeTime } from "@/lib/format"
 import {
   DEFAULT_VIEW,
@@ -14,6 +15,7 @@ import {
   type MarketBubblesSearch,
 } from "@/lib/market-bubbles-search"
 
+import type { BubbleMapHandle } from "./bubble-canvas"
 import { snapshotMap } from "./snapshot"
 import { useBubbleFrame, type BubbleFrame } from "./use-bubble-frame"
 import { usePhone } from "./use-phone"
@@ -39,14 +41,16 @@ export function useSectorFrame(
   return { frame, sectors, phase }
 }
 
-// The snapshot button's handler, and the ref of the box that holds the
-// map's canvas. The caption's time is Market Live Waves' clock, `clockOffset` ms
-// ahead of the browser's.
-export function useSnapshot(view: BubbleView, clockOffset: number) {
-  const map = useRef<HTMLDivElement>(null)
-  const snapshot = useCallback(() => {
-    const canvas = map.current?.querySelector("canvas")
-    if (canvas === null || canvas === undefined) return
+// The snapshot button's handler, for the map `map` holds. The caption's time is
+// Market Live Waves' clock, `clockOffset` ms ahead of the browser's.
+export function useSnapshot(
+  map: RefObject<BubbleMapHandle | null>,
+  view: BubbleView,
+  clockOffset: number
+) {
+  return useCallback(() => {
+    const canvas = map.current?.painted()
+    if (canvas === undefined) return
     clientRuntime.runFork(
       snapshotMap(canvas, view, Date.now() + clockOffset).pipe(
         Effect.catchTag("SnapshotFailed", (error) =>
@@ -54,8 +58,7 @@ export function useSnapshot(view: BubbleView, clockOffset: number) {
         )
       )
     )
-  }, [view, clockOffset])
-  return { map, snapshot }
+  }, [map, view, clockOffset])
 }
 
 /**

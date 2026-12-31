@@ -27,7 +27,7 @@ import {
   type ColourMetric,
   type SizeMetric,
   type TopN,
-} from "@/lib/bubbles"
+} from "@/lib/bubble-view"
 import type { MarketBubblesSearch } from "@/lib/market-bubbles-search"
 
 import type { BubbleFrame } from "./use-bubble-frame"
@@ -66,26 +66,13 @@ interface FiltersProps {
   // The link of the largest bubble `find` matches.
   findMatch: () => HTMLElement | undefined
   onSnapshot: () => void
-  // Also the drawer when the `@container/map` holding them is narrower than
-  // 18rem: a pane of Market Ocean's.
-  inPane?: boolean
 }
 
-// Which of the row and the drawer's trigger shows, by width. Literal class
-// names, so Tailwind finds each one.
-const SHOWN = {
-  window: { row: "max-lg:hidden", trigger: "lg:hidden" },
-  pane: {
-    row: "max-lg:hidden @max-[18rem]/map:hidden",
-    trigger: "lg:@min-[18rem]/map:hidden",
-  },
-}
-
-// The controls in a row, or below `lg` (or in a narrow pane) one Filters row
-// that opens them in a drawer, so the map keeps the phone's screen.
+// The controls in a row, or below `lg`, or while the `@container/map` holding
+// them is narrower than 18rem, one Filters row that opens them in a drawer, so
+// the map keeps the phone's screen.
 export function Filters(props: FiltersProps) {
-  const { view, frame, findMatch, inPane = false } = props
-  const shown = SHOWN[inPane ? "pane" : "window"]
+  const { view, frame, findMatch } = props
   const [open, setOpen] = useState(false)
   // Whether the drawer closes onto the match.
   const toMatch = useRef(false)
@@ -94,7 +81,7 @@ export function Filters(props: FiltersProps) {
       <Controls
         {...props}
         onFindEnter={() => findMatch()?.focus()}
-        className={shown.row}
+        className="max-lg:hidden @max-[18rem]/map:hidden"
       />
       {/* The touch default, scroll-snap, takes no mouse or pen drag. */}
       <Drawer
@@ -105,7 +92,7 @@ export function Filters(props: FiltersProps) {
           setOpen(next)
         }}
       >
-        <div className={cn("flex items-center gap-3 text-xs", shown.trigger)}>
+        <div className="flex items-center gap-3 text-xs lg:@min-[18rem]/map:hidden">
           <DrawerTrigger
             render={
               <KButton

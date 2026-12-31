@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test } from "vitest"
 
 import { FocusPicker } from "@/components/investor-harbor/focus-picker"
 import { HolderKey } from "@/domain/holdings"
-import type { FocusMatch } from "@/lib/investor-harbor-search"
+import type { FocusMatch } from "@/lib/investor-harbor-find"
 
 const RUDY = HolderKey.make("RUDY")
 

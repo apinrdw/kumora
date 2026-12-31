@@ -21,14 +21,13 @@ import {
   wibTime,
 } from "../support/clock"
 import {
-  ajaibTradeToday,
   expectNoCodeListYet,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
-import { stockbitOrderBookFrame } from "../support/stockbit"
+import { stockbitTradeToday, stockbitOrderBookFrame } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 test.use({ storageState: MEMBER.storageState })
@@ -57,11 +56,11 @@ test("trades and order books the relay sent are read back from the store after t
   await expect(
     page
       .getByRole("group", { name: "Market conditions" })
-      .getByRole("list", { name: "Feeds" })
+      .getByRole("group", { name: "Feed", exact: true })
   ).toBeVisible()
   const sentAt = marketNow()
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time: wibTime(sentAt),
       ticker: code,

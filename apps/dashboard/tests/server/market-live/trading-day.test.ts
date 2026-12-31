@@ -48,6 +48,7 @@ import {
   doubleField,
   messageField,
   runningTradeBatch,
+  stockbitCopyOf,
   stringField,
   varintField,
   type StockbitRow,
@@ -190,6 +191,17 @@ const ajaib = (frames: ReadonlyArray<string>, connection: "A" | "B" = "A") =>
     frames,
   })
 
+// Stockbit's copy of the trades in Ajaib's `frames`.
+const copied = (frames: ReadonlyArray<string>, connection: "A" | "B") =>
+  encodeIngestUp({
+    _tag: "Frames",
+    protocolVersion: IngestProtocolVersion,
+    feed: "Stockbit",
+    connection,
+    receivedAt: DateTime.makeUnsafe("2026-11-09T02:00:01.000Z"),
+    frames: [stockbitCopyOf(frames)],
+  })
+
 // A relay that sent the right token.
 const relay = Effect.fnUntraced(function* (
   ingest: (socket: FakeSocket, text: string) => Effect.Effect<void, unknown>
@@ -246,6 +258,7 @@ describe("the ingest socket", () => {
         const frames = yield* ajaib(recorded.session1)
         assert.isAbove(frames.length, INGEST_TOKEN_MESSAGE_LIMIT)
         yield* ingest(socket, frames)
+        yield* TestClock.adjust("5 seconds")
         const page = yield* viewer()
         yield* select(page)
         const [snapshot] = yield* page.received
@@ -664,7 +677,7 @@ describe("the conditions check off-hours", () => {
   )
 })
 
-describe("running trades from Ajaib", () => {
+describe("running trades", () => {
   it.effect(
     "a viewer's snapshot holds the trades so far, ordered by trade number",
     () =>
@@ -672,6 +685,7 @@ describe("running trades from Ajaib", () => {
         const { ingest, viewer, select } = yield* tradingDay()
         const socket = yield* relay(ingest)
         yield* ingest(socket, yield* ajaib(recorded.session1))
+        yield* TestClock.adjust("5 seconds")
 
         const page = yield* viewer()
         yield* select(page)
@@ -722,6 +736,7 @@ describe("running trades from Ajaib", () => {
         })
       )
       yield* ingest(socket, yield* ajaib(frames))
+      yield* TestClock.adjust("5 seconds")
       const page = yield* viewer()
       yield* select(page)
       const [snapshot] = yield* page.received
@@ -741,8 +756,14 @@ describe("running trades from Ajaib", () => {
         const idle = yield* viewer()
         yield* select(page)
         const socket = yield* relay(ingest)
-        yield* ingest(socket, yield* ajaib(recorded.session1.slice(0, 10), "A"))
-        yield* ingest(socket, yield* ajaib(recorded.session1.slice(0, 10), "B"))
+        yield* ingest(
+          socket,
+          yield* copied(recorded.session1.slice(0, 10), "A")
+        )
+        yield* ingest(
+          socket,
+          yield* copied(recorded.session1.slice(0, 10), "B")
+        )
 
         yield* TestClock.adjust("249 millis")
         assert.lengthOf(yield* page.received, 1)
@@ -758,7 +779,10 @@ describe("running trades from Ajaib", () => {
         // A socket that never sent Select gets no deltas.
         assert.lengthOf(idle.sent, 0)
 
-        yield* ingest(socket, yield* ajaib(recorded.session1.slice(5, 15)))
+        yield* ingest(
+          socket,
+          yield* copied(recorded.session1.slice(5, 15), "A")
+        )
         yield* TestClock.adjust("250 millis")
         // Only the five not sent before, 22266 below trades already shown.
         const [, , next] = yield* page.received
@@ -782,6 +806,7 @@ describe("running trades from Ajaib", () => {
           socket,
           yield* ajaib([...recorded.openingMatch, ...recorded.session1])
         )
+        yield* TestClock.adjust("5 seconds")
         const page = yield* viewer()
         yield* select(page)
         const [snapshot] = yield* page.received
@@ -1051,6 +1076,7 @@ describe("the merged tape", () => {
         const { ingest, viewer, select } = yield* tradingDay()
         const socket = yield* relay(ingest)
         yield* ingest(socket, yield* ajaib([ajaibOnly(lot, market_type)]))
+        yield* TestClock.adjust("5 seconds")
         const page = yield* viewer()
         yield* select(page, "VKTR")
         const [snapshot] = yield* page.received
@@ -1093,50 +1119,153 @@ describe("the merged tape", () => {
     })
   )
 
+  // The recorded Ajaib frames and Stockbit rows of these trade numbers.
+  const ajaibOf = (...numbers: ReadonlyArray<string>) =>
+    ajaib(
+      recorded.session1.filter((frame) =>
+        numbers.includes(JSON.parse(frame).tradeNum.slice(-5))
+      )
+    )
+  const rowOf = (number: number) =>
+    stockbitRecorded.session1.find((row) => row.tradeNumber === number)!
+
+  // A day with a page open and trade 22275 on it, both feeds heard: a feed's
+  // first frame changes the market conditions, which sends a delta of its own.
+  const bothHeard = Effect.gen(function* () {
+    const day = yield* tradingDay()
+    const page = yield* day.viewer()
+    yield* day.select(page)
+    const socket = yield* relay(day.ingest)
+    yield* day.ingest(socket, yield* stockbit([rowOf(22_275)], "A"))
+    yield* day.ingest(socket, yield* ajaibOf("22275"))
+    yield* TestClock.adjust("1 second")
+    // Every message the page got since the last call.
+    let read = (yield* page.received).length
+    const news = Effect.gen(function* () {
+      const received = yield* page.received
+      const unread = received.slice(read)
+      read = received.length
+      return unread
+    })
+    return { ...day, page, socket, news }
+  })
+
+  // The trades a page holds after `messages`, as it shows them: a later copy
+  // replaces an earlier one, and it reads no trade's feeds.
+  const shownBy = (messages: ReadonlyArray<Pick<ViewerDown, "tape">>) => {
+    const held = new Map<string, Omit<RunningTrade, "feeds">>()
+    for (const { tape } of messages)
+      for (const { feeds: _, ...shown } of tape)
+        held.set(shown.tradeNumber, shown)
+    return [...held.values()].sort(
+      (a, b) => Number(a.tradeNumber) - Number(b.tradeNumber)
+    )
+  }
+
+  it.effect("a copy that changes only a trade's feeds sends nothing", () =>
+    Effect.gen(function* () {
+      const { ingest, viewer, select, socket, page, news } = yield* bothHeard
+      const rows = [rowOf(22_265), rowOf(22_266)]
+      yield* ingest(socket, yield* stockbit(rows, "A"))
+      yield* TestClock.adjust("250 millis")
+      assert.deepStrictEqual((yield* news).map(tapeOf), [["22265", "22266"]])
+
+      // Ajaib's copies, about a second behind.
+      yield* TestClock.adjust("750 millis")
+      yield* ingest(socket, yield* ajaibOf("22265", "22266"))
+      yield* ingest(socket, yield* stockbit(rows, "B"))
+      yield* TestClock.adjust("1 second")
+      assert.deepStrictEqual(yield* news, [])
+
+      // The day holds the merged trades, and a page that joins now shows the
+      // same ones as the page open all along.
+      const joined = yield* snapshotOf(select, viewer)
+      assert.deepStrictEqual(
+        joined.map((trade) => trade.feeds.join()),
+        ["Stockbit,Ajaib", "Stockbit,Ajaib", "Stockbit,Ajaib"]
+      )
+      assert.deepStrictEqual(
+        shownBy(yield* page.received),
+        shownBy([{ tape: joined }])
+      )
+    })
+  )
+
+  it.effect("a copy that changes a trade's side sends it again", () =>
+    Effect.gen(function* () {
+      const { ingest, viewer, select, socket, page, news } = yield* bothHeard
+      const { action: _, ...unspecified } = rowOf(22_265)
+      yield* ingest(socket, yield* stockbit([unspecified, rowOf(22_266)], "A"))
+      yield* TestClock.adjust("1 second")
+      const [sent] = yield* news
+      assert.strictEqual(byNumber(sent!.tape, "22265").side, "none")
+
+      yield* ingest(socket, yield* ajaibOf("22265", "22266"))
+      yield* TestClock.adjust("1 second")
+      const again = yield* news
+      assert.deepStrictEqual(again.map(tapeOf), [["22265"]])
+      const [trade] = again[0]!.tape
+      assert.deepStrictEqual(
+        { side: trade!.side, feeds: trade!.feeds },
+        { side: "buy", feeds: ["Stockbit", "Ajaib"] }
+      )
+      assert.deepStrictEqual(
+        shownBy(yield* page.received),
+        shownBy([{ tape: yield* snapshotOf(select, viewer) }])
+      )
+    })
+  )
+
   it.effect(
-    "a trade another feed confirms is resent once in a delta, in its place",
+    "a trade still waiting for its delta goes out with every feed that saw it",
     () =>
       Effect.gen(function* () {
-        const { ingest, viewer, select } = yield* tradingDay()
-        const page = yield* viewer()
-        yield* select(page)
-        const socket = yield* relay(ingest)
-        const rows = stockbitRecorded.session1
-        // Stockbit's newer trades first, 22275 onwards.
-        yield* ingest(socket, yield* stockbit(rows.slice(10, 20), "A"))
-        yield* TestClock.adjust("250 millis")
-
-        // Ajaib, about a second behind, confirms 22275 and brings older ones.
-        const late = recorded.session1.filter((frame) =>
-          ["22265", "22266", "22275"].includes(
-            JSON.parse(frame).tradeNum.slice(-5)
-          )
-        )
-        yield* ingest(socket, yield* ajaib(late, "A"))
-        yield* ingest(socket, yield* ajaib(late, "B"))
-        // Connection B repeats Stockbit's batch: nothing new.
-        yield* ingest(socket, yield* stockbit(rows.slice(10, 20), "B"))
-        yield* TestClock.adjust("250 millis")
-
-        const [, first, second] = yield* page.received
-        assert.deepStrictEqual(
-          tapeOf(first!),
-          rows.slice(10, 20).map((row) => String(row.tradeNumber))
-        )
-        assert.deepStrictEqual(tapeOf(second!), ["22265", "22266", "22275"])
-        assert.deepStrictEqual(
-          second!.tape.map((trade) => trade.feeds),
-          [["Ajaib"], ["Ajaib"], ["Stockbit", "Ajaib"]]
-        )
+        const { ingest, socket, news } = yield* bothHeard
+        yield* ingest(socket, yield* stockbit([rowOf(22_265)], "A"))
+        yield* TestClock.adjust("100 millis")
+        yield* ingest(socket, yield* ajaibOf("22265"))
         yield* TestClock.adjust("1 second")
-        assert.lengthOf(yield* page.received, 3)
+        assert.deepStrictEqual(
+          (yield* news).map(({ tape }) => tape.map((trade) => trade.feeds)),
+          [[["Stockbit", "Ajaib"]]]
+        )
+      })
+  )
 
-        const tape = yield* snapshotOf(select, viewer)
-        assert.deepStrictEqual(tapeOf({ tape }).slice(0, 3), [
-          "22265",
-          "22266",
-          "22275",
-        ])
+  // Ajaib's trade, in use on a silent Stockbit, then Stockbit's copy of it.
+  it.effect.each([
+    { change: "nothing", row: {}, sent: [] },
+    { change: "the time", row: { tradeWib: "09:00:30.250" }, sent: ["40003"] },
+    { change: "the code", row: { code: "BREN" }, sent: ["40003"] },
+    { change: "the price", row: { price: 202 }, sent: ["40003"] },
+    { change: "the lots", row: { volume: 200 }, sent: ["40003"] },
+    { change: "the side", row: { action: 2 }, sent: ["40003"] },
+    { change: "the board", row: { board: 2 }, sent: ["40003"] },
+  ])(
+    "Stockbit's copy of Ajaib's trade that changes $change sends $sent",
+    ({ row, sent }) =>
+      Effect.gen(function* () {
+        const { ingest, viewer, select, socket, page, news } = yield* bothHeard
+        yield* ingest(socket, yield* ajaib([ajaibOnly(1)]))
+        yield* TestClock.adjust("10 seconds")
+        assert.deepStrictEqual((yield* news).flatMap(tapeOf), ["40003"])
+
+        const same: StockbitRow = {
+          tradeWib: "09:00:30.000",
+          code: "VKTR",
+          price: 200,
+          volume: 100,
+          action: 1,
+          board: 1,
+          tradeNumber: 40_003,
+        }
+        yield* ingest(socket, yield* stockbit([{ ...same, ...row }], "A"))
+        yield* TestClock.adjust("1 second")
+        assert.deepStrictEqual((yield* news).flatMap(tapeOf), sent)
+        assert.deepStrictEqual(
+          shownBy(yield* page.received),
+          shownBy([{ tape: yield* snapshotOf(select, viewer) }])
+        )
       })
   )
 
@@ -1156,6 +1285,7 @@ describe("the merged tape", () => {
           })
         )
         yield* ingest(socket, yield* ajaib(frames))
+        yield* TestClock.adjust("5 seconds")
         // Stockbit's copy of the evicted trade, 224 ms later, at 2200.
         yield* TestClock.adjust("224 millis")
         yield* ingest(
@@ -1334,6 +1464,7 @@ describe("candles", () => {
           tradeNum: `20261109${String(late.tradeNumber).padStart(10, "0")}`,
         })
         yield* ingest(socket, yield* ajaib([rounded]))
+        yield* TestClock.adjust("5 seconds")
         const early = yield* viewer()
         yield* select(early, "UNTR")
         const [before] = yield* early.received

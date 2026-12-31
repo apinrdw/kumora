@@ -51,14 +51,6 @@ const stockbitPage = (numbers: ReadonlyArray<number>) =>
     },
   })
 
-const ajaibPage = (numbers: ReadonlyArray<number>, more: boolean) =>
-  ok({
-    results: numbers.map((number) => ({
-      trade_num: `2026111000${String(number).padStart(8, "0")}`,
-    })),
-    has_next: more,
-  })
-
 // Stockbit's tape before a cursor, `limit` rows newest first, from a market
 // where every number up to 30,000 traded.
 const stockbitTape = (request: TabRequest) => {
@@ -75,37 +67,24 @@ const cursorsOf = (requests: ReadonlyArray<TabRequest>) =>
       : []
   )
 
-const pathsOf = (requests: ReadonlyArray<TabRequest>) =>
-  requests.flatMap((request) =>
-    request._tag === "page-fetch" ? [request.path] : []
-  )
-
 // 10:00:00 WIB on 2026-11-10.
 const NEXT_TIME = Date.parse("2026-11-10T03:00:00.000Z")
 
-const harness = Effect.fnUntraced(function* (tabs: {
-  readonly stockbit: ReturnType<typeof fakeTab>
-  readonly ajaib: ReturnType<typeof fakeTab>
-}) {
+const harness = Effect.fnUntraced(function* (tab: ReturnType<typeof fakeTab>) {
   yield* TestClock.setTime(NEXT_TIME + 5_000)
   const published: Array<IngestUp> = []
-  // Each site's calls go through its pacer, as in the service worker. The
-  // fake tabs answer every call at once.
+  // The calls go through the site's pacer, as in the service worker. The fake
+  // tab answers every call at once.
   const stockbit = yield* makePacer({
     feed: "Stockbit",
-    tab: { ...tabs.stockbit, awaitAnswer: tabs.stockbit.request },
-  })
-  const ajaib = yield* makePacer({
-    feed: "Ajaib",
-    tab: { ...tabs.ajaib, awaitAnswer: tabs.ajaib.request },
+    tab: { ...tab, awaitAnswer: tab.request },
   })
   const backfill = yield* makeBackfill({
     stockbit: stockbit.tab("backfill"),
-    ajaib: ajaib.tab("backfill"),
     publish: (message) => Effect.sync(() => published.push(message)),
   })
   const fiber = yield* Effect.forkChild(
-    Effect.all([stockbit.run, ajaib.run, backfill.run], {
+    Effect.all([stockbit.run, backfill.run], {
       concurrency: "unbounded",
     })
   )
@@ -133,8 +112,7 @@ describe("backfill from Stockbit", () => {
     () =>
       Effect.gen(function* () {
         const stockbit = fakeTab(stockbitTape)
-        const ajaib = fakeTab(() => undefined)
-        const relay = yield* harness({ stockbit, ajaib })
+        const relay = yield* harness(stockbit)
         yield* relay.ask("production", 20_001, 20_143)
         yield* TestClock.adjust("1 second")
         assert.deepStrictEqual(cursorsOf(stockbit.requests), ["20144"])
@@ -155,8 +133,6 @@ describe("backfill from Stockbit", () => {
           ["Stockbit", "20001", "20143"],
           ["Stockbit", "20001", "20143"],
         ])
-        yield* TestClock.adjust("5 minutes")
-        assert.deepStrictEqual(ajaib.requests, [])
         yield* relay.stop
       })
   )
@@ -164,10 +140,7 @@ describe("backfill from Stockbit", () => {
   it.effect("gaps one call can cover are fetched together", () =>
     Effect.gen(function* () {
       const stockbit = fakeTab(stockbitTape)
-      const relay = yield* harness({
-        stockbit,
-        ajaib: fakeTab(() => undefined),
-      })
+      const relay = yield* harness(stockbit)
       yield* relay.ask("production", 20_010, 20_012)
       yield* relay.ask("production", 20_040, 20_046)
       yield* relay.ask("extra", 20_030, 20_031)
@@ -183,10 +156,7 @@ describe("backfill from Stockbit", () => {
     () =>
       Effect.gen(function* () {
         const stockbit = fakeTab(stockbitTape)
-        const relay = yield* harness({
-          stockbit,
-          ajaib: fakeTab(() => undefined),
-        })
+        const relay = yield* harness(stockbit)
         yield* relay.ask("extra", 25_001, 25_050)
         yield* relay.ask("production", 21_001, 21_050)
         yield* relay.ask("production", 23_001, 23_050)
@@ -205,9 +175,9 @@ describe("backfill from Stockbit", () => {
   )
 })
 
-describe("the Ajaib fallback", () => {
+describe("what Stockbit can't fill", () => {
   it.effect(
-    "takes what Stockbit didn't carry, 2 minutes after the next trade, paging by time while Ajaib has more",
+    "a number its page skips is asked for once, and stays missing",
     () =>
       Effect.gen(function* () {
         // Stockbit's page skips 20,005 to 20,007.
@@ -216,54 +186,32 @@ describe("the Ajaib fallback", () => {
             20_010, 20_009, 20_008, 20_004, 20_003, 20_002, 20_001, 20_000,
           ])
         )
-        const ajaib = fakeTab((request) => {
-          if (request._tag !== "page-fetch") return undefined
-          const page = new URLSearchParams(request.path.split("?")[1]).get(
-            "page"
-          )
-          return page === "1"
-            ? ajaibPage([20_012, 20_011, 20_010, 20_009], true)
-            : ajaibPage([20_008, 20_006, 20_004], true)
-        })
-        const relay = yield* harness({ stockbit, ajaib })
+        const relay = yield* harness(stockbit)
         yield* relay.ask("production", 20_001, 20_009)
-        yield* TestClock.adjust("1 second")
+        yield* TestClock.adjust("10 minutes")
+        assert.deepStrictEqual(cursorsOf(stockbit.requests), ["20010"])
         assert.deepStrictEqual(relay.pages(), [["Stockbit", "20001", "20009"]])
-        // The next trade was at 10:00:00; Ajaib is asked from 10:02:00.
-        yield* TestClock.adjust("113 seconds")
-        assert.deepStrictEqual(pathsOf(ajaib.requests), [])
-        yield* TestClock.adjust("1 second")
-        const at = NEXT_TIME + 1000
-        assert.deepStrictEqual(pathsOf(ajaib.requests), [
-          `v1/stock/detail/running_trades/?direction=DESC&last_timestamp=${at}&page=1&page_size=40`,
-        ])
-        // Page 2 passes 20,005: the rest is unfillable and stays so.
-        yield* TestClock.adjust("10 seconds")
-        assert.deepStrictEqual(pathsOf(ajaib.requests), [
-          `v1/stock/detail/running_trades/?direction=DESC&last_timestamp=${at}&page=1&page_size=40`,
-          `v1/stock/detail/running_trades/?direction=DESC&last_timestamp=${at}&page=2&page_size=40`,
-        ])
-        assert.deepStrictEqual(relay.pages(), [
-          ["Stockbit", "20001", "20009"],
-          ["Ajaib", "20005", "20007"],
-          ["Ajaib", "20005", "20007"],
-        ])
         yield* relay.stop
       })
   )
 
-  it.effect("takes the whole range when the Stockbit tab can't answer", () =>
-    Effect.gen(function* () {
-      const ajaib = fakeTab(() => ajaibPage([20_003, 20_002, 20_001], false))
-      const relay = yield* harness({
-        stockbit: fakeTab(() => undefined),
-        ajaib,
+  it.effect(
+    "a range its tab can't answer is dropped, and the next is asked",
+    () =>
+      Effect.gen(function* () {
+        const stockbit = fakeTab((request) =>
+          request._tag === "fetch" && request.url.endsWith("trade_number=20004")
+            ? undefined
+            : stockbitTape(request)
+        )
+        const relay = yield* harness(stockbit)
+        yield* relay.ask("production", 20_001, 20_003)
+        yield* TestClock.adjust("5 seconds")
+        yield* relay.ask("production", 21_001, 21_003)
+        yield* TestClock.adjust("5 seconds")
+        assert.deepStrictEqual(cursorsOf(stockbit.requests), ["20004", "21004"])
+        assert.deepStrictEqual(relay.pages(), [["Stockbit", "21001", "21003"]])
+        yield* relay.stop
       })
-      yield* relay.ask("extra", 20_001, 20_003)
-      yield* TestClock.adjust("3 minutes")
-      assert.deepStrictEqual(relay.pages(), [["Ajaib", "20001", "20003"]])
-      assert.lengthOf(pathsOf(ajaib.requests), 1)
-      yield* relay.stop
-    })
   )
 })

@@ -7,6 +7,7 @@ import {
   INGEST_TOKEN_MESSAGE_LIMIT,
   IngestCloseCode,
   READING_PHASES,
+  RunningTrade,
   TradeNumberOrder,
   VIEWER_MESSAGE_LIMIT,
   ViewerCloseCode,
@@ -34,7 +35,6 @@ import {
   type OrderBook,
   type RecordedDay,
   type RecordedResource,
-  type RunningTrade,
   type StandoutSweep,
   type TradeNumber,
   type WatchedBook,
@@ -57,6 +57,7 @@ import {
   Scheduler,
   Scope,
   Semaphore,
+  Struct,
 } from "effect"
 
 import { tradePosition } from "../../lib/trade-position.ts"
@@ -74,6 +75,10 @@ import {
 import { ajaibTrades } from "./ajaib.ts"
 import { ajaibPrices } from "./ajaib-price.ts"
 import { backfillTrades } from "./backfill-page.ts"
+import {
+  makeBoardCorrections,
+  type CorrectedMinute,
+} from "./board-corrections.ts"
 import { makeBubbleBook } from "./bubble-book.ts"
 import { makeLevelLedger } from "./level-ledger.ts"
 import { makeOrderFlow, type StoredMinute } from "./order-flow.ts"
@@ -109,7 +114,13 @@ import {
   type CodeListStore,
 } from "./code-list.ts"
 import { changeOf, makeDayStates } from "./day-states.ts"
-import { Fact, makeDayStore, type Flush, type Sql } from "./day-store.ts"
+import {
+  DAY_CLOSE_STALE,
+  Fact,
+  makeDayStore,
+  type Flush,
+  type Sql,
+} from "./day-store.ts"
 import type { DownRecord } from "./feed-health.ts"
 import { makeFeedLagLog, timeTrades } from "./feed-lag.ts"
 import { makeBookEventLog } from "./book-event-log.ts"
@@ -144,6 +155,7 @@ import {
 } from "./recorded-answers.ts"
 import { type AccountId, type HeldSessions, type SessionId } from "./routes.ts"
 import { stockbitTrades } from "./stockbit.ts"
+import { makeStandby } from "./standby.ts"
 import { makeSweepBrokers } from "./sweep-brokers.ts"
 import { WAKES, makeWakes, type Tried, type Wake } from "./wakes.ts"
 import {
@@ -269,13 +281,20 @@ const FEEDS: ReadonlyArray<RunningTrade["feeds"][number]> = [
   "walk",
 ]
 
+// How far a copy's fields are trusted: Stockbit's live copy, then a backfilled
+// one, which is Stockbit's too, to the second, then Ajaib's, which names no
+// board.
+const trustOf = (trade: RunningTrade) => {
+  if (trade.feeds.includes("Stockbit")) return 2
+  return trade.feeds.includes("backfill") ? 1 : 0
+}
+
 // One trade as two feeds saw it (spec apinrdw/kumora#138, "Merge and
-// dedupe"): Stockbit's fields win, sub-second time included; the other feed
-// fills only a side Stockbit left unspecified.
+// dedupe"): the more trusted copy's fields win, sub-second time included; the
+// other fills only a side it left unspecified.
 const merge = (held: RunningTrade, arriving: RunningTrade) =>
   Effect.sync((): RunningTrade => {
-    const arrivingWins =
-      arriving.feeds.includes("Stockbit") && !held.feeds.includes("Stockbit")
+    const arrivingWins = trustOf(arriving) > trustOf(held)
     const [first, second] = arrivingWins ? [arriving, held] : [held, arriving]
     return {
       ...first,
@@ -285,6 +304,12 @@ const merge = (held: RunningTrade, arriving: RunningTrade) =>
       ),
     }
   })
+
+// Whether two copies of a trade show the same to a viewer: every field but the
+// feeds that saw it, which no page reads.
+const showsSame = Schema.toEquivalence(
+  RunningTrade.mapFields(Struct.omit(["feeds"]))
+)
 
 // Decision: auction matches and the negotiated board record no trade side
 // (apps/dashboard/docs/adr/0108-auction-matches-and-the-negotiated-board-carry-no-side.md)
@@ -585,7 +610,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // Decision: a day's tape source is relay or walk, set once and kept for good
   // (apps/dashboard/docs/adr/0111-a-day-s-tape-source-is-set-once.md)
   //
-  // So a sealed day never changes, and its answers are immutable. A day an
+  // So a sealed day changes only by a board correction. A day an
   // older revision sealed holding no trade, as it sealed a History day, is
   // unsealed here: it wrote no index row. A History day walked before #437,
   // walk_trades rows alone, holds nothing until a walk sends its tape again.
@@ -703,7 +728,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   const dayStates = yield* makeDayStates(candles)
   const onDemand = yield* makeOnDemand({ viewers: options.viewers, ingests })
   const feedLags = yield* makeFeedLagLog
-  const market = yield* makeMarketConditions(options.date)
+  const standby = yield* makeStandby
+  const market = yield* makeMarketConditions(options.date, standby.inUse)
   // Fetched on the live day only; recorded ones are asked by replay time.
   const orderQueue = yield* makeOrderQueue({
     sql: options.sql,
@@ -725,6 +751,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   let flushScheduled = false
   // The bubbles answer as last built, served until the next build.
   let bubblesBody: string | undefined
+  // Whether a board correction changed the candles the bubble book holds.
+  let bubblesStale = false
   // The feed downs fact as the day store last took it.
   let writtenDowns = storedDowns
   // What a flush took whose write failed, apart from the trades and candles
@@ -759,6 +787,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       now,
       (yield* market.conditions).gaps,
       Effect.fnUntraced(function* (found) {
+        // The seal stored every event, as judged live: one found now comes
+        // from candles a board correction changed.
+        if (sealed) return
         const stored = new Set(
           yield* Effect.forEach(
             yield* store.orderFlowEventsOf(found[0]!.code),
@@ -813,10 +844,11 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
 
   // The order book and Day state fall back to Ajaib while Stockbit's freshness
   // isn't live: delayed falls over as stale does.
-  const stockbitLive = Effect.map(
-    market.conditions,
-    (conditions) => conditions.feeds.Stockbit === "live"
-  )
+  const conditionsNow = Effect.map(market.conditions, (conditions) => ({
+    conditions,
+    live: conditions.feeds.Stockbit === "live",
+  }))
+  const stockbitLive = Effect.map(conditionsNow, ({ live }) => live)
   // The market conditions viewers were last sent, encoded.
   let sentConditions = ""
   let checking = false
@@ -850,7 +882,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
 
   // A copy of a trade the day holds, merged into the tape row at `slot`, or
   // into the candle book's copy once the tape evicted it. A copy that adds
-  // no feed and no side changes nothing.
+  // no feed and no side changes nothing. One that changes only the feeds is
+  // kept and stored but sends viewers nothing: a trade still waiting for its
+  // delta goes out as merged.
   const mergeInto = Effect.fnUntraced(function* (
     held: RunningTrade,
     arriving: RunningTrade,
@@ -859,26 +893,28 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     const merged = yield* settleSide(yield* merge(held, arriving))
     if (merged.feeds.length === held.feeds.length && merged.side === held.side)
       return
+    const shown = !showsSame(held, merged)
     if (slot !== undefined) {
       tape[slot] = merged
-      pending.set(merged.tradeNumber, merged)
+      if (shown || pending.has(merged.tradeNumber))
+        pending.set(merged.tradeNumber, merged)
     }
     yield* candles.trade(held, merged)
-    yield* dayStates.trade(held, merged)
+    if (shown) yield* dayStates.trade(held, merged)
     yield* ledger.trade(held, merged)
   })
 
   // Merges a trade into the tape: a new trade number is inserted in its
   // place, a known one merged with what other feeds saw, on the tape or, once
   // the tape evicted it, inside its merge window. A new trade older than a
-  // full tape's oldest counts in its candle but stays off the tape.
+  // full tape's oldest counts in its candle but stays off the tape. A new
+  // trade only Ajaib sent is held out of the day while Ajaib stands by, its
+  // number still missing to the gap detection.
   //
-  // Returns the feeds the day held it from before: none for a new trade,
-  // undefined for one held only outside the tape and merge windows, whose
-  // feeds aren't read back from the store.
+  // Returns the feeds the day or its standby held it from before: none for a
+  // new trade, undefined for one held only outside the tape and merge
+  // windows, whose feeds aren't read back from the store.
   const insertOne = Effect.fnUntraced(function* (arriving: RunningTrade) {
-    yield* relayTaken
-    yield* gaps.seen(arriving)
     const at = yield* tradePosition(tape, arriving.tradeNumber)
     // The tape row of this number, if it holds one.
     const slot = tape[at]?.tradeNumber === arriving.tradeNumber ? at : undefined
@@ -892,7 +928,17 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     }
     const beforeTape = at === 0 && tape.length >= TAPE_LIMIT
     if (yield* heldOutsideTape(arriving, beforeTape)) return undefined
-    const trade = yield* settleSide(arriving)
+    const waiting = yield* standby.copyOf(arriving.tradeNumber)
+    if (trustOf(arriving) === 0 && !(yield* standby.inUse)) {
+      if (waiting === undefined) yield* standby.hold(arriving)
+      return waiting?.feeds ?? []
+    }
+    yield* relayTaken
+    yield* gaps.seen(arriving)
+    yield* standby.drop(arriving.tradeNumber)
+    const trade = yield* settleSide(
+      waiting === undefined ? arriving : yield* merge(waiting, arriving)
+    )
     if (!beforeTape) {
       tape.splice(at, 0, trade)
       if (tape.length > TAPE_LIMIT) tape.shift()
@@ -901,7 +947,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     yield* candles.trade(undefined, trade)
     yield* dayStates.trade(undefined, trade)
     yield* ledger.trade(undefined, trade)
-    return []
+    return waiting?.feeds ?? []
   })
 
   const insert = Effect.fnUntraced(function* (
@@ -937,6 +983,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     feed: Feed,
     trades: ReadonlyArray<RunningTrade>
   ) {
+    if (feed === "Stockbit") yield* standby.stockbitSent(trades)
     const firsts: Array<RunningTrade> = []
     for (const arriving of trades) {
       const before = yield* insertOne(arriving)
@@ -1122,8 +1169,11 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   })
 
   // A code's scanner figures, for a snapshot and a delta.
-  const figuresOf = Effect.fnUntraced(function* (code: StockCode) {
-    const prices = yield* dayStates.pricesOf(code, yield* stockbitLive)
+  const figuresOf = Effect.fnUntraced(function* (
+    code: StockCode,
+    live: boolean
+  ) {
+    const prices = yield* dayStates.pricesOf(code, live)
     return {
       code,
       last: prices.last,
@@ -1146,11 +1196,13 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // a viewer other figures drops the code, so the next delta sends it to all.
   const sentFigures = new Map<StockCode, string>()
   // Every code with readings' figures, each trade past its merge window
-  // settled first, so today's value counts it.
-  const currentFigures = Effect.gen(function* () {
+  // settled first, so today's value counts it. `live` is one read of the
+  // market conditions for all codes: working them out sorts each feed's
+  // recent lags, too much to repeat for each of 900 codes.
+  const currentFigures = Effect.fnUntraced(function* (live: boolean) {
     yield* candles.settledBefore
     return yield* Effect.forEach(yield* readings.all, ({ code }) =>
-      figuresOf(code)
+      figuresOf(code, live)
     )
   })
   // Each input has one source: last price and previous close
@@ -1158,9 +1210,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // value the bubbles' day sums; the readings carry only their book's.
   // Decision: each delta sends every code whose figures differ from those sent
   // (apps/dashboard/docs/adr/0114-each-delta-sends-every-code-whose-figures-differ.md)
-  const changedFigures = Effect.gen(function* () {
+  const changedFigures = Effect.fnUntraced(function* (live: boolean) {
     const changed: Array<Effect.Success<ReturnType<typeof figuresOf>>> = []
-    for (const figures of yield* currentFigures) {
+    for (const figures of yield* currentFigures(live)) {
       const key = yield* figuresKey(figures)
       if (sentFigures.get(figures.code) === key) continue
       sentFigures.set(figures.code, key)
@@ -1171,7 +1223,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // Whether a delta would carry figures: a trade settling past its merge
   // window changes a code's value with no frame to schedule one.
   const figuresPending = Effect.gen(function* () {
-    for (const figures of yield* currentFigures)
+    for (const figures of yield* currentFigures(yield* stockbitLive))
       if (sentFigures.get(figures.code) !== (yield* figuresKey(figures)))
         return true
     return false
@@ -1193,12 +1245,13 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     // Kept before they are sent: a snapshot between the two then carries
     // them, and the page joins the delta's copy once.
     standouts = yield* keptStandouts(standouts, changed.standoutSweeps)
-    const live = yield* stockbitLive
+    // Read once: the clock moves while a delta is made, and a second read
+    // could send some codes from the other feed.
+    const { conditions, live } = yield* conditionsNow
     const changedBooks = yield* books.takeChanged(live)
     for (const book of changedBooks)
       yield* bookChunks.record(book, yield* recordedBooks.has(book.code))
     const states = yield* dayStates.takeChanged(live, watched)
-    const conditions = yield* market.conditions
     const bookReadings = yield* readings.read(changedBooks, conditions.phase)
     yield* sessionBooks.served(changedBooks, conditions.phase)
     yield* readLedger(changedBooks, conditions)
@@ -1230,7 +1283,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         bookFigures: bookFigures.changed,
         droppedBookFigures: bookFigures.dropped,
         bookReadings,
-        scannerFigures: yield* changedFigures,
+        scannerFigures: yield* changedFigures(live),
         bookEvents: yield* bookEvents.takeDelta,
         orderFlowEvents: yield* orderFlowEvents.takeDelta,
         dayStates: states,
@@ -1390,6 +1443,14 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     yield* candles.written
   })
 
+  // The bubble book read back from the store, once after a board correction
+  // changed the candles its sums came from.
+  const correctedBubbles = Effect.gen(function* () {
+    if (!bubblesStale) return
+    yield* bubbles.restore(yield* store.storedBubbles(BUBBLE_MINUTES))
+    bubblesStale = false
+  })
+
   // The bubbles answer is built after the flush 5 s past each minute
   // and served as is until the next; a GET before the object's first build
   // builds it. Each build logs its codes and bytes for the cost check; its
@@ -1397,10 +1458,11 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // computes (bubbles.test.ts). See spec apinrdw/kumora#427, "When it is built".
   //
   // A sealed day's answer is settled before the day's end: the seal
-  // settled every trade and the day takes none after it, so the one build
-  // after the seal settles past every snapshot of the day. See
-  // apinrdw/kumora#436.
+  // settled every trade and the day takes none after it, so a build after the
+  // seal settles past every snapshot of the day. It is built once, and again
+  // after a board correction. See apinrdw/kumora#436.
   const buildBubbles = Effect.gen(function* () {
+    yield* correctedBubbles
     const built = yield* bubbles.build(
       sealed ? dayEnd : yield* candles.settledBefore,
       (code) => lastLivePrices.get(code)?.previous
@@ -1551,9 +1613,15 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     yield* checkWaitingCorporateActions(options.dayCloseDb)
   })
 
+  // Whether a board correction left the Day close to be written again.
+  const dayCloseStale = Effect.map(
+    store.fact(Fact.dayClose),
+    (fact) => fact === DAY_CLOSE_STALE
+  )
+
   // The seal: everything left, the day's relay gaps and the index row are
   // written, then the sealed marker; after it the day takes no ingest and
-  // its answers are immutable.
+  // only a board correction (board-corrections.ts) changes its answers.
   // A walked day's candles and order flow rows are built from its tape
   // first, and it records no relay gap: its tape is the walks' trades.
   const seal = Effect.fnUntraced(function* (now: DateTime.Utc) {
@@ -1670,6 +1738,70 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     source = "walk"
   })
 
+  // What the object holds of the sealed day in memory, for a page opened
+  // before midnight, as a corrected minute left the store.
+  const correctHeld = Effect.fnUntraced(function* ({
+    minute,
+    trades,
+    sweeps,
+  }: CorrectedMinute) {
+    for (const { held, trade } of trades) {
+      const slot = yield* tradePosition(tape, trade.tradeNumber)
+      if (tape[slot]?.tradeNumber === trade.tradeNumber) tape[slot] = trade
+      yield* dayStates.trade(held, trade)
+    }
+    yield* keptAlerts.drop(
+      new Set(trades.map(({ trade }) => trade.tradeNumber))
+    )
+    standouts = yield* Effect.filter(
+      standouts,
+      Effect.fnUntraced(function* ({ code, sweep }) {
+        const left = sweeps.get(code)
+        if (
+          left === undefined &&
+          !trades.some(({ trade }) => trade.code === code)
+        )
+          return true
+        if ((yield* minuteOf(sweep.time)) !== minute) return true
+        return (left ?? []).some(
+          ({ firstTrade, trades: count }) =>
+            firstTrade === sweep.firstTrade && count === sweep.trades
+        )
+      })
+    )
+    bubblesStale = true
+    bubblesBody = undefined
+  })
+
+  const boards = yield* makeBoardCorrections({
+    sql: options.sql,
+    store,
+    sweepBrokers,
+    // A sealed day's year is one the schedule bakes: its seal read it.
+    settleSide: (trade) => Effect.orDie(settleSide(trade)),
+    corrected: correctHeld,
+  })
+
+  // Corrects a sealed day by a walk's batch while it takes broker codes:
+  // whether it changed a trade. The Day close is written again once the
+  // corrections pause. A batch before a relay day's seal waits for it.
+  // Decision: Stockbit's walk corrects the board of trades only Ajaib supplied
+  // (apps/dashboard/docs/adr/0206-stockbit-s-walk-corrects-the-board-of-ajaib-s-own-trades.md)
+  const boardsCorrected = Effect.fnUntraced(function* (
+    batch: BrokerCodesBatch
+  ) {
+    if (!sealed) {
+      if (source === "relay") yield* boards.remember(batch)
+      return false
+    }
+    if (!(yield* takesCodes) || !(yield* boards.correct(batch))) return false
+    yield* wakes.set(
+      "seal",
+      DateTime.addDuration(yield* DateTime.now, REBUILD_QUIET)
+    )
+    return true
+  })
+
   // The relay's first trade on an unknown day makes it relay, stored at
   // once: its 17:00 seal wake is armed from its start.
   const relayTaken = Effect.gen(function* () {
@@ -1709,7 +1841,13 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   const wakes = yield* makeWakes(store, arm)
   yield* wakes.restore(
     "seal",
-    sealWakeAtStart(sealed, source, buildable, sealAt)
+    dayCloseStale.pipe(
+      Effect.flatMap((stale) =>
+        stale
+          ? DateTime.now
+          : sealWakeAtStart(sealed, source, buildable, sealAt)
+      )
+    )
   )
   yield* wakes.restore(
     "build",
@@ -1777,7 +1915,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   > = {
     // A walk day seals only once buildable; the batch that makes it so sets
     // the wake again (`walkSealDue`). An unknown day never seals.
-    // A day sealed with the wake still set finishes its seal (`finishSeal`).
+    // A day sealed with the wake still set finishes its seal (`finishSeal`),
+    // or writes its Day close again after a board correction.
     seal: Effect.fnUntraced(function* (now) {
       if (DateTime.isLessThan(now, sealAt))
         return yield* wakes.set("seal", sealAt)
@@ -1793,9 +1932,15 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
             )
           )
         if (!sealed) return
+        yield* boards.correctRemembered
+        if (yield* dayCloseStale) {
+          yield* sealDayClose
+          yield* store.setFact(Fact.dayClose, undefined)
+        }
         yield* finishSeal(now)
         yield* wakes.set("seal", undefined)
       }).pipe(tried("seal", "Seal not finished", now))
+      if (sealed) yield* moveAfter
     }),
     // A build that failed keeps the day's fact as it was.
     build: Effect.fnUntraced(function* (now) {
@@ -1873,10 +2018,9 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   })
 
   // The batch that makes a walk day buildable sets its seal for now, unless
-  // one is due already. Without N the day can't be, so it isn't scanned.
+  // one is due already.
   const walkSealDue = Effect.gen(function* () {
     if (sealed || source !== "walk") return
-    if ((yield* store.fact(Fact.brokerCodesN)) === undefined) return
     if (!(yield* buildable)) return
     const now = yield* DateTime.now
     const set = yield* wakes.deadline("seal")
@@ -1981,6 +2125,39 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     return true
   })
 
+  // Puts Ajaib's held trades in the day once Stockbit's have been out for long
+  // enough, on one timer. One that found Stockbit's back waits again.
+  let takeoverScheduled = false
+  const takeOverWhenDue = Effect.gen(function* () {
+    const due = yield* standby.due
+    if (due === undefined || (yield* Clock.currentTimeMillis) < due) return
+    const entering = yield* standby.takeOver
+    if (gone !== undefined || !(yield* takesIngest)) return
+    yield* insert(entering)
+    yield* gaps.schedule
+    yield* scheduleDelta
+    yield* armFlush
+  })
+  const scheduleTakeover: Effect.Effect<void> = Effect.gen(function* () {
+    const due = yield* standby.due
+    if (takeoverScheduled || due === undefined) return
+    takeoverScheduled = true
+    const wait = Math.max(0, due - (yield* Clock.currentTimeMillis))
+    yield* Effect.sleep(Duration.millis(wait)).pipe(
+      Effect.andThen(turn.withPermit(takeOverWhenDue)),
+      Effect.catchCause((cause) =>
+        Effect.logError("Standby trades not entered", cause)
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          takeoverScheduled = false
+        })
+      ),
+      Effect.andThen(Effect.suspend(() => scheduleTakeover)),
+      Effect.forkIn(scope)
+    )
+  })
+
   // Ajaib's `PRICE` frames, for the Day state fallback and the books'
   // previous close.
   const ajaibPriceFrames = Effect.fnUntraced(function* (
@@ -2030,6 +2207,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       yield* ajaibPriceFrames(message.frames)
     }
     yield* gaps.schedule
+    yield* scheduleTakeover
   })
 
   // The token a new socket's first message carries, or none.
@@ -2162,7 +2340,8 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         )
       const { selected, watchlist } = yield* decodeViewerUp(text)
       yield* liveDay
-      const live = yield* stockbitLive
+      yield* correctedBubbles
+      const { conditions, live } = yield* conditionsNow
       const orderBook = yield* books.bookOf(selected, live)
       // The selected code first: on-demand.ts reads it back as the selection.
       const watching = [...new Set([selected, ...watchlist])]
@@ -2181,7 +2360,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       const selectedEvents = yield* bookEvents.ofCode(selected)
       const newestOrderFlow = yield* orderFlowEvents.newest
       const selectedOrderFlow = yield* orderFlowEvents.ofCode(selected)
-      const scannerFigures = yield* currentFigures
+      const scannerFigures = yield* currentFigures(live)
       for (const figures of scannerFigures)
         if (sentFigures.get(figures.code) !== (yield* figuresKey(figures)))
           sentFigures.delete(figures.code)
@@ -2194,7 +2373,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
         footprints: yield* candles.footprintsOf(selected),
         ...(orderBook === undefined ? {} : { orderBook }),
         ...(states.length === 0 ? {} : { dayStates: states }),
-        conditions: yield* market.conditions,
+        conditions,
         ...(indicative.length === 0 ? {} : { indicative }),
         ...(yield* nonEmpty({
           sweepAlerts: yield* keptAlerts.on(snapshotTape),
@@ -2398,12 +2577,14 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     orderQueues: orderQueue,
   } satisfies DayToMove
 
-  // Whether the day is due to move: sealed, no build pending, and its walk
+  // Whether the day is due to move: sealed, no build or Day close pending,
+  // and its walk
   // done (its codes complete and its broker totals built at this version)
   // or out of the window.
   const moveDue = Effect.gen(function* () {
     if (!sealed || options.cold === undefined) return false
     if ((yield* wakes.deadline("build")) !== undefined) return false
+    if (yield* dayCloseStale) return false
     if (
       (yield* brokerCodes.codesComplete) &&
       (yield* store.fact(Fact.brokerTotals)) === String(BROKER_TOTALS_VERSION)
@@ -2536,30 +2717,40 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
     // Every code's lots by minute, for a later day's volume baselines; a
     // cold day's as its move stored them.
     dayVolumes: turned(dayVolumes, (emptied) => emptied.dayVolumes),
-    // Decision: broker codes touch no recorded state of a relay or sealed day
+    // Decision: broker codes touch no recorded state but an Ajaib trade's board
     // (apps/dashboard/docs/adr/0121-broker-codes-touch-no-recorded-day-state.md)
     brokerCodes: {
-      // A batch that changes codes rewrites its trades' sweep
-      // brokers rows from their minutes' stored trades, in the codes' turn
-      // and transaction, before its 200; one that changes none recomputes
-      // nothing. See spec apinrdw/kumora#343, "When it is recomputed".
+      // A batch that corrects boards first rewrites those minutes, their sweep
+      // brokers rows too, in transactions of their own. One that changes codes
+      // then rewrites its trades' sweep brokers rows from their minutes'
+      // stored trades, in the codes' turn and transaction, before its 200;
+      // one that changes no codes recomputes nothing there. See spec apinrdw/kumora#343, "When it is recomputed".
       // A batch that leaves the day due to move sets its move.
       post: (text: string) =>
         turned(
           Effect.flatMap(moving, (frozen) =>
             frozen
               ? takenUnwritten(text, options.date)
-              : brokerCodes.post(text, {
-                  taken: walkTapeOf,
-                  alongside: sweepBrokers.recompute,
-                  // Broker totals before sweep brokers: its scan is the one
-                  // sweep brokers' check reads.
-                  written: (corrected) =>
-                    walkSealDue.pipe(
-                      Effect.andThen(totalsWritten(corrected)),
-                      Effect.andThen(sweepBrokers.completed),
-                      Effect.andThen(moveAfter)
-                    ),
+              : Effect.suspend(() => {
+                  let changedBoards = false
+                  return brokerCodes.post(text, {
+                    taken: (batch) =>
+                      Effect.andThen(
+                        walkTapeOf(batch),
+                        Effect.map(boardsCorrected(batch), (corrected) => {
+                          changedBoards = corrected
+                        })
+                      ),
+                    alongside: sweepBrokers.recompute,
+                    written: (corrected) =>
+                      walkSealDue.pipe(
+                        Effect.andThen(
+                          totalsWritten(corrected || changedBoards)
+                        ),
+                        Effect.andThen(sweepBrokers.completed),
+                        Effect.andThen(moveAfter)
+                      ),
+                  })
                 })
           ),
           (emptied) => emptied.post(text)

@@ -1,7 +1,8 @@
 // Gap detection on the merged tape (spec apinrdw/kumora#138, "Merge and
 // dedupe" and "Backfill"): a trade number still missing 5 s after a later
-// number arrived is asked for down every ready ingest socket, once. What the
-// relay can't fill stays missing, silently.
+// number arrived is asked for down every ready ingest socket, once. What
+// Stockbit's REST tape can't fill stays missing, silently. A trade Ajaib's
+// standby holds (standby.ts) is missing here.
 import {
   TradeNumber,
   TradeNumberValue,
@@ -18,8 +19,8 @@ interface IngestPeer {
   readonly state: Effect.Effect<"new" | "ready">
 }
 
-// The merge window: Ajaib arrives about 1 s behind Stockbit and out of order,
-// so a number is a gap only once it has had this long to arrive.
+// Trades arrive out of order, so a number is a gap only once it has had this
+// long to arrive.
 const GAP_WAIT = 5_000
 
 // A gap wider than 10,000 numbers is asked for only its newest

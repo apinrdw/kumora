@@ -1,6 +1,6 @@
 import { MINUTE_MS } from "@workspace/relay"
 import { wibTime } from "./clock"
-import { ajaibTradeToday } from "./ingest"
+import { stockbitTradeToday } from "./stockbit"
 
 /**
  * A tape shaped like VKTR's first 10 minutes on 2026-11-13, the busiest code
@@ -33,7 +33,7 @@ const seeded = (seed: number) => () => {
 }
 
 /**
- * VKTR_OPEN's tape as Ajaib TRADE frames for `code`, moved to the 10 minutes
+ * VKTR_OPEN's tape as Stockbit trade frames for `code`, moved to the 10 minutes
  * that end with the market clock's current minute, numbered from `base` + 1.
  * The current minute's trades spread over its seconds up to `now`, so none
  * is in the future. Sides come in runs inside a second, so the runs are the
@@ -44,7 +44,7 @@ export function vktrOpenTape(code: string, base: number, now: number) {
   const random = seeded(272)
   const { tick } = VKTR_OPEN
   const lastMinute = Math.floor(now / MINUTE_MS) * MINUTE_MS
-  const frames: Array<string> = []
+  const frames: Array<Uint8Array> = []
   let mid = VKTR_OPEN.firstPrice
   let side: "BUY" | "SELL" = "BUY"
   VKTR_OPEN.tradesPerMinute.forEach((count, index) => {
@@ -72,7 +72,7 @@ export function vktrOpenTape(code: string, base: number, now: number) {
         if (random() < 0.15) walk++
         const big = random() < 0.02
         frames.push(
-          ajaibTradeToday({
+          stockbitTradeToday({
             seq: base + frames.length + 1,
             time: wibTime(at),
             ticker: code,

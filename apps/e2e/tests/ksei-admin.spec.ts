@@ -9,6 +9,7 @@ import {
   seedKseiReport,
   seedKseiRun,
   seedLatestKseiRun,
+  seedRejectedKseiHoldings,
   type SeededKseiRun,
 } from "../support/ksei"
 
@@ -151,7 +152,7 @@ test.describe("a member", () => {
     const response = await page.goto(KSEI)
     expect(response?.status()).toBe(404)
     await expect(
-      page.getByRole("heading", { name: "Halaman tidak ditemukan" })
+      page.getByRole("heading", { name: "Page not found" })
     ).toBeVisible()
     await expect(page.getByRole("link", { name: "KSEI archive" })).toHaveCount(
       0
@@ -413,7 +414,7 @@ test.describe.serial("an admin's KSEI archive", () => {
     page,
   }) => {
     await seedLatestKseiRun(COMPLETE)
-    await page.goto(DASHBOARD)
+    await page.goto(`${DASHBOARD}/account`)
     await page.getByRole("link", { name: "KSEI archive" }).click()
     await expect(page).toHaveURL(KSEI)
     await expect(page).toHaveTitle("KSEI archive · KUMORA Terminal")
@@ -675,26 +676,42 @@ test.describe.serial("an admin's KSEI archive", () => {
   })
 
   // Near the end: its Securities holdings reports would change the footer
-  // line and the wall above.
+  // line and the wall above, and its last parse run the jobs.
   // Its parse writes the Test stage's one HoldingsDb, which
   // stocks.spec.ts seeds and reads, unserialized: it replaces only KSEI's
   // 2026-09-30 and 2026-10-30, whose BBCA rows equal that spec's seed, and
   // its check of the wall accepts the mark that seed leaves after it.
-  test("Parse now parses the held Securities holdings reports", async ({
+  test("Parse now parses the held Securities holdings reports, one the parser rejected before included", async ({
     page,
   }) => {
-    await seedKseiHoldingsFixture("BalanceposEfek20260930.zip")
+    const reason = "Line 5 has no Code"
+    seedRejectedKseiHoldings(
+      await seedKseiHoldingsFixture("BalanceposEfek20260930.zip"),
+      reason
+    )
     await seedKseiHoldingsFixture("BalanceposEfek20261030.zip")
 
     await page.goto(KSEI)
     const job = parseJob(page)
-    await expect(job).toContainText("Never")
-    await job.getByRole("button", { name: "Parse now Parse run" }).click()
-    await expect(job).toContainText(/Started admin-\d+\./)
+    await expect(job).toContainText("Partial")
+    await expect(month(page, "September 2026")).toHaveAccessibleName(
+      /Securities holdings: Parse failed\./
+    )
+    const item = needsAttention(page)
+      .getByRole("listitem")
+      .filter({ hasText: "The parse run was partial" })
+    await expect(item).toContainText(
+      "A report the parser rejected waits for Parse now, or for a new version of it or of the parser"
+    )
+    await expect(item.getByRole("list", { name: "Parse failures" })).toHaveText(
+      `2026-09-30: ${reason}`
+    )
+    await item.getByRole("button", { name: "Parse now Parse run" }).click()
 
     // The run ends on its own, and the page follows it there.
     await expect(job).toContainText("Complete", { timeout: 30_000 })
     await expect(dayLog(page)).toContainText("Parsed 2 months")
+    await expect(item).toHaveCount(0)
     await expect(
       job.getByRole("button", { name: "Parse now Parse run" })
     ).toBeEnabled()

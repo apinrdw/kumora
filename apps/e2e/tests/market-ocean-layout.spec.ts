@@ -10,12 +10,8 @@ import type { Locator, Page } from "@playwright/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { bookOf, eaten, withFigures } from "../support/ocean-sonar"
 import { expect, test } from "../support/test"
 import { resizeTo } from "../support/viewport"
@@ -224,8 +220,8 @@ const watchFresh = async (page: Page) => {
 // A trade of `code`, on the page at once.
 const tradeOf = async (code: string) => {
   const relay = await openIngest()
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: freshTradeNumbers() + 1,
       time: wibTime(marketNow()),
       ticker: code,
@@ -375,11 +371,17 @@ test("from 2560 px, a link to the Events tab shows the Sonar, which holds the ev
   await expect(all.Events).toBeVisible()
 })
 
-// The strip's text in CSS px: IHSG, and each trading day's date.
+// The strip's text in CSS px: IHSG, a Breadth count, and each trading day's
+// date.
 const stripTextSizes = async (page: Page) => {
   const days = page.getByRole("combobox", { name: "Trading day" })
   const ihsg = page
     .getByLabel("IHSG", { exact: true })
+    .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
+  const count = page
+    .getByRole("group", { name: "Market figures" })
+    .getByRole("button")
+    .first()
     .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
   const trigger = days.evaluate((node) =>
     parseFloat(getComputedStyle(node).fontSize)
@@ -390,10 +392,10 @@ const stripTextSizes = async (page: Page) => {
     .getByRole("option")
     .first()
     .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
-  return Promise.all([ihsg, trigger, option])
+  return Promise.all([ihsg, count, trigger, option])
 }
 
-test("from 2560 px, the strip's IHSG and its trading-day dropdown, open or shut, read at 16 px or more", async ({
+test("from 2560 px, the strip's IHSG, its Breadth counts and its trading-day dropdown, open or shut, read at 16 px or more", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 5120, height: 1440 })
@@ -513,9 +515,9 @@ const busyCode = async () => {
   const base = freshTradeNumbers()
   const code = freshCode("SC")
   const time = wibTime(marketNow())
-  await relay.sendAjaib(
+  await relay.sendStockbit(
     Array.from({ length: 100 }, (_, i) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + 1 + i,
         time,
         ticker: code,
@@ -626,6 +628,11 @@ test("a resize across 1280 and 2560 px remounts no pane and keeps each one's sta
   const { market, code } = bars(page)
   await expect(all.Map).toHaveAttribute("data-flow", "live")
   await expect(all.Sweeps.locator(`[data-sweep-id="${last}"]`)).toBeVisible()
+  // From 2560 px the feed enters the page when the Sonar first shows.
+  await market.getByRole("tab", { name: "Sonar" }).click()
+  await expect(all.Events).toBeVisible()
+  await market.getByRole("tab", { name: "Map" }).click()
+  await expect(all.Map).toBeVisible()
   for (const name of KEPT) await mark(all[name])
   await all.Map.getByRole("searchbox", {
     name: "Find a stock code",

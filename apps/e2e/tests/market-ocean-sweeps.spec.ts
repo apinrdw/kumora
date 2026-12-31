@@ -23,12 +23,12 @@ import {
 } from "../support/clock"
 import {
   TEST_INGEST_TOKEN,
-  ajaibTradeToday,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { expect, newClientContext, test } from "../support/test"
 
 const PAGE = "/market-ocean"
@@ -53,7 +53,7 @@ test("sweeps show as bubbles and log rows; top-N filters them; a row rings its b
     { lot: 20_000, type: "BUY" as const },
     ...[2, 4, 6, 8].map((lot) => ({ lot, type: "SELL" as const })),
   ].map((sweep, index) =>
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + index + 1,
       time: wibTime(start + index * 1_000),
       ticker: code,
@@ -63,7 +63,7 @@ test("sweeps show as bubbles and log rows; top-N filters them; a row rings its b
   )
   // Some before the page opens, which its sweeps GET answers; the rest come
   // by the deltas.
-  await relay.sendAjaib(sweeps.slice(0, 6))
+  await relay.sendStockbit(sweeps.slice(0, 6))
   // Live, no sweep can have brokers: the page never asks for them.
   const brokersAsked: Array<string> = []
   page.on("request", (request) => {
@@ -82,7 +82,7 @@ test("sweeps show as bubbles and log rows; top-N filters them; a row rings its b
   await expect(filter.getByRole("option")).toHaveText([
     "Brokers after the close",
   ])
-  await relay.sendAjaib(sweeps.slice(6))
+  await relay.sendStockbit(sweeps.slice(6))
 
   const chart = page.getByRole("region", { name: "Chart" })
   const threshold = chart.getByLabel("Sweep threshold")
@@ -279,9 +279,9 @@ test("a recorded day's sweep log shows each sweep's lead brokers, filling in as 
   // A buy sweep of two trades, then a sell sweep of one, in one second: they
   // share a minute, so selecting either never pans the candle chart and a
   // bubble stays where it was read.
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     ...[1, 600].map((seq) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: earlier + seq,
         time,
         ticker: earlierCode,
@@ -289,7 +289,7 @@ test("a recorded day's sweep log shows each sweep's lead brokers, filling in as 
         lot: 1,
       })
     ),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 1,
       time,
       ticker: code,
@@ -297,7 +297,7 @@ test("a recorded day's sweep log shows each sweep's lead brokers, filling in as 
       lot: 10,
       type: "BUY",
     }),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 2,
       time,
       ticker: code,
@@ -305,7 +305,7 @@ test("a recorded day's sweep log shows each sweep's lead brokers, filling in as 
       lot: 30,
       type: "BUY",
     }),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 3,
       time,
       ticker: code,
@@ -506,9 +506,9 @@ test("a recorded day's sweep with two sellers in one second splits into two rows
   // As the test above: the sweep stamped now, above another code's trades.
   const time = wibTime(marketNow())
   const earlierCode = freshCode("SE")
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     ...[1, 600].map((seq) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: earlier + seq,
         time,
         ticker: earlierCode,
@@ -522,7 +522,7 @@ test("a recorded day's sweep with two sellers in one second splits into two rows
       { seq: 2, price: 495, lot: 10 },
       { seq: 3, price: 495, lot: 6 },
     ].map(({ seq, price, lot }) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + seq,
         time,
         ticker: code,
@@ -608,9 +608,9 @@ test("a recorded day's sweep whose trades have order numbers splits by order run
   // As the tests above: the sweep stamped now, above another code's trades.
   const time = wibTime(marketNow())
   const earlierCode = freshCode("SE")
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     ...[1, 600].map((seq) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: earlier + seq,
         time,
         ticker: earlierCode,
@@ -624,7 +624,7 @@ test("a recorded day's sweep whose trades have order numbers splits by order run
       { seq: 2, price: 495, lot: 20 },
       { seq: 3, price: 495, lot: 5 },
     ].map(({ seq, price, lot }) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + seq,
         time,
         ticker: code,
@@ -693,9 +693,9 @@ test("a pin on a recorded day's sweep whose larger piece keeps its id moves to t
   // As the tests above: the sweep stamped now, above another code's trades.
   const time = wibTime(marketNow())
   const earlierCode = freshCode("SE")
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     ...[1, 600].map((seq) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: earlier + seq,
         time,
         ticker: earlierCode,
@@ -708,7 +708,7 @@ test("a pin on a recorded day's sweep whose larger piece keeps its id moves to t
       { seq: 1, price: 500, lot: 10 },
       { seq: 2, price: 470, lot: 9 },
     ].map(({ seq, price, lot }) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + seq,
         time,
         ticker: code,
@@ -772,10 +772,10 @@ test("a recorded day's Auction row shows its lead buyer and seller, and a broker
   // As the test above: the sweep stamped now, above another code's trades.
   const time = wibTime(marketNow())
   const earlierCode = freshCode("SE")
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     // The match: AK bought 20 and 5 lots, BK 10; CC sold 30, KZ 5.
     ...[20, 10, 5].map((lot, index) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: auction + index + 1,
         time: "08:50:00",
         ticker: code,
@@ -784,7 +784,7 @@ test("a recorded day's Auction row shows its lead buyer and seller, and a broker
       })
     ),
     ...[1, 600].map((seq) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: earlier + seq,
         time,
         ticker: earlierCode,
@@ -793,7 +793,7 @@ test("a recorded day's Auction row shows its lead buyer and seller, and a broker
       })
     ),
     // AK's buy sweep of 40 lots.
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 1,
       time,
       ticker: code,

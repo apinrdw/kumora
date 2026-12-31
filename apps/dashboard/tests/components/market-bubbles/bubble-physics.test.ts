@@ -179,6 +179,27 @@ test("a hovered bubble is drawn 1.7 times its radius, and keeps its place", () =
   expect(body.r).toBeCloseTo(r, 3)
 })
 
+test("bubbles marked at rest move on as if they had not been", () => {
+  const random = vi.spyOn(Math, "random").mockReturnValue(0.3)
+  const [marked, left] = [settled(60), settled(60)]
+  random.mockRestore()
+  const code = codeOf(3)
+  for (let frame = 0; frame < 60; frame++)
+    Effect.runSync(marked.mark(ROOM, code))
+  expect(marked.growing(code)).toBe(false)
+  expect(marked.bodies.get(code)!.shownR).toBeGreaterThan(
+    marked.bodies.get(code)!.r
+  )
+  const places = ({ bodies }: BubblePhysics) =>
+    [...bodies.values()].map(({ x, y, r }) => ({ x, y, r }))
+  expect(places(marked)).toEqual(places(left))
+  for (let frame = 0; frame < 30; frame++) {
+    Effect.runSync(marked.step(ROOM, { hovered: code, held: undefined }))
+    steps(left, 1)
+  }
+  expect(places(marked)).toEqual(places(left))
+})
+
 // 300 bubbles crowd the room until its floor is the code radius, 23.2 px, so
 // 1.7 times a small one is short of the lines a hovered bubble shows: the Size
 // metric's three-line radius, 42.4 px for Value and 47.2 for Volume.

@@ -4,7 +4,8 @@ import type { SectorName } from "@workspace/relay"
 import { Effect } from "effect"
 
 import { sectorGroups, type SectorLookup } from "@/lib/bubble-sectors"
-import { sizeFigure, type BubbleFigures, type BubbleView } from "@/lib/bubbles"
+import { sizeFigure, type BubbleFigures } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 import { changeText, pct } from "@/lib/format"
 
 // A bubble's figures: its colour metric's, then its size metric's.

@@ -5,8 +5,8 @@ What every implementer or reviewer brief in this repo carries. A brief points at
 ## Pointers, not restatement
 
 - The issue is claimed (`in-progress`, per **Claiming an issue** in `docs/agents/issue-tracker.md`) before the brief goes out; say so in the brief.
-- The spec and ticket by the command under **Read an issue** in `docs/agents/issue-tracker.md`: a bare `gh issue view <n>` leaves out the comments, and a triaged ticket keeps its agent brief in one. Name the sections of a spec doc the agent needs (for `docs/specs/*.md`, the config sections and **Gotchas**; the runbooks and provisioning sections are for humans) so it reads those and skips the rest.
-- The exact config: the spec doc under `docs/specs/`.
+- The spec and ticket by the command under **Read an issue** in `docs/agents/issue-tracker.md`: a bare `gh issue view <n>` leaves out the comments, and a triaged ticket keeps its agent brief in one. Name the sections of a long spec the agent needs, so it reads those and skips the rest.
+- The exact config: the spec's GitHub issue.
 - The decisions: the `Decision:` pointers in the files the ticket touches, and the ADRs they name.
 - Repo rules: `AGENTS.md`. Review rules: `CODING_STANDARDS.md`.
 - Shared notes for later agents: `~/.t3/notes/<repo>/<spec>/`, never the checkout or `/tmp` (a tmpfs here: a reboot during spec #244 wiped its notes before the retro read them). Ask the agent to leave one short file there (`<ticket>.md`, under 40 lines) with what the next ticket's implementer should reuse or avoid. A read-only agent (`Explore`, `Plan`) cannot write files: ask it to return the notes in its report, and save them yourself.
@@ -14,7 +14,7 @@ What every implementer or reviewer brief in this repo carries. A brief points at
 ## An implementer's steps
 
 1. In its own worktree: `git fetch origin`, then a branch at `origin/<integration>`, without tracking it. `git rev-list --count HEAD..origin/<integration>` prints `0`. `vp install` before the first repo script.
-2. Read the pointers above, the touched workspaces' `GLOSSARY.md`, and the notes folder.
+2. Read the pointers above and the notes folder, and look up each term you touch in the touched workspaces' `GLOSSARY.md` (`docs/agents/domain.md` has the commands).
 3. Build the ticket test-first (the `mattpocock-skills:tdd` skill), and stay inside it: other tickets own the rest, and one may be in flight beside it.
 4. Commit early and in small logical commits: uncommitted work is what a killed agent loses.
 5. Before reporting, merge `origin/<integration>` and rerun the checks if it moved, of e2e what **Done means** says.
@@ -32,7 +32,7 @@ One that lays something over a surface taking input, or changes state a drag rea
 
 - The working directory persists between Bash calls: run from the worktree root with paths from there, or use absolute ones. A `cd apps/<app>` repeated in a later call fails.
 - The fallow hook refuses the whole command, so an edit goes in a call before its `git commit`, not in a chain with it. `vp exec fallow audit --quiet` before the first commit finds the complexity it would block on.
-- A result over 30 KB comes back as a 2 KB preview, so read the docs a brief names one per call, and a longer one (`apps/dashboard/GLOSSARY.md`) in parts, never cut to a line width.
+- A result over 30 KB comes back as a 2 KB preview, so read the docs a brief names one per call, and a longer one in parts, never cut to a line width.
 
 ## Worktree guard
 
@@ -44,9 +44,9 @@ For a native `Agent` with worktree isolation only, whose shell refuses any comma
 
 ## A standards review
 
-A review run in **Finishing a spec** (`AGENTS.md`). Its brief carries:
+A review run in **Finishing a spec** (`docs/agents/finishing-a-spec.md`). Its brief carries:
 
-- Read-only in the checkout: no edits, suites, builds or subagents, and the PR's checks are the orchestrator's to wait for. Read `AGENTS.md`, `CODING_STANDARDS.md`, the touched workspaces' `GLOSSARY.md`, then the whole diff with its tests and comments, and follow each `Decision:` pointer in the touched files to its ADR.
+- Read-only in the checkout: no edits, suites, builds or subagents, and the PR's checks are the orchestrator's to wait for. Read `AGENTS.md`, `CODING_STANDARDS.md`, then the whole diff with its tests and comments, look up each glossary term it touches in the touched workspaces' `GLOSSARY.md`, and follow each `Decision:` pointer in the touched files to its ADR.
 - Check that the code does what its comments, tests and ADRs say, and prove a doubt by running it: a small script in the scratchpad that calls the changed code, for a parser over files it makes up. PR #1216's review proved 4 of its 10 code findings so; Codex had found none of the ten.
 - The concerns earlier rounds rejected, with their measured reasons, by the path of the notes that hold them.
 - "Report every breach you find in one go, however small, with no word limit. Give each its file:line, the rule and where it is written, and an example of what goes wrong. Label **wording** a finding that asks only for a change to a comment, a glossary entry, an ADR's text or a pointer, and **code** every other one, false text a member sees included. A false sentence is a breach; one that is merely not exhaustive isn't. Leave out style preferences and what lint enforces. "No findings" is a fine answer."

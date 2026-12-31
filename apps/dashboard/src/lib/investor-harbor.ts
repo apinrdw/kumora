@@ -6,7 +6,11 @@ import type { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
 import type { CustodianId, HolderKey } from "@/domain/holdings"
-import { type ListedPrice, listedPrices } from "@/domain/share-splits"
+import {
+  type ListedPrice,
+  listedPrices,
+  uncountedSplits,
+} from "@/domain/share-splits"
 import type {
   InvestorHarborCustodianLink,
   InvestorHarborLink,
@@ -521,25 +525,47 @@ const graphFocusOf = (named: Effect.Success<ReturnType<typeof focusOf>>) =>
           }
   )
 
+// What `read` says of the stocks in view. Each band's shares are its own
+// list's: the day's, or the month's.
+const stocksInView = Effect.fnUntraced(function* ({
+  day,
+  month,
+  issuers,
+  closes: read,
+  splits,
+}: InvestorHarborRead): Effect.fn.Return<Stocks> {
+  const closes =
+    read === "not read"
+      ? read
+      : new Map(read.map(({ code, close }) => [code, close]))
+  const listedOn = Effect.fnUntraced(function* (list: WibDate | undefined) {
+    if (day === undefined || list === undefined || closes === "not read")
+      return {
+        prices: new Map<StockCode, ListedPrice>(),
+        uncounted: new Map<StockCode, WibDate>(),
+      }
+    const prices = yield* listedPrices(closes, day, list, splits)
+    return {
+      prices,
+      uncounted: yield* uncountedSplits(prices, day, list, splits),
+    }
+  })
+  const daily = yield* listedOn(day)
+  const monthly = yield* listedOn(month)
+  return {
+    issuers: new Map(issuers.map(({ code, issuerName }) => [code, issuerName])),
+    closes,
+    prices: { "5%": daily.prices, "1%": monthly.prices },
+    uncounted: { "5%": daily.uncounted, "1%": monthly.uncounted },
+  }
+})
+
 export const investorHarborView = Effect.fnUntraced(function* (
   read: InvestorHarborRead
 ): Effect.fn.Return<InvestorHarborView> {
   const { day, month, focus, links, offList } = read
   if (focus === undefined) return { day, month, focus: undefined }
-  const issuers = new Map(
-    read.issuers.map(({ code, issuerName }) => [code, issuerName])
-  )
-  const closes = new Map(read.closes.map(({ code, close }) => [code, close]))
-  // Each band's shares are its own list's: the day's, or the month's.
-  const pricesOn = (list: WibDate | undefined) =>
-    day === undefined || list === undefined
-      ? Effect.succeed(new Map<StockCode, ListedPrice>())
-      : listedPrices(closes, day, list, read.splits)
-  const stocks: Stocks = {
-    issuers,
-    closes,
-    prices: { "5%": yield* pricesOn(day), "1%": yield* pricesOn(month) },
-  }
+  const stocks = yield* stocksInView(read)
   const bands: Array<BandSection> = []
   if (focus.kind !== "custodian") {
     const held =
@@ -562,7 +588,7 @@ export const investorHarborView = Effect.fnUntraced(function* (
     ({ id }) => focus.kind !== "custodian" || id !== focus.id
   )
   const owners = yield* ownerSection(read, links)
-  const reported = yield* reportedOf(read, issuers)
+  const reported = yield* reportedOf(read, stocks.issuers)
   const asOf = day ?? month
   const graph = yield* graphOf({
     focus: yield* graphFocusOf(named),

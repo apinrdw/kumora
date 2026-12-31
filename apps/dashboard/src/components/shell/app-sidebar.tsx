@@ -42,10 +42,10 @@ export function AppSidebar({ viewer }: { viewer: Viewer }) {
       data-collapsed={collapsed || undefined}
       className="nav-wide:w-[244px] sticky top-(--banner-h,0px) hidden h-[calc(100svh-var(--banner-h,0px))] w-16 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex"
     >
-      {/* An <a>, not a Link: with no routes yet, `/` is not a typed target. As
-          tall as the header beside it, whose border its own goes on. */}
-      <a
-        href="/"
+      {/* As tall as the header beside it, whose border its own goes on. */}
+      <Link
+        to="/"
+        activeOptions={{ exact: true }}
         className="nav-wide:justify-start nav-wide:px-4 flex h-(--header-h) items-center justify-center gap-2.5 border-b border-sidebar-border px-0"
       >
         <img
@@ -61,7 +61,7 @@ export function AppSidebar({ viewer }: { viewer: Viewer }) {
             IDX
           </span>
         </span>
-      </a>
+      </Link>
 
       <div className="nav-wide:px-2.5 flex-1 overflow-y-auto px-1.5 py-3">
         {Effect.runSync(visibleNav(NAV, viewer.features)).map((group) => (
@@ -78,21 +78,11 @@ export function AppSidebar({ viewer }: { viewer: Viewer }) {
 
       <CollapseToggle collapsed={collapsed} />
 
-      <div className="bg-canvas nav-wide:flex mx-2.5 mb-2 hidden items-center justify-between gap-2 rounded-sm border border-border px-2.5 py-2">
-        <span className="num inline-flex items-center gap-1.5 text-[10px] tracking-[0.12em] text-muted-foreground uppercase">
-          <i aria-hidden className="bg-up size-1.5 rounded-full" />
-          Market open
-        </span>
-        <span className="num text-[11px] text-muted-foreground">
-          JK 09.00–15.50
-        </span>
-      </div>
-
       <div className="border-t border-sidebar-border">
         <UserMenu viewer={viewer} variant="rail" />
       </div>
       <p className="nav-wide:block hidden px-3 pb-3 text-[11px] leading-4 text-muted-foreground">
-        Analisis AI adalah dukungan keputusan, bukan saran investasi individual.
+        AI analysis is decision support, not individual investment advice.
       </p>
     </nav>
   )
@@ -133,7 +123,12 @@ function SidebarLink({ item }: { item: NavItem }) {
   return (
     <Link
       {...item.link}
-      activeOptions={{ includeHash: Boolean(item.link.hash) }}
+      // By its page alone: a link that names a search, as Investor Harbor's
+      // names a stock, stays the active one on any other.
+      activeOptions={{
+        includeHash: Boolean(item.link.hash),
+        includeSearch: false,
+      }}
       title={item.label}
       className={cn(
         "group/nav text-secondary-text nav-wide:justify-start nav-wide:px-2.5 relative flex h-9 items-center justify-center gap-2.5 rounded-sm px-0 text-[13.5px] leading-[18px] font-medium whitespace-nowrap",

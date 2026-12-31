@@ -48,7 +48,9 @@ const sameIndicative = (a: IndicativePrice, b: IndicativePrice | undefined) =>
   )
 
 export const makeMarketConditions = Effect.fnUntraced(function* (
-  date: WibDate
+  date: WibDate,
+  // Whether the standby feed's trades are in use (standby.ts).
+  standbyInUse: Effect.Effect<boolean>
 ) {
   const stretches = yield* expectedStretches(date).pipe(
     Effect.catchTag("ScheduleYearMissing", () => Effect.succeed([]))
@@ -77,7 +79,14 @@ export const makeMarketConditions = Effect.fnUntraced(function* (
       stockbitLive = live
       for (const code of [...stockbit.keys(), ...ajaib.keys()]) dirty.add(code)
     }
-    const market: MarketConditions = { ...(yield* phaseAt(now)), ...feeds }
+    const phase = yield* phaseAt(now)
+    // A market that shut on the standby feed takes no more trades from it.
+    const shut = phase.phase === "closed" || phase.phase === "holiday"
+    const market: MarketConditions = {
+      ...phase,
+      ...feeds,
+      ...(!shut && (yield* standbyInUse) ? { backup: true } : {}),
+    }
     return market
   })
 
@@ -101,9 +110,10 @@ export const makeMarketConditions = Effect.fnUntraced(function* (
       : ((yield* current(ajaib)) ?? (yield* current(stockbit)))
   })
 
-  // Every code's indicative price that changed since the last call.
+  // Every code's indicative price that changed since the last call, from the
+  // feed the last read of `conditions` found in use: the delta that carries
+  // them reads those first, once for all of it.
   const indicativeChanges = Effect.gen(function* () {
-    yield* conditions
     const changed: Array<IndicativePrice> = []
     for (const code of dirty) {
       const current = yield* indicativeOf(code)

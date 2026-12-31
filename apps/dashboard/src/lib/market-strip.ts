@@ -1,10 +1,11 @@
-// Market Ocean Bubbles' header strip (spec apinrdw/kumora#427, "The header
+// Market Ocean's header strip (spec apinrdw/kumora#427, "The header
 // strip"): the day's regular-board value and frequency over every code, the
 // Breadth groups, and IHSG's change.
 import { StockCode, type RecordedDay, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { lastPrice, type MarketFlow } from "@/lib/bubbles"
+import type { BreadthGroup } from "@/lib/breadth-group"
 
 /**
  * A code's figures in a Breadth list; volume in lots, as the flow holds it,
@@ -26,10 +27,6 @@ export type BreadthRow = typeof BreadthRow.Type
 export const BreadthColumn = Schema.Literals(
   Object.keys(BreadthRow.fields) as Array<keyof BreadthRow>
 )
-
-/** The Breadth groups, in the order every page lists them. */
-export const BreadthGroup = Schema.Literals(["up", "down", "unchanged"])
-export type BreadthGroup = typeof BreadthGroup.Type
 
 /** Each Breadth group's name, and the colour its count takes. */
 export const BREADTH_GROUPS: Readonly<

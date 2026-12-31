@@ -5,15 +5,15 @@ import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { DateTime, Effect } from "effect"
 
 import {
-  readBrokerTotals,
-  readDayTotalsByBroker,
-  readDayTotalsByCode,
+  readBuiltRange,
+  readDayTotals,
   writeBuiltDay,
   type DayBuild,
 } from "@/server/broker-totals/db"
 
 import { FULL_DAY_CODES } from "../market-live/full-day"
 import { memoryBrokerTotalsDb } from "./memory-broker-totals-db.ts"
+import { readBrokerTotals } from "./two-step-read.ts"
 
 // D1's largest statement, its SQL and bound values together.
 const D1_STATEMENT_BYTES = 100_000
@@ -184,10 +184,13 @@ describe("the range read", () => {
         // Tuesday rebuilding: its rows are there, its built-days row isn't.
         db.database.prepare("DELETE FROM built_days WHERE day = ?").run(TUE)
 
-        const read = yield* readBrokerTotals(BBCA, TUE, WED).pipe(
-          Effect.provide(db.layer)
-        )
+        const read = yield* readBuiltRange(
+          BBCA,
+          { from: TUE, to: WED },
+          WED
+        ).pipe(Effect.provide(db.layer))
         assert.deepStrictEqual(read, {
+          span: { earliest: MON, newest: WED },
           builtDays: [
             {
               day: WED,
@@ -229,18 +232,17 @@ describe("the range read", () => {
 // Bounded memory on a Worker: a whole day's read holds one row a code (or a
 // broker) and investor type, never one a stored totals row, so a full day's
 // codes are its largest size.
-describe("the whole-day reads", () => {
+describe("the whole-day read", () => {
   it.effect(
-    "sum a full day's codes by code and by broker, a row each per investor type",
+    "sums a full day's codes by code and by broker, a row each per investor type",
     () =>
       Effect.gen(function* () {
         const db = memoryBrokerTotalsDb()
         yield* writeBuiltDay(MON, many(FULL_DAY_CODES), 1, BUILT_AT).pipe(
           Effect.provide(db.layer)
         )
-        const byCode = yield* readDayTotalsByCode(MON).pipe(
-          Effect.provide(db.layer)
-        )
+        const read = yield* readDayTotals(MON).pipe(Effect.provide(db.layer))
+        const { byCode, byBroker } = read ?? {}
         assert.lengthOf(byCode ?? [], FULL_DAY_CODES * 2)
         // Each of C899's 30 brokers bought 900 lots at Rp800,000 a lot.
         assert.deepStrictEqual(
@@ -253,9 +255,6 @@ describe("the whole-day reads", () => {
             buyValue: 30 * 900 * 800_000,
             sellValue: 0,
           }
-        )
-        const byBroker = yield* readDayTotalsByBroker(MON).pipe(
-          Effect.provide(db.layer)
         )
         assert.lengthOf(byBroker ?? [], BROKERS.length * 2)
         // Broker AA bought 1 + 2 + … + 900 lots, one code each.

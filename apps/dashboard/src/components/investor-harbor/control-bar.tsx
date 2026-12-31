@@ -7,6 +7,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
 import { percentOf } from "@/components/stocks/holder-cells"
+import { CLOSES_NOT_READ, uncountedText } from "@/lib/close-texts"
 import { count, idr, listed, rupiah } from "@/lib/format"
 import {
   ALL_SHARES,
@@ -166,9 +167,9 @@ const largestLine = ({ largest }: Bar) =>
     )
   })
 
-// The close the values are at, and what has none while a split of the stock
-// is held: every stake, or the 1% band's alone once the day's list has the
-// new shares.
+// The close the values are at, then what a split of the stock does to them in
+// both bands, or in the 1% band alone once the day's list has the new shares:
+// none while it is held, else the shares from before it.
 // Decision: a stake is valued at the as-of day's close, and no other
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
 const closeLine = (
@@ -177,16 +178,26 @@ const closeLine = (
 ) =>
   Effect.gen(function* () {
     const on = yield* dayDateLabel(day)
-    const { closes, prices } = focus.stocks
+    const { closes, prices, uncounted } = focus.stocks
+    if (closes === "not read") return CLOSES_NOT_READ
     const close = closes.get(focus.code)
     if (close === undefined) return `No close on ${on}, so no values.`
     const heldIn = (band: Band) => prices[band].get(focus.code) === "split held"
     if (heldIn("5%"))
       return `No values: a split of ${focus.code} is held, not yet applied, so the close of ${on} doesn't fit the shares listed.`
-    const values = `Values at the close of ${on}, ${yield* idr(close)}.`
-    return heldIn("1%")
-      ? `${values} None in the ${BAND_TITLE["1%"]} band: a split of ${focus.code} is held, not yet applied.`
-      : values
+    const lines = [`Values at the close of ${on}, ${yield* idr(close)}.`]
+    const daily = uncounted["5%"].get(focus.code)
+    if (daily !== undefined) lines.push(yield* uncountedText(daily))
+    const monthly = uncounted["1%"].get(focus.code)
+    if (monthly !== undefined && monthly !== daily)
+      lines.push(
+        `In the ${BAND_TITLE["1%"]} band, ${yield* uncountedText(monthly)}`
+      )
+    if (heldIn("1%"))
+      lines.push(
+        `None in the ${BAND_TITLE["1%"]} band: a split of ${focus.code} is held, not yet applied.`
+      )
+    return lines.join(" ")
   })
 
 export function ControlBar({

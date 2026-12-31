@@ -227,6 +227,8 @@ interface ResultFile {
 export interface EvidenceInputs {
   /** The specs preflight picked. */
   readonly specs: ReadonlyArray<string>
+  /** The `-g` pattern the run was narrowed to; undefined when the specs ran whole. */
+  readonly title: string | undefined
   readonly pr: Pr
   /** Playwright's exit code. */
   readonly exitCode: number
@@ -394,11 +396,22 @@ const splitComments = Effect.fnUntraced(function* (
 // Any failure blocks the post, in a picked spec or in setup, and so
 // does a non-zero exit with no failed test (a global setup error, a test.only).
 // Nothing is posted and the status is left alone; the author gets each
-// failure's video and trace to look at (apinrdw/kumora#207).
+// failure's video and trace to look at (apinrdw/kumora#207). A title that
+// matches no test at all also exits 1; that one is left to evidencePlan, whose
+// refusal names the title.
+const NO_TESTS = /No tests found/
 const redRun = Effect.fnUntraced(function* (
   tests: ReadonlyArray<Titled>,
-  { exitCode, report, files }: EvidenceInputs
+  { title, exitCode, report, files }: EvidenceInputs
 ) {
+  if (
+    title !== undefined &&
+    tests.length === 0 &&
+    report.errors.length > 0 &&
+    report.errors.every(({ message }) => NO_TESTS.test(message ?? ""))
+  )
+    return undefined
+
   const failed = tests.filter(
     ({ test }) => test.status === "unexpected" || test.status === "flaky"
   )
@@ -425,12 +438,21 @@ const redRun = Effect.fnUntraced(function* (
   ].join("\n")
 })
 
+// Text as a Markdown code span, fenced by more backticks than it holds, so a
+// title can neither end it nor mention anyone.
+const codeSpan = Effect.fnUntraced(function* (text: string) {
+  const runs = text.match(/`+/g) ?? []
+  if (runs.length === 0) return `\`${text}\``
+  const fence = "`".repeat(Math.max(...runs.map((run) => run.length)) + 1)
+  return `${fence} ${text} ${fence}`
+})
+
 /** After the run: what to post from a green run, or why not. */
 export const evidencePlan = Effect.fn("evidencePlan")(function* (
   inputs: EvidenceInputs
 ) {
   const path = yield* Path.Path
-  const { specs, pr, report, files, checkout, dryRun } = inputs
+  const { specs, title, pr, report, files, checkout, dryRun } = inputs
   const tests = yield* reportTests(report)
   const red = yield* redRun(tests, inputs)
   if (red !== undefined) return yield* new EvidenceRefused({ reason: red })
@@ -456,7 +478,10 @@ export const evidencePlan = Effect.fn("evidencePlan")(function* (
   const unknown = picked.filter((_, index) => matches[index]?.length === 0)
   if (unknown.length > 0)
     return yield* new EvidenceRefused({
-      reason: `No test in the run comes from ${unknown.join(", ")}. Name spec files under apps/e2e/tests.`,
+      reason:
+        title === undefined
+          ? `No test in the run comes from ${unknown.join(", ")}. Name spec files under apps/e2e/tests.`
+          : `No test in ${unknown.join(", ")} matches -g "${title}", so nothing was posted and the ${CONTEXT} status is unchanged. The run picks every spec file the PR changed, and the title must match a test in each picked one: join titles as "<one>|<other>", or leave -g out.`,
     })
   const selected = [...new Set(matches.flat())]
 
@@ -492,9 +517,22 @@ export const evidencePlan = Effect.fn("evidencePlan")(function* (
         ),
       ].join("\n"),
     })
+  // With a title the count is of the tests shown: the report's own counts the
+  // setup tests too, which run whatever the title.
+  const count =
+    title === undefined
+      ? report.stats.expected
+      : tests.filter(
+          ({ file, test }) =>
+            selected.includes(file) && test.status === "expected"
+        ).length
+  const passed =
+    title === undefined
+      ? "The picked specs passed"
+      : `Only the tests of the picked specs that match \`-g\` ${yield* codeSpan(title)} ran, and they passed`
   const comments = yield* splitComments(
     paragraphs,
-    `The picked specs passed on ${pr.headSha}: ${report.stats.expected} passed in ${Math.round(report.stats.duration / 1000)} s. The whole suite's result is CI's \`e2e\` check.`
+    `${passed} on ${pr.headSha}: ${count} passed in ${Math.round(report.stats.duration / 1000)} s. The whole suite's result is CI's \`e2e\` check.`
   )
   return {
     unmet,
@@ -504,7 +542,9 @@ export const evidencePlan = Effect.fn("evidencePlan")(function* (
       sha: pr.headSha,
       state: "success",
       context: CONTEXT,
-      description: `Picked specs passed: ${report.stats.expected} tests. Videos in ${comments.length === 1 ? "the PR comment" : `${comments.length} PR comments`}.`,
+      // Without the title itself: GitHub refuses a description over 140
+      // characters.
+      description: `Picked specs${title === undefined ? "" : "' tests matching a title"} passed: ${count} ${count === 1 ? "test" : "tests"}. Videos in ${comments.length === 1 ? "the PR comment" : `${comments.length} PR comments`}.`,
     },
   } satisfies PostPlan
 })

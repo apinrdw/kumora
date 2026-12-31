@@ -7,12 +7,8 @@ import type { Page } from "@playwright/test"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
 import { seedStockSectors } from "../support/holdings"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { bubbleOf, mapOf, settledAt, tipOf } from "../support/market-map"
 import { expect, test } from "../support/test"
 
@@ -121,8 +117,8 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
   const base = freshTradeNumbers()
   const code = freshCode("BU")
   const time = wibTime(marketNow())
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time,
       ticker: code,
@@ -130,7 +126,7 @@ test("the map draws the market's trades, keeps its view in the URL, and a click 
       lot: 300_000,
       board: "RG",
     }),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 2,
       time,
       ticker: code,
@@ -266,8 +262,8 @@ test("a large bubble draws its logo from the dashboard's own origin, and the map
     response.url().endsWith(`/logos/${code}`)
   )
   const relay = await openIngest()
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: freshTradeNumbers() + 1,
       time: wibTime(marketNow()),
       ticker: code,
@@ -310,8 +306,8 @@ test("search rings a code without moving the map, a drag lets it go home, and th
   // Big enough to hover and drag, yet smaller than the first test's code,
   // which leads the map: this test finds its code by search, not by size.
   const relay = await openIngest()
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: freshTradeNumbers() + 1,
       time: wibTime(marketNow()),
       ticker: code,
@@ -422,8 +418,8 @@ test("a sector label's click shows that sector alone, and the Sector filter brin
   const base = freshTradeNumbers()
   const other = freshCode("BX")
   const time = wibTime(marketNow())
-  await relay.sendAjaib([
-    ajaibTradeToday({
+  await relay.sendStockbit([
+    stockbitTradeToday({
       seq: base + 1,
       time,
       ticker: code,
@@ -431,7 +427,7 @@ test("a sector label's click shows that sector alone, and the Sector filter brin
       lot: 100_000,
       board: "RG",
     }),
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + 2,
       time,
       ticker: other,
@@ -487,9 +483,9 @@ test("the keyboard reaches each bubble and sector label, shows its figures and s
   const relay = await openIngest()
   const base = freshTradeNumbers()
   const time = wibTime(marketNow())
-  await relay.sendAjaib(
+  await relay.sendStockbit(
     [large, small].map((ticker, index) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + index + 1,
         time,
         ticker,
@@ -598,8 +594,8 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
   const base = freshTradeNumbers()
   const time = wibTime(marketNow())
   const trade = (seq: number, ticker: string, lot: number) =>
-    ajaibTradeToday({ seq: base + seq, time, ticker, price: 50_000, lot })
-  await relay.sendAjaib([trade(1, large, 8_000), trade(2, small, 2_000)])
+    stockbitTradeToday({ seq: base + seq, time, ticker, price: 50_000, lot })
+  await relay.sendStockbit([trade(1, large, 8_000), trade(2, small, 2_000)])
   const bubble = bubbleOf(page, large)
   await expect(bubble).toBeVisible()
   await expect(bubbleOf(page, small)).toBeVisible()
@@ -608,7 +604,7 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
   // The recompute that brings a trade draws one picture, a hover another; a
   // map that eased would draw dozens. Some room for the page's own.
   const joined = await picturesDuring(page, () =>
-    relay.sendAjaib([trade(3, small, 4_000)])
+    relay.sendStockbit([trade(3, small, 4_000)])
   )
   relay.close()
   expect(joined).toBeLessThanOrEqual(5)
@@ -654,6 +650,49 @@ test("under reduced motion the map is still, a drag jumps home, and the setting 
   expect(eased).toBeGreaterThan(5)
 })
 
+test("with nothing trading the map comes to rest, and a hover leaves its bubbles still", async ({
+  page,
+}) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize(WIDE)
+  // As under reduced motion above: a sector shown alone, over the whole day.
+  const sector = "Properties & Real Estate"
+  const codes = Array.from({ length: 8 }, () => freshCode("BN"))
+  seedStockSectors(Object.fromEntries(codes.map((code) => [code, sector])))
+  await page.goto(pageAt(`sector=${encodeURIComponent(sector)}&window=D`))
+  await mapLive(page)
+  const relay = await openIngest()
+  const base = freshTradeNumbers()
+  const time = wibTime(marketNow())
+  const trade = (seq: number, ticker: string, lot: number) =>
+    stockbitTradeToday({ seq: base + seq, time, ticker, price: 50_000, lot })
+  await relay.sendStockbit(
+    codes.map((code, at) => trade(at + 1, code, 500 * (at + 1)))
+  )
+  relay.close()
+  const bubble = bubbleOf(page, codes[0]!)
+  await expect(bubble).toBeVisible()
+
+  // 600 frames after the last change: ten seconds at 60 a second, but twenty
+  // on CI's machines, which draw about 30.
+  const still = () => picturesDuring(page, () => Promise.resolve())
+  await expect.poll(still, { timeout: 60_000 }).toBe(1)
+  const at = await settledAt(bubble)
+  const places = () =>
+    Promise.all(codes.map((code) => bubbleOf(page, code).boundingBox()))
+  const before = await places()
+  // The bubble grows, over some pictures, and that is all: one that moved the
+  // map would have it paint for ten seconds more.
+  const hovered = await picturesDuring(page, () => page.mouse.move(at.x, at.y))
+  expect(hovered).toBeGreaterThan(5)
+  await expect(tipOf(page, codes[0]!)).toBeVisible()
+  await expect.poll(still, { timeout: 5_000 }).toBe(1)
+  // Each second's recompute places the links where the bubbles are.
+  expect(await places()).toEqual(before)
+  await page.mouse.move(5, 5)
+  await expect(tipOf(page, codes[0]!)).toBeHidden()
+})
+
 // Two codes with "BF", the second the larger, sent to the live map of `sector`,
 // which no other test seeds, shown alone.
 async function showTwo(page: Page, sector: string) {
@@ -665,9 +704,9 @@ async function showTwo(page: Page, sector: string) {
   const relay = await openIngest()
   const base = freshTradeNumbers()
   const time = wibTime(marketNow())
-  await relay.sendAjaib(
+  await relay.sendStockbit(
     [small, large].map((ticker, index) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + index + 1,
         time,
         ticker,
@@ -861,9 +900,9 @@ test.describe("on a phone", () => {
     const relay = await openIngest()
     const base = freshTradeNumbers()
     const time = wibTime(marketNow())
-    await relay.sendAjaib(
+    await relay.sendStockbit(
       [first, second].map((ticker, index) =>
-        ajaibTradeToday({
+        stockbitTradeToday({
           seq: base + index + 1,
           time,
           ticker,
@@ -937,9 +976,9 @@ test.describe("on a phone", () => {
     const relay = await openIngest()
     const base = freshTradeNumbers()
     const time = wibTime(marketNow())
-    await relay.sendAjaib(
+    await relay.sendStockbit(
       codes.map((ticker, index) =>
-        ajaibTradeToday({
+        stockbitTradeToday({
           seq: base + index + 1,
           time,
           ticker,

@@ -15,12 +15,12 @@ import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { expectTypeOf } from "vitest"
 
-import { readBrokerTotals } from "@/server/broker-totals/db"
 import type { BrokerCodesStore } from "@/server/market-live/broker-codes"
 import type { Sql } from "@/server/market-live/day-store"
 import { BROKER_TOTALS_VERSION } from "@/server/broker-totals/version"
 
 import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db"
+import { readBrokerTotals } from "../broker-totals/two-step-read"
 import { stockbitTrade, tradingDay, withLines } from "./day-harness"
 import { memorySql } from "./sql"
 
@@ -433,6 +433,68 @@ const builtDay = Effect.fnUntraced(function* (
   yield* day.brokerCodes("Ajaib", CODES, 7)
   yield* day.alarm
   return day
+})
+
+// `sql`, counting the scans of a whole day's chunks that `scan` in
+// broker-codes.ts runs.
+const scanCounted = (sql: Sql) => {
+  const seen = { scans: 0 }
+  const watched: Sql = {
+    ...sql,
+    exec: (query, ...bindings) => {
+      if (/FROM broker_code_chunks WHERE chunk > /.test(query)) seen.scans++
+      return sql.exec(query, ...bindings)
+    },
+  }
+  return { seen, watched }
+}
+
+describe("a day whose trade count comes last", () => {
+  it.effect(
+    "builds from the batch that brings it, no batch before it scanning the day",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const { seen, watched } = scanCounted(memorySql())
+        const day = yield* sealedDay(db, watched)
+        yield* at("17:30:00")
+        seen.scans = 0
+        const armed = day.alarms.length
+        yield* day.brokerCodes("Ajaib", CODES.slice(0, 4))
+        yield* day.brokerCodes("Ajaib", CODES.slice(4))
+        assert.strictEqual(seen.scans, 0)
+        assert.deepStrictEqual(day.alarms.slice(armed), [])
+
+        yield* day.brokerCodes("Ajaib", [], 7)
+        assert.isAbove(seen.scans, 0)
+        assert.deepStrictEqual(day.alarms.slice(armed), [wib("17:30:00")])
+        yield* day.alarm
+        assert.deepStrictEqual(yield* read(db, UNTR), UNTR_BUILT)
+      })
+  )
+
+  it.effect(
+    "with no relay tape seals and builds from the batch that brings it, no batch before it scanning the day",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryBrokerTotalsDb()
+        const { seen, watched } = scanCounted(memorySql())
+        yield* at("17:30:00")
+        const day = yield* tradingDay(watched, [], db.layer)
+        yield* day.brokerCodes("Stockbit", [[1, "AK F CC D", WALKED]])
+        yield* day.brokerCodes("Stockbit", [[2, "YP D AK F", WALKED]])
+        assert.strictEqual(seen.scans, 0)
+        assert.deepStrictEqual(day.alarms, [])
+
+        yield* day.brokerCodes("Stockbit", [], 2)
+        assert.deepStrictEqual(day.alarms, [wib("17:30:00")])
+        yield* day.alarm
+        assert.deepStrictEqual(
+          (yield* read(db, UNTR)).builtDays,
+          UNTR_BUILT.builtDays
+        )
+      })
+  )
 })
 
 describe("a built day's correction", () => {

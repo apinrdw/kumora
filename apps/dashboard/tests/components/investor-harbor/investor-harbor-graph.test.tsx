@@ -2988,6 +2988,95 @@ describe("InvestorHarborGraph's emphasis", () => {
     return { ...focus, graph }
   }
 
+  // Lowered in between, a hub's every node would be written twice a key.
+  test("writes only what an arrow key changes", async () => {
+    await render(true, hub(4))
+    await tabIn()
+    await key("ArrowRight")
+    const written = new Set<string | undefined>()
+    const observer = new MutationObserver((records) => {
+      for (const { target } of records)
+        if (target instanceof SVGElement && target.dataset["node"])
+          written.add(target.dataset["node"])
+    })
+    observer.observe(host, {
+      attributes: true,
+      attributeFilter: ["style"],
+      subtree: true,
+    })
+    await key("ArrowRight")
+    observer.disconnect()
+    expect(focusedNode()).toBe("holder:1")
+    expect(written).toEqual(new Set(["holder:0", "holder:1"]))
+  })
+
+  test("ends on the last node of arrow keys pressed in a row", async () => {
+    await render(true, hub(6))
+    const all = ["holder:0", "holder:1", "holder:2", "holder:3", "holder:4"]
+    const lowered = () => all.map((id) => loweredOf(nodeOf(id)))
+    await tabIn()
+    await act(async () => {
+      for (const name of [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowLeft",
+      ])
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: name,
+            bubbles: true,
+            cancelable: true,
+          })
+        )
+    })
+    expect(focusedNode()).toBe("holder:2")
+    expect(lowered()).toEqual([100, 100, 0, 100, 100])
+  })
+
+  test("goes back to rest as a press moves the focus to another node", async () => {
+    await render(true)
+    const rest = picture()
+    await tabIn()
+    await key("ArrowRight")
+    await act(async () => {
+      document.body.dispatchEvent(
+        new PointerEvent("pointerdown", { pointerType: "mouse", bubbles: true })
+      )
+      nodeOf(TRUE).focus()
+    })
+    expect(focusedNode()).toBe(TRUE)
+    expect(picture()).toEqual(rest)
+  })
+
+  test("goes back to rest as the focus goes elsewhere on the page", async () => {
+    await render(true)
+    const rest = picture()
+    await tabIn()
+    await key("ArrowRight")
+    expect(picture()).not.toEqual(rest)
+    await act(async () => host.querySelector("button")?.focus())
+    expect(document.activeElement).toBeInstanceOf(HTMLButtonElement)
+    expect(picture()).toEqual(rest)
+  })
+
+  // The node stays the document's active element meanwhile.
+  test("goes back to rest as the window loses the focus", async () => {
+    await render(true)
+    const rest = picture()
+    await tabIn()
+    await key("ArrowRight")
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false)
+    await act(async () => {
+      nodeOf(BSDE).dispatchEvent(new FocusEvent("blur"))
+      nodeOf(BSDE).dispatchEvent(new FocusEvent("focusout", { bubbles: true }))
+    })
+    hasFocus.mockRestore()
+    expect(focusedNode()).toBe(BSDE)
+    expect(picture()).toEqual(rest)
+  })
+
   test.each([
     [699, false],
     [700, true],
@@ -3090,9 +3179,9 @@ describe("InvestorHarborGraph on demand", () => {
 
   // A map of 3,000 nodes names 24 at rest. A name for each of the rest would
   // be six elements to style for nothing; one drawn as it shows would have a
-  // browser style every element of the map again, as the app's `:has()` rules
-  // do for any element put in it. So it is lent one of a few spare names,
-  // whose text and attributes alone are written.
+  // browser style every element of the map again, if ui-sdk's patch were lost
+  // (`lend` in map-paint.ts). So it is lent one of a few spare names, whose
+  // text and attributes alone are written.
   test("names a node on demand in a spare name, and draws no element for it", async () => {
     mocks.layout = ON_DEMAND
     await atRest()

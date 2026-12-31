@@ -1,5 +1,5 @@
 import { ADMIN, DASHBOARD } from "../support/accounts"
-import { signInUrl, signUp } from "../support/flows"
+import { expectHome, signInUrl, signUp } from "../support/flows"
 import { verificationLink } from "../support/mail"
 import { expect, newClientContext, test } from "../support/test"
 
@@ -25,7 +25,7 @@ test("a ban closes the member's open Market Ocean page, which lands on sign-in",
   await memberPage.goto(`${DASHBOARD}/sign-up`)
   await signUp(memberPage, member)
   await memberPage.goto(await verificationLink(member.email, since))
-  await expect(memberPage).toHaveURL(`${DASHBOARD}/`)
+  await expectHome(memberPage)
 
   // Live once the object answered the page's Select with a snapshot. Any of
   // the page's sockets: a dev build's first mount may drop its own.

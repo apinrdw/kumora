@@ -10,6 +10,7 @@ import {
   isSetup,
   onlyFiles,
   onlyProjects,
+  onlyTitled,
   PROJECTS_SWITCH,
 } from "./support/projects"
 import {
@@ -23,6 +24,7 @@ import {
   recording,
   STOCKS_SPEC,
   SWITCH,
+  TITLE_SWITCH,
   TRADING_DAY_SPECS,
   video,
 } from "./support/video"
@@ -166,7 +168,11 @@ function selected<P extends { readonly name: string }>(all: ReadonlyArray<P>) {
     throw new Error(
       `e2e: set ${SWITCH} or ${PROJECTS_SWITCH}, not both: an evidence run picks its own projects.`
     )
-  if (picked.length > 0) return onlyFiles(all, picked)
+  if (picked.length > 0) {
+    const narrowed = onlyFiles(all, picked)
+    const title = process.env[TITLE_SWITCH]
+    return title ? onlyTitled(narrowed, title) : narrowed
+  }
   return named ? onlyProjects(all, named.split(",")) : [...all]
 }
 
@@ -198,6 +204,7 @@ const config = defineConfig({
       : []),
     ["./support/source-changes.ts"],
     ["./support/failed-runs.ts"],
+    ["./support/deal-shards.ts"],
   ],
   // No trace by default: with "retain-on-failure" the chromium project took 2.8
   // min at 8 workers, not 2.1, and one of two runs failed two tests.
@@ -257,7 +264,7 @@ const config = defineConfig({
       // above, so this idle entry only waits for the dashboard's port. The first entry
       // starts the dashboard, which is often up before this entry is checked, so finding
       // it running is success here. It waits on a static file: `/` answers a
-      // redirect to sign-in or a 404, neither of which Playwright counts as up.
+      // redirect to sign-in, which Playwright doesn't count as up.
       command: 'node -e "setInterval(() => {}, 1 << 30)"',
       url: `${testUrl("dashboard")}/robots.txt`,
       reuseExistingServer: true,

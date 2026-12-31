@@ -14,9 +14,10 @@ import {
 
 import { useRefresh } from "@/components/admin/archive/use-live-page"
 import { BoundedRows } from "@/components/k/bounded-rows"
-import { KButton, KSkeleton } from "@/components/k"
+import { KButton } from "@/components/k/button"
+import { KSkeleton } from "@/components/k/skeleton"
 import { kFocus } from "@/components/k/styles"
-import { orSignInAgain } from "@/components/market-live/sign-in-again"
+import { orSignInAgain } from "@/components/sign-in-again"
 import { disclosureDayName } from "@/lib/disclosure-days"
 import { count, datedTime, plain } from "@/lib/format"
 import type { DisclosureDayDetail } from "@/server/disclosures/day-detail"

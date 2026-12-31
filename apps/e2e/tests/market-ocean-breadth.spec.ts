@@ -9,17 +9,21 @@
 // Each row shows its RVOL beside its volume: a dash without a Volume baseline,
 // amber from 2x, and sorting by it puts the codes without one last.
 import type { Locator, Page } from "@playwright/test"
+import { encodeRecordedBubbles, type StockCode } from "@workspace/relay"
+import { Effect } from "effect"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
 import {
-  ajaibTradeToday,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
-import { stockbitLivePriceFrameNow } from "../support/stockbit"
+import {
+  stockbitTradeToday,
+  stockbitLivePriceFrameNow,
+} from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 const PAGE = "/market-ocean"
@@ -46,6 +50,66 @@ const countButton = (page: Page, group: string) =>
 const headerCount = async (page: Page, group: string) =>
   Number((await countButton(page, group).textContent())?.replace(/\D/g, ""))
 
+interface Quote {
+  readonly ticker: StockCode
+  readonly previousClose: number
+  readonly price: number
+  readonly lot: number
+}
+
+// Answers the page's bubbles GET with the quotes' previous closes. The Worker
+// builds that answer once a minute, and the page asks again only then, so
+// without this a test waits up to a minute for its codes' groups. The first
+// test does, on the real answer. The trades still reach the page over its
+// socket; once `settle` is called, the answer holds them too, for a page that
+// reloads.
+async function answerBubbles(page: Page, quotes: ReadonlyArray<Quote>) {
+  // The minute the trades settled in, none before.
+  let settled: number | undefined
+  await page.route(/\/bubbles(\?|$)/, async (route) => {
+    const body = await Effect.runPromise(
+      encodeRecordedBubbles({
+        settledBefore: marketNow(),
+        codes: quotes.map(({ ticker, previousClose, price, lot }) => {
+          const value = price * lot * 100
+          return {
+            code: ticker,
+            previousClose,
+            day:
+              settled === undefined
+                ? [0, 0, 0, 0, 0]
+                : [value, lot, 1, value, 0],
+            minutes:
+              settled === undefined
+                ? []
+                : [[settled, value, lot, 1, value, 0, price]],
+          }
+        }),
+      })
+    )
+    await route.fulfill({ contentType: "application/json", body })
+  })
+  return {
+    settle: () => {
+      const now = marketNow()
+      settled = now - (now % 60_000)
+    },
+  }
+}
+
+// Sends each quote's trade to today's object, now.
+async function sendTrades(quotes: ReadonlyArray<Quote>) {
+  const base = freshTradeNumbers()
+  const time = wibTime(marketNow())
+  const relay = await openIngest()
+  await relay.sendStockbit(
+    quotes.map(({ ticker, price, lot }, at) =>
+      stockbitTradeToday({ seq: base + at + 1, time, ticker, price, lot })
+    )
+  )
+  relay.close()
+}
+
 test("the Breadth tab lists today's Up and Down codes with the header's counts, and a row click selects its code", async ({
   page,
 }) => {
@@ -71,9 +135,21 @@ test("the Breadth tab lists today's Up and Down codes with the header's counts, 
     stockbitLivePriceFrameNow(up, 1_050, 1_000),
     stockbitLivePriceFrameNow(down, 950, 1_000),
   ])
-  await relay.sendAjaib([
-    ajaibTradeToday({ seq: base + 1, time, ticker: up, price: 1_050, lot: 7 }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: down, price: 950, lot: 4 }),
+  await relay.sendStockbit([
+    stockbitTradeToday({
+      seq: base + 1,
+      time,
+      ticker: up,
+      price: 1_050,
+      lot: 7,
+    }),
+    stockbitTradeToday({
+      seq: base + 2,
+      time,
+      ticker: down,
+      price: 950,
+      lot: 4,
+    }),
   ])
   relay.close()
 
@@ -125,37 +201,28 @@ const orderOf = async (list: Locator, ours: ReadonlyArray<string>) =>
 test("a Breadth column sorts from the keyboard, the sort is remembered, and a code search narrows the list", async ({
   page,
 }) => {
-  // A code's previous close reaches the map's flow in the backfill it asks
-  // for each minute: up to a minute's wait.
-  test.setTimeout(150_000)
   // Up by 1%, 5% and 3%; worth most, middling and least.
   const [a, b, c] = [freshCode("SA"), freshCode("SB"), freshCode("SC")]
   const ours = [a, b, c]
-  const base = freshTradeNumbers()
+  const quotes = [
+    { ticker: a, previousClose: 1_000, price: 1_010, lot: 50 },
+    { ticker: b, previousClose: 1_000, price: 1_050, lot: 10 },
+    { ticker: c, previousClose: 1_000, price: 1_030, lot: 1 },
+  ]
+  const bubbles = await answerBubbles(page, quotes)
   await page.setViewportSize({ width: 2560, height: 1440 })
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA&market=breadth`)
   await expect(
     page.getByRole("region", { name: "Market map", includeHidden: true })
   ).toHaveAttribute("data-flow", "live")
 
-  const time = wibTime(marketNow())
-  const relay = await openIngest()
-  await relay.sendStockbit([
-    stockbitLivePriceFrameNow(a, 1_010, 1_000),
-    stockbitLivePriceFrameNow(b, 1_050, 1_000),
-    stockbitLivePriceFrameNow(c, 1_030, 1_000),
-  ])
-  await relay.sendAjaib([
-    ajaibTradeToday({ seq: base + 1, time, ticker: a, price: 1_010, lot: 50 }),
-    ajaibTradeToday({ seq: base + 2, time, ticker: b, price: 1_050, lot: 10 }),
-    ajaibTradeToday({ seq: base + 3, time, ticker: c, price: 1_030, lot: 1 }),
-  ])
-  relay.close()
+  await sendTrades(quotes)
+  bubbles.settle()
 
   const upList = breadth(page).getByRole("table", { name: "Up codes" })
   await expect(async () => {
     expect(await orderOf(upList, ours)).toEqual([b, c, a])
-  }).toPass({ timeout: 90_000 })
+  }).toPass()
 
   // Enter on the Value header sorts by it, most first.
   const valueHeader = upList.getByRole("columnheader", { name: "Value" })
@@ -173,7 +240,7 @@ test("a Breadth column sorts from the keyboard, the sort is remembered, and a co
   })
   await expect(async () => {
     expect(await orderOf(upList, ours)).toEqual([a, b, c])
-  }).toPass({ timeout: 90_000 })
+  }).toPass()
 
   // Again reverses it.
   await valueHeader.getByRole("button").focus()
@@ -198,13 +265,15 @@ test("a Breadth column sorts from the keyboard, the sort is remembered, and a co
 test("each Breadth row shows its RVOL, amber from 2x and a dash without a baseline, and an RVOL sort puts codes without one last", async ({
   page,
 }) => {
-  // A code's previous close reaches the map's flow in the backfill it asks
-  // for each minute: up to a minute's wait.
-  test.setTimeout(150_000)
   // 50 lots over 25 (2.0x), 10 over 100 (0.1x), 30 with no baseline.
   const [hot, quiet, none] = [freshCode("RH"), freshCode("RQ"), freshCode("RN")]
   const ours = [hot, quiet, none]
-  const base = freshTradeNumbers()
+  const quotes = [
+    { ticker: hot, previousClose: 1_000, price: 1_050, lot: 50 },
+    { ticker: quiet, previousClose: 1_000, price: 1_030, lot: 10 },
+    { ticker: none, previousClose: 1_000, price: 1_010, lot: 30 },
+  ]
+  await answerBubbles(page, quotes)
   // The Test stage records no earlier days, so the page's socket goes
   // through Playwright, which gives every message the baseline volumes
   // today's object would send from 20 recorded days.
@@ -223,42 +292,12 @@ test("each Breadth row shows its RVOL, amber from 2x and a dash without a baseli
     page.getByRole("region", { name: "Market map", includeHidden: true })
   ).toHaveAttribute("data-flow", "live")
 
-  const time = wibTime(marketNow())
-  const relay = await openIngest()
-  await relay.sendStockbit([
-    stockbitLivePriceFrameNow(hot, 1_050, 1_000),
-    stockbitLivePriceFrameNow(quiet, 1_030, 1_000),
-    stockbitLivePriceFrameNow(none, 1_010, 1_000),
-  ])
-  await relay.sendAjaib([
-    ajaibTradeToday({
-      seq: base + 1,
-      time,
-      ticker: hot,
-      price: 1_050,
-      lot: 50,
-    }),
-    ajaibTradeToday({
-      seq: base + 2,
-      time,
-      ticker: quiet,
-      price: 1_030,
-      lot: 10,
-    }),
-    ajaibTradeToday({
-      seq: base + 3,
-      time,
-      ticker: none,
-      price: 1_010,
-      lot: 30,
-    }),
-  ])
-  relay.close()
+  await sendTrades(quotes)
 
   const upList = breadth(page).getByRole("table", { name: "Up codes" })
   await expect(async () => {
     expect(await orderOf(upList, ours)).toEqual([hot, quiet, none])
-  }).toPass({ timeout: 90_000 })
+  }).toPass()
   await expect(upList.getByRole("columnheader").nth(6)).toHaveText("RVOL")
   // The RVOL cell's figure of `code`'s row.
   const rvol = (code: string) =>
@@ -341,29 +380,16 @@ test("on a recorded day the Breadth tab says it shows the live day only", async 
 test("a header count opens its group's list, and a row click selects its code and closes it", async ({
   page,
 }) => {
-  // A code's previous close reaches the map's flow in the backfill it asks
-  // for each minute: up to a minute's wait.
-  test.setTimeout(120_000)
   const up = freshCode("PU")
-  const base = freshTradeNumbers()
+  const quotes = [{ ticker: up, previousClose: 1_000, price: 1_050, lot: 7 }]
+  await answerBubbles(page, quotes)
   await page.setViewportSize({ width: 1280, height: 1000 })
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
   await expect(
     page.getByRole("region", { name: "Market map", includeHidden: true })
   ).toHaveAttribute("data-flow", "live")
 
-  const relay = await openIngest()
-  await relay.sendStockbit([stockbitLivePriceFrameNow(up, 1_050, 1_000)])
-  await relay.sendAjaib([
-    ajaibTradeToday({
-      seq: base + 1,
-      time: wibTime(marketNow()),
-      ticker: up,
-      price: 1_050,
-      lot: 7,
-    }),
-  ])
-  relay.close()
+  await sendTrades(quotes)
 
   const popover = page.getByRole("dialog", { name: "Up codes" })
   // A click before the page hydrates does nothing: click until it takes.
@@ -372,7 +398,7 @@ test("a header count opens its group's list, and a row click selects its code an
     await expect(popover).toBeVisible({ timeout: 1_000 })
   }).toPass()
   const upRow = popover.getByRole("row").filter({ hasText: up })
-  await expect(upRow).toBeVisible({ timeout: 90_000 })
+  await expect(upRow).toBeVisible()
 
   // The popover lists exactly as many codes as its count says.
   await expect(async () => {
@@ -399,11 +425,9 @@ test("a header count opens its group's list, and a row click selects its code an
 test("on a phone a count's popover fits the screen and its table scrolls inside it", async ({
   page,
 }) => {
-  // A code's previous close reaches the map's flow in the backfill it asks
-  // for each minute: up to a minute's wait.
-  test.setTimeout(120_000)
   const flat = freshCode("PF")
-  const base = freshTradeNumbers()
+  const quotes = [{ ticker: flat, previousClose: 1_000, price: 1_000, lot: 3 }]
+  await answerBubbles(page, quotes)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`${DASHBOARD}${PAGE}?code=BBCA`)
   await expect(
@@ -411,27 +435,14 @@ test("on a phone a count's popover fits the screen and its table scrolls inside 
   ).toHaveAttribute("data-flow", "live")
 
   // A code traded at its previous close: Unchanged.
-  const relay = await openIngest()
-  await relay.sendStockbit([stockbitLivePriceFrameNow(flat, 1_000, 1_000)])
-  await relay.sendAjaib([
-    ajaibTradeToday({
-      seq: base + 1,
-      time: wibTime(marketNow()),
-      ticker: flat,
-      price: 1_000,
-      lot: 3,
-    }),
-  ])
-  relay.close()
+  await sendTrades(quotes)
 
   const popover = page.getByRole("dialog", { name: "Unchanged codes" })
   await expect(async () => {
     await countButton(page, "Unchanged").click()
     await expect(popover).toBeVisible({ timeout: 1_000 })
   }).toPass()
-  await expect(popover.getByRole("row").filter({ hasText: flat })).toBeVisible({
-    timeout: 90_000,
-  })
+  await expect(popover.getByRole("row").filter({ hasText: flat })).toBeVisible()
 
   const box = await popover.boundingBox()
   expect(box).not.toBeNull()

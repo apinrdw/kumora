@@ -39,6 +39,11 @@ const MONTHS_HEAP_LIMIT_MIB = 48
 // limit isn't exact, so the bound leaves room.
 const PAGE_HEAP_MIB = 88
 
+// Every case also reads this many months of Shareholders composition, 20 years
+// of them, each with every classification in every origin. The read has no
+// bound of its own: the report adds one month a month.
+const COMPOSITIONS = 240
+
 // The table rows the server renders of a list longer than BoundedRows'
 // bound: its header and the rows within the bound.
 const TABLE_ROWS = 1 + ROWS_SHOWN
@@ -62,6 +67,7 @@ const pageInBoundedHeap = ({ days, months }: Seeded) =>
         migrations: MIGRATIONS,
         days: days ?? { dates: [], holders: 0, accounts: 1, churn: false },
         months: months ?? { dates: [], holders: 0, churn: false },
+        compositions: monthsOf(COMPOSITIONS),
       } satisfies StockPageSeed,
       PAGE_HEAP_MIB
     )
@@ -118,7 +124,7 @@ describe("the stock page's Daily holders read and render", () => {
               churn: true,
             },
           }),
-          `450 days of 19, 0 months of 0; daily 19 holders hold: 19 new, 0 up, 0 down, 19 off list, ${448 * 19} earlier; major none; ${TABLE_ROWS} rows`
+          `${COMPOSITIONS} compositions; 450 days of 19, 0 months of 0; daily 19 holders hold: 19 new, 0 up, 0 down, 19 off list, ${448 * 19} earlier; major none; ${TABLE_ROWS} rows`
         )
       }),
     { timeout: 120_000 }
@@ -138,7 +144,7 @@ describe("the stock page's Daily holders read and render", () => {
               churn: true,
             },
           }),
-          `${days} days of 1, 0 months of 0; daily 1 holder holds: 1 new, 0 up, 0 down, 1 off list, ${days - 2} earlier; major none; ${TABLE_ROWS} rows`
+          `${COMPOSITIONS} compositions; ${days} days of 1, 0 months of 0; daily 1 holder holds: 1 new, 0 up, 0 down, 1 off list, ${days - 2} earlier; major none; ${TABLE_ROWS} rows`
         )
       }),
     { timeout: 120_000 }
@@ -159,7 +165,7 @@ describe("the stock page's Daily holders read and render", () => {
               churn: true,
             },
           }),
-          `2 days of ${ABOVE_5_DAY_ROWS}, 0 months of 0; daily ${ABOVE_5_DAY_ROWS} holders hold: ${ABOVE_5_DAY_ROWS} new, 0 up, 0 down, ${ABOVE_5_DAY_ROWS} off list, 0 earlier; major none; ${TABLE_ROWS} rows`
+          `${COMPOSITIONS} compositions; 2 days of ${ABOVE_5_DAY_ROWS}, 0 months of 0; daily ${ABOVE_5_DAY_ROWS} holders hold: ${ABOVE_5_DAY_ROWS} new, 0 up, 0 down, ${ABOVE_5_DAY_ROWS} off list, 0 earlier; major none; ${TABLE_ROWS} rows`
         )
       }),
     { timeout: 300_000 }
@@ -214,7 +220,7 @@ describe("the stock page's Major holders read and render", () => {
           yield* pageInBoundedHeap({
             months: { dates: monthsOf(periods), holders, churn: true },
           }),
-          `0 days of 0, ${periods} months of ${holders}; daily none, 0 earlier; major ${holders} holders hold: ${holders} new, 0 up, 0 down, ${holders} off list; ${1 + 25} rows`
+          `${COMPOSITIONS} compositions; 0 days of 0, ${periods} months of ${holders}; daily none, 0 earlier; major ${holders} holders hold: ${holders} new, 0 up, 0 down, ${holders} off list; ${1 + 25} rows`
         )
       }),
     { timeout: 120_000 }
@@ -230,7 +236,7 @@ describe("the stock page's Major holders read and render", () => {
           yield* pageInBoundedHeap({
             months: { dates: monthsOf(periods + 60), holders: 1, churn: true },
           }),
-          `0 days of 0, ${periods} months of 1; daily none, 0 earlier; major 1 holder holds: 1 new, 0 up, 0 down, 1 off list; ${1 + 25} rows`
+          `${COMPOSITIONS} compositions; 0 days of 0, ${periods} months of 1; daily none, 0 earlier; major 1 holder holds: 1 new, 0 up, 0 down, 1 off list; ${1 + 25} rows`
         )
       }),
     { timeout: 120_000 }
@@ -257,7 +263,7 @@ describe("the stock page's read and render of both Daily holders and Major holde
       Effect.gen(function* () {
         assert.strictEqual(
           yield* both(3, ABOVE_5_DAY_ROWS, 3, ABOVE_1_MONTH_ROWS),
-          `0 days of 0, 2 months of ${ABOVE_1_MONTH_ROWS}; daily none, 0 earlier; ${MONTHS_AT_CAP}; ${TABLE_ROWS} rows`
+          `${COMPOSITIONS} compositions; 0 days of 0, 2 months of ${ABOVE_1_MONTH_ROWS}; daily none, 0 earlier; ${MONTHS_AT_CAP}; ${TABLE_ROWS} rows`
         )
       }),
     { timeout: 120_000 }
@@ -274,7 +280,7 @@ describe("the stock page's read and render of both Daily holders and Major holde
         )
         assert.strictEqual(
           yield* both(3, blocks, 3, ABOVE_1_MONTH_ROWS),
-          `2 days of ${blocks}, 2 months of ${ABOVE_1_MONTH_ROWS}; daily ${blocks} holders hold: 0 new, ${blocks} up, 0 down, 0 off list, 0 earlier; ${MONTHS_AT_CAP}; ${2 * TABLE_ROWS} rows`
+          `${COMPOSITIONS} compositions; 2 days of ${blocks}, 2 months of ${ABOVE_1_MONTH_ROWS}; daily ${blocks} holders hold: 0 new, ${blocks} up, 0 down, 0 off list, 0 earlier; ${MONTHS_AT_CAP}; ${2 * TABLE_ROWS} rows`
         )
       }),
     { timeout: 120_000 }
@@ -287,7 +293,7 @@ describe("the stock page's read and render of both Daily holders and Major holde
         const holders = (PAGE_BUDGET - DAILY_WINDOW.budget) / 2 - 1
         assert.strictEqual(
           yield* both(3, ABOVE_5_DAY_ROWS, 2, holders),
-          `2 days of ${ABOVE_5_DAY_ROWS}, 2 months of ${holders}; daily ${ABOVE_5_DAY_ROWS} holders hold: 0 new, ${ABOVE_5_DAY_ROWS} up, 0 down, 0 off list, 0 earlier; major ${holders} holders hold: ${holders} new, 0 up, 0 down, ${holders} off list; ${2 * TABLE_ROWS} rows`
+          `${COMPOSITIONS} compositions; 2 days of ${ABOVE_5_DAY_ROWS}, 2 months of ${holders}; daily ${ABOVE_5_DAY_ROWS} holders hold: 0 new, ${ABOVE_5_DAY_ROWS} up, 0 down, 0 off list, 0 earlier; major ${holders} holders hold: ${holders} new, 0 up, 0 down, ${holders} off list; ${2 * TABLE_ROWS} rows`
         )
       }),
     { timeout: 120_000 }

@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 
 import { dailyHolders } from "@/lib/daily-holders"
+import { ABOVE_5_TABLES } from "@/server/holdings/above-5"
 import { ParseRunResult } from "@/server/holdings/parse-run-result"
 import { above1ParseRuns } from "@/server/shareholding/above-1-parse"
 
@@ -26,6 +27,7 @@ import {
   type ShareholdingParseKind,
   storedRun,
 } from "../archive/runs.ts"
+import { rejectMonth } from "../holdings/memory-holdings-db.ts"
 
 // A parse run's record as the admin page reads it.
 const runRecord = (
@@ -249,7 +251,7 @@ describe("an above-5% report that doesn't match what's expected", () => {
 
   for (const { what, fixture, reason } of cases)
     it.effect(
-      `fails its day with ${what}, keeps the day's rows, and waits for a new version`,
+      `fails its day with ${what}, keeps the day's rows, and waits for a new version or an admin's run`,
       () =>
         Effect.gen(function* () {
           const w = world()
@@ -271,14 +273,51 @@ describe("an above-5% report that doesn't match what's expected", () => {
           assert.deepStrictEqual(yield* heldOn(w, "2026-11-20", "BIKE"), before)
 
           // The same version under the same parser fails the same way.
-          const next = yield* parse(w, "cron-2026-11-27")
-          assert.deepInclude(next, {
+          const left = {
             outcome: "complete",
             monthsParsed: 0,
             parseFailures: [],
+          } as const
+          assert.deepInclude(yield* parse(w, "cron-2026-11-27"), left)
+
+          // An admin's run reads it again all the same; the scheduled ones
+          // still leave it.
+          assert.deepInclude(yield* parse(w, "admin-1795773600000"), {
+            outcome: "partial",
+            monthsParsed: 0,
+            parseFailures: failed.parseFailures,
           })
+          assert.deepStrictEqual(yield* heldOn(w, "2026-11-20", "BIKE"), before)
+          assert.deepInclude(yield* parse(w, "cron-2026-11-28"), left)
         })
     )
+
+  // As 14 December 2026's, which a later fix reads (apinrdw/kumora#1351).
+  it.effect(
+    "is read by an admin's run once its parser no longer refuses it",
+    () =>
+      Effect.gen(function* () {
+        const w = world()
+        yield* archiveAndParse(w, "cron-2026-11-25")
+        const held = yield* heldOn(w, "2026-11-20", "BIKE")
+        assert.lengthOf(held, 2)
+        rejectMonth(w.holdings, ABOVE_5_TABLES, "2026-11-20")
+
+        const nothing = { outcome: "complete", monthsParsed: 0 } as const
+        assert.deepInclude(yield* parse(w, "cron-2026-11-26"), nothing)
+        assert.isEmpty(yield* heldOn(w, "2026-11-20", "BIKE"))
+
+        assert.deepInclude(yield* parse(w, "admin-1795687200000"), {
+          outcome: "complete",
+          monthsParsed: 1,
+          parseFailures: [],
+        })
+        assert.deepStrictEqual(yield* heldOn(w, "2026-11-20", "BIKE"), held)
+        // Read once: neither trigger reads it again.
+        assert.deepInclude(yield* parse(w, "cron-2026-11-27"), nothing)
+        assert.deepInclude(yield* parse(w, "admin-1795773600000"), nothing)
+      })
+  )
 })
 
 describe("an above-5% report with IDX's disclaimer", () => {

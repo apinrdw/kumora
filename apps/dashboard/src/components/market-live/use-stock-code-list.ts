@@ -1,9 +1,10 @@
-import { clientRuntime, fetchStockCodeList } from "@workspace/client"
+import { fetchStockCodeList } from "@workspace/client"
 import type { ListedCode, WibDate } from "@workspace/relay"
 import { Duration, Effect, Fiber, Option, Schedule } from "effect"
 import { useEffect, useState } from "react"
 
-import { signInAgain } from "./sign-in-again"
+import { marketRuntime } from "@/components/market-runtime"
+import { signInAgain } from "@/components/sign-in-again"
 
 // The page's stock code list: loading (no answer yet), the day's list, or
 // none (the Worker answered that it has none: the relay sends it when it
@@ -69,11 +70,11 @@ export function useStockCodeList(
 ): StockCodeList {
   const [list, setList] = useState<StockCodeList>(LOADING)
   useEffect(() => {
-    const fiber = clientRuntime.runFork(
+    const fiber = marketRuntime.runFork(
       followStockCodeList(shown, today, setList)
     )
     return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
+      marketRuntime.runFork(Fiber.interrupt(fiber))
     }
   }, [shown, today])
   return list

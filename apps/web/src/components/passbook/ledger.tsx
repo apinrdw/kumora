@@ -1,7 +1,7 @@
-import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 import { Fragment, useEffect, useRef, useState } from "react"
 
+import { cn } from "@/lib/cn"
 import type { Copy, Lang } from "@/lib/copy"
 import { count, rupiahBillions, wibTime } from "@/lib/format"
 

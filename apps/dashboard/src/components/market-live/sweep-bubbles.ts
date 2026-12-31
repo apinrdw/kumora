@@ -19,6 +19,7 @@ import type {
 
 import { centredOn } from "@/lib/chart-nav"
 import {
+  BUBBLE_RADIUS_MAX,
   bubbleOffset,
   bubbleRadius,
   isBigSweep,
@@ -29,7 +30,7 @@ import {
 
 import { subscribeHover } from "./chart-hover"
 import type { ChartStrip } from "./chart-strip"
-import type { ReplayCursor } from "./replay-cursor"
+import { sweepsUntil, type ReplayCursor } from "./replay-cursor"
 import type { SweepStore } from "./sweep-store"
 
 // The aggressor sides a bubble is drawn for: an auction match has none.
@@ -63,37 +64,43 @@ export interface BubbleColors {
 // A sweep's bubble id in the chart's hit test.
 const HIT_PREFIX = "sweep:"
 
+// The selected bubble's ring: how far outside its bubble, and how wide a line.
+const RING_GAP = 5
+const RING_WIDTH = 2.5
+// The furthest anything of a bubble draws or answers the pointer from its
+// centre: the largest bubble's ring.
+const BUBBLE_REACH = BUBBLE_RADIUS_MAX + RING_GAP + RING_WIDTH / 2
+
 // Each minute's bubbles, one per shown sweep or piece, largest first, so
 // small ones of a side draw on top (sells fill after buys), a whole sweep's
 // pieces in one second included.
-export const bubblesOf = Effect.fnUntraced(function* (
-  sweeps: ReadonlyArray<KeptSweep>
-) {
-  const byMinute = new Map<number, Array<Bubble>>()
-  for (const sweep of sweeps) {
-    // An auction match forms no sweep and gets no bubble.
-    if (sweep.side === "none") continue
-    const minute = (yield* sweepMinute(sweep)) / 1000
-    let bubbles = byMinute.get(minute)
-    if (bubbles === undefined) {
-      bubbles = []
-      byMinute.set(minute, bubbles)
+export const bubblesOf = (sweeps: ReadonlyArray<KeptSweep>) =>
+  Effect.sync(() => {
+    const byMinute = new Map<number, Array<Bubble>>()
+    for (const sweep of sweeps) {
+      // An auction match forms no sweep and gets no bubble.
+      if (sweep.side === "none") continue
+      const minute = sweepMinute(sweep) / 1000
+      let bubbles = byMinute.get(minute)
+      if (bubbles === undefined) {
+        bubbles = []
+        byMinute.set(minute, bubbles)
+      }
+      bubbles.push({
+        id: sweep.firstTrade,
+        side: sweep.side,
+        time: DateTime.toEpochMillis(sweep.time),
+        lots: sweep.own,
+        price: sweepPrice(sweep),
+        radius: bubbleRadius(sweep.own),
+        big: isBigSweep(sweep),
+        offset: bubbleOffset(sweep, 1),
+      })
     }
-    bubbles.push({
-      id: sweep.firstTrade,
-      side: sweep.side,
-      time: DateTime.toEpochMillis(sweep.time),
-      lots: sweep.own,
-      price: yield* sweepPrice(sweep),
-      radius: yield* bubbleRadius(sweep.own),
-      big: yield* isBigSweep(sweep),
-      offset: yield* bubbleOffset(sweep, 1),
-    })
-  }
-  for (const bubbles of byMinute.values())
-    bubbles.sort((a, b) => b.lots - a.lots)
-  return byMinute
-})
+    for (const bubbles of byMinute.values())
+      bubbles.sort((a, b) => b.lots - a.lots)
+    return byMinute
+  })
 
 // Draws each shown sweep as a bubble at its average price, x at its minute's
 // centre plus its second: green buy, red sell, area by own lots, an amber ring on
@@ -143,10 +150,10 @@ export class SweepBubbles implements ISeriesPrimitive<Time> {
         context.stroke(rings)
         if (ring !== undefined) {
           const [x, y, r] = ring
-          context.lineWidth = 2.5 * ratio
+          context.lineWidth = RING_WIDTH * ratio
           context.strokeStyle = this.colors.selected
           context.beginPath()
-          context.arc(x, y, r + 5 * ratio, 0, Math.PI * 2)
+          context.arc(x, y, r + RING_GAP * ratio, 0, Math.PI * 2)
           context.stroke()
           context.setLineDash([3 * ratio, 3 * ratio])
           context.lineWidth = ratio
@@ -202,16 +209,20 @@ export class SweepBubbles implements ISeriesPrimitive<Time> {
     this.attachedTo?.requestUpdate()
   }
 
-  // The bubbles shown at the chart's current scale, in CSS pixels.
+  // The bubbles shown at the chart's current scale, in CSS pixels, but none of
+  // a minute that is wholly out of view.
   private placed() {
     const attached = this.attachedTo
     if (attached === undefined) return []
     const timeScale = attached.chart.timeScale()
     const spacing = timeScale.options().barSpacing
+    // A minute's bubbles sit from its centre to a bar's width right of it.
+    const left = -spacing - BUBBLE_REACH
+    const right = timeScale.width() + BUBBLE_REACH
     const placed: Array<{ bubble: Bubble; x: number; y: number }> = []
     for (const [minute, bubbles] of this.byMinute) {
       const centre = timeScale.timeToCoordinate(minute as Time)
-      if (centre === null) continue
+      if (centre === null || centre < left || centre > right) continue
       for (const bubble of bubbles) {
         if (bubble.time > this.at || bubble.lots < this.threshold) continue
         const y = attached.series.priceToCoordinate(bubble.price)
@@ -229,15 +240,11 @@ export class SweepBubbles implements ISeriesPrimitive<Time> {
     if (attached === undefined) return undefined
     const timeScale = attached.chart.timeScale()
     const centre = timeScale.timeToCoordinate(
-      (Effect.runSync(sweepMinute(sweep)) / 1000) as Time
+      (sweepMinute(sweep) / 1000) as Time
     )
-    const y = attached.series.priceToCoordinate(
-      Effect.runSync(sweepPrice(sweep))
-    )
+    const y = attached.series.priceToCoordinate(sweepPrice(sweep))
     if (centre === null || y === null) return undefined
-    const offset = Effect.runSync(
-      bubbleOffset(sweep, timeScale.options().barSpacing)
-    )
+    const offset = bubbleOffset(sweep, timeScale.options().barSpacing)
     return { x: centre + offset, y }
   }
 
@@ -304,8 +311,7 @@ export function attachSweepBubbles({
   const redraw = () => {
     frame = 0
     const sweeps = store.kept()
-    const at =
-      cursor === undefined ? Number.POSITIVE_INFINITY : cursor.state().at
+    const at = sweepsUntil(cursor)
     const byMinute =
       sweeps === shownSweeps ? undefined : Effect.runSync(bubblesOf(sweeps))
     shownSweeps = sweeps
@@ -340,7 +346,7 @@ export function attachSweepBubbles({
     const sweep = store.sweeps().find((held) => held.firstTrade === id)
     const key =
       sweep &&
-      `${id} ${DateTime.toEpochMillis(sweep.time)} ${Effect.runSync(sweepPrice(sweep))}`
+      `${id} ${DateTime.toEpochMillis(sweep.time)} ${sweepPrice(sweep)}`
     return { sweep, key }
   }
   const repin = () => {

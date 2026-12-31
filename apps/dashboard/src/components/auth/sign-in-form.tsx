@@ -4,7 +4,8 @@ import { clientRuntime, formFields } from "@workspace/client"
 import { Effect } from "effect"
 import { useState, type FormEvent } from "react"
 
-import { KButton, KInput } from "@/components/k"
+import { KButton } from "@/components/k/button"
+import { KInput } from "@/components/k/input"
 import { authClient } from "@/lib/auth-client"
 import { retryAfter } from "@/lib/retry-after"
 

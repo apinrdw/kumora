@@ -46,6 +46,7 @@ Each plot makes its own (8440 to 8466), by a count of all the fingers on the pag
 - **A wheel or a call in a pan:** the new bar spacing stays, and the drag's next step puts the right edge back where the drag has it. A sideways wheel makes the chart jump by the px from the plot's left to the pointer, and the drag moves nothing more.
 - **A wheel or a call in a time axis drag:** the drag's next step undoes its zoom, but not its shift. A sideways wheel does nothing.
 - **A second finger in a finger's pan:** nothing on that plot, on the price axis, in the corner or off the chart. On the other plot it pinches. On the time axis it ends the pan for good, and on the plot's own price axis, once stretched, its lift does.
+- **The page scrolling by itself under a finger's drag:** it counts as the finger's own way up or down, since the chart reads `pageX` and `pageY` (8579). Whatever grows above the chart does it: Chromium scrolls the page by as much, so that what shows stays in place. Half of the finger's way across is enough, and the chart then leaves the drag to the page. Once the direction is settled it does nothing. Market Ocean's header grew by 22 px as its figures came in, and so keeps one height now (apinrdw/kumora#1391).
 - **`touchcancel`** ends only the long press' wait (8392), so a cancelled drag is still on ([reported upstream](https://github.com/tradingview/lightweight-charts/issues/2262)). The next touch takes it up if it has the same `identifier`, as Chromium's has, and the chart jumps by how far apart the two are. One with another identifier only ends it.
 - **A mouse release the page never hears** leaves the pan following the pointer until the next one.
 
@@ -57,6 +58,7 @@ The sideways wheel in a pan, the stretched price axis that ends one, the pinch t
 - **A gesture reports its range within its own event,** and a zoom reports two: the new spacing about the right edge, then about its point. With no automatic price axis and no crosshair showing, it reports one, in the next paint.
 - **In `subscribeSizeChange`** `timeScale().width()` is the new width already, but coordinates and ranges are the old plot's until the paint.
 - **The visible range is the whole plot's,** the bars under what you draw over it included.
+- **A new bar scrolls the chart on** while the last bar is in the plot (7117 to 7143). In a blank bar's place, such as a relay gap's, it does so only with `allowShiftVisibleRangeOnWhitespaceReplacement`, which both Market Ocean charts turn on. A chart that fell behind stays behind: its last bar is out of the plot.
 - **`subscribeCrosshairMove` tells three things.** A pointer moved on a plot: the event has a `point` and a `sourceEvent`. The pointer left: neither. The chart moved under a resting pointer, or under a crosshair set from code: a `point` and no `sourceEvent`.
 - **A mouse's drag that ends off its plot** reports nothing as the button comes up, or after. The crosshair stays at the plot's edge, as if the pointer rested there.
 - **Hear a hover through `chart-hover.ts`,** which tells a chart's own pointer from the crosshair the other chart's pointer sets on it, and that it left after such a drag.

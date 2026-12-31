@@ -1,12 +1,13 @@
 import type { Candle } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import { Suspense } from "react"
 
 import { Delta } from "@/components/k/delta"
 import { NONE, price } from "@/lib/format"
 import { dayRangeOf, type IhsgClose, type Part } from "@/lib/market-summary"
 
-import { IhsgLine } from "./ihsg-line"
+import { IhsgLine } from "./ihsg-line-file"
 import { LeadFigure } from "./lead-figure"
 import { HeldPlace, WAITING } from "./summary-section"
 
@@ -72,7 +73,9 @@ export function IhsgSection({
       ) : (
         <div className={cn(chart, "min-[160rem]:flex-1")}>
           {line !== undefined && (
-            <IhsgLine candles={line} previous={previous} />
+            <Suspense fallback={null}>
+              <IhsgLine candles={line} previous={previous} />
+            </Suspense>
           )}
         </div>
       )}

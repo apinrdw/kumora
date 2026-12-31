@@ -145,6 +145,43 @@ describe("a cell's type", () => {
       assert.strictEqual(error.message, "Cell A1 holds no value it can read")
     })
   )
+
+  for (const [what, type, content] of [
+    ["a formula whose value is empty", "", "<f>1+1</f><v></v>"],
+    ["a number whose value is blank", 't="n"', "<v> </v>"],
+    ["a shared string whose value is empty", 't="s"', "<v></v>"],
+  ] as const)
+    it.effect(`refuses ${what}`, () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(
+          forEachRow(
+            yield* workbook(cellOf(type, content), ["The first text"]),
+            () => Effect.void
+          )
+        )
+        assert.strictEqual(error.message, "Cell A1 holds no value it can read")
+      })
+    )
+
+  it.effect("reads a text formula's empty value as empty text", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* read(cellOf('t="str"', '<f>""</f><v></v>')),
+        [[1, new Map([[0, ""]])]]
+      )
+    })
+  )
+
+  it.effect("reads a cell with no value element as holding none", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* read(
+          `<row r="1"><c r="A1"/><c r="B1"></c><c r="C1"><v>7</v></c></row>`
+        ),
+        [[1, new Map([[2, 7]])]]
+      )
+    })
+  )
 })
 
 describe("a cell's character references", () => {

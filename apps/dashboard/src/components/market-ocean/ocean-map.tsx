@@ -13,7 +13,8 @@ import {
   useSnapshot,
 } from "@/components/market-bubbles/use-bubble-view"
 import type { ListenerStatus } from "@/components/market-live/use-viewer-socket"
-import type { BubbleView, MarketFlow } from "@/lib/bubbles"
+import type { MarketFlow } from "@/lib/bubbles"
+import type { BubbleView } from "@/lib/bubble-view"
 import type { MarketBubblesSearch } from "@/lib/market-bubbles-search"
 
 /**
@@ -53,7 +54,7 @@ export function OceanMap({
   )
   const [find, setFind] = useState("")
   const bubbleMap = useRef<BubbleMapHandle>(null)
-  const { map, snapshot } = useSnapshot(view, clockOffset)
+  const snapshot = useSnapshot(bubbleMap, view, clockOffset)
   return (
     <section
       aria-label="Market map"
@@ -68,7 +69,6 @@ export function OceanMap({
         onFind={setFind}
         findMatch={() => bubbleMap.current?.match()}
         onSnapshot={snapshot}
-        inPane
       />
       <div className="flex flex-wrap items-center gap-2">
         {freshness}
@@ -82,8 +82,7 @@ export function OceanMap({
           className="m-auto"
         />
       ) : (
-        // The snapshot reads the map's canvas from here.
-        <div ref={map} className="flex min-h-80 flex-1 flex-col">
+        <div className="flex min-h-80 flex-1 flex-col">
           <BubbleCanvas
             ref={bubbleMap}
             bubbles={frame._tag === "Shown" ? frame.bubbles : []}

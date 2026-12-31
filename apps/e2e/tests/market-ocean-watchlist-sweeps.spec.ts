@@ -15,12 +15,12 @@ import {
   wibTime,
 } from "../support/clock"
 import {
-  ajaibTradeToday,
   freshCode,
   freshTradeNumbers,
   openIngest,
   wibToday,
 } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { untilRecorded } from "../support/recorded-day"
 import { standingOut } from "../support/standouts"
 import { expect, test } from "../support/test"
@@ -70,7 +70,7 @@ test("Watchlist sweeps lists a watched code's day so far and its live sweeps, ne
     lot: number,
     type: "BUY" | "SELL"
   ) =>
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + seq,
       time: wibTime(at),
       ticker,
@@ -79,7 +79,7 @@ test("Watchlist sweeps lists a watched code's day so far and its live sweeps, ne
       type,
     })
   // Before the page opens: the day so far.
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     trade(1, watched, now - 4_000, 3, "BUY"),
     trade(2, other, now - 4_000, 7, "BUY"),
   ])
@@ -90,7 +90,7 @@ test("Watchlist sweeps lists a watched code's day so far and its live sweeps, ne
   await expect(rows.first()).toContainText("3 @ 500")
 
   // Live: a sell, then a Big trade buy (20,000 lots at 500 is Rp1 B).
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     trade(3, watched, now - 2_000, 4, "SELL"),
     trade(4, other, now - 2_000, 9, "SELL"),
     trade(5, watched, now - 1_000, 20_000, "BUY"),
@@ -144,7 +144,7 @@ test("a recorded day's Watchlist sweeps lists the watched codes' sweeps of that 
   const other = freshCode("WN")
   const now = marketNow()
   const trade = (seq: number, ticker: string, at: number, lot: number) =>
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + seq,
       time: wibTime(at),
       ticker,
@@ -152,7 +152,7 @@ test("a recorded day's Watchlist sweeps lists the watched codes' sweeps of that 
       lot,
       type: "BUY",
     })
-  await relay.sendAjaib([
+  await relay.sendStockbit([
     trade(1, first, now - 3_000, 3),
     trade(2, added, now - 2_000, 5),
     trade(3, other, now - 1_000, 7),
@@ -224,7 +224,7 @@ test("Watchlist sweeps' Big only switch lists the Big trades alone and survives 
   const watched = freshCode("WB")
   const now = marketNow()
   const trade = (seq: number, at: number, lot: number) =>
-    ajaibTradeToday({
+    stockbitTradeToday({
       seq: base + seq,
       time: wibTime(at),
       ticker: watched,
@@ -233,8 +233,8 @@ test("Watchlist sweeps' Big only switch lists the Big trades alone and survives 
       type: "BUY",
     })
   // The day so far: a Big trade (20,000 lots at 500 is Rp1 B), then one not.
-  await relay.sendAjaib([trade(1, now - 6_000, 20_000)])
-  await relay.sendAjaib([trade(2, now - 4_000, 5)])
+  await relay.sendStockbit([trade(1, now - 6_000, 20_000)])
+  await relay.sendStockbit([trade(2, now - 4_000, 5)])
   const { list } = await openWatchlistSweeps(page, watched, [watched])
   const rows = list.locator("button[data-code]")
   const bigOnly = list.getByRole("switch", { name: "Big only" })
@@ -249,8 +249,8 @@ test("Watchlist sweeps' Big only switch lists the Big trades alone and survives 
   await expect(list.getByLabel("Rows shown")).toHaveText("showing 1")
 
   // Live: a sweep under Rp1 B stays hidden, a Big trade lists.
-  await relay.sendAjaib([trade(3, now - 2_000, 7)])
-  await relay.sendAjaib([trade(4, now - 1_000, 30_000)])
+  await relay.sendStockbit([trade(3, now - 2_000, 7)])
+  await relay.sendStockbit([trade(4, now - 1_000, 30_000)])
   await expect(rows).toHaveCount(2)
   await expect(rows.first()).toContainText("30,000 @ 500")
   await expect(list.getByLabel("Big sweeps shown")).toHaveText("Big 2")
@@ -280,7 +280,7 @@ test("Watchlist sweeps' standout level lists the standouts at or under it alone 
 
   // Live: the warm-up's sweeps, then buys of 95, 97 and 99 lots that reach
   // the top 10%, 5% and 1%.
-  await relay.sendAjaib(standingOut(watched, base))
+  await relay.sendStockbit(standingOut(watched, base))
   const rows = list.locator("button[data-code]")
   // All lists the standouts and the sweeps that stand out at no level.
   await expect(list.locator('button[data-level="1"]')).toContainText("99 @ 500")

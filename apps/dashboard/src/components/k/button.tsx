@@ -132,6 +132,8 @@ export function KIconButton({
       variant={variant}
       size={size}
       aria-label={label}
+      // The keyboard reaches a tooltip only through its button.
+      focusableWhenDisabled={tooltip}
       className={cn(ICON_SIZE[size], className)}
       {...props}
     >

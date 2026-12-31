@@ -6,7 +6,7 @@
 import type { WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { shiftDay } from "../lib/broker-inventory.ts"
+import { shiftDay } from "../lib/inventory-view.ts"
 
 // The most times a price a share is over or under the close.
 export const PRICE_RANGE = 10

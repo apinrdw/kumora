@@ -58,34 +58,20 @@ export function EventName({ event }: { event: MarketEvent }) {
   )
 }
 
-// The chip's larger size: from the window's 640 px on the Order Book Sonar,
-// or from its half's 34rem in a pane (Market Ocean), as the row's columns
-// widen (scanner.tsx). Literals, so Tailwind finds them.
-const CHIP_WIDE = {
-  page: { mark: "sm:text-[10px]", chip: "sm:px-1 sm:text-[10px]" },
-  pane: {
-    mark: "@[34rem]:text-[10px]",
-    chip: "@[34rem]:px-1 @[34rem]:text-[10px]",
-  },
-} as const
-
 /**
  * A scanner row's last-event chip: the mark alone, its name and detail on
- * hover; larger as the window or, `inPane`, the row's half widens.
+ * hover; larger from its half's 34rem, as the row's columns widen
+ * (scanner.tsx).
  */
-export function EventChip({
-  event,
-  inPane,
-}: {
-  event: MarketEvent
-  inPane: boolean
-}) {
-  const wide = CHIP_WIDE[inPane ? "pane" : "page"]
+export function EventChip({ event }: { event: MarketEvent }) {
   const title = `${Effect.runSync(marketEventName(event))}: ${Effect.runSync(marketEventDetail(event))}`
   const split = Effect.runSync(splitEvent(event))
   if (split._tag === "orderFlow")
     return (
-      <abbr title={title} className={cn("text-[9px] no-underline", wide.mark)}>
+      <abbr
+        title={title}
+        className="text-[9px] no-underline @[34rem]:text-[10px]"
+      >
         <OrderFlowMark event={split.event} />
       </abbr>
     )
@@ -94,8 +80,7 @@ export function EventChip({
     <abbr
       title={title}
       className={cn(
-        "rounded-xs px-0.5 text-[9px] font-bold no-underline",
-        wide.chip,
+        "rounded-xs px-0.5 text-[9px] font-bold no-underline @[34rem]:px-1 @[34rem]:text-[10px]",
         book.side === "bid" ? "bg-up/15 text-up" : "bg-down/15 text-down"
       )}
     >

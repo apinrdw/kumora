@@ -6,7 +6,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
-import { HolderKey, Month } from "@/domain/holdings"
+import { CustodianId, HolderKey, Month } from "@/domain/holdings"
 import { investorHarborView } from "@/lib/investor-harbor"
 import {
   investorHarborLayout,
@@ -867,5 +867,94 @@ describe("Investor Harbor, the register report as of a day", () => {
       assert.isUndefined(read.registerReport)
       assert.deepStrictEqual(read.owners, [])
     })
+  )
+})
+
+// The rows a holder, an account, a month's holding or a stored line is in.
+const LISTS = [
+  "above_5_holder",
+  "above_5_account",
+  "above_5_move",
+  "above_1_holding",
+  "above_1_move",
+]
+
+// The steps of `sql`'s query plan that read a list, under its name or an alias,
+// by nothing but its day: a whole day or month of it, or all of it.
+const wholeDays = (w: Parsed, sql: string) => {
+  const lists = new Set(LISTS)
+  for (const [, alias = ""] of sql.matchAll(/\babove_[15]_\w+ AS (\w+)/g))
+    lists.add(alias)
+  return w.holdings.database
+    .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+    .all()
+    .flatMap(({ detail }) => {
+      const step = String(detail)
+      const [, list = ""] = /^(?:SCAN|SEARCH) (\w+)/.exec(step) ?? []
+      const by = [...step.matchAll(/(\w+)[=<>]+\?/g)].map(
+        ([, column]) => column
+      )
+      return lists.has(list) && by.every((column) => column === "data_date")
+        ? [step]
+        : []
+    })
+}
+
+// Each statement the map of `focus` runs, by what it reads whole days of.
+const wholeDaysOf = Effect.fnUntraced(function* (
+  w: Parsed,
+  focus: NonNullable<Parameters<typeof investorHarborRead>[0]["focus"]>
+) {
+  w.holdings.statements.length = 0
+  yield* investorHarborRead({ focus }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        w.holdings.layer,
+        memoryBrokerTotalsDb().layer,
+        memoryArchiveDb().layer
+      )
+    )
+  )
+  const statements = [...w.holdings.statements]
+  assert.isAbove(statements.length, 1)
+  return statements.flatMap(({ sql }) => {
+    const steps = wholeDays(w, sql)
+    return steps.length === 0 ? [] : [{ sql, steps }]
+  })
+})
+
+describe("Investor Harbor's statements", () => {
+  for (const [title, focus] of [
+    ["a stock", { kind: "stock", code: StockCode.make("AADI") }],
+    ["a holder", { kind: "holder", key: HolderKey.make("MEITY SUBIANTO") }],
+    [
+      "a stock's own owner",
+      {
+        kind: "holder",
+        key: HolderKey.make("DJONI"),
+        of: StockCode.make("AADI"),
+      },
+    ],
+  ] as const)
+    it.effect(`read no list by its day alone around ${title}`, () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* wholeDaysOf(yield* aadi, focus), [])
+      })
+    )
+
+  it.effect(
+    "read no list by its day alone around a custodian, but the accounts its spellings are among",
+    () =>
+      Effect.gen(function* () {
+        const read = yield* wholeDaysOf(yield* aadi, {
+          kind: "custodian",
+          id: CustodianId.make("ZP"),
+        })
+        assert.deepStrictEqual(
+          read.map(({ steps }) => steps),
+          [["SEARCH above_5_account USING PRIMARY KEY (data_date=?)"]]
+        )
+        assert.include(read[0]?.sql, "SELECT DISTINCT custodian")
+      })
   )
 })

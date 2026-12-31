@@ -3,11 +3,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { isSetup, PROJECTS_SWITCH } from "./projects"
-import { BROKER_INVENTORY, SWITCH } from "./video"
+import { selects } from "./selects"
+import { BROKER_INVENTORY, SWITCH, TITLE_SWITCH } from "./video"
 
 const projectsUnder = async (switches: Record<string, string>) => {
   vi.resetModules()
-  for (const name of [PROJECTS_SWITCH, SWITCH])
+  for (const name of [PROJECTS_SWITCH, SWITCH, TITLE_SWITCH])
     vi.stubEnv(name, switches[name] ?? "")
   const { default: config } = await import("../playwright.config")
   return config.projects ?? []
@@ -50,6 +51,7 @@ describe("the Playwright config", () => {
       "list",
       "./support/source-changes.ts",
       "./support/failed-runs.ts",
+      "./support/deal-shards.ts",
     ]
     expect(await reportersUnder("")).toEqual(own)
     expect(await reportersUnder("report.json")).toEqual(
@@ -75,6 +77,35 @@ describe("the Playwright config", () => {
       expect(rest?.grepInvert).toEqual(tagged?.grep)
     }
     expect(named(video, "broker-inventory")?.use?.video).toBeDefined()
+  })
+
+  it("runs an evidence title's tests alone, in a project another one waits on too", async () => {
+    // By the names scripts/e2e-evidence.mts sets.
+    const picked = { E2E_VIDEO: "investor-tides.spec.ts,stocks.spec.ts" }
+    const titled = await projectsUnder({ ...picked, E2E_TITLE: "reads" })
+    const runningIn = (test: string) =>
+      titled
+        .filter((project) => !isSetup(project.name ?? ""))
+        .filter((project) => selects(project, test))
+        .map(({ name }) => name)
+    expect(runningIn("reads a day")).toEqual([
+      "chromium-video",
+      "investor-tides",
+    ])
+    expect(runningIn(`reads a day ${BROKER_INVENTORY}`)).toEqual([
+      "broker-inventory",
+      "investor-tides",
+    ])
+    expect(runningIn(`steps back ${BROKER_INVENTORY}`)).toEqual([])
+    // Setup runs whole, and the order is that of a run without a title.
+    expect(
+      titled
+        .filter((project) => selects(project, "signs up"))
+        .map(({ name }) => name)
+    ).toEqual(["setup", "holdings-setup"])
+    expect(titled.map(({ dependencies }) => dependencies)).toEqual(
+      (await projectsUnder(picked)).map(({ dependencies }) => dependencies)
+    )
   })
 
   // Each splits over CI's shards but shares a store, so on one machine its

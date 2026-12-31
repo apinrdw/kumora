@@ -18,7 +18,7 @@ import { TestClock } from "effect/testing"
 import { makeStandoutStore } from "@/components/market-live/standout-store"
 import { makeSweepStore } from "@/components/market-live/sweep-store"
 import { makeWatchlistSweepsStore } from "@/components/market-live/watchlist-sweeps-store"
-import { SEALED_CACHE } from "@/server/market-live/routes"
+import { CORRECTABLE_CACHE } from "@/server/market-live/routes"
 
 import { ajaibTrade, stockbitTrade, sweepOf, tradingDay } from "./day-harness"
 import { memorySql } from "./sql"
@@ -628,7 +628,7 @@ describe("sweeps", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.settle
         assert.deepStrictEqual(
           page.sweeps().map((sweep) => sweep.slice(0, 6)),
@@ -673,7 +673,7 @@ describe("sweeps", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.settle
         assert.deepStrictEqual(
           page.sweeps().map((sweep) => sweep.slice(0, 6)),
@@ -754,7 +754,7 @@ describe("sweeps", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.settle
         assert.strictEqual(page.sweeps().length, 2)
         // Stockbit names it a cash-board trade.
@@ -796,7 +796,7 @@ describe("sweeps", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.settle
         yield* TestClock.adjust("6 seconds")
         // The delta's tape carries Stockbit's copy, a sell.
@@ -919,7 +919,7 @@ describe("sweeps", () => {
       })
   )
 
-  it.effect("a sealed day answers its sweeps whole, cached", () =>
+  it.effect("a sealed day answers its sweeps whole, kept a minute", () =>
     Effect.gen(function* () {
       yield* at("09:01:10")
       const day = yield* tradingDay()
@@ -930,7 +930,7 @@ describe("sweeps", () => {
       yield* at("17:00:00")
       yield* day.alarm
       const { cacheControl, answer } = yield* day.recordedSweeps("UNTR")
-      assert.strictEqual(cacheControl, SEALED_CACHE)
+      assert.strictEqual(cacheControl, CORRECTABLE_CACHE)
       assert.deepStrictEqual(answer.sweeps.map(sweepOf), [
         ["buy", "2026-11-09T02:00:10.100Z", 23300, 23300, 2, 1],
         ["sell", "2026-11-09T02:00:40.000Z", 23300, 23300, 1, 1],

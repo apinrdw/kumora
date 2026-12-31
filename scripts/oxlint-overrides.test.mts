@@ -10,7 +10,7 @@ const rootPaths = [
   { name: "cloudflare:workers", message: "Use WorkerEnv." },
   { name: "zod", message: "Use Schema." },
 ]
-const rootPatterns = [{ group: ["**/repos/**", "repos/**"], message: "Ref." }]
+const rootPatterns = [{ group: ["@effect/schema/*"], message: "Ref." }]
 
 const imports = (
   paths: ReadonlyArray<object>,
@@ -80,7 +80,7 @@ describe("checkOxlintOverrides", () => {
         },
       ])
       assert.deepStrictEqual(findings, [
-        'overrides[0] (scripts/**): no-restricted-imports drops {"group":["**/repos/**","repos/**"]}',
+        'overrides[0] (scripts/**): no-restricted-imports drops {"group":["@effect/schema/*"]}',
       ])
     })
   )
@@ -116,7 +116,7 @@ describe("checkOxlintOverrides", () => {
       assert.deepStrictEqual(findings, [
         'overrides[0] (scripts/**): no-restricted-imports drops {"name":"cloudflare:workers"}',
         'overrides[0] (scripts/**): no-restricted-imports drops {"name":"zod"}',
-        'overrides[0] (scripts/**): no-restricted-imports drops {"group":["**/repos/**","repos/**"]}',
+        'overrides[0] (scripts/**): no-restricted-imports drops {"group":["@effect/schema/*"]}',
       ])
     })
   )

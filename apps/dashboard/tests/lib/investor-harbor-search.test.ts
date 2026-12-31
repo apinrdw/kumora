@@ -7,14 +7,12 @@ import { CustodianId, HolderKey, Month } from "@/domain/holdings"
 import { investorHarborView } from "@/lib/investor-harbor"
 import {
   defaultFocus,
-  type FocusMatch,
   parseInvestorHarborSearch,
-  pickOf,
-  findFoci,
   queryOf,
   refocused,
   resolvedHolder,
 } from "@/lib/investor-harbor-search"
+import { type FocusMatch, pickOf, findFoci } from "@/lib/investor-harbor-find"
 import type { Filter } from "@/lib/investor-harbor-filters"
 
 describe("parseInvestorHarborSearch", () => {

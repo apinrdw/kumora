@@ -6,7 +6,7 @@ import { NotFound } from "@workspace/server"
 import { Effect, Option, Schema } from "effect"
 
 import type { InsiderFilter, PageKey } from "@/domain/ownership-changes"
-import type { InventoryWindow } from "@/lib/broker-inventory"
+import type { InventoryWindow } from "@/lib/inventory-view"
 import { stockHref } from "@/lib/stock-search"
 import { Auth } from "@/server/auth/auth"
 import { decide } from "@/server/auth/policy"
@@ -46,7 +46,8 @@ const stockCode = Effect.fnUntraced(function* (code: string) {
   return stock.value
 })
 
-// `month` is the URL's.
+// `month` is what a tab left open since an earlier Release sends
+// (`stockPage`).
 export const stockPageView = Effect.fn("stockPageView")(function* (
   headers: Headers,
   code: string,

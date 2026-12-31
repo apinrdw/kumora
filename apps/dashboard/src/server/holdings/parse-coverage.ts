@@ -118,7 +118,7 @@ const parseCoverageMonth = Effect.fnUntraced(function* (
 // archived date's newest version, oldest first. `lastFinished` is the kind's
 // last finished parse run, whose parse failures mark dates failed, as does a
 // rejection of a date's newest version by the current parser, which later
-// runs leave alone.
+// scheduled runs leave alone.
 export const parseCoverageCells = Effect.fnUntraced(function* (
   source: Pick<MonthSource, "tables" | "parserVersion">,
   newest: ReadonlyArray<NewestVersion>,
@@ -140,7 +140,7 @@ export const parseCoverageCells = Effect.fnUntraced(function* (
         sha256,
         source.parserVersion
       )
-      // Decision: a rejected report waits for a new version
+      // Decision: a rejected report waits for a new version or an admin's run
       // (apps/dashboard/docs/adr/0165-a-rejected-report-waits-for-a-new-version.md)
       const rejected =
         read?.outcome === "rejected"

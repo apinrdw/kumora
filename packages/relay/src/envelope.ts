@@ -194,7 +194,8 @@ export const FeedStatus = Schema.TaggedStruct("FeedStatus", {
 // One REST page of a broker's running-trade tape, fetched to answer a
 // Backfill, as the raw response body: the Worker decodes it, as it does the
 // sockets' frames. `from` and `to` are the numbers the page was fetched for;
-// the object keeps only the rows between them.
+// the object keeps only the rows between them. Only relays older than 0.0.82
+// send an Ajaib page, and the object takes none of its rows.
 const BackfillPage = Schema.TaggedStruct("BackfillPage", {
   ...versioned,
   feed: Feed,
@@ -610,10 +611,11 @@ const Snapshot = Schema.TaggedStruct("Snapshot", {
   selectedOrderFlowEvents: Schema.optionalKey(Schema.Array(OrderFlowEvent)),
 })
 
-// The running trades that arrived in the last ~250 ms, ascending by trade
-// number. A late trade sorts below ones the viewer already holds. Candles are
-// every candle that changed since the last delta, of any code, each whole: the
-// page keeps its selected code's.
+// The running trades that arrived or changed in the last ~250 ms, ascending by
+// trade number. A late trade sorts below ones the viewer already holds. A copy
+// that changes only a trade's `feeds` isn't sent, so a page's `feeds` can lack
+// a feed that saw the trade later. Candles are every candle that changed since
+// the last delta, of any code, each whole: the page keeps its selected code's.
 const Delta = Schema.TaggedStruct("Delta", {
   at: SentAt,
   tape: Schema.Array(RunningTrade),

@@ -435,6 +435,7 @@ describe("a day's broker codes", () => {
         const sql = counted(memorySql())
         const day = yield* tradingDay({ sql })
         yield* day.ajaibTrades(yield* day.relay, [1], "15:00:00")
+        yield* TestClock.adjust("5 seconds")
         sql.transaction(() => fill(sql))
         const before = sql.usage!().rowsRead
         yield* day.post("Stockbit", [
@@ -483,6 +484,120 @@ describe("a day's broker codes", () => {
         assert.strictEqual((yield* day.statusAnswer("after=x")).code, 400)
       })
   )
+
+  // Spec apinrdw/kumora#1236: the status text against one worked out trade by
+  // trade from what the two feeds sent. A failure replays from its seed.
+  const random = (seed: number) => () => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31
+    return seed / 2 ** 31
+  }
+  interface Sent {
+    readonly ajaib: TradeCodes | undefined
+    readonly stockbit: TradeCodes | undefined
+    readonly fielded: boolean
+  }
+  // Ajaib's walk ends in the fifth chunk and Stockbit's partway through the
+  // seventh. No feed sends the fourth chunk.
+  const AJAIB_LAST = 4_321
+  const STOCKBIT_LAST = 6_400
+  const seededTrades = (seed: number) => {
+    const next = random(seed)
+    const sent = new Map<number, Sent>()
+    for (const number of [
+      ...numbers(1, 3_000),
+      ...numbers(4_001, STOCKBIT_LAST),
+    ]) {
+      const byAjaib = number <= AJAIB_LAST && next() < 0.6
+      const byStockbit = next() < 0.6
+      const stockbit = next() < 0.1 ? PD_KZ : YP_CC
+      if (byAjaib || byStockbit)
+        sent.set(number, {
+          ajaib: byAjaib ? YP_CC : undefined,
+          stockbit: byStockbit ? stockbit : undefined,
+          fielded: next() < 0.9,
+        })
+    }
+    return sent
+  }
+  const rowsOf = (
+    sent: ReadonlyMap<number, Sent>,
+    feed: "ajaib" | "stockbit"
+  ) =>
+    [...sent].flatMap(([number, trade]) => {
+      const each = trade[feed]
+      return each === undefined
+        ? []
+        : [[number, each, trade.fielded ? FIELDS : null] as const]
+    })
+  const statusTextOf = (
+    sent: ReadonlyMap<number, Sent>,
+    day: { readonly n: number | null; readonly ended: boolean },
+    after: number
+  ) => {
+    const isHeld = (number: number) => sent.get(number)?.fielded === true
+    const last = day.n ?? Math.max(...[...sent.keys()].filter(isHeld))
+    const lacking = numbers(1, last).filter((number) => !isHeld(number))
+    const listed = lacking.filter((number) => number > after)
+    const starts = listed.filter((number, at) => listed[at - 1] !== number - 1)
+    const ends = listed.filter((number, at) => listed[at + 1] !== number + 1)
+    const trades = [...sent.values()]
+    const both = trades.filter((each) => each.ajaib && each.stockbit)
+    const agreed = both.filter((each) => each.ajaib === each.stockbit)
+    const ajaib = trades.filter((each) => each.ajaib).length
+    return JSON.stringify({
+      version: BrokerCodesProtocolVersion,
+      day: DAY,
+      n: day.n === null ? null : String(day.n),
+      complete: day.n !== null && lacking.length === 0,
+      missing: starts
+        .map((from, at) => [String(from), String(ends[at])])
+        .slice(0, 1_000),
+      missingCount: lacking.length,
+      sources: { ajaib, stockbit: trades.length - ajaib },
+      crossCheck: day.ended
+        ? {
+            state: "compared",
+            covered: agreed.length,
+            differences: both.length - agreed.length,
+          }
+        : {
+            state: "pending",
+            walkedTo: String(rowsOf(sent, "stockbit").at(-1)![0]),
+          },
+      orderNumbers: { ajaib: 0, stockbit: 0, differences: 0, corrected: 0 },
+    })
+  }
+  for (const seed of [1, 2, 3])
+    it.effect(
+      `answers, byte for byte, what two feeds sent of a day with gaps: seed ${seed}`,
+      () =>
+        Effect.gen(function* () {
+          const day = yield* tradingDay()
+          const sent = seededTrades(seed)
+          yield* day.post("Ajaib", rowsOf(sent, "ajaib"))
+          yield* day.post("Stockbit", rowsOf(sent, "stockbit"))
+          const answers = Effect.fnUntraced(function* (
+            n: number | null,
+            ended: boolean
+          ) {
+            for (const after of [0, 1_234, 3_500, STOCKBIT_LAST])
+              assert.strictEqual(
+                yield* day.statusTextAfter(`after=${after}`),
+                statusTextOf(sent, { n, ended }, after),
+                `n ${n}, after ${after}`
+              )
+          })
+          yield* answers(null, false)
+          // An N below trades the day holds: inside the chunk no feed sent, then
+          // at Ajaib's last.
+          for (const n of [3_500, AJAIB_LAST]) {
+            yield* day.post("Ajaib", [], n)
+            yield* answers(n, false)
+          }
+          yield* day.post("Stockbit", [], STOCKBIT_LAST + 1_500)
+          yield* answers(STOCKBIT_LAST + 1_500, true)
+        })
+    )
 })
 
 describe("the merge rules", () => {
@@ -2169,10 +2284,7 @@ describe("a day with no tape", () => {
         )
         yield* restarted.alarm
         assert.lengthOf(restarted.indexed, 1)
-        assert.strictEqual(
-          yield* tapeCache(restarted),
-          "private, max-age=31536000, immutable"
-        )
+        assert.strictEqual(yield* tapeCache(restarted), "private, max-age=60")
       })
   )
 

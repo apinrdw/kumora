@@ -8,12 +8,8 @@ import { THREE_LINE_RADIUS } from "../../dashboard/src/lib/bubbles.ts"
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { marketNow, wibTime } from "../support/clock"
 import { seedStockSectors } from "../support/holdings"
-import {
-  ajaibTradeToday,
-  freshCode,
-  freshTradeNumbers,
-  openIngest,
-} from "../support/ingest"
+import { freshCode, freshTradeNumbers, openIngest } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { bubbleOf, mapOf, settledAt, tipOf } from "../support/market-map"
 import { expect, test } from "../support/test"
 
@@ -112,15 +108,15 @@ test("the smallest bubble writes its code, its Buy/Sell delta % and its value, o
     const relay = await openIngest()
     const base = freshTradeNumbers()
     const time = wibTime(marketNow())
-    await relay.sendAjaib([
-      ajaibTradeToday({
+    await relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + 1,
         time,
         ticker: large,
         price: 50_000,
         lot: 50_000,
       }),
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + 2,
         time,
         ticker: WIDE_CODE,
@@ -177,15 +173,15 @@ test.describe("on a phone", () => {
     const relay = await openIngest()
     const base = freshTradeNumbers()
     const time = wibTime(marketNow())
-    await relay.sendAjaib([
-      ajaibTradeToday({
+    await relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + 1,
         time,
         ticker: large,
         price: 50_000,
         lot: 50_000,
       }),
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + 2,
         time,
         ticker: TAPPED,
@@ -193,7 +189,7 @@ test.describe("on a phone", () => {
         lot: 100,
       }),
       ...crowd.map((ticker, index) =>
-        ajaibTradeToday({
+        stockbitTradeToday({
           seq: base + 3 + index,
           time,
           ticker,

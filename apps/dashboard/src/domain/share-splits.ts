@@ -142,10 +142,24 @@ export const ListedPrice = Schema.Union([
 ])
 export type ListedPrice = typeof ListedPrice.Type
 
+// Those of `splits` between the list dated `list` and a close of `on`, no
+// earlier than the list: the close is after them and the list isn't, so it
+// still counts their old shares.
+const splitsBetween = <S extends Terms>(
+  on: WibDate,
+  list: WibDate,
+  splits: ReadonlyArray<S>
+) =>
+  Effect.filter(splits, ({ exDate }) =>
+    exDate > on
+      ? Effect.succeed(false)
+      : Effect.map(holdsNewShares(list, exDate), (counted) => !counted)
+  )
+
 // A share as the list dated `list` counts it, at `close`, the stock's close
 // of `on`, no earlier than the list. `splits` are the stock's, any number and
-// in any order. One matters only when the close is after it and the list
-// isn't: an old share is then worth its new ones.
+// in any order. One matters only between the two: an old share is then worth
+// its new ones.
 //
 // Decision: a stake is valued at the as-of day's close, and no other
 // (apps/dashboard/docs/adr/0149-a-stake-is-valued-at-the-as-of-days-close-and-no-other.md)
@@ -155,8 +169,7 @@ export const listedPrice = Effect.fnUntraced(function* (
   splits: ReadonlyArray<Terms>
 ): Effect.fn.Return<ListedPrice> {
   let price = close
-  for (const { exDate, factor } of splits) {
-    if (exDate > on || (yield* holdsNewShares(list, exDate))) continue
+  for (const { factor } of yield* splitsBetween(on, list, splits)) {
     if (factor === null) return "split held"
     price /= factor
   }
@@ -178,4 +191,23 @@ export const listedPrices = Effect.fnUntraced(function* (
       prices.set(code, yield* listedPrice({ close, on }, list, of))
   }
   return prices
+})
+
+// For each of `prices` that a split sets apart from the close of `on`, that
+// split's ex-date, the earliest of several: the list dated `list` still counts
+// the shares from before it, so a stake's shares times the close isn't its
+// value.
+export const uncountedSplits = Effect.fnUntraced(function* (
+  prices: ReadonlyMap<StockCode, ListedPrice>,
+  on: WibDate,
+  list: WibDate,
+  splits: ReadonlyArray<ShareSplit>
+) {
+  const dates = new Map<StockCode, WibDate>()
+  for (const { code, exDate } of yield* splitsBetween(on, list, splits)) {
+    if (typeof prices.get(code) !== "number") continue
+    const earliest = dates.get(code)
+    if (earliest === undefined || exDate < earliest) dates.set(code, exDate)
+  }
+  return dates
 })

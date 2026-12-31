@@ -4,7 +4,7 @@ How the engineering skills should consume this repo's domain documentation when 
 
 ## Before exploring, read these
 
-- **`GLOSSARY-MAP.md`** at the repo root: it points at one `GLOSSARY.md` per context. Read each one relevant to the topic.
+- **`GLOSSARY-MAP.md`** at the repo root: it points at one `GLOSSARY.md` per context. Look up each term you touch in the ones relevant to the topic, not the whole file: `rg '^\*\*' <glossary>` lists its terms, and `rg -i -A 2 '^\*\*<term>' <glossary>` prints an entry.
 - **`Decision:` pointers** in the files you are about to change (`rg 'Decision:' <path>`), and the ADRs they name. They hold the choices a change could quietly undo.
 
 If a context's `GLOSSARY.md` doesn't exist yet, **proceed silently**. Don't flag its absence; don't suggest creating it upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates it lazily when a term actually gets resolved.
@@ -53,7 +53,7 @@ A decision that clears the bar is an ADR, and each line that enacts it carries a
   // (packages/relay/docs/adr/NNNN-token-refusal.md)
   ```
 
-  One decision gets one ADR, with the same pointer at each enacting site. The checker (`scripts/decision-docs.mts`) names the file types whose comments it reads, and it reads `docs/adr/` links in every tracked file. `Decision:` lines in Markdown under `docs/research/` and `docs/runbooks/`, and in D1 migrations (`*.sql`), are dated records and keep their wording.
+  One decision gets one ADR, with the same pointer at each enacting site. Two pointers on one declaration need an empty `//` line between them, or the checker reads one four-line pointer and fails. The checker (`scripts/decision-docs.mts`) names the file types whose comments it reads, and it reads `docs/adr/` links in every tracked file. `Decision:` lines in Markdown under `docs/research/` and `docs/runbooks/`, and in D1 migrations (`*.sql`), are dated records and keep their wording.
 
 - **Writing.** Write the ADR and its pointers in the same commit as the code, without asking first, and list the ADR under the PR body's `Decisions` heading.
 - **Changing.** A refinement, or a new site, edits the ADR in place. A reversal writes a new ADR, sets the old one's `Status` to `superseded by ADR-NNNN`, and moves every pointer to the new one; the checker fails a pointer left behind. When a change makes a why-comment false, update or delete it in the same commit.

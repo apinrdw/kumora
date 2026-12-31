@@ -3,7 +3,6 @@
 // same stores the viewer socket fills live, so the chart, watchlist and
 // order book render unchanged, each read as of the cursor.
 import {
-  clientRuntime,
   fetchDayStrip,
   fetchRecordedBookChunk,
   fetchRecordedCandles,
@@ -21,8 +20,7 @@ import {
   type WibDate,
   MINUTE_MS,
 } from "@workspace/relay"
-import { DateTime, Effect, Fiber, Option, Predicate, Semaphore } from "effect"
-import type { HttpClient } from "effect/http/HttpClient"
+import { DateTime, Effect, Option, Semaphore } from "effect"
 import { useEffect, useMemo, useState } from "react"
 
 import { KStatusPill } from "@/components/k/status-pill"
@@ -30,6 +28,7 @@ import type {
   OrderQueueLevel,
   ShownLevel,
 } from "@/components/order-queue/order-queue-panel"
+import { askAgain, makeLoads, runLoad } from "@/components/run-load"
 import { isIndex } from "@/lib/bubbles"
 import { dayLabel, tapeTime } from "@/lib/format"
 import { bookFiguresAt, dayStateAt, earlierBaseline } from "@/lib/recorded-day"
@@ -44,45 +43,12 @@ import { useHeatmapNotRecorded } from "./use-heatmap"
 import { PhaseLabel } from "./market-conditions"
 import { OrderBookPanel } from "./order-book-panel"
 import type { OrderBookStore } from "./order-book-store"
-import { makeReplayCursor, useReplay, type ReplayCursor } from "./replay-cursor"
-import { signInAgain } from "./sign-in-again"
-
-// The book frame follows the cursor in quarter seconds, the
-// relay's book delta cadence; finer redraws would show the same frame.
-const BOOK_STEP_MS = 250
-
-// The loads one effect started, each stopped when the effect cleans up; a
-// 401 sends the visitor to sign in.
-function makeLoads() {
-  const fibers = new Set<Fiber.Fiber<void>>()
-  return {
-    run: (load: Effect.Effect<void, unknown, HttpClient>) => {
-      const fiber = clientRuntime.runFork(
-        load.pipe(
-          Effect.catchIf(
-            (error) => Predicate.isTagged(error, "SignInRequired"),
-            () => signInAgain
-          ),
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Recorded day not loaded", cause)
-          )
-        )
-      )
-      fibers.add(fiber)
-      fiber.addObserver(() => fibers.delete(fiber))
-    },
-    stop: () => {
-      clientRuntime.runFork(Fiber.interruptAll([...fibers]))
-    },
-  }
-}
-
-// Runs one load until the effect that started it cleans up.
-export const runLoad = (load: Effect.Effect<void, unknown, HttpClient>) => {
-  const loads = makeLoads()
-  loads.run(load)
-  return loads.stop
-}
+import {
+  REPLAY_STEP_MS,
+  makeReplayCursor,
+  useReplay,
+  type ReplayCursor,
+} from "./replay-cursor"
 
 // Calls `listener` now and whenever `key` of the cursor changes.
 function onCursorKey(
@@ -162,7 +128,11 @@ function followBook(
       }).pipe(Effect.onError(() => Effect.sync(() => asked.delete(minute))))
     )
   }
-  const stop = onCursorKey(cursor, (at) => Math.floor(at / BOOK_STEP_MS), show)
+  const stop = onCursorKey(
+    cursor,
+    (at) => Math.floor(at / REPLAY_STEP_MS),
+    show
+  )
   return () => {
     stop()
     loads.stop()
@@ -173,7 +143,7 @@ function followBook(
 // store.
 const loadCandles = (day: WibDate, selected: StockCode, candles: CandleStore) =>
   Effect.gen(function* () {
-    const answer = yield* fetchRecordedCandles(day, selected)
+    const answer = yield* askAgain(fetchRecordedCandles(day, selected))
     if (Option.isSome(answer))
       candles.apply({
         _tag: "Delta",
@@ -202,13 +172,14 @@ const makeEarlierBaseline = (day: WibDate, selected: StockCode) =>
           ? undefined
           : runLoad(
               Effect.gen(function* () {
-                const strip = yield* fetchDayStrip()
+                const strip = yield* askAgain(fetchDayStrip())
                 baseline = yield* earlierBaseline({
                   day,
                   code: selected,
                   recorded: strip.map((each) => each.day),
-                  candles: (date) => fetchRecordedCandles(date, selected),
-                  gaps: fetchRecordedGaps,
+                  candles: (date) =>
+                    askAgain(fetchRecordedCandles(date, selected)),
+                  gaps: (date) => askAgain(fetchRecordedGaps(date)),
                 })
                 for (const listener of listeners) listener()
               })
@@ -345,7 +316,9 @@ export function useRecordedDay({
   useEffect(() => {
     if (day === undefined) return
     return runLoad(
-      Effect.map(fetchRecordedGaps(day), (gaps) => setHeld({ day, gaps }))
+      Effect.map(askAgain(fetchRecordedGaps(day)), (gaps) =>
+        setHeld({ day, gaps })
+      )
     )
   }, [day])
   useEffect(() => {

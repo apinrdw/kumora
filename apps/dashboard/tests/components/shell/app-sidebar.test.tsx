@@ -34,6 +34,14 @@ describe("AppSidebar", () => {
     expect(html).toMatch(/<a[^>]*href="\/"[^>]*><img/)
   })
 
+  test("makes no claim about the market, and gives its disclaimer in English", async () => {
+    const html = await renderAt("/", () => <AppSidebar viewer={viewer} />)
+    expect(html).not.toMatch(/market open|09\.00/i)
+    expect(html).toContain(
+      "AI analysis is decision support, not individual investment advice."
+    )
+  })
+
   test("the user menu shows the signed-in account", async () => {
     const html = await renderAt("/", () => <AppSidebar viewer={viewer} />)
     expect(html).toContain("Ayu Lestari")

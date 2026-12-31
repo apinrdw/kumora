@@ -17,7 +17,7 @@ import { DateTime, Effect } from "effect"
 import { TestClock } from "effect/testing"
 
 import { makeCandleStore } from "@/components/market-live/candle-store"
-import { SEALED_CACHE } from "@/server/market-live/routes"
+import { CORRECTABLE_CACHE } from "@/server/market-live/routes"
 
 import {
   ajaibTrade,
@@ -273,7 +273,7 @@ describe("footprints", () => {
         yield* at("17:00:00")
         yield* restarted.alarm
         const sealed = yield* restarted.recordedCandles("UNTR")
-        assert.strictEqual(sealed.cacheControl, SEALED_CACHE)
+        assert.strictEqual(sealed.cacheControl, CORRECTABLE_CACHE)
         assert.deepStrictEqual(
           (sealed.answer.footprints ?? []).map(cellsOf),
           sessionFootprints
@@ -307,7 +307,7 @@ describe("the page's candles and footprints", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.hear
         assert.deepStrictEqual(page.view().footprints, [
           { minute: "2026-11-09T02:00:00.000Z", cells: [[23300, 0, 2, 0]] },
@@ -368,7 +368,7 @@ describe("the page's candles and footprints", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("250 millis")
+        yield* TestClock.adjust("5250 millis")
         yield* page.hear
         assert.lengthOf(page.view().footprints, 2)
         yield* day.trades([

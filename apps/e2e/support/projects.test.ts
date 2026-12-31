@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
-import { onlyFiles, onlyProjects } from "./projects"
+import { onlyFiles, onlyProjects, onlyTitled } from "./projects"
+import { selects } from "./selects"
 
 // The config's shape in small: setup, a chromium project that ignores
 // what other projects run, and projects that wait on it.
@@ -139,5 +140,64 @@ describe("onlyFiles", () => {
         testMatch: ["investor-harbor.spec.ts"],
       },
     ])
+  })
+})
+
+describe("onlyTitled", () => {
+  const TAG = /@tagged/
+  const SETUP = { name: "setup", dependencies: [] }
+  // One split by a tag, and one that waits on the first.
+  const SPLIT = [
+    SETUP,
+    { name: "chromium", dependencies: ["setup"], grepInvert: TAG },
+    { name: "tagged", dependencies: ["setup"], grep: TAG },
+    { name: "tides", dependencies: ["setup", "chromium"] },
+  ]
+
+  const runningIn = (title: string, test: string) =>
+    onlyTitled(SPLIT, title)
+      .filter((project) => project !== SETUP && selects(project, test))
+      .map(({ name }) => name)
+
+  it("keeps a title's tests alone, in a project another one waits on too", () => {
+    expect(runningIn("reads a day", "a.spec.ts reads a day")).toEqual([
+      "chromium",
+      "tides",
+    ])
+    expect(runningIn("reads a day", "a.spec.ts renames")).toEqual([])
+  })
+
+  it("keeps a project's own tag filter beside the title", () => {
+    const tagged = "a.spec.ts steps back @tagged"
+    expect(runningIn("steps", tagged)).toEqual(["tagged", "tides"])
+    expect(runningIn("renames", tagged)).toEqual([])
+  })
+
+  it("leaves setup, and what each project waits on, as they were", () => {
+    const titled = onlyTitled(SPLIT, "reads a day")
+    expect(titled[0]).toBe(SETUP)
+    expect(titled.map(({ dependencies }) => dependencies)).toEqual(
+      SPLIT.map(({ dependencies }) => dependencies)
+    )
+  })
+
+  it.each([
+    ["whatever its case", "READS A day", ["chromium", "tides"]],
+    ["as a pattern", "reads .+ day", ["chromium", "tides"]],
+    ["as one of two", "renames|reads a", ["chromium", "tides"]],
+    ["against the file's name", "a\\.spec", ["chromium", "tides"]],
+    ["against the project's name", "^tides", ["tides"]],
+    ["between slashes", "/reads a day/", ["chromium", "tides"]],
+    ["between slashes, by its own flags", "/READS a day/", []],
+  ])("reads a title %s, as -g does", (_, title, projects) => {
+    expect(runningIn(title, "a.spec.ts reads a day")).toEqual(projects)
+  })
+
+  it("reads a test's title past a line break", () => {
+    expect(runningIn("a day", "a.spec.ts reads\na day")).toHaveLength(2)
+  })
+
+  it("refuses a title that is no pattern", () => {
+    expect(() => onlyTitled(SPLIT, "a)|(b")).toThrow(SyntaxError)
   })
 })

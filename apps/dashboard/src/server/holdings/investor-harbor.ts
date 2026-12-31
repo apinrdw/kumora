@@ -100,6 +100,9 @@ import { UNDRAWN, undrawnOf } from "./investor-harbor-undrawn.ts"
 //
 // Decision: Investor Harbor matches holders across stocks and reports by
 // holder key (apps/dashboard/docs/adr/0143-investor-harbor-matches-holders-across-stocks-and-reports-by-holder-key.md)
+//
+// A read by holder or custodian names its index: SQLite, with no statistics,
+// otherwise reads the whole day or month.
 const IN_VIEW: Record<Focus["kind"], string> = {
   stock: `${PERIODS}, ${REPORTED_IN_VIEW.stock},
   focus_keys AS (
@@ -114,12 +117,12 @@ const IN_VIEW: Record<Focus["kind"], string> = {
   in_view AS (
     SELECT ?2 AS stock_code
     UNION
-    SELECT stock_code FROM above_5_holder
+    SELECT stock_code FROM above_5_holder INDEXED BY above_5_holder_by_holder
     WHERE data_date = (SELECT day FROM asof)
       AND holder_key IN (SELECT holder_key FROM focus_keys)
       AND ${DRAWABLE_HOLDING}
     UNION
-    SELECT stock_code FROM above_1_holding
+    SELECT stock_code FROM above_1_holding INDEXED BY above_1_holding_by_holder
     WHERE data_date = (SELECT month FROM band_month)
       AND holder_key IN (SELECT holder_key FROM focus_keys)
       AND ${DRAWABLE_HOLDING}
@@ -143,7 +146,8 @@ const IN_VIEW: Record<Focus["kind"], string> = {
   // there (`custodianLinks`).
   custodian: `${PERIODS},
   in_view AS (
-    SELECT DISTINCT stock_code FROM above_5_account
+    SELECT DISTINCT stock_code
+    FROM above_5_account INDEXED BY above_5_account_by_custodian
     WHERE custodian IN (SELECT value FROM json_each(?2))
       AND data_date = (SELECT day FROM asof) AND scripless > 0
       AND ${DRAWABLE_STOCK}

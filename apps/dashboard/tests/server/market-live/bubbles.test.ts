@@ -20,8 +20,8 @@ import {
   makeMarketFlow,
   missingFromBackfill,
   windowEnd,
-  type BubbleWindow,
 } from "@/lib/bubbles"
+import type { BubbleWindow } from "@/lib/bubble-view"
 import { marketStrip } from "@/lib/market-strip"
 import { makeBubbleBook } from "@/server/market-live/bubble-book"
 import type { Sql } from "@/server/market-live/day-store"

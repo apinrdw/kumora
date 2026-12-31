@@ -1,7 +1,8 @@
-// `vp run e2e:evidence [--pr <n>] [--dry-run] [spec...]`: runs the
+// `vp run e2e:evidence [--pr <n>] [--dry-run] [-g <title>] [spec...]`: runs the
 // picked specs and their setup alone, recording their video, posts the videos to the PR as
 // comments of at most 50 videos each and, once every one is up, marks the PR
-// head `e2e-evidence: success`, linking to the first. The whole suite runs in
+// head `e2e-evidence: success`, linking to the first. With a title it runs only
+// the picked specs' tests that match it. The whole suite runs in
 // CI, as the `e2e` check (.github/workflows/e2e.yml), which this never reads. Every decision
 // is in scripts/e2e-evidence-plan.mts; this file runs git, gh and Playwright.
 // --dry-run prints every comment and the gh calls instead of making them.
@@ -25,7 +26,8 @@ import { CheckFailed, repoRoot } from "./lib/check.mts"
 import { collect, CommandFailed, gitLines, stdoutOf } from "./lib/command.mts"
 import { runScript } from "./lib/run.mts"
 
-const USAGE = "Usage: vp run e2e:evidence [--pr <n>] [--dry-run] [spec...]"
+const USAGE =
+  "Usage: vp run e2e:evidence [--pr <n>] [--dry-run] [-g <title>] [spec...]"
 
 const Pr = Schema.fromJsonString(
   Schema.Struct({
@@ -44,15 +46,22 @@ const parseArgs = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
         options: {
           pr: { type: "string" },
           "dry-run": { type: "boolean", default: false },
+          grep: { type: "string", short: "g" },
         },
       }),
     catch: (error) =>
       new CheckFailed({ summary: USAGE, findings: [String(error)] }),
   })
-  const { pr, "dry-run": dryRun } = parsed.values
+  const { pr, "dry-run": dryRun, grep: title } = parsed.values
   if (pr !== undefined && !/^\d+$/.test(pr))
     return yield* new CheckFailed({ summary: USAGE, findings: [`--pr ${pr}`] })
-  return { specs: parsed.positionals, pr, dryRun }
+  // Playwright takes an empty pattern as none, and would run the specs whole.
+  if (title?.trim() === "")
+    return yield* new CheckFailed({
+      summary: USAGE,
+      findings: ["-g needs a title."],
+    })
+  return { specs: parsed.positionals, title, pr, dryRun }
 })
 
 // The branch's PR, or the one --pr names; undefined when gh finds none.
@@ -130,7 +139,7 @@ const e2eEvidence = Effect.fn("e2eEvidence")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const { specs: named, pr: prArg, dryRun } = yield* parseArgs(args)
+  const { specs: named, title, pr: prArg, dryRun } = yield* parseArgs(args)
 
   const found = yield* findPr(root, prArg)
   // Changed specs are diffed from the merge base with the PR's base
@@ -165,7 +174,9 @@ const e2eEvidence = Effect.fn("e2eEvidence")(function* (
     yield* Console.log(
       `--dry-run: a real run would refuse:\n${unmet.join("\n")}\n`
     )
-  yield* Console.log(`Picked: ${specs.join(", ")}`)
+  yield* Console.log(
+    `Picked: ${specs.join(", ")}${title === undefined ? "" : `, only tests matching -g "${title}"`}`
+  )
 
   const results = path.join(root, "apps/e2e/test-results")
   const reportFile = path.join(results, "e2e-evidence-report.json")
@@ -184,17 +195,24 @@ const e2eEvidence = Effect.fn("e2eEvidence")(function* (
     `--workers=${workers}`,
     // A failure keeps its trace, which a red run prints (apinrdw/kumora#207).
     "--trace=retain-on-failure",
+    // Refuses, before setup runs, a title that no test matches. One argument,
+    // so a title that starts with a dash is no option.
+    ...(title === undefined ? [] : [`--grep=${title}`]),
     // No --reporter: it would replace the config's, which adds the JSON one
     // for the output file named below.
   ]
   const exitCode = yield* runOnTerminal(
     ChildProcess.make("vp", playwright, {
       cwd: root,
-      // The video switch, as apps/e2e/support/video.ts defines it: the picked
-      // specs, comma-separated, which the config then runs alone after setup.
-      // A root script imports from no workspace, so the two name each other.
+      // The video switches, as apps/e2e/support/video.ts defines them: the
+      // picked specs, comma-separated, which the config then runs alone after
+      // setup, and the title that narrows them, since --grep leaves a project
+      // whole when one that runs waits on it. Always set, or the caller's own
+      // would narrow a run without a title. A root script imports from no
+      // workspace, so the two name each other.
       env: {
         E2E_VIDEO: specs.join(","),
+        E2E_TITLE: title ?? "",
         PLAYWRIGHT_JSON_OUTPUT_FILE: reportFile,
       },
       extendEnv: true,
@@ -215,6 +233,7 @@ const e2eEvidence = Effect.fn("e2eEvidence")(function* (
   )(yield* fs.readFileString(reportFile))
   const plan = yield* evidencePlan({
     specs,
+    title,
     pr,
     exitCode,
     report,

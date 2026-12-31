@@ -5,7 +5,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, expect, test } from "vitest"
 
 import { OceanBreadth } from "@/components/market-ocean/ocean-breadth"
-import type { BreadthGroup, BreadthRow } from "@/lib/market-strip"
+import type { BreadthRow } from "@/lib/market-strip"
+import type { BreadthGroup } from "@/lib/breadth-group"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -191,4 +192,17 @@ test("a click back to the group still shown is picked", () => {
     up!.click()
   })
   expect(picked).toEqual(["down", "up"])
+})
+
+test("before the day's figures are in it counts nothing and says no group is empty", () => {
+  const container = mount(
+    <Picked
+      breadth={undefined}
+      selected={StockCode.make("BBCA")}
+      onSelect={() => {}}
+    />
+  )
+  expect(tabs(container)).toEqual(["Up —", "Down —", "Unchanged —"])
+  expect(container.querySelector('[role="status"]')).not.toBeNull()
+  expect(container.textContent).not.toContain("No codes are up")
 })

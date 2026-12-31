@@ -186,14 +186,14 @@ describe("the scanner's figures", () => {
           side: "buy",
         }),
       ])
-      yield* TestClock.adjust("300 millis")
+      yield* TestClock.adjust("5300 millis")
       assert.deepStrictEqual(
         (yield* held(page)).slice(0, 2),
         [1020, 1100],
         "the page holds Ajaib's last trade"
       )
       // A newer trade moves the price; a late, older one doesn't.
-      yield* at("09:10:21.000")
+      yield* at("09:10:26.000")
       yield* day.ajaibTrades([
         ajaibTrade({
           number: 10,
@@ -236,7 +236,7 @@ describe("the scanner's figures", () => {
           side: "sell",
         }),
       ])
-      yield* TestClock.adjust("300 millis")
+      yield* TestClock.adjust("5300 millis")
       assert.deepStrictEqual(
         [
           (yield* held(page, ASII)).slice(0, 2),
@@ -278,7 +278,7 @@ describe("the scanner's figures", () => {
             side: "buy",
           }),
         ])
-        yield* TestClock.adjust("300 millis")
+        yield* TestClock.adjust("5300 millis")
         assert.deepStrictEqual((yield* held(page, ADRO)).slice(0, 2), [
           5010,
           undefined,

@@ -676,50 +676,40 @@ interface Tally {
 
 // The missing run first..last into the tally: counted, and listed past
 // `after` while the list has room.
-const tallyGap = (tally: Tally, first: number, last: number) =>
-  Effect.sync(() => {
-    tally.missingCount += last - first + 1
-    if (last > tally.after && tally.missing.length < MISSING_RANGES)
-      tally.missing.push([Math.max(first, tally.after + 1), last])
-  })
-
-// A kept trade's source into the sites' counts.
-const tallySource = (tally: Tally, source: number) =>
-  Effect.sync(() => {
-    if (source === Source.stockbit) tally.stockbit++
-    else tally.ajaib++
-    if (source === Source.both) tally.covered++
-  })
-
-// How many trades from `from` to just below `number` lie within the limit.
-const runBefore = (tally: Tally, from: number, number: number) =>
-  Effect.succeed(
-    number > from && from <= tally.limit
-      ? Math.min(number - 1, tally.limit) - from + 1
-      : 0
-  )
+// Plain, since `tallyChunk`'s loop calls it (its timings are there).
+const tallyGap = (tally: Tally, first: number, last: number) => {
+  tally.missingCount += last - first + 1
+  if (last > tally.after && tally.missing.length < MISSING_RANGES)
+    tally.missing.push([Math.max(first, tally.after + 1), last])
+}
 
 // One chunk's records into the tally, in trade number order. `unfielded`
 // marks the trades of the chunk that neither the tape nor a walk row gave
 // fields, from `at` on.
-const tallyChunk = Effect.fnUntraced(function* (
+// One plain loop, since the object serves live trades on the same thread: in
+// workerd a status pass over a 1.46M-trade day takes about 17 ms, against 940
+// with Effects for each trade.
+const tallyChunk = (
   tally: Tally,
   chunk: number,
   codes: Uint8Array,
   unfielded: Uint8Array,
   at: number
-) {
-  for (let slot = 0; slot < CHUNK; slot++) {
-    const source = codes[slot * RECORD + SOURCE]
-    if (source === 0 || source === undefined) continue
-    yield* tallySource(tally, source)
-    const number = chunk * CHUNK + slot + 1
-    if (unfielded[at + slot] === 1) continue
-    if ((yield* runBefore(tally, tally.next, number)) > 0)
-      yield* tallyGap(tally, tally.next, Math.min(number - 1, tally.limit))
-    tally.next = number + 1
-  }
-})
+) =>
+  Effect.sync(() => {
+    for (let slot = 0; slot < CHUNK; slot++) {
+      const source = codes[slot * RECORD + SOURCE]
+      if (!source) continue
+      if (source === Source.stockbit) tally.stockbit++
+      else tally.ajaib++
+      if (source === Source.both) tally.covered++
+      if (unfielded[at + slot] === 1) continue
+      const number = chunk * CHUNK + slot + 1
+      if (number > tally.next && tally.next <= tally.limit)
+        tallyGap(tally, tally.next, Math.min(number - 1, tally.limit))
+      tally.next = number + 1
+    }
+  })
 
 // Nothing to compare when Ajaib supplied nothing; compared once Stockbit's
 // walk ended; pending at its position until then.
@@ -1413,7 +1403,7 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
     }
     yield* scan(tally)
     if (n !== undefined && tally.next <= n)
-      yield* tallyGap(tally, tally.next, n)
+      yield* Effect.sync(() => tallyGap(tally, tally.next, n))
     const differences = yield* Effect.sync(() =>
       Number(
         sql.exec("SELECT count(*) AS count FROM cross_check_differences")[0]
@@ -1464,12 +1454,16 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
   }))
 
   // The day's missing count when its broker totals can build, from one
-  // scan: N known and at most 1 in MISSING_ALLOWANCE of 1..N missing.
-  const buildable = Effect.map(status(Number.MAX_SAFE_INTEGER), (day) =>
-    day.n !== null && day.missingCount * MISSING_ALLOWANCE <= Number(day.n)
-      ? Option.some(day.missingCount)
+  // scan: N known and at most 1 in MISSING_ALLOWANCE of 1..N missing. A day
+  // without N is not scanned: every batch of a walk asks, and N comes last.
+  const buildable = Effect.gen(function* () {
+    const n = yield* fact(Fact.brokerCodesN)
+    if (n === undefined) return Option.none<number>()
+    const { missingCount } = yield* status(Number.MAX_SAFE_INTEGER)
+    return missingCount * MISSING_ALLOWANCE <= Number(n)
+      ? Option.some(missingCount)
       : Option.none<number>()
-  )
+  })
 
   // A held trade's fields are the tape's, else its walk row's: the
   // tape can gain a trade after a walk row was stored for it, and walk rows

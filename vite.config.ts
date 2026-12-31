@@ -35,11 +35,6 @@ const importPaths = [
 
 const importPatterns = [
   {
-    group: ["**/repos/**", "repos/**"],
-    message:
-      "repos/ is a read-only reference. Import the installed package instead.",
-  },
-  {
     group: ["@effect/schema/*", "@effect/platform/*", "@effect/rpc/*"],
     message: `${effectV3} Use the matching \`effect/*\` module (v4).`,
   },
@@ -197,11 +192,7 @@ export default defineConfig({
       "**/.nitro/**",
       "**/.tanstack/**",
       "**/coverage/**",
-      "repos/**",
       "**/.alchemy/**",
-      // The shadcn skill ships showcase .tsx with no project around it.
-      ".agents/skills/shadcn/**",
-      ".claude/skills/shadcn/**",
     ],
     // Overrides replace a rule's root or earlier options, they don't merge, so
     // an override restates the bans it keeps. scripts/check-oxlint-overrides.mts
@@ -407,7 +398,6 @@ export default defineConfig({
       ".nitro/",
       ".tanstack/",
       "coverage/",
-      "repos/",
       ".alchemy/",
       // Machine-written: recorded feeds and reports, research results and
       // pages, the impeccable tool's design files and fallow's CLAUDE.md. A
@@ -417,8 +407,8 @@ export default defineConfig({
       "docs/research/**/*.json",
       "docs/research/**/*.html",
       "**/.impeccable/",
-      ".agents/skills/shadcn/",
-      ".claude/skills/shadcn",
+      // A byte-for-byte copy of a package's file, to compare with newer ones.
+      "packages/ui/src/styles/shadcn.css",
     ],
   },
 })

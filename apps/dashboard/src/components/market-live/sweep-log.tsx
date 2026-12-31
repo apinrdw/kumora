@@ -24,6 +24,7 @@ import {
 
 import { cn } from "@workspace/ui/lib/utils"
 
+import { askAgain, runLoad } from "@/components/run-load"
 import { compact, lots, plain, tapeTime } from "@/lib/format"
 import {
   TOP_N_PRESETS,
@@ -41,8 +42,7 @@ import {
 } from "@/lib/sweeps"
 
 import { LotsAtPrice } from "./lots-at-price"
-import { runLoad } from "./recorded-day"
-import type { ReplayCursor } from "./replay-cursor"
+import { sweepsUntil, type ReplayCursor } from "./replay-cursor"
 import { makeSweepStore, type SweepStore } from "./sweep-store"
 import { SweepTip } from "./sweep-tip"
 import { INVESTOR_TEXT } from "./investor-text"
@@ -85,8 +85,7 @@ function useSweepView(store: SweepStore, cursor: ReplayCursor | undefined) {
     [store, cursor]
   )
   const read = () => {
-    const at =
-      cursor === undefined ? Number.POSITIVE_INFINITY : cursor.state().at
+    const at = sweepsUntil(cursor)
     const sweeps = store.sweeps()
     const kept = store.kept()
     const pieces = store.pieces()
@@ -124,7 +123,8 @@ function useSweepView(store: SweepStore, cursor: ReplayCursor | undefined) {
 /**
  * The selected code's sweep store, one per code, loaded from its GET for
  * `day`: undefined live, where it loads today's again each time the store
- * asks (each snapshot of the code), the deltas carrying each minute that
+ * asks (each snapshot of the code), stopping the ask before it, the deltas
+ * carrying each minute that
  * changes since; a recorded day's loads once, whole. An index asks for none.
  */
 export function useSweeps(
@@ -141,33 +141,37 @@ export function useSweeps(
   useEffect(() => {
     // An index has no aggressor sides, so no sweeps to ask for.
     if (INDEX_CODES.includes(store.code)) return
-    const stops: Array<() => void> = []
     const ask = (asking: number) =>
-      stops.push(
-        runLoad(
-          Effect.map(fetchRecordedSweeps(date, store.code), (answer) => {
+      runLoad(
+        Effect.map(
+          askAgain(fetchRecordedSweeps(date, store.code)),
+          (answer) => {
             if (Option.isSome(answer)) store.answer(asking, answer.value)
-          })
+          }
         )
       )
     if (!live) {
-      ask(0)
-      stops.push(
-        runLoad(followSweepBrokers(date, store.code, store.answerBrokers))
+      const stopSweeps = ask(0)
+      const stopBrokers = runLoad(
+        followSweepBrokers(date, store.code, store.answerBrokers)
       )
+      return () => {
+        stopSweeps()
+        stopBrokers()
+      }
     }
     let asked: number | undefined
-    const stopStore = live
-      ? store.subscribe(() => {
-          const asking = store.awaiting()
-          if (asking === undefined || asking === asked) return
-          asked = asking
-          ask(asking)
-        })
-      : undefined
+    let stopAsk: (() => void) | undefined
+    const stopStore = store.subscribe(() => {
+      const asking = store.awaiting()
+      if (asking === undefined || asking === asked) return
+      asked = asking
+      stopAsk?.()
+      stopAsk = ask(asking)
+    })
     return () => {
-      stopStore?.()
-      for (const stop of stops) stop()
+      stopStore()
+      stopAsk?.()
     }
   }, [store, date, live])
   return store
@@ -533,7 +537,7 @@ export function SweepLog({
       if (sweep.side === "buy") buy += 1
       else if (sweep.side === "sell") sell += 1
       else continue
-      if (Effect.runSync(isBigSweep(sweep))) big += 1
+      if (isBigSweep(sweep)) big += 1
     }
     return { buy, sell, big }
   }, [view.kept, view.at])

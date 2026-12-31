@@ -15,23 +15,25 @@ import {
   applyCandles,
   applyMessage,
   applyTrades,
-  BUBBLE_WINDOWS,
   bubbleLabel,
   bubbleRadius,
   bubbleScale,
   bubbleTone,
   bubblesOf,
   makeMarketFlow,
-  SIZE_METRICS,
   missingFromBackfill,
   sizeFigure,
   windowEnd,
-  type BubbleView,
-  type BubbleWindow,
   type LabelLine,
   type MarketFlow,
-  type SizeMetric,
 } from "@/lib/bubbles"
+import {
+  BUBBLE_WINDOWS,
+  SIZE_METRICS,
+  type BubbleView,
+  type BubbleWindow,
+  type SizeMetric,
+} from "@/lib/bubble-view"
 import { marketStrip } from "@/lib/market-strip"
 
 // 10:00:00 WIB on a trading day.

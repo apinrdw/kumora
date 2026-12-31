@@ -374,6 +374,10 @@ const ABOVE_1_MONTHS = {
   },
 } as const
 
+// The files of the two tabs that load when they open, as the dev server names
+// them.
+const TAB_FILES = /\/stocks\/(holdings-tab|insider-panels)\.tsx/
+
 const panel = (page: Page) =>
   page.getByRole("region", { name: "Shareholders composition" })
 
@@ -612,6 +616,27 @@ const holderRows = (page: Page) =>
     .getByRole("table", { name: "Major holders" })
     .getByRole("row")
 
+// The server functions the page calls from here on, by name: a dev server's
+// function id is its file and export, base64url-encoded.
+const serverCalls = (page: Page) => {
+  const calls: Array<string> = []
+  page.on("request", (request) => {
+    const id = /\/_serverFn\/([^?]+)/.exec(request.url())?.[1]
+    if (id !== undefined)
+      calls.push(
+        (
+          JSON.parse(Buffer.from(id, "base64url").toString()) as {
+            export: string
+          }
+        ).export.replace(/_.*/, "")
+      )
+  })
+  return calls
+}
+
+const stockPicker = (page: Page) =>
+  page.getByRole("combobox", { name: "Stock", exact: true })
+
 const stockSearch = (page: Page) =>
   page
     .getByRole("banner")
@@ -664,6 +689,90 @@ test.describe.serial("the stock page", () => {
       await expect(panel(page)).toContainText("Retail")
       await expect(panel(page)).toContainText("65.79%")
       await expect(panel(page)).toContainText("Changes are from Sep 2026.")
+    })
+
+    test("opens each tab by link, drawn by the server, and by click, with no empty frame and no console error", async ({
+      page,
+    }) => {
+      const errors: Array<string> = []
+      page.on("console", (message) => {
+        // An unloaded resource, such as a code's missing logo, is an answer.
+        if (message.text().startsWith("Failed to load resource")) return
+        if (message.type() === "error") errors.push(message.text())
+      })
+      page.on("pageerror", (error) => errors.push(error.message))
+      const tabs = [
+        { name: "Broker inventory", search: "", region: "Broker inventory" },
+        { name: "Holdings", search: "?tab=holdings", region: "Major holders" },
+        {
+          name: "Insider",
+          search: "?tab=ownership-changes",
+          region: "Insider",
+        },
+      ]
+      const shows = async ({ name, region }: (typeof tabs)[number]) => {
+        await expect(
+          page.getByRole("tab", { name, exact: true })
+        ).toHaveAttribute("aria-selected", "true")
+        await expect(
+          page.getByRole("region", { name: region, exact: true })
+        ).toBeVisible()
+      }
+
+      // By link. The tab's file is held back at first, so what shows is the
+      // server's HTML, and it stays while the file is on its way.
+      let held = Promise.resolve()
+      await page.route(TAB_FILES, async (route) => {
+        await held
+        await route.fallback()
+      })
+      for (const tab of tabs) {
+        let release = () => {}
+        held = new Promise((resolve) => {
+          release = resolve
+        })
+        const asked =
+          tab.search === "" ? undefined : page.waitForRequest(TAB_FILES)
+        await page.goto(`${DASHBOARD}/stocks/BBCA${tab.search}`, {
+          waitUntil: "commit",
+        })
+        await asked
+        await shows(tab)
+        release()
+        await page.waitForLoadState("networkidle")
+        await shows(tab)
+      }
+
+      // By click, from a page that has loaded neither tab's file. Each frame
+      // shows a tab's region.
+      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      await page.waitForLoadState("networkidle")
+      await page.evaluate(() => {
+        const seen = { empty: 0, frames: 0 }
+        Object.assign(window, { seenFrames: seen })
+        const look = () => {
+          seen.frames += 1
+          const regions = document.querySelectorAll(
+            '[role="tablist"][aria-label="Stock views"] ~ *'
+          )
+          if (![...regions].some(({ clientHeight }) => clientHeight > 0))
+            seen.empty += 1
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      })
+      for (const tab of [...tabs.slice(1), ...tabs]) {
+        await page.getByRole("tab", { name: tab.name, exact: true }).click()
+        await shows(tab)
+      }
+      const seen = await page.evaluate(
+        () =>
+          (window as unknown as { seenFrames: Record<string, number> })
+            .seenFrames
+      )
+      expect(seen.frames).toBeGreaterThan(0)
+      expect(seen.empty).toBe(0)
+      expect(errors).toEqual([])
     })
 
     test("switches month and origin in the URL, and keeps them on reload", async ({
@@ -748,9 +857,20 @@ test.describe.serial("the stock page", () => {
       // A month before them all opens the first.
       await page.goto(`${DASHBOARD}/stocks/BBCA?tab=holdings&month=2025-11`)
       await expect(holdingsMonth(page)).toHaveText("Mar 2026")
-      await expect(
-        holdingsBar(page).getByRole("button", { name: "Previous month" })
-      ).toBeDisabled()
+      const previous = holdingsBar(page).getByRole("button", {
+        name: "Previous month",
+      })
+      await expect(previous).toBeDisabled()
+      // The keyboard still reaches it, and its tooltip names it. Retried, since
+      // no tooltip opens before hydration.
+      await expect(async () => {
+        await holdingsMonth(page).focus()
+        await page.keyboard.press("Shift+Tab")
+        await expect(previous).toBeFocused({ timeout: 1000 })
+        await expect(
+          page.getByRole("tooltip").filter({ hasText: "Previous month" })
+        ).toBeVisible({ timeout: 1000 })
+      }).toPass()
       // Shareholders composition reads that first month, not the URL's.
       await expect(panelMonth(panel(page))).toHaveText("Mar 2026")
       await expect(panel(page).locator("[data-no-month]")).toHaveCount(0)
@@ -854,21 +974,69 @@ test.describe.serial("the stock page", () => {
 
     test("switches stock with the picker", async ({ page }) => {
       await page.goto(`${DASHBOARD}/stocks/BBCA`)
-      const picker = page.getByRole("combobox", { name: "Stock", exact: true })
-      // The list loads once the page has hydrated.
-      await expect(async () => {
-        // A focus before hydration never opens the list: focus it again.
-        await picker.blur()
-        await picker.fill("WB")
-        await expect(page.getByRole("option", { name: /WBSA/ })).toBeVisible({
-          timeout: 1000,
-        })
-      }).toPass()
+      await stockPicker(page).fill("WB")
       await page.getByRole("option", { name: /WBSA/ }).click()
       await expect(page).toHaveURL(/\/stocks\/WBSA$/)
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
         `WBSA ${WBSA}`
       )
+    })
+
+    test("asks for the stock list when the picker takes focus, then once from stock to stock", async ({
+      page,
+    }) => {
+      const calls = serverCalls(page)
+      await page.goto(`${DASHBOARD}/stocks/BBCA`)
+      // A tab that answers a click shows that the page has hydrated.
+      await expect(async () => {
+        await page.getByRole("tab", { name: "Holdings" }).click()
+        await expect(page).toHaveURL(/tab=holdings$/, { timeout: 1000 })
+      }).toPass()
+      await expect(holder(page, "Individual")).toContainText("65.79%")
+      expect(calls).toContain("stockPageFn")
+      expect(calls).not.toContain("stockListFn")
+
+      await stockPicker(page).fill("WB")
+      await page.getByRole("option", { name: /WBSA/ }).click()
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+        `WBSA ${WBSA}`
+      )
+      await stockPicker(page).blur()
+      await stockPicker(page).fill("BBC")
+      await expect(page.getByRole("option", { name: /BBCA/ })).toBeVisible()
+      expect(calls.filter((name) => name === "stockListFn")).toHaveLength(1)
+    })
+
+    test("a picker typed in before the page hydrates shows its matches once it has", async ({
+      page,
+    }) => {
+      // The page's scripts wait, so only the server's HTML is on screen.
+      let release = () => {}
+      const released = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      await page.route("**/*", async (route) => {
+        if (route.request().resourceType() === "script") await released
+        await route.continue()
+      })
+      await page.goto(`${DASHBOARD}/stocks/BBCA`, { waitUntil: "commit" })
+      await stockPicker(page).fill("WB")
+      await expect(page.getByRole("option")).toHaveCount(0)
+      release()
+      await expect(page.getByRole("option", { name: /WBSA/ })).toBeVisible()
+      await expect(page.getByRole("option")).toHaveCount(1)
+      await expect(stockPicker(page)).toHaveValue("WB")
+    })
+
+    test.describe("on a phone", () => {
+      test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+      test("a tap on the picker opens the stock list", async ({ page }) => {
+        await page.goto(`${DASHBOARD}/stocks/BBCA`)
+        await stockPicker(page).tap()
+        await page.getByRole("option", { name: /WBSA/ }).tap()
+        await expect(page).toHaveURL(/\/stocks\/WBSA$/)
+      })
     })
 
     test("switching stock carries the Broker inventory view and drops single brokers", async ({
@@ -877,14 +1045,7 @@ test.describe.serial("the stock page", () => {
       await page.goto(
         `${DASHBOARD}/stocks/BBCA?range=1Y&measure=value&investor=domestic&brokers=MG%2Csell`
       )
-      const picker = page.getByRole("combobox", { name: "Stock", exact: true })
-      await expect(async () => {
-        await picker.blur()
-        await picker.fill("WB")
-        await expect(page.getByRole("option", { name: /WBSA/ })).toBeVisible({
-          timeout: 1000,
-        })
-      }).toPass()
+      await stockPicker(page).fill("WB")
       await page.getByRole("option", { name: /WBSA/ }).click()
       await expect(page).toHaveURL(
         /\/stocks\/WBSA\?range=1Y&measure=value&investor=domestic&brokers=sell$/
@@ -920,14 +1081,8 @@ test.describe.serial("the stock page", () => {
       )
       // The picker offers it, though no report names its issuer.
       await page.goto(`${DASHBOARD}/stocks/BBCA`)
-      const picker = page.getByRole("combobox", { name: "Stock", exact: true })
-      await expect(async () => {
-        await picker.blur()
-        await picker.fill("AP")
-        await expect(page.getByRole("option", { name: /APOL/ })).toBeVisible({
-          timeout: 1000,
-        })
-      }).toPass()
+      await stockPicker(page).fill("AP")
+      await expect(page.getByRole("option", { name: /APOL/ })).toBeVisible()
     })
 
     test("says a stock neither source has has no data", async ({ page }) => {
@@ -936,9 +1091,7 @@ test.describe.serial("the stock page", () => {
         page.getByText("No holdings data for ZZZZ. Pick another stock.")
       ).toBeVisible()
       await expect(holderSize(page)).toHaveCount(0)
-      await expect(
-        page.getByRole("combobox", { name: "Stock", exact: true })
-      ).toBeVisible()
+      await expect(stockPicker(page)).toBeVisible()
     })
 
     test("shows Major holders for a stock only an above-1% report has", async ({
@@ -962,7 +1115,7 @@ test.describe.serial("the stock page", () => {
         const response = await page.goto(`${DASHBOARD}${url}`)
         expect(response?.status()).toBe(404)
         await expect(
-          page.getByRole("heading", { name: "Halaman tidak ditemukan" })
+          page.getByRole("heading", { name: "Page not found" })
         ).toBeVisible()
       }
     })
@@ -2640,20 +2793,7 @@ test.describe("the Broker inventory tab", { tag: BROKER_INVENTORY }, () => {
   test("opens Holdings at ?tab=holdings, kept on reload, and never reads the holdings on Broker inventory", async ({
     page,
   }) => {
-    // The server functions the page calls, by name: a dev server's function
-    // id is its file and export, base64url-encoded.
-    const calls: Array<string> = []
-    page.on("request", (request) => {
-      const id = /\/_serverFn\/([^?]+)/.exec(request.url())?.[1]
-      if (id !== undefined)
-        calls.push(
-          (
-            JSON.parse(Buffer.from(id, "base64url").toString()) as {
-              export: string
-            }
-          ).export.replace(/_.*/, "")
-        )
-    })
+    const calls = serverCalls(page)
     await page.goto(`${DASHBOARD}/stocks/BBCA`)
     const views = page.getByRole("tablist", { name: "Stock views" })
     await expect(async () => {
@@ -4730,18 +4870,7 @@ test.describe("the Insider tab", () => {
   test("opens from its tab at ?tab=ownership-changes, reading neither other tab, a row for each holder with its transactions summed and its tags", async ({
     page,
   }) => {
-    const calls: Array<string> = []
-    page.on("request", (request) => {
-      const id = /\/_serverFn\/([^?]+)/.exec(request.url())?.[1]
-      if (id !== undefined)
-        calls.push(
-          (
-            JSON.parse(Buffer.from(id, "base64url").toString()) as {
-              export: string
-            }
-          ).export.replace(/_.*/, "")
-        )
-    })
+    const calls = serverCalls(page)
     await page.goto(`${DASHBOARD}/stocks/E2IN`)
     const views = page.getByRole("tablist", { name: "Stock views" })
     await expect(views.getByRole("tab")).toHaveText([

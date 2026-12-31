@@ -811,6 +811,72 @@ describe("The side panel's values", () => {
     expect(textOf(panel())).toContain("Values at the close of 20 Nov 2026")
   })
 
+  // Its 1:5 split's new shares, not in a list yet.
+  const applied = (code: string, exDate = "2026-11-20") => ({
+    ...split(code),
+    exDate: WibDate.make(exDate),
+    factor: 0.2,
+  })
+
+  test("say a stock focus's lists count the shares from before its split, both bands' or the 1% band's alone", async () => {
+    const closes = [close("TRUE", 150)]
+    const values = "Values at the close of 20 Nov 2026, Rp150."
+    const old = (day: string) =>
+      `KSEI's list still counts the shares from before the split of ${day}.`
+    const said = async (splits: InvestorHarborRead["splits"]) => {
+      await mount(viewOf({ ...stockRead, closes, splits }))
+      return [...(panel()?.querySelectorAll("p") ?? [])]
+        .map(textOf)
+        .find((text) => text?.startsWith("Values at the close"))
+    }
+    expect(await said([applied("TRUE")])).toBe(
+      `${values} ${old("20 Nov 2026")}`
+    )
+    // The day's list has the new shares; the month's still hasn't.
+    expect(await said([applied("TRUE", "2026-11-18")])).toBe(
+      `${values} In the 1% to 5% band, ${old("18 Nov 2026")}`
+    )
+    expect(await said([applied("TRUE"), applied("TRUE", "2026-11-09")])).toBe(
+      `${values} ${old("20 Nov 2026")} In the 1% to 5% band, ${old("9 Nov 2026")}`
+    )
+    // Both lists have them.
+    expect(await said([applied("TRUE", "2026-10-01")])).toBe(values)
+  })
+
+  test("name each stock of a holder focus whose list counts the shares from before its split", async () => {
+    await mount(
+      viewOf({
+        ...holderRead,
+        closes: [close("TRUE", 150), close("TLKM", 2_800)],
+        splits: [
+          applied("TRUE"),
+          applied("TLKM", "2026-11-09"),
+          applied("BSDE"),
+        ],
+      })
+    )
+    const text = textOf(panel())
+    expect(text).toContain(
+      "KSEI's list still counts TLKM's shares from before the split of 9 Nov 2026."
+    )
+    expect(text).toContain(
+      "KSEI's list still counts TRUE's shares from before the split of 20 Nov 2026."
+    )
+    // No value of it to explain.
+    expect(text).not.toContain("BSDE's shares")
+  })
+
+  test("say the closes couldn't be read, not that there were none", async () => {
+    const unread = "The closes couldn't be read, so no values."
+    await mount(viewOf({ ...stockRead, closes: "not read" }))
+    expect(textOf(panel())).toContain(unread)
+    expect(textOf(panel())).not.toContain("No close")
+    await mount(viewOf({ ...holderRead, closes: "not read" }))
+    expect(figures()[0]).toEqual(["Value held", "—", "Closes not read"])
+    expect(textOf(panel())).toContain(unread)
+    expect(textOf(panel())).not.toContain("no close")
+  })
+
   test("show none with no close, and name no day for them", async () => {
     await mount(holder)
     expect(textOf(panel())).not.toContain("Rp")

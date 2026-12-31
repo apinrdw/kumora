@@ -3,6 +3,7 @@ import { Unauthorized } from "@workspace/server"
 import { Effect } from "effect"
 
 import { accountPage } from "@/server/auth/account-page"
+import { Auth } from "@/server/auth/auth"
 
 import {
   ADMIN_EMAIL,
@@ -71,6 +72,33 @@ describe("accountPage", () => {
       }).pipe(Effect.provide(layer))
     }
   )
+
+  it.effect("reads the sessions and the sign-in methods side by side", () => {
+    const { layer, mails } = seam()
+    const log: Array<string> = []
+    // `answer`, held for a few turns, as a database across the network does.
+    const held = <A, E>(name: string, answer: Effect.Effect<A, E>) =>
+      Effect.gen(function* () {
+        log.push(`${name} asked`)
+        for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow
+        log.push(`${name} answered`)
+        return yield* answer
+      })
+    return Effect.gen(function* () {
+      yield* signUp(EMAIL, PASSWORD)
+      const verified = cookiesFrom(yield* send(linkIn(mails[0])))
+      const auth = yield* Auth
+      yield* accountPage(headers(verified), "/account").pipe(
+        Effect.provideService(Auth, {
+          ...auth,
+          sessionsOf: (id) => held("sessions", auth.sessionsOf(id)),
+          providersOf: (id) => held("providers", auth.providersOf(id)),
+        })
+      )
+      assert.sameMembers(log.slice(0, 2), ["sessions asked", "providers asked"])
+      assert.lengthOf(log, 4)
+    }).pipe(Effect.provide(layer))
+  })
 
   it.effect(
     "refuses a config admin change email and delete, and says why",

@@ -26,6 +26,7 @@ import {
 import { localSteps } from "../archive/local-steps.ts"
 import {
   archiveDbOf,
+  parseTriggerOf,
   shareholdingParse,
   type ShareholdingParseKind,
   storedRun,
@@ -86,7 +87,7 @@ const runParse =
           ),
           {
             id: RunId.make(id),
-            trigger: "cron",
+            trigger: parseTriggerOf(id),
             startedAt: new Date("2026-11-14T14:00:00Z"),
           }
         )
@@ -628,7 +629,7 @@ describe("an above-1% report that doesn't match what's expected", () => {
 
   for (const { what, fixture, reason } of cases)
     it.effect(
-      `fails its month with ${what}, keeps the month's rows, and waits for a new version`,
+      `fails its month with ${what}, keeps the month's rows, and waits for a new version or an admin's run`,
       () =>
         Effect.gen(function* () {
           const w = world()
@@ -659,6 +660,11 @@ describe("an above-1% report that doesn't match what's expected", () => {
             outcome: "complete",
             monthsParsed: 0,
             parseFailures: [],
+          })
+          assert.deepInclude(yield* parse(w, "admin-1794823200000"), {
+            outcome: "partial",
+            monthsParsed: 0,
+            parseFailures: failed.parseFailures,
           })
         })
     )

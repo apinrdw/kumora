@@ -20,9 +20,9 @@ import { price } from "@/lib/format"
 import { ihsgChange } from "@/lib/market-strip"
 
 // IHSG's last and change from its Day state: live, or the recorded day's at
-// the cursor; a dash until it comes. An index frame carries no change, so it
-// is taken against the newest sealed day before `date`, the shown day, as
-// Market Ocean Bubbles' strip does.
+// the cursor; a dash until it comes, in a place wide enough for both. An index
+// frame carries no change, so it is taken against the newest sealed day before
+// `date`, the shown day.
 function IhsgFigure({
   store,
   sealedDays,
@@ -41,7 +41,7 @@ function IhsgFigure({
   return (
     <span
       aria-label="IHSG"
-      className="text-[13px] whitespace-nowrap min-[160rem]:text-lg"
+      className="min-w-[10.7em] text-[13px] whitespace-nowrap min-[160rem]:text-lg"
     >
       <span className="text-muted-foreground">IHSG </span>
       {state === undefined ? (
@@ -54,7 +54,8 @@ function IhsgFigure({
           <Delta
             value={change}
             empty={null}
-            className="text-[11px] min-[160rem]:text-sm"
+            // No taller than the line, which it would else grow by a pixel.
+            className="text-[11px] leading-none min-[160rem]:text-sm"
           />
         </>
       )}
@@ -62,13 +63,13 @@ function IhsgFigure({
   )
 }
 
-// The market phase, as Market Ocean Bubbles' strip shows it, once a viewer
-// socket has told it: none on a past day, which opens none.
+// The market phase, once a viewer socket has told it. A space holds its place
+// until then, as wide as its longest name.
 function StripPhase() {
   const phase = useMarketPhase()
-  return phase === undefined ? null : (
-    <span className="text-xs whitespace-nowrap min-[160rem]:text-base">
-      <PhaseLabel phase={phase} />
+  return (
+    <span className="min-w-[5.9em] whitespace-nowrap">
+      {phase === undefined ? "\u00a0" : <PhaseLabel phase={phase} />}
     </span>
   )
 }
@@ -95,10 +96,18 @@ export function PaneFreshness({
 
 /**
  * The strip across the top (spec apinrdw/kumora#908): the page's title and
- * IHSG, the market's `figures` and phase, the trading days, Alert rules, the bell and the sweep sound's
- * Speaker toggle; `alert` under it, the reload prompt once a newer viewer
- * protocol is out.
+ * IHSG, the market's `figures` and phase, both of the live day alone, the
+ * trading days, Alert rules, the bell and the sweep sound's Speaker toggle;
+ * `alert` under it, the reload prompt once a newer viewer protocol is out.
+ *
+ * It is as tall in the server's render as with a full day's figures, at every
+ * width: each part's place is held until it comes, and the figures and phase
+ * break into two lines within their own box. What is under it then stays put as
+ * they come in, a chart under a finger among it. The trading days go on to the
+ * next line where this one hasn't the room for a date.
  */
+// Decision: Market Ocean's header keeps one height while its day loads
+// (apps/dashboard/docs/adr/0208-market-ocean-s-header-keeps-one-height-while-its-day-loads.md)
 export function OceanStrip({
   dayStates,
   figures,
@@ -117,14 +126,20 @@ export function OceanStrip({
 }) {
   return (
     <>
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-4">
         <h1 className="text-2xl font-bold min-[160rem]:text-3xl">
           Market Ocean
         </h1>
         <IhsgFigure store={dayStates} sealedDays={sealedDays} date={date} />
-        {figures}
-        <StripPhase />
-        <div className="min-w-0 flex-1">{days}</div>
+        {figures !== undefined && (
+          <div className="flex grow-99 basis-full flex-wrap items-baseline gap-x-3.5 gap-y-1 text-xs sm:max-w-max sm:basis-62 min-[160rem]:text-base">
+            {figures}
+            <StripPhase />
+          </div>
+        )}
+        <div className="min-w-0 flex-1 basis-18 min-[22.5rem]:basis-28 sm:basis-33">
+          {days}
+        </div>
         <div className="flex items-center gap-2">
           <AlertRules />
           <AlertsBell />

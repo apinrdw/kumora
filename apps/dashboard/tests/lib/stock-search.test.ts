@@ -3,7 +3,7 @@ import { defaultParseSearch } from "@tanstack/react-router"
 import { BrokerCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 
-import { BrokerPair, type Chip } from "@/lib/broker-inventory"
+import { BrokerPair, type Chip } from "@/lib/inventory-view"
 import { stringifySearch } from "@/lib/search-url"
 
 import {

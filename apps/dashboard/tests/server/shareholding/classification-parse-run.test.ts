@@ -6,7 +6,6 @@ import { StockCode } from "@workspace/relay"
 import { Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 
-import { Month } from "@/domain/holdings"
 import { RunId } from "@/server/archive/run"
 import { ParseRunResult } from "@/server/holdings/parse-run-result"
 import { stockPage } from "@/server/holdings/stock-page"
@@ -109,17 +108,16 @@ const runRecord = ({ bucket }: World, id: string) =>
     )
   )
 
-const page = ({ holdings }: World, code: string, month?: string) =>
-  stockPage(
-    StockCode.make(code),
-    month === undefined ? undefined : Month.make(month)
-  ).pipe(Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer)))
+const page = ({ holdings }: World, code: string) =>
+  stockPage(StockCode.make(code), undefined).pipe(
+    Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer))
+  )
 
 // The stock's month of `dataDate` on its stock page; undefined when that
 // month's report has no row for it.
 const read = (w: World, dataDate: string, code: string) =>
-  Effect.map(page(w, code, dataDate.slice(0, 7)), ({ composition }) =>
-    composition?.month.dataDate === dataDate ? composition.month : undefined
+  Effect.map(page(w, code), ({ compositions }) =>
+    compositions.find((month) => month.dataDate === dataDate)
   )
 
 // A stock-month's non-zero shares by `<origin>:<classification>`.
@@ -313,7 +311,36 @@ describe("a classification parse run", () => {
         monthsParsed: 0,
         parseFailures: [],
       })
+      assert.strictEqual(record.error, "HoldingsDb failed: D1 is unavailable")
       assert.isNotNull(record.finishedAt)
+    })
+  )
+
+  it.effect("records why a month's rows couldn't be written", () =>
+    Effect.gen(function* () {
+      const w = world()
+      yield* archive(w, "cron-2026-11-14T06")
+      w.holdings.failBatch = (sql) =>
+        sql.some((statement) => statement.includes("INTO classification_month"))
+      const result = yield* parse(w, "cron-2026-11-14")
+      assert.deepInclude(result, { outcome: "partial", monthsParsed: 0 })
+      assert.deepStrictEqual(
+        result.parseFailures,
+        ["2026-03-31", "2026-05-29", "2026-09-30", "2026-10-30"].map(
+          (date) => ({
+            date,
+            message: "HoldingsDb failed: D1 is unavailable",
+          })
+        )
+      )
+      assert.deepStrictEqual(runRecord(w, "cron-2026-11-14"), result)
+
+      // The database failed, not the reports: the next run tries them again.
+      w.holdings.failBatch = undefined
+      assert.deepInclude(yield* parse(w, "cron-2026-11-15"), {
+        outcome: "complete",
+        monthsParsed: 4,
+      })
     })
   )
 })
@@ -364,6 +391,11 @@ describe("a classification report that doesn't match what's expected", () => {
       what: "a stock row with no SHARE_CODE",
       fixture: "no-code",
       reason: "Row 7 has no SHARE CODE",
+    },
+    {
+      what: "a stock code listed twice",
+      fixture: "duplicate-code",
+      reason: "Row 8 lists BBCA again, after row 7",
     },
   ]
 

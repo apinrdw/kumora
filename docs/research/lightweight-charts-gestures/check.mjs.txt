@@ -61,7 +61,7 @@ const setUp = (extra) => {
     )
   }
   const put = (type, identifier, x, y, target) => {
-    const at = { clientX: x, clientY: y, pageX: x, pageY: y }
+    const at = { clientX: x, clientY: y, pageX: x, pageY: y + scrollY }
     down.set(identifier, { identifier, target, ...at })
     send(type, down.get(identifier))
   }
@@ -1093,6 +1093,39 @@ await rule(
 )
 
 await rule(
+  "a page that scrolls by itself counts as the finger's own way up or down until the drag's direction is settled",
+  // The px that something above the chart grows by before the finger's first
+  // move, and after it.
+  [
+    ["9 px before", ["scrolled 9", "pans 20"], 9, 0],
+    ["10 px before", ["scrolled 10", "nothing"], 10, 0],
+    ["10 px after", ["scrolled 10", "pans 20"], 0, 10],
+  ],
+  async ({ does, run, press, finger }, before, after) => {
+    // Past the top of a long page, where Chromium keeps what shows in place.
+    await run(() => {
+      document.body.style.height = "3000px"
+      const above = document.createElement("div")
+      above.style.height = "300px"
+      document.body.prepend(above)
+      scrollTo(0, 300)
+      window.grow = async (px) => {
+        above.style.height = `${above.offsetHeight + px}px`
+        await painted()
+      }
+    })
+    await press(0, [400, 150])
+    const did = await does(async () => {
+      await run((px) => grow(px), before)
+      await finger("move", 0, 420, 150)
+      await run((px) => grow(px), after)
+      for (const x of [440, 460]) await finger("move", 0, x, 150)
+    })
+    return [`scrolled ${await run(() => scrollY - 300)}`, did]
+  }
+)
+
+await rule(
   "Chromium's touch after a touchcancel has the same identifier",
   [["the next", ["touchcancel 0", "touchstart 0"]]],
   async ({ run, screen, at: { plot } }) => {
@@ -1286,6 +1319,38 @@ await rule(
     })
     return Math.abs(bars - width) < 0.01 ? "the plot's width" : bars - width
   }
+)
+
+// A blank bar has a time and no price.
+await rule(
+  "a new bar scrolls the chart on while the last bar is in the plot, in a blank bar's place only with allowShiftVisibleRangeOnWhitespaceReplacement",
+  [
+    ["after the last bar", 1, {}],
+    ["after the last bar, that out of the plot", 0, { position: -5 }],
+    ["in a blank bar's place", 0, { blank: true }],
+    ["in a blank bar's place, the option on", 1, { blank: true, on: true }],
+    [
+      "in a blank bar's place, the option on, the last bar out of the plot",
+      0,
+      { blank: true, on: true, position: -5 },
+    ],
+  ],
+  ({ run }, given) =>
+    run(async ({ blank, on = false, position = 0 }) => {
+      const timeScale = chart.timeScale()
+      timeScale.applyOptions({
+        allowShiftVisibleRangeOnWhitespaceReplacement: on,
+      })
+      timeScale.scrollToPosition(position, false)
+      const last = bars.at(-1)
+      const time = last.time + 60
+      if (blank) series.update({ time })
+      await painted()
+      const { from } = timeScale.getVisibleLogicalRange()
+      series.update({ ...last, time })
+      await painted()
+      return timeScale.getVisibleLogicalRange().from - from
+    }, given)
 )
 
 await rule(

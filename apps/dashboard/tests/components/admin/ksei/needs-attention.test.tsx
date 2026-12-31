@@ -282,7 +282,7 @@ describe("the parse run's item", () => {
     expect(title()).toBe("The parse run was partial")
     expect(meta()).toBe("Parse run, Dec 01, 11:00 WIB.")
     expect(words(item())).toContain(
-      "2 months could not be parsed. They keep any earlier parsed holdings. A report the parser rejected waits for a new version of it or of the parser; the next run retries the rest."
+      "2 months could not be parsed. They keep any earlier parsed holdings. A report the parser rejected waits for Parse now, or for a new version of it or of the parser; the next run retries the rest."
     )
     expect(rows("Parse failures")).toEqual([
       "2026-10-30: No sheet",

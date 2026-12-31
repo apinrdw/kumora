@@ -31,7 +31,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 
-import { SignInRequired } from "./market-live-socket.ts"
+import { SignInRequired } from "./sign-in-required.ts"
 
 // The body of a 200 answer to `path`; `fresh` asks the Worker past the
 // browser's copy.

@@ -1,6 +1,12 @@
 import type { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react"
 
 import type { BookReadingsStore } from "@/components/market-live/book-readings-store"
 import { scan, type RadarSettings, type Scan } from "@/lib/order-book-radar"
@@ -61,7 +67,9 @@ const isEmpty = ({ scan: { bid, offer, limits } }: Ranking) =>
   Effect.succeed(bid.length + offer.length + limits.length === 0)
 
 // The halves' order, held between re-sorts, and the second's clock on the
-// market's.
+// market's. Its effects stop while a tab covers the Sonar (`Activity` in
+// ocean-layout.tsx), and run again before the browser paints it shown: it then
+// ranks afresh, held order or not, so no old figure shows.
 export function useRanking(inputs: Inputs & { readonly hovering: boolean }) {
   const { settings, watchlist, hovering } = inputs
   const basis = useMemo(() => ({ settings, watchlist }), [settings, watchlist])
@@ -69,14 +77,17 @@ export function useRanking(inputs: Inputs & { readonly hovering: boolean }) {
   // between ticks (the first, or one at new settings) is the one held.
   const shown = useRef<Ranking | undefined>(undefined)
   const latest = useRef({ inputs, basis, hovering })
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = { inputs, basis, hovering }
   })
   const [tick, setTick] = useState<{
     readonly now: number
     readonly ranking: Ranking | undefined
   }>(() => ({ now: Date.now(), ranking: undefined }))
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const { inputs: from, basis: by } = latest.current
+    const start = Date.now()
+    setTick({ now: start, ranking: Effect.runSync(rank(from, by, start)) })
     const timer = setInterval(() => {
       const now = Date.now()
       const held = latest.current
@@ -106,7 +117,7 @@ export function useRanking(inputs: Inputs & { readonly hovering: boolean }) {
     [held, inputs, basis, now]
   )
   const ranking = held ?? fresh!
-  useEffect(() => {
+  useLayoutEffect(() => {
     shown.current = ranking
   })
   return {

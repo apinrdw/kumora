@@ -40,6 +40,10 @@ export const MarketConditions = Schema.Struct({
     })
   ),
   gaps: Schema.Array(RelayGap),
+  // True while Ajaib's trades, on standby otherwise, enter the day because
+  // Stockbit's stopped (apps/dashboard standby.ts). Absent while they don't,
+  // and while the market is shut.
+  backup: Schema.optionalKey(Schema.Boolean),
 })
 export type MarketConditions = typeof MarketConditions.Type
 

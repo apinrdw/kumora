@@ -24,7 +24,7 @@ import {
 import { Toggle } from "@ui-sdk/react/toggle"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
 
 import { KBadge } from "@/components/k/badge"
 import { KIconButton } from "@/components/k/button"
@@ -66,7 +66,7 @@ import {
   NONE,
   plain,
 } from "@/lib/format"
-import type { BuiltSpan } from "@/lib/broker-inventory"
+import type { BuiltSpan } from "@/lib/inventory-view"
 import { disclosureDayName, disclosureMonthName } from "@/lib/disclosure-days"
 import { notAddingUpText, notCounted } from "@/lib/left-out-text"
 import {
@@ -74,13 +74,13 @@ import {
   type StockSearch,
   tabSearch,
 } from "@/lib/stock-search"
+import { MOST_LAG } from "@/domain/most-lag"
 import {
   type InsiderFilter,
   NO_INSIDER_FILTER,
   type PageKey,
   reportKey,
 } from "@/domain/ownership-changes"
-import { MOST_LAG } from "@/domain/ksei-moves"
 import { FIRST_DISCLOSURE_DAY } from "@/server/disclosures/disclosure-day"
 import type {
   FiledTabRow,
@@ -987,10 +987,14 @@ function InsiderTable({
   adminStock: StockCode | undefined
 }) {
   const isOpened = useIsOpened()
+  const columns = useMemo(
+    () => Effect.runSync(columnsOf(tip, adminStock)),
+    [tip, adminStock]
+  )
   return (
     <KDataTable
       label={ROWS}
-      columns={Effect.runSync(columnsOf(tip, adminStock))}
+      columns={columns}
       rows={rows}
       getRowId={(row) => Effect.runSync(rowKey(row))}
       detail={(row) =>

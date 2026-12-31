@@ -14,9 +14,9 @@ import { NONE, compact, plain, price, rupiah, toneClass } from "@/lib/format"
 import {
   BREADTH_GROUPS,
   BreadthColumn,
-  type BreadthGroup,
   type BreadthRow,
 } from "@/lib/market-strip"
+import type { BreadthGroup } from "@/lib/breadth-group"
 import { makeSchemaStoredValue } from "@/lib/stored-value"
 
 // Each group's order until a sort is picked (spec apinrdw/kumora#1022,
@@ -137,11 +137,12 @@ const matching = (rows: ReadonlyArray<BreadthRow>, search: string) =>
 
 const stateOf = (
   group: BreadthGroup,
-  rows: ReadonlyArray<BreadthRow>,
+  rows: ReadonlyArray<BreadthRow> | undefined,
   shown: ReadonlyArray<BreadthRow>,
   search: string
 ): Effect.Effect<KDataState> =>
   Effect.sync(() => {
+    if (rows === undefined) return { status: "loading" }
     const name = BREADTH_GROUPS[group].name.toLowerCase()
     return rows.length === 0
       ? {
@@ -166,7 +167,7 @@ const stateOf = (
  * the sort picked in any Breadth list or else the group's default, the
  * `selected` code's row marked. Clicking a row selects its code. Given a
  * `search`, it lists the codes that match it; without one it offers its own
- * code search.
+ * code search. It loads while there are no `rows` yet.
  */
 export function BreadthList({
   group,
@@ -176,7 +177,7 @@ export function BreadthList({
   search,
 }: {
   group: BreadthGroup
-  rows: ReadonlyArray<BreadthRow>
+  rows: ReadonlyArray<BreadthRow> | undefined
   selected: StockCode
   onSelect: (code: StockCode) => void
   search?: string
@@ -189,7 +190,7 @@ export function BreadthList({
   )
   const sort = picked ?? DEFAULT_SORT[group]
   const query = search ?? ownSearch
-  const shown = Effect.runSync(matching(rows, query))
+  const shown = Effect.runSync(matching(rows ?? [], query))
   const table = (
     <KDataTable
       label={`${BREADTH_GROUPS[group].name} codes`}

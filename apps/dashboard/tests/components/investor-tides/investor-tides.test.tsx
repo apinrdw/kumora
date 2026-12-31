@@ -9,9 +9,12 @@ import { BrokerCode, StockCode, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import { act, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { afterEach, describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 
 import { InvestorTidesPage } from "@/components/investor-tides/investor-tides"
+import { ROWS_SHOWN } from "@/components/k/bounded-rows"
+import type * as SegmentedControl from "@/components/k/segmented-control"
+import type * as HolderCells from "@/components/stocks/holder-cells"
 import type { HolderId } from "@/lib/holder-identity"
 import type { MoveKind } from "@/domain/holdings"
 import type { ListedPrice } from "@/domain/share-splits"
@@ -22,6 +25,33 @@ import {
   type MoveFilter,
   type UnvaluedLine,
 } from "@/lib/investor-tides"
+
+// What was drawn since a test last emptied it: each stock's rows, by its link
+// to Investor Harbor, and the page's and the rail's own controls, by label.
+const drawn = vi.hoisted(() => new Array<string | undefined>())
+vi.mock("@/components/stocks/holder-cells", async (importOriginal) => {
+  const real = await importOriginal<typeof HolderCells>()
+  return {
+    ...real,
+    OpenInvestorHarborLink: (
+      props: Parameters<typeof real.OpenInvestorHarborLink>[0]
+    ) => {
+      drawn.push(props.search.stock)
+      return real.OpenInvestorHarborLink(props)
+    },
+  }
+})
+vi.mock("@/components/k/segmented-control", async (importOriginal) => {
+  const real = await importOriginal<typeof SegmentedControl>()
+  const Real = real.KSegmentedControl
+  return {
+    ...real,
+    KSegmentedControl: (props: Parameters<typeof Real>[0]) => {
+      drawn.push(props.label)
+      return <Real {...props} />
+    },
+  }
+})
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -122,7 +152,8 @@ const STRIP: InvestorTides["strip"] = [
 
 const daily = (
   lines: ReadonlyArray<UnvaluedLine> = LINES,
-  closes: ReadonlyMap<StockCode, ListedPrice> = CLOSES
+  closes: ReadonlyMap<StockCode, ListedPrice> | "not read" = CLOSES,
+  uncounted: ReadonlyMap<StockCode, WibDate> = new Map()
 ) =>
   Effect.runSync(
     investorTidesOf(
@@ -133,7 +164,8 @@ const daily = (
         strip: STRIP,
       },
       lines,
-      closes
+      closes,
+      uncounted
     )
   )
 
@@ -249,6 +281,42 @@ const radio = (group: string, label: string) => {
   return found as NonNullable<typeof found>
 }
 
+// The stocks lit in the list.
+const lit = () =>
+  [...container.querySelectorAll("tbody[data-lit]")].map((each) =>
+    each.getAttribute("data-stock")
+  )
+
+const listed = (code: string) => {
+  const found = container.querySelector(`tbody[data-stock="${code}"]`)
+  expect(found).not.toBeNull()
+  return found as Element
+}
+
+// Moves the pointer from one element to another; null is off the page. React
+// makes its enter and leave events of these two.
+const movePointer = (
+  from: Element | null,
+  to: Element | null,
+  pointerType = "mouse"
+) =>
+  act<void>(() => {
+    from?.dispatchEvent(
+      new PointerEvent("pointerout", {
+        bubbles: true,
+        pointerType,
+        relatedTarget: to,
+      })
+    )
+    to?.dispatchEvent(
+      new PointerEvent("pointerover", {
+        bubbles: true,
+        pointerType,
+        relatedTarget: from,
+      })
+    )
+  })
+
 const typeSearch = (value: string) =>
   act<void>(() => {
     const input = container.querySelector(
@@ -312,6 +380,84 @@ describe("Investor Tides", () => {
         .filter((each) => each.textContent?.startsWith("▲") ?? false)
         .map((each) => each.className)
     ).toEqual([expect.stringContaining("text-up")])
+  })
+
+  test("lights the stock under the pointer, on the list or the rail", async () => {
+    await render(MOVES)
+    expect(lit()).toEqual([])
+    await movePointer(null, listed("ENRG"))
+    expect(lit()).toEqual(["ENRG"])
+    await movePointer(listed("ENRG"), listed("NSSS"))
+    expect(lit()).toEqual(["NSSS"])
+    const ranked = button("ENRG tide +Rp19.5 M")
+    await movePointer(listed("NSSS"), ranked)
+    expect(lit()).toEqual(["ENRG"])
+    // A holder's move in a panel lights its stock.
+    const move = button("PT SAMUEL TUMBUH BERSAMA")
+    await movePointer(ranked, move)
+    expect(lit()).toEqual(["NSSS"])
+    await movePointer(move, null)
+    expect(lit()).toEqual([])
+  })
+
+  test("keeps the picked stock lit while the pointer is on no stock", async () => {
+    await render(MOVES)
+    const ranked = button("ENRG tide +Rp19.5 M")
+    await act<void>(() => ranked.click())
+    expect(lit()).toEqual(["ENRG"])
+    await movePointer(null, listed("NSSS"))
+    expect(lit()).toEqual(["NSSS"])
+    expect(listed("ENRG").hasAttribute("data-picked")).toBe(true)
+    await movePointer(listed("NSSS"), null)
+    expect(lit()).toEqual(["ENRG"])
+    await act<void>(() => ranked.click())
+    expect(lit()).toEqual([])
+  })
+
+  test("leaves the stock a finger tapped lit, not the one it last touched", async () => {
+    await render(MOVES)
+    const ranked = button("NSSS tide +Rp689.92 B")
+    await movePointer(null, ranked, "touch")
+    expect(lit()).toEqual(["NSSS"])
+    await movePointer(ranked, null, "touch")
+    await act<void>(() => ranked.click())
+    expect(lit()).toEqual(["NSSS"])
+    await movePointer(null, listed("ENRG"), "touch")
+    await movePointer(listed("ENRG"), null, "touch")
+    expect(lit()).toEqual(["NSSS"])
+  })
+
+  test("draws only the stocks a move of the pointer lights and unlights", async () => {
+    const codes = Array.from(
+      { length: 12 },
+      (_, at) => `AAA${"ABCDEFGHIJKL"[at]}`
+    )
+    await render(
+      daily(
+        codes.map((code) =>
+          line(code, "HOLDER", "up", ["ZP"], { before: 600, now: 610 }, 1_000)
+        )
+      )
+    )
+    const drawnBy = async (from: Element | null, to: Element | null) => {
+      drawn.length = 0
+      await movePointer(from, to)
+      return [...drawn]
+    }
+    expect(await drawnBy(null, listed("AAAC"))).toEqual(["AAAC"])
+    expect(await drawnBy(listed("AAAC"), listed("AAAD"))).toEqual([
+      "AAAC",
+      "AAAD",
+    ])
+    // Another part of the same stock.
+    const within = listed("AAAD").querySelector("tr[data-move]")
+    expect(await drawnBy(listed("AAAD"), within)).toEqual([])
+    expect(await drawnBy(within, null)).toEqual(["AAAD"])
+    await act<void>(() =>
+      listed("AAAA").querySelector<HTMLElement>("button")?.click()
+    )
+    expect(lit()).toEqual(["AAAA"])
+    expect(await drawnBy(null, listed("AAAC"))).toEqual(["AAAA", "AAAC"])
   })
 
   test("ranks each stock's tide, in to the right", async () => {
@@ -439,6 +585,47 @@ describe("Investor Tides", () => {
     ])
   })
 
+  test("blames no close for none but the stocks without one", async () => {
+    await render(
+      daily(
+        LINES,
+        new Map<StockCode, ListedPrice>([
+          [StockCode.make("ENRG"), "split held"],
+        ])
+      )
+    )
+    expect(headline()?.[1]).toBe("No stock has a tide.")
+    expect(text()).toContain("No tide: 2 stocks (no close 1, split held 1)")
+  })
+
+  test("says the closes couldn't be read, not that there were none", async () => {
+    await render(daily(LINES, "not read"))
+    expect(headline()).toEqual([
+      "4 holder moves in 2 stocks, 20 Nov 2026 vs 19 Nov",
+      "The closes couldn't be read, so no values.",
+    ])
+    expect(stocks()).toEqual([
+      "ENRGENRG TBKInvestor HarborNo tide · Closes not read",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor HarborNo tide · Closes not read",
+    ])
+    expect(text()).toContain("No tide: 2 stocks (closes not read 2)")
+    expect(text()).not.toMatch(/no close/i)
+  })
+
+  test("says a stock's list counts the shares from before its split", async () => {
+    await render(
+      daily(
+        LINES,
+        CLOSES,
+        new Map([[StockCode.make("ENRG"), WibDate.make("2026-11-19")]])
+      )
+    )
+    expect(stocks()).toEqual([
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M naikKSEI's list still counts the shares from before the split of 19 Nov 2026.",
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B naik",
+    ])
+  })
+
   test("picks a stock from its tide, and again to drop it", async () => {
     await render(MOVES)
     const nsss = () => container.querySelector('tbody[data-stock="NSSS"]')
@@ -528,9 +715,12 @@ describe("Investor Tides", () => {
   })
 
   test("renders every move of a period longer than the server renders, and filters and searches them all", async () => {
-    const lines = Array.from({ length: 250 }, (_, at) =>
+    // One move past the server's bound, in few stocks: each stock's links cost
+    // more to render than its moves.
+    const count = ROWS_SHOWN + 1
+    const lines = Array.from({ length: count }, (_, at) =>
       line(
-        `S${String(at % 50).padStart(3, "0")}`,
+        `S${String(at % 10).padStart(3, "0")}`,
         `HOLDER ${String(at).padStart(3, "0")}`,
         "new",
         ["ZP"],
@@ -539,12 +729,12 @@ describe("Investor Tides", () => {
       )
     )
     await render(daily(lines))
-    expect(rows()).toHaveLength(250)
-    expect(radio("Move", "New").label).toBe("New 250")
-    await typeSearch("holder 249")
-    expect(rows().map((row) => row[0])).toEqual(["HOLDER 249"])
+    expect(rows()).toHaveLength(count)
+    expect(radio("Move", "New").label).toBe(`New ${count}`)
+    await typeSearch(`holder ${ROWS_SHOWN}`)
+    expect(rows().map((row) => row[0])).toEqual([`HOLDER ${ROWS_SHOWN}`])
     await typeSearch("")
-    expect(rows()).toHaveLength(250)
+    expect(rows()).toHaveLength(count)
   })
 
   test("links each stock to its Daily holders on the day and to Investor Harbor", async () => {
@@ -661,7 +851,8 @@ const MONTHLY = Effect.runSync(
     new Map([
       [StockCode.make("TLKM"), 3_000],
       [StockCode.make("TRUE"), 50],
-    ])
+    ]),
+    new Map()
   )
 )
 

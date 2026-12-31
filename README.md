@@ -13,7 +13,7 @@ A market terminal for the Indonesian stock exchange, built as a pnpm + Turborepo
 | `apps/e2e`        | `e2e`               | Playwright smoke tests. Starts both apps with dummy values, so no secret is needed.              |
 | `packages/deploy` | `@workspace/deploy` | Branch to stage, Worker names, the Alchemy stack options, and the deploy and teardown scripts.   |
 | `packages/server` | `@workspace/server` | The Effect bridge server functions run through: `runServerEffect`, `WorkerEnv`, the HTTP errors. |
-| `packages/ui`     | `@workspace/ui`     | Shared shadcn/ui components, hooks, and Tailwind styles consumed by both apps.                   |
+| `packages/ui`     | `@workspace/ui`     | Shared shadcn/ui components, hooks, and the Tailwind styles of the dashboard and the extension.  |
 
 ## Commands
 
@@ -31,10 +31,10 @@ CI checks every ready pull request and every push to `main` or `staging`: `.gith
 
 ## Adding UI components
 
-Run from the repo root. Components land in `packages/ui/src/components`.
+Run from the repo root. Components land in `packages/ui/src/components`. The public site has a stylesheet of its own (`apps/web/src/styles.css`), so they are for the dashboard and the extension. The variants they share are a copy of a file from the shadcn package, `packages/ui/src/styles/shadcn.css`: its comment says when to replace it.
 
 ```bash
-vp dlx shadcn@latest add button -c apps/web
+vp dlx shadcn@latest add button -c apps/dashboard
 ```
 
 Import them from the shared package:
@@ -61,4 +61,4 @@ The script needs Pillow built with libimagequant (`python3-pil` on Debian and Ub
 
 ## License
 
-[MIT](LICENSE). The vendored copies under `repos/` keep their own licenses.
+[MIT](LICENSE).

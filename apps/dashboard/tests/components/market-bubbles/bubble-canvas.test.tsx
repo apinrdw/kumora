@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { StockCode, type SectorName } from "@workspace/relay"
+import { Effect } from "effect"
 import { act, createRef } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -10,6 +11,19 @@ import {
 } from "@/components/market-bubbles/bubble-canvas"
 import type { BubbleFigures } from "@/lib/bubbles"
 import { DEFAULT_VIEW } from "@/lib/market-bubbles-search"
+
+// How far to the right of its pack the next one puts every sector, in px.
+let shift = 0
+vi.mock(import("@/lib/bubble-sectors"), async (load) => {
+  const real = await load()
+  return {
+    ...real,
+    packSectors: (...given) =>
+      Effect.map(real.packSectors(...given), (circles) =>
+        circles.map((circle) => ({ ...circle, x: circle.x + shift }))
+      ),
+  }
+})
 
 Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
@@ -25,6 +39,14 @@ const RING = "rgb(1, 2, 3)"
 // What the canvas was last told to stroke, in the ring's colour.
 let rings: Array<{ x: number; y: number; r: number }> = []
 let boxRings = 0
+// Every stroke so far that a blurred shadow was cast from, and the radius of
+// the last circle filled.
+let blurred = 0
+let filled = 0
+// How often it was painted.
+let paints = 0
+// The logos on it.
+let logosDrawn = 0
 // The text it was last told to write, and a glyph's width as it measures one.
 let written: Array<string> = []
 let glyph = 6
@@ -37,6 +59,8 @@ const surfaceContext = () => {
   const held: Record<string, unknown> = {
     strokeStyle: "",
     clearRect: () => {
+      paints++
+      logosDrawn = 0
       rings = []
       boxRings = 0
       written = []
@@ -50,13 +74,20 @@ const surfaceContext = () => {
     roundRect: () => {
       boxed = true
     },
+    fill: () => {
+      filled = arc.r
+    },
     stroke: () => {
+      if (Number(held["shadowBlur"] ?? 0) > 0) blurred++
       if (held["strokeStyle"] !== RING) return
       if (boxed) boxRings++
       else rings.push(arc)
     },
     fillText: (text: string) => {
       written.push(text)
+    },
+    drawImage: () => {
+      logosDrawn++
     },
     measureText: (text: string) => ({ width: text.length * glyph }),
     createRadialGradient: () => ({ addColorStop: () => undefined }),
@@ -109,6 +140,17 @@ const openTab = vi.fn<typeof window.open>()
 
 // Whether the person asks for reduced motion.
 let reduced = false
+
+// Tells the map's ResizeObserver that the canvas has another size.
+let resized = () => {}
+
+// Tells the map's IntersectionObserver whether the canvas is near the screen.
+let tellNear = (_near: boolean) => {}
+// The canvas scrolled far under the screen, and the observer told so.
+const scrollAway = () => {
+  canvasAt = { x: FRAME.left, y: 5_000 }
+  tellNear(false)
+}
 
 let root: Root
 let host: HTMLElement
@@ -229,10 +271,33 @@ const focus = (el: HTMLElement) => act(async () => el.focus())
 beforeEach(async () => {
   vi.stubGlobal("open", openTab)
   reduced = false
+  shift = 0
   glyph = 6
   fonts = new EventTarget()
   Object.defineProperty(document, "fonts", { value: fonts, configurable: true })
   canvasAt = { x: FRAME.left, y: FRAME.top }
+  resized = () => {}
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly told: () => void) {}
+      observe(on: Element) {
+        if (on === host.querySelector("canvas")) resized = this.told
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+  )
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(told: (entries: ReadonlyArray<object>) => void) {
+        tellNear = (isIntersecting) => told([{ isIntersecting }])
+      }
+      observe() {}
+      disconnect() {}
+    }
+  )
   vi.spyOn(window, "matchMedia").mockImplementation(
     (media) =>
       ({
@@ -332,6 +397,397 @@ describe("the nodes", () => {
     await draw(MARKET.slice(0, 1))
     expect(host.querySelectorAll("a")).toHaveLength(1)
     expect(label("Financials")).toBeNull()
+  })
+})
+
+describe("the drawing", () => {
+  test("a large bubble's light reaches past its rim, with no blurred stroke", async () => {
+    const codes = Array.from({ length: 100 }, (_, i) =>
+      String.fromCharCode(65, 65 + Math.floor(i / 26), 65 + (i % 26), 65)
+    )
+    const market = codes.map((code, i) => figuresOf(code, 100 + i))
+    const sectors = sectorsOf(codes.map((code) => [code, "Energy"]))
+    await draw(market, { sectors })
+    await frames(400)
+    await draw([...market], { sectors })
+    blurred = 0
+    await frames(60)
+    expect(written).toContain("Energy")
+    // The largest is drawn last.
+    expect(filled).toBeGreaterThan(placeOf(link(codes[99]!)).width / 2 + 1)
+    expect(blurred).toBe(0)
+  })
+
+  test("the canvas takes up the pixel ratio of the screen its window moves to", async () => {
+    expect(surface().width).toBe(800)
+    vi.stubGlobal("devicePixelRatio", 2)
+    await frames(1)
+    expect([surface().width, surface().height]).toEqual([1600, 1200])
+    // No sharper than 2, and back.
+    vi.stubGlobal("devicePixelRatio", 3)
+    await frames(1)
+    expect(surface().width).toBe(1600)
+    vi.stubGlobal("devicePixelRatio", 1)
+    await frames(1)
+    expect(surface().width).toBe(800)
+  })
+})
+
+describe("off the screen", () => {
+  test("it paints nothing, until the frame that brings it back", async () => {
+    scrollAway()
+    await frames(1)
+    paints = 0
+    await frames(60)
+    expect(paints).toBe(0)
+    // Scrolled back to: the observer is told only after that frame.
+    canvasAt = { x: FRAME.left, y: 700 }
+    await frames(1)
+    expect(paints).toBe(1)
+    tellNear(true)
+    await frames(10)
+    expect(paints).toBe(11)
+  })
+
+  test("its links and labels still go where the bubbles are, and the search counts them", async () => {
+    scrollAway()
+    await draw(MARKET, { search: "DD" })
+    await frames(10)
+    expect(surface().dataset["matches"]).toBe("1")
+    const before = placeOf(link("DDDD"))
+    // DDDD grows, and takes its sector's label with it to a new one.
+    const market = [...MARKET.slice(0, 3), figuresOf("DDDD", 80)]
+    const more = {
+      search: "A",
+      sectors: sectorsOf([...SECTORS, ["DDDD", "Technology"]]),
+    }
+    await draw(market, more)
+    paints = 0
+    await frames(400)
+    await draw([...market], more)
+    expect(paints).toBe(0)
+    expect(surface().dataset["matches"]).toBe("1")
+    const after = placeOf(link("DDDD"))
+    expect(after.width).toBeGreaterThan(before.width)
+    const labelled = placeOf(label("Technology"))
+    expect(Math.abs(labelled.x - after.x)).toBeLessThan(2)
+    expect(labelled.y).toBeLessThan(after.y - after.height / 2)
+  })
+
+  // The Snapshot button, pressed by a key with the map scrolled away.
+  test.each([
+    ["moving", false],
+    ["under reduced motion", true],
+  ])(
+    "what a snapshot reads is painted for it, once: %s",
+    async (_motion, still) => {
+      reduced = still
+      const ref = createRef<BubbleMapHandle>()
+      await draw(MARKET, { ref })
+      scrollAway()
+      await frames(1)
+      // DDDD leaves unseen, and has shrunk out by the time it is asked for.
+      await draw(MARKET.slice(0, 3), { ref })
+      await frames(100)
+      expect(written).toContain("DDDD")
+      paints = 0
+      expect(ref.current?.painted()).toBe(surface())
+      expect(paints).toBe(1)
+      expect(written).toContain("AAAA")
+      expect(written).not.toContain("DDDD")
+      await frames(10)
+      expect(paints).toBe(1)
+    }
+  )
+})
+
+// Seconds in which nothing trades: each brings a recompute of the same figures.
+const closedSeconds = async (
+  count: number,
+  bubbles: ReadonlyArray<BubbleFigures> = MARKET,
+  more: Partial<Parameters<typeof BubbleCanvas>[0]> = {}
+) => {
+  for (let second = 0; second < count; second++) {
+    await draw(
+      bubbles.map((bubble) => ({ ...bubble })),
+      more
+    )
+    await frames(60)
+  }
+}
+
+describe("when nothing trades", () => {
+  test("it paints for ten seconds, then nothing, until a new figure", async () => {
+    await draw([figuresOf("AAAA", 90), ...MARKET.slice(1)])
+    await frames(1)
+    await draw()
+    paints = 0
+    await closedSeconds(9)
+    expect(paints).toBe(540)
+    await closedSeconds(3)
+    paints = 0
+    await closedSeconds(5)
+    expect(paints).toBe(0)
+    // A trade: DDDD grows, and is still growing some frames later.
+    const more = { search: "DDDD" }
+    const before = placeOf(link("DDDD")).width / 2
+    await draw([...MARKET.slice(0, 3), figuresOf("DDDD", 80)], more)
+    await frames(2)
+    expect(paints).toBe(2)
+    expect(rings[0]!.r).toBeGreaterThan(before)
+    await frames(60)
+    expect(paints).toBe(62)
+  })
+
+  test("a figure that changes a sector's label alone shows within two frames", async () => {
+    await closedSeconds(12)
+    paints = 0
+    // Coloured by Buy/Sell delta: the bubble's own is as it was.
+    await draw([
+      figuresOf("AAAA", 100, { buyValue: 60e9, sellValue: 40e9 }),
+      ...MARKET.slice(1),
+    ])
+    await frames(2)
+    expect(paints).toBe(2)
+    expect(written.some((text) => text.includes("+38.46%"))).toBe(true)
+  })
+
+  test("at rest, whatever else a frame shows is painted, and it rests again", async () => {
+    // The same props: only new ones are a recompute.
+    const ref = createRef<BubbleMapHandle>()
+    let props = { ref, sectors: sectorsOf(SECTORS), view: DEFAULT_VIEW }
+    const show = (more: Partial<Parameters<typeof BubbleCanvas>[0]>) => {
+      props = { ...props, ...more } as typeof props
+      return draw(MARKET, props)
+    }
+    await show({})
+    const at = placeOf(link("AAAA"))
+    const far = { x: at.x + 60, y: at.y + 60 }
+    const changes: ReadonlyArray<readonly [string, () => unknown]> = [
+      ["search", () => show({ search: "AAAA" })],
+      ["selected", () => show({ selected: StockCode.make("CCCC") })],
+      ["a label's focus", () => focus(label("Energy"))],
+      ["hover", () => point("pointermove", at, { buttons: 0 })],
+      ["resize", () => resized()],
+      ["ratio", () => vi.stubGlobal("devicePixelRatio", 2)],
+      ["font", () => fonts.dispatchEvent(new Event("loadingdone"))],
+      [
+        "lost canvas",
+        () => surface().dispatchEvent(new Event("contextrestored")),
+      ],
+      [
+        "drag",
+        async () => {
+          await point("pointerdown", at)
+          await point("pointermove", far)
+        },
+      ],
+      ["release", () => point("pointerup", far)],
+      [
+        "a drag and its release within a frame",
+        async () => {
+          await point("pointerdown", at, TOUCH)
+          await point("pointermove", far, TOUCH)
+          await point("pointerup", far, TOUCH)
+        },
+      ],
+      ["snapshot", () => ref.current?.painted()],
+      ["reduced motion", () => (reduced = true)],
+      ["and back", () => (reduced = false)],
+    ]
+    const rested: Array<readonly [string, number]> = []
+    const shown: Array<readonly [string, boolean]> = []
+    for (const [change, make] of changes) {
+      await frames(700)
+      paints = 0
+      await frames(60)
+      rested.push([change, paints])
+      await make()
+      // ui-sdk hands on a drag's move a frame later.
+      await frames(2)
+      shown.push([change, paints > 0])
+    }
+    expect(rested).toEqual(changes.map(([change]) => [change, 0]))
+    expect(shown).toEqual(changes.map(([change]) => [change, true]))
+  })
+
+  test("after a minute's rest a hover leaves the bubbles where they are", async () => {
+    const more = { search: "AAAA" }
+    await closedSeconds(72, MARKET, more)
+    const before = rings[0]!
+    await point("pointermove", before, { buttons: 0 })
+    await frames(180)
+    const after = rings.at(-1)!
+    expect(after.r).toBeGreaterThan(before.r)
+    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(2)
+  })
+
+  // A crowd whose bubbles never settle: any frame that steps them moves some.
+  describe("in a crowd", () => {
+    const codes = Array.from({ length: 80 }, (_, i) =>
+      String.fromCharCode(65, 65 + Math.floor(i / 26), 65 + (i % 26), 65)
+    )
+    const crowd = codes.map((code, i) => figuresOf(code, 1 + (i % 7) * 10))
+    const sectors = sectorsOf(
+      codes.map((code, i) => [code, SECTORS[i % 4]![1]])
+    )
+    // The last code is a small bubble, with neighbours all round.
+    const small = codes[77]!
+    const show = (more: Partial<Parameters<typeof BubbleCanvas>[0]> = {}) =>
+      draw(
+        crowd.map((figures) => ({ ...figures })),
+        { sectors, ...more }
+      )
+    // Where a recompute of the same figures finds every bubble.
+    const places = async (
+      more: Partial<Parameters<typeof BubbleCanvas>[0]> = {}
+    ) => {
+      await show(more)
+      return codes.map((code) => placeOf(link(code)))
+    }
+    const furthest = (
+      from: Awaited<ReturnType<typeof places>>,
+      to: Awaited<ReturnType<typeof places>>
+    ) =>
+      Math.max(
+        ...from.map(({ x, y }, at) => Math.hypot(to[at]!.x - x, to[at]!.y - y))
+      )
+    const hover = (at: { x: number; y: number }) =>
+      point("pointermove", at, { buttons: 0 })
+    const paintsIn = async (count: number) => {
+      paints = 0
+      await frames(count)
+      return paints
+    }
+
+    beforeEach(async () => {
+      await show()
+      await frames(900)
+    })
+
+    test("at rest, what is only marked is painted and moves no bubble", async () => {
+      const changes: ReadonlyArray<
+        readonly [
+          string,
+          Partial<Parameters<typeof BubbleCanvas>[0]>,
+          () => unknown,
+        ]
+      > = [
+        ["hover", {}, () => hover(placeOf(link(small)))],
+        ["leave", {}, () => point("pointerleave", { x: 0, y: 0 })],
+        ["a bubble's focus", {}, () => focus(link(small))],
+        ["a label's focus", {}, () => focus(label("Energy"))],
+        ["blur", {}, () => act(async () => label("Energy").blur())],
+        // As a logo that the grown bubble has room for comes.
+        ["an arrival", {}, () => fonts.dispatchEvent(new Event("loadingdone"))],
+        ["search", { search: "AAA" }, () => show({ search: "AAA" })],
+        [
+          "selected",
+          { search: "AAA", selected: StockCode.make(small) },
+          () => show({ search: "AAA", selected: StockCode.make(small) }),
+        ],
+      ]
+      const before = await places()
+      expect(await paintsIn(60)).toBe(0)
+      for (const [change, more, make] of changes) {
+        paints = 0
+        await make()
+        await frames(2)
+        expect([change, paints]).not.toEqual([change, 0])
+        await frames(60)
+        expect([change, await paintsIn(60)]).toEqual([change, 0])
+        expect([change, furthest(before, await places(more))]).toEqual([
+          change,
+          0,
+        ])
+      }
+      expect(surface().dataset["matches"]).toBe(
+        String(codes.filter((code) => code.includes("AAA")).length)
+      )
+    })
+
+    test("at rest, a hovered bubble grows with its tooltip, and shrinks as the pointer leaves", async () => {
+      const more = { search: small }
+      await show(more)
+      await frames(1)
+      const before = rings[0]!
+      await hover(before)
+      expect(tipOf()).toBe(`${small} figures`)
+      await frames(2)
+      expect(rings[0]!.r).toBeGreaterThan(before.r)
+      await frames(60)
+      expect(rings[0]!.r).toBeGreaterThan(before.r * 1.69)
+      const grown = rings[0]!.r
+      await point("pointerleave", before)
+      expect(tipOf()).toBeNull()
+      await frames(2)
+      expect(rings[0]!.r).toBeLessThan(grown)
+      await frames(60)
+      expect(rings[0]).toEqual(before)
+    })
+
+    test.each<readonly [string, () => unknown]>([
+      [
+        "a trade",
+        () => draw([figuresOf("AAAA", 2), ...crowd.slice(1)], { sectors }),
+      ],
+      [
+        "a drag",
+        async () => {
+          const at = placeOf(link(small))
+          await point("pointerdown", at)
+          await point("pointermove", { x: at.x + 9, y: at.y })
+          await point("pointerup", { x: at.x + 9, y: at.y })
+        },
+      ],
+      ["a resize", () => resized()],
+    ])(
+      "%s moves a map that rests with a bubble hovered",
+      async (_name, make) => {
+        await hover(placeOf(link(small)))
+        await frames(60)
+        expect(await paintsIn(60)).toBe(0)
+        const before = await places()
+        await make()
+        expect(await paintsIn(120)).toBe(120)
+        expect(furthest(before, await places())).toBeGreaterThan(0)
+      }
+    )
+
+    test("a hover on a moving map keeps it moving as long as any change", async () => {
+      await draw([figuresOf("AAAA", 2), ...crowd.slice(1)], { sectors })
+      await frames(500)
+      await hover(placeOf(link(small)))
+      expect(await paintsIn(590)).toBe(590)
+      await frames(30)
+      expect(await paintsIn(60)).toBe(0)
+    })
+  })
+
+  test("a pack that moves the sectors under rest has them get there, unless by a hair", async () => {
+    const more = { search: "AAAA" }
+    await closedSeconds(12, MARKET, more)
+    const before = rings[0]!
+    paints = 0
+    shift = 0.3
+    await draw([...MARKET], more)
+    await frames(60)
+    expect(paints).toBe(0)
+    shift = 40
+    await draw([...MARKET], more)
+    await frames(1_000)
+    expect(rings[0]!.x - before.x).toBeGreaterThan(35)
+    paints = 0
+    await frames(60)
+    expect(paints).toBe(0)
+  })
+
+  test("a resize paints the canvas it cleared before that frame shows", async () => {
+    await frames(700)
+    paints = 0
+    // The observer is told after the frame's own callbacks.
+    resized()
+    expect(paints).toBe(1)
   })
 })
 
@@ -897,6 +1353,107 @@ describe("under reduced motion", () => {
     expect(placeOf(host.querySelector<HTMLElement>("button")!)).toEqual(
       labelled
     )
+  })
+
+  test("a map that nothing changes is painted at most once, and a new figure at once", async () => {
+    await frames(1)
+    paints = 0
+    await frames(60)
+    expect(paints).toBeLessThanOrEqual(1)
+    paints = 0
+    await draw([figuresOf("AAAA", 100), ...MARKET.slice(1, 3)])
+    await frames(2)
+    expect(paints).toBe(1)
+    expect(written).not.toContain("DDDD")
+  })
+
+  test("back on the screen, it shows what changed meanwhile in the first frame, once", async () => {
+    scrollAway()
+    await draw(MARKET.slice(0, 3))
+    await frames(10)
+    expect(written).toContain("DDDD")
+    paints = 0
+    canvasAt = { x: FRAME.left, y: FRAME.top }
+    await frames(1)
+    expect(written).not.toContain("DDDD")
+    tellNear(true)
+    await frames(10)
+    expect(paints).toBe(1)
+  })
+
+  test("the search, the selected code, a label's focus, a resize and the setting each paint it once, with no recompute", async () => {
+    // The same props: only new ones are a recompute.
+    const same = { sectors: sectorsOf(SECTORS), view: DEFAULT_VIEW }
+    await draw(MARKET, same)
+    await frames(1)
+    const changes: ReadonlyArray<readonly [string, () => unknown]> = [
+      ["search", () => draw(MARKET, { ...same, search: "AAAA" })],
+      [
+        "selected",
+        () =>
+          draw(MARKET, {
+            ...same,
+            search: "AAAA",
+            selected: StockCode.make("CCCC"),
+          }),
+      ],
+      ["focus", () => focus(label("Energy"))],
+      ["resize", () => resized()],
+    ]
+    const painted: Array<readonly [string, number]> = []
+    for (const [change, make] of changes) {
+      paints = 0
+      await make()
+      await frames(10)
+      painted.push([change, paints])
+    }
+    expect(painted).toEqual(changes.map(([change]) => [change, 1]))
+    reduced = false
+    await frames(3)
+    reduced = true
+    paints = 0
+    await frames(10)
+    expect(paints).toBe(1)
+  })
+
+  test("a font, a lost canvas and another screen's ratio, which no recompute tells of, each paint it once", async () => {
+    await frames(1)
+    for (const arrive of [
+      () => fonts.dispatchEvent(new Event("loadingdone")),
+      () => surface().dispatchEvent(new Event("contextrestored")),
+      () => vi.stubGlobal("devicePixelRatio", 2),
+    ]) {
+      paints = 0
+      arrive()
+      await frames(10)
+      expect(paints).toBe(1)
+    }
+  })
+
+  test("a logo that loads late is painted once it has", async () => {
+    const loading: Array<EventTarget> = []
+    vi.stubGlobal(
+      "Image",
+      class extends EventTarget {
+        complete = false
+        naturalWidth = 0
+        constructor() {
+          super()
+          loading.push(this)
+        }
+      }
+    )
+    // A code this map has not asked a logo for.
+    await draw([figuresOf("EEEE", 200), ...MARKET])
+    await frames(10)
+    expect(loading).toHaveLength(1)
+    expect(logosDrawn).toBe(0)
+    paints = 0
+    Object.assign(loading[0]!, { complete: true, naturalWidth: 64 })
+    loading[0]!.dispatchEvent(new Event("load"))
+    await frames(10)
+    expect(paints).toBe(1)
+    expect(logosDrawn).toBe(1)
   })
 
   test("a code that joins is there at once, at its size", async () => {

@@ -12,15 +12,11 @@ import {
   useAccountAction,
 } from "@/components/account/account-section"
 
-import {
-  KBadge,
-  KButton,
-  KDataTable,
-  KInput,
-  KSelect,
-  type KBadgeTone,
-  type KColumn,
-} from "@/components/k"
+import { KBadge, type KBadgeTone } from "@/components/k/badge"
+import { KButton } from "@/components/k/button"
+import { KDataTable, type KColumn } from "@/components/k/data-table"
+import { KInput } from "@/components/k/input"
+import { KSelect } from "@/components/k/select"
 import { useSearchDraft } from "@/components/use-search-draft"
 import {
   PAGE_SIZE,

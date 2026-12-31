@@ -1,8 +1,7 @@
 import type { AlertSide, ViewerDown, WibDate } from "@workspace/relay"
 import { Effect } from "effect"
-import { useMemo } from "react"
+import { useMemo, type RefObject } from "react"
 
-import { usePlayingTab } from "./playing-tab"
 import { speakerOn } from "./speaker-toggle"
 import { sweepAlertSound } from "./sweep-alert-sound"
 
@@ -26,7 +25,7 @@ export const makeSweepAlertPlayer = ({
   day: WibDate | undefined
   // The Speaker toggle, read at each delta.
   toggledOn: Effect.Effect<boolean>
-  // Whether this tab is the Playing tab (playing-tab.ts), read at each delta.
+  // Whether this tab is the Playing tab, read at each delta.
   mayPlay: Effect.Effect<boolean>
 }) =>
   Effect.sync(() => ({
@@ -39,19 +38,21 @@ export const makeSweepAlertPlayer = ({
   }))
 
 // The page's player: the WebAudio synth behind the Speaker toggle, playing
-// while this tab is the Playing tab.
-export const useSweepAlertPlayer = (day: WibDate | undefined) => {
-  const tab = usePlayingTab(day)
-  return useMemo(
+// while this tab is the Playing tab: `owns`, the page's one `useAlertOwner`
+// (book-alerts/use-alert-owner.ts), which its book alerts read too.
+export const useSweepAlertPlayer = (
+  day: WibDate | undefined,
+  owns: RefObject<boolean>
+) =>
+  useMemo(
     () =>
       Effect.runSync(
         makeSweepAlertPlayer({
           sink: sweepAlertSound,
           day,
           toggledOn: speakerOn,
-          mayPlay: tab.holds,
+          mayPlay: Effect.sync(() => owns.current),
         })
       ),
-    [day, tab]
+    [day, owns]
   )
-}

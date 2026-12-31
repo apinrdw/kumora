@@ -4,14 +4,20 @@
 // 2026), both archived by a real archive run, and a real KSEI parse run
 // parsed the KSEI fixtures (May, Aug, Sep and Oct 2026).
 import { assert, describe, it } from "@effect/vitest"
-import { StockCode } from "@workspace/relay"
+import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Layer } from "effect"
 
 import { KSEI_TYPES, Month } from "@/domain/holdings"
+import {
+  compositionOn,
+  holdingsMonth,
+  holdingsMonths,
+} from "@/lib/holdings-month"
 import { scrip } from "@/lib/stock-composition"
 import { RunId } from "@/server/archive/run"
 import { parseClassificationMonth } from "@/server/holdings/classification"
 import {
+  type Above5Holder,
   type CompositionMonth,
   issuerName,
   stockList,
@@ -86,13 +92,24 @@ const parsed = Effect.gen(function* () {
   return Layer.merge(holdings.layer, memoryArchiveDb().layer)
 })
 
+// The stock's page with the composition its Holdings tab shows for the URL's
+// `month`, which a tab left open since an earlier Release is answered too.
 const read = (code: string, month?: string) =>
   Effect.gen(function* () {
     const layer = yield* parsed
-    return yield* stockPage(
-      StockCode.make(code),
-      month === undefined ? undefined : Month.make(month)
-    ).pipe(Effect.provide(layer))
+    const requested = month === undefined ? undefined : Month.make(month)
+    const page = yield* stockPage(StockCode.make(code), undefined).pipe(
+      Effect.provide(layer)
+    )
+    const composition = yield* compositionOn(
+      page,
+      yield* holdingsMonth(yield* holdingsMonths(page), requested)
+    )
+    const old = yield* stockPage(StockCode.make(code), requested).pipe(
+      Effect.provide(layer)
+    )
+    assert.deepStrictEqual(old.composition, composition)
+    return { ...page, composition }
   })
 
 const sum = (values: ReadonlyArray<number | undefined>) =>
@@ -141,6 +158,61 @@ describe("the stock page read", () => {
           month?.types
             .find(({ type }) => type === "ID")
             ?.classifications.reduce((total, each) => total + each.combined, 0)
+        )
+      })
+  )
+
+  it.effect("reads the composition of every month that has the stock", () =>
+    Effect.gen(function* () {
+      const months = (yield* read("WBSA")).compositions
+      assert.deepStrictEqual(
+        months.map(({ dataDate, split }) => [dataDate, split]),
+        [
+          ["2026-05-29", false],
+          ["2026-09-30", true],
+          ["2026-10-30", true],
+        ]
+      )
+      for (const { dataDate, types, totalScripless } of months)
+        assert.strictEqual(
+          sum(types.map(({ combined }) => combined)),
+          totalScripless,
+          dataDate
+        )
+    })
+  )
+
+  it.effect("sends an old tab's composition as two of the page's months", () =>
+    Effect.gen(function* () {
+      const { compositions, composition } = yield* stockPage(
+        StockCode.make("BBCA"),
+        Month.make("2026-09")
+      ).pipe(Effect.provide(yield* parsed))
+      // The same objects, which the serializers write once.
+      assert.strictEqual(composition?.month, compositions[2])
+      assert.strictEqual(composition?.previous, compositions[1])
+    })
+  )
+
+  it.effect(
+    "reads the holdings by month and stock, never the table whole",
+    () =>
+      Effect.gen(function* () {
+        const db = memoryHoldingsDb()
+        yield* stockPage(StockCode.make("BBCA"), undefined).pipe(
+          Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
+        )
+        const plan = db.statements
+          .filter(({ sql }) => sql.includes("FROM classification_holding"))
+          .flatMap(({ sql }) =>
+            db.database
+              .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+              .all("BBCA")
+              .map(({ detail }) => String(detail))
+          )
+        assert.include(
+          plan,
+          "SEARCH classification_holding USING PRIMARY KEY (data_date=? AND stock_code=?)"
         )
       })
   )
@@ -458,6 +530,141 @@ describe("the stock page's Holder size read", () => {
       const { holderSize } = yield* read("ACRO")
       assert.strictEqual(holderSize.length, 3)
       assert.isTrue(holderSize.every(({ holding }) => holding === undefined))
+    })
+  )
+})
+
+// One block of a day as stored: a holder key, and each of its securities
+// accounts' custodian and shares.
+type Block = readonly [
+  key: string,
+  accounts: ReadonlyArray<readonly [custodian: string, shares: number]>,
+]
+
+// The Daily holders of a stock with `days`' blocks. A block's number runs over
+// the whole day's report, so it differs from day to day.
+const dailyOf = (days: Readonly<Record<string, ReadonlyArray<Block>>>) => {
+  const { database, layer } = memoryHoldingsDb()
+  Object.entries(days).forEach(([date, blocks], day) => {
+    database
+      .prepare("INSERT INTO above_5_day VALUES (?, 'sha', 1, ?)")
+      .run(date, "2026-11-25T00:00:00Z")
+    blocks.forEach(([key, accounts], place) => {
+      const no = 1 + day * 10 + place
+      database
+        .prepare("INSERT INTO above_5_holder VALUES (?, ?, ?, ?, ?, ?, ?, 600)")
+        .run(
+          date,
+          "CAPS",
+          no,
+          "CAPS TBK",
+          `PT ${key}`,
+          key,
+          sum(accounts.map(([, shares]) => shares))
+        )
+      accounts.forEach(([custodian, shares], index) =>
+        database
+          .prepare(
+            "INSERT INTO above_5_account VALUES (?, ?, ?, ?, ?, ?, 'local', NULL, NULL, ?)"
+          )
+          .run(date, "CAPS", no, index + 1, custodian, `PT ${key}`, shares)
+      )
+    })
+  })
+  return stockPage(StockCode.make("CAPS"), undefined).pipe(
+    Effect.provide(Layer.merge(layer, memoryArchiveDb().layer)),
+    Effect.map(({ dailyHolders }) => dailyHolders)
+  )
+}
+
+// `block` as the page gives it.
+const holderOf = ([key, accounts]: Block): Above5Holder => ({
+  name: `PT ${key}`,
+  key,
+  scripless: sum(accounts.map(([, shares]) => shares)),
+  percentageHundredths: 600,
+  accounts: accounts.map(([custodian, scripless]) => ({
+    custodian,
+    name: `PT ${key}`,
+    origin: "local",
+    domicile: undefined,
+    scripless,
+  })),
+})
+
+// Both serializers write an object they meet again as a reference, so the same
+// object is what is sent once.
+describe("the stock page's unchanged daily holders", () => {
+  const ALPHA: Block = [
+    "ALPHA",
+    [
+      ["BANK A", 700],
+      ["BANK B", 300],
+    ],
+  ]
+  // ALPHA's total, its shares moved between its custodians.
+  const ALPHA_MOVED: Block = [
+    "ALPHA",
+    [
+      ["BANK A", 600],
+      ["BANK B", 400],
+    ],
+  ]
+  const BETA: Block = ["BETA", [["BANK A", 500]]]
+
+  const reads = (days: Readonly<Record<string, ReadonlyArray<Block>>>) =>
+    Effect.gen(function* () {
+      const daily = yield* dailyOf(days)
+      // Every day in full, whatever it shares with the day before.
+      assert.deepStrictEqual(
+        new Map(daily.map(({ dataDate, holders }) => [dataDate, holders])),
+        new Map(
+          Object.entries(days).map(([date, blocks]) => [
+            WibDate.make(date),
+            blocks.map(holderOf),
+          ])
+        )
+      )
+      return daily.map(({ holders }) => holders)
+    })
+
+  it.effect("are the day before's list when none changed", () =>
+    Effect.gen(function* () {
+      const [first, second, third] = yield* reads({
+        "2026-11-23": [ALPHA, BETA],
+        "2026-11-24": [ALPHA, BETA],
+        "2026-11-25": [ALPHA, BETA],
+      })
+      assert.strictEqual(second, first)
+      assert.strictEqual(third, first)
+    })
+  )
+
+  it.effect("are the day before's holders beside one that changed", () =>
+    Effect.gen(function* () {
+      const [first = [], second = [], third = []] = yield* reads({
+        "2026-11-23": [ALPHA, BETA],
+        "2026-11-24": [BETA, ALPHA_MOVED],
+        "2026-11-25": [ALPHA_MOVED],
+      })
+      assert.strictEqual(second[0], first[1])
+      assert.strictEqual(third[0], second[1])
+    })
+  )
+
+  it.effect("stay apart when two of a day share a key", () =>
+    Effect.gen(function* () {
+      const [first = [], second = [], third = []] = yield* reads({
+        // A repeat block, equal to the one before it.
+        "2026-11-23": [ALPHA, ALPHA, ALPHA_MOVED],
+        "2026-11-24": [ALPHA, ALPHA, ALPHA_MOVED],
+        "2026-11-25": [ALPHA, BETA, ALPHA, ALPHA, ALPHA],
+      })
+      assert.strictEqual(second, first)
+      assert.strictEqual(third[0], first[0])
+      assert.strictEqual(third[2], first[1])
+      for (const holders of [first, third])
+        assert.strictEqual(new Set(holders).size, holders.length)
     })
   )
 })

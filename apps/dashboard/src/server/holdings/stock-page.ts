@@ -22,7 +22,12 @@ import {
   shareFactors,
   type ShareSplit,
 } from "@/domain/share-splits"
-import { atOrBefore, holdingsMonth, holdingsMonths } from "@/lib/holdings-month"
+import { groupBy } from "@/lib/group-by"
+import {
+  compositionOn,
+  holdingsMonth,
+  holdingsMonths,
+} from "@/lib/holdings-month"
 
 import { readSplitsOf } from "../corporate-actions/store.ts"
 import { HoldingsDb } from "./db.ts"
@@ -202,14 +207,12 @@ const StockPage = Schema.Struct({
   // Whether any parsed KSEI report has the stock. A stock KSEI has and no
   // classification report does (unpriced or suspended) has no composition.
   inKsei: Schema.Boolean,
-  // The selected month and the parsed month before it, when the stock has a
-  // row there; undefined when no classification report has the stock.
-  composition: Schema.UndefinedOr(
-    Schema.Struct({
-      month: CompositionMonth,
-      previous: Schema.UndefinedOr(CompositionMonth),
-    })
-  ),
+  // Each of `months` holding the stock, oldest first. The page picks the one
+  // it shows (`compositionOn` in lib/holdings-month.ts), so a month pick reads
+  // nothing.
+  // Decision: the Holdings tab's monthly panels share one month and one origin
+  // (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
+  compositions: Schema.Array(CompositionMonth),
   // KSEI's holdings of the stock, one entry per month from its first period
   // end to its last, oldest first.
   series: Schema.Array(SeriesMonth),
@@ -240,34 +243,14 @@ const HoldingRow = Schema.Struct({
 })
 type HoldingRow = typeof HoldingRow.Type
 
-// The newest month holding the stock at or before the requested `YYYY-MM`,
-// else its first, which a request before every monthly report's months
-// resolves to when the classification report opens them; the newest without
-// one. ?1 is the code, ?2 the requested month or null.
-// Decision: the Holdings tab's monthly panels share one month and one origin
-// (apps/dashboard/docs/adr/0186-the-holdings-tabs-monthly-panels-share-one-month-and-one-origin.md)
-const SELECTED = `
-  SELECT COALESCE(
-    (SELECT MAX(m.data_date) FROM classification_month m
-      JOIN classification_stock_month s
-        ON s.data_date = m.data_date AND s.stock_code = ?1
-      WHERE ?2 IS NULL OR substr(m.data_date, 1, 7) <= ?2),
-    (SELECT MIN(s.data_date) FROM classification_stock_month s
-      WHERE s.stock_code = ?1)
-  )`
-
-// The selected month's and the month before it's holdings of the stock.
+// The stock's holdings in every parsed month. ?1 is the code. Months are
+// looked up one by one, since the table's key opens with the month: by the
+// code alone it is read whole.
 const HOLDINGS = `
-  WITH selected(data_date) AS (${SELECTED}),
-  previous(data_date) AS (
-    SELECT MAX(data_date) FROM classification_month
-    WHERE data_date < (SELECT data_date FROM selected)
-  )
   SELECT data_date, classification, origin, shares
   FROM classification_holding
-  WHERE stock_code = ?1 AND data_date IN (
-    SELECT data_date FROM selected UNION ALL SELECT data_date FROM previous
-  )`
+  WHERE stock_code = ?1
+    AND data_date IN (SELECT data_date FROM classification_month)`
 
 const MONTHS = `
   SELECT m.data_date, m.split, s.issuer_name, s.total_scripless, k.listed_shares
@@ -522,6 +505,44 @@ export const above5Days = Effect.fnUntraced(function* (
   }))
 })
 
+// Compares by the schema's fields. `Equal.equals` keeps a hash of every object
+// it meets and the result of every pair, as long as the page lives.
+const isSameHolder = Schema.toEquivalence(Above5Holder)
+
+// `days` with each holder that is as the day before listed it given as that
+// day's object, and a day whose holders all are given that day's list: the
+// serializers write an object they meet again as a reference to the first, so
+// a holder is sent once until it changes. No reader may change one in place,
+// since other days hold it too.
+//
+// A holder is compared with one holder alone, the day before's of its key: of
+// a key's several blocks, its first with that day's first and so on. A day can
+// have 8,000 blocks (ADR 0045), and each against each took 24 s and 2 GB.
+// Paired so, two equal blocks of one day also stay two objects.
+const unchangedOnce = Effect.fnUntraced(function* (
+  days: ReadonlyArray<DailyHoldersDay>
+) {
+  const shared: Array<DailyHoldersDay> = []
+  let before: DailyHoldersDay["holders"] = []
+  for (const day of days) {
+    const earlier = yield* groupBy(before, ({ key }) => key)
+    const met = new Map<string, number>()
+    const holders = day.holders.map((holder) => {
+      const nth = met.get(holder.key) ?? 0
+      met.set(holder.key, nth + 1)
+      const was = earlier.get(holder.key)?.[nth]
+      return was !== undefined && isSameHolder(was, holder) ? was : holder
+    })
+    if (
+      holders.length !== before.length ||
+      holders.some((holder, at) => holder !== before[at])
+    )
+      before = holders
+    shared.push({ ...day, holders: before })
+  }
+  return shared
+})
+
 // A new record of each of the 9 KSEI investor types holding `none`.
 const noneOfEachType = <A>(none: A) =>
   Effect.sync(
@@ -665,13 +686,10 @@ const compositionMonth = Effect.fnUntraced(function* (
 
 // One batch, so each month reads whole while a parse run replaces
 // it (apinrdw/kumora#355, #402).
-const pageRows = Effect.fnUntraced(function* (
-  code: StockCode,
-  month: Month | undefined
-) {
+const pageRows = Effect.fnUntraced(function* (code: StockCode) {
   const read = yield* (yield* HoldingsDb).batch([
     { sql: MONTHS, params: [code] },
-    { sql: HOLDINGS, params: [code, month ?? null] },
+    { sql: HOLDINGS, params: [code] },
     { sql: SERIES_MONTHS, params: [code] },
     { sql: SERIES_HOLDINGS, params: [code] },
     { sql: HOLDER_SIZE_MONTHS, params: [code] },
@@ -700,15 +718,15 @@ const splitsOrNone = (code: StockCode) =>
     )
   )
 
-// Everything the stock page shows for a code. `month` is the URL's: the
-// composition is of the stock's newest classification month at or before
-// the Holdings month it names (lib/holdings-month.ts), or none.
+// Everything the stock page shows for a code. `month` and `composition` are
+// for a tab left open since an earlier Release, which sends the URL's month
+// and shows the composition answered: apinrdw/kumora#1440 takes both out.
 export const stockPage = Effect.fnUntraced(function* (
   code: StockCode,
   month: Month | undefined
 ) {
   const [batch, splits] = yield* Effect.all(
-    [pageRows(code, month), splitsOrNone(code)],
+    [pageRows(code), splitsOrNone(code)],
     { concurrency: "unbounded" }
   )
   const [
@@ -762,40 +780,22 @@ export const stockPage = Effect.fnUntraced(function* (
       splits
     ),
   }
-  const selected = yield* atOrBefore(
-    held,
-    ({ data_date }) => data_date,
-    yield* holdingsMonth(yield* holdingsMonths(reports), month)
-  )
-  const before = months
-    .filter(
-      ({ data_date }) =>
-        selected !== undefined && data_date < selected.data_date
-    )
-    .at(-1)
-  const read = (row: (typeof held)[number]) =>
-    compositionMonth(
-      row.data_date,
-      row.split,
-      row.total_scripless,
-      row.listed_shares ?? undefined,
-      holdings.filter(({ data_date }) => data_date === row.data_date)
-    )
-  const previous = held.find(({ data_date }) => data_date === before?.data_date)
-  return StockPage.make({
+  const holdingsOf = yield* groupBy(holdings, ({ data_date }) => data_date)
+  const page = StockPage.make({
     code,
     issuerName: held.at(-1)?.issuer_name ?? above5Holders.at(-1)?.issuer_name,
     // The series is empty only when no KSEI report has the stock.
     inKsei: series.length > 0,
     ...reports,
-    composition:
-      selected === undefined
-        ? undefined
-        : {
-            month: yield* read(selected),
-            previous:
-              previous === undefined ? undefined : yield* read(previous),
-          },
+    compositions: yield* Effect.forEach(held, (row) =>
+      compositionMonth(
+        row.data_date,
+        row.split,
+        row.total_scripless,
+        row.listed_shares ?? undefined,
+        holdingsOf.get(row.data_date) ?? []
+      )
+    ),
     dailyHolders: yield* above5Days(
       Schema.decodeUnknownSync(Schema.Array(Above5DayRow))(above5DayRows),
       above5Holders,
@@ -805,6 +805,17 @@ export const stockPage = Effect.fnUntraced(function* (
       splits
     ),
   })
+  // After `make`, which copies every array and object it is given: what is
+  // shared before it comes out as copies again.
+  return {
+    ...page,
+    dailyHolders: yield* unchangedOnce(page.dailyHolders),
+    // Two of `compositions`, so sent as references to them.
+    composition: yield* compositionOn(
+      page,
+      yield* holdingsMonth(yield* holdingsMonths(page), month)
+    ),
+  }
 })
 
 const ListRow = Schema.Struct({

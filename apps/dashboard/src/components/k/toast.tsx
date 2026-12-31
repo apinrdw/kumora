@@ -6,8 +6,10 @@ import {
   IconInfoCircle,
   IconX,
 } from "@tabler/icons-react"
+import { Toaster } from "@workspace/ui/components/sonner"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
+import { useEffect } from "react"
 import { toast } from "sonner"
 
 import { KButton, KIconButton } from "./button"
@@ -80,7 +82,7 @@ export function KToast({
       {onDismiss && (
         <KIconButton
           icon={IconX}
-          label="Tutup"
+          label="Dismiss"
           size="sm"
           tooltip={false}
           onClick={onDismiss}
@@ -132,8 +134,25 @@ const show = (tone: KToastTone, title: string, opts: ToastOptions = {}) =>
   )
 
 /**
- * Toast helpers over sonner. Important notices also belong in the
- * notification center; a toast is transient.
+ * Where toasts show. Each page that calls `kToast` mounts one, not the root,
+ * so a page without toasts needn't load sonner.
+ */
+export function KToaster() {
+  // Sonner keeps a toast nobody closed and shows it again in the next toaster
+  // to mount, so the toasts still on screen end with their page.
+  useEffect(
+    () => () => {
+      Effect.runSync(kToast.dismiss())
+    },
+    []
+  )
+  return <Toaster position="bottom-right" />
+}
+
+/**
+ * Toast helpers over sonner, for a page that mounts `KToaster`: only Market
+ * Ocean (routes/_app/market-ocean.tsx) does today. Important notices also
+ * belong in the notification center; a toast is transient.
  */
 export const kToast = {
   success: (title: string, opts?: ToastOptions) => show("success", title, opts),

@@ -6,7 +6,7 @@ import { Effect, Layer, Schema } from "effect"
 
 import { InvestorHarborQuery, Month, MovesSelection } from "@/domain/holdings"
 import { InsiderFilter, PageKey } from "@/domain/ownership-changes"
-import { RANGE_PRESETS } from "@/lib/broker-inventory"
+import { RANGE_PRESETS } from "@/lib/inventory-view"
 import { safeRedirect } from "@/lib/redirect"
 import { archiveDbD1 } from "@/server/archive/archive-db"
 import { Auth } from "@/server/auth/auth"
@@ -35,6 +35,7 @@ const services = Layer.mergeAll(
 const decodeStockPage = Schema.decodeUnknownSync(
   Schema.Struct({
     code: Schema.String,
+    // Sent only by a tab left open since an earlier Release (`stockPage`).
     month: Schema.optional(Month),
   })
 )

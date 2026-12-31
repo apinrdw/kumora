@@ -144,10 +144,10 @@ test.describe("Investor Harbor", () => {
     await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=TRUE`)
   })
 
-  test("opens BBCA's map from the nav, in place of the bare URL", async ({
+  test("opens BBCA's map from the nav and from the bare URL", async ({
     page,
   }) => {
-    await page.goto(`${DASHBOARD}/`)
+    await page.goto(`${DASHBOARD}/account`)
     await page.getByRole("link", { name: "Investor Harbor" }).first().click()
     await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=BBCA`)
     await expect(page).toHaveTitle("Investor Harbor · KUMORA Terminal")
@@ -156,9 +156,13 @@ test.describe("Investor Harbor", () => {
     await expect(
       page.getByRole("heading", { name: "Most ≥1% holders" })
     ).toHaveCount(0)
-    // The bare URL is replaced, not kept behind it.
     await page.goBack()
-    await expect(page).toHaveURL(`${DASHBOARD}/`)
+    await expect(page).toHaveURL(`${DASHBOARD}/account`)
+    // The bare URL is replaced, not kept behind it.
+    await page.goto(INVESTOR_HARBOR)
+    await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=BBCA`)
+    await page.goBack()
+    await expect(page).toHaveURL(`${DASHBOARD}/account`)
   })
 
   test("searches a stock and lists its two bands", async ({ page }) => {
@@ -716,6 +720,29 @@ test.describe("Investor Harbor", () => {
     ).toBeFocused()
   })
 
+  test("lists the search's matches right under it, and its message has room only when none matches", async ({
+    page,
+  }) => {
+    await page.goto(INVESTOR_HARBOR)
+    const first = page.getByRole("option").first()
+    await until(
+      async () => {
+        await search(page).blur()
+        await search(page).fill("TRUE")
+      },
+      () => expect(first).toHaveText(/^TRUE/, { timeout: 1000 })
+    )
+    const field = (await search(page).boundingBox())!
+    expect(
+      (await first.boundingBox())!.y - (field.y + field.height)
+    ).toBeLessThan(12)
+
+    await search(page).fill("no such holder")
+    await expect(
+      page.getByText("No stock, holder or ultimate beneficial owner matches.")
+    ).toHaveCSS("padding", "6px 12px")
+  })
+
   test("refocuses from the search, and back and forward restore each focus", async ({
     page,
   }) => {
@@ -948,7 +975,7 @@ test.describe("Investor Harbor", () => {
   test("opens a link naming another day on the latest, its focus and filters kept, in place", async ({
     page,
   }) => {
-    await page.goto(`${DASHBOARD}/`)
+    await page.goto(`${DASHBOARD}/account`)
     await page.goto(`${INVESTOR_HARBOR}?stock=TRUE&day=2026-06-25&offList=hide`)
     await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=TRUE&offList=hide`)
     await expect(asOf(page)).toHaveText([
@@ -965,7 +992,7 @@ test.describe("Investor Harbor", () => {
     ).toHaveCount(0)
     // The link's own entry is replaced, not kept behind the latest's.
     await page.goBack()
-    await expect(page).toHaveURL(`${DASHBOARD}/`)
+    await expect(page).toHaveURL(`${DASHBOARD}/account`)
   })
 
   test("opens from the stock page's Major holders and Daily holders", async ({
@@ -2888,6 +2915,12 @@ test.describe("Investor Harbor", () => {
     await expect(band(page, "1% to 5%").first()).toContainText(
       /Rp154\.(19|2)\sB.*205\.59\sM\sshares/
     )
+    // The shares shown times the close aren't the value, so it says why.
+    await expect(
+      page.getByText(
+        "Values at the close of 20 Nov 2026, Rp150. KSEI's list still counts the shares from before the split of 20 Nov 2026."
+      )
+    ).toBeVisible()
 
     seedCorporateActions([{ ...split, status: "held" }])
     await page.reload()

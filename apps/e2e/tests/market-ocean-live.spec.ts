@@ -1,6 +1,8 @@
+import type { Locator, Page } from "@playwright/test"
+
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { volumeInk } from "../support/chart"
-import { marketNow, wibTime } from "../support/clock"
+import { marketNow, untilMinuteHasRoom, wibTime } from "../support/clock"
 import { signInUrl } from "../support/flows"
 import {
   ajaibTradeToday,
@@ -8,8 +10,8 @@ import {
   freshTradeNumbers,
   openIngest,
   openSilentIngest,
-  session1Today,
 } from "../support/ingest"
+import { stockbitTradeToday } from "../support/stockbit"
 import { expect, test } from "../support/test"
 
 // Market Ocean's live day, as Market Live Waves drove it: the charts, the
@@ -18,6 +20,36 @@ import { expect, test } from "../support/test"
 const PAGE = "/market-ocean"
 // BBCA selected, at the default 1280 px.
 const LIVE = `${PAGE}?code=BBCA`
+// Ajaib's trades enter after 5 s without Stockbit's; the rest is slack.
+const TAKEOVER = 15_000
+
+// A chart's visible logical range, in bars.
+const range = async (chart: Locator) => ({
+  from: Number(await chart.getAttribute("data-from")),
+  to: Number(await chart.getAttribute("data-to")),
+})
+
+// The candle and the footprint chart's ranges, once neither has moved for a
+// moment.
+const settled = async (page: Page) => {
+  const ranges = async () =>
+    [
+      await range(page.locator('[data-chart="candles"]')),
+      await range(page.locator('[data-chart="footprint"]')),
+    ] as const
+  let last: Awaited<ReturnType<typeof ranges>> | undefined
+  await expect
+    .poll(
+      async () => {
+        const before = JSON.stringify(last)
+        last = await ranges()
+        return JSON.stringify(last) === before
+      },
+      { intervals: [250] }
+    )
+    .toBe(true)
+  return last!
+}
 
 test.describe("signed in", () => {
   test.use({ storageState: MEMBER.storageState })
@@ -28,22 +60,18 @@ test.describe("signed in", () => {
     const relay = await openIngest()
     const base = freshTradeNumbers()
     // A code of its own, so its candles are this test's alone, a repeat's
-    // too: today's object keeps every code's candles. The recorded session
-    // has none, so two trades are made from its first frame, a minute apart.
+    // too: today's object keeps every code's candles.
     const code = freshCode("CN")
-    const [template] = session1Today()
-    const trade = JSON.parse(template!)
+    const sentAt = marketNow()
     const tradeAt = (sequence: number, price: number, minutes: number) =>
-      JSON.stringify({
-        ...trade,
+      stockbitTradeToday({
+        seq: base + sequence,
+        time: wibTime(sentAt + minutes * 60_000),
         ticker: code,
         price,
-        tradeNum: `${trade.tradeNum.slice(0, 8)}${String(base + sequence).padStart(10, "0")}`,
-        tradedAt: new Date(
-          Date.parse(trade.tradedAt) + minutes * 60_000
-        ).toISOString(),
+        lot: 1,
       })
-    await relay.sendAjaib([tradeAt(1, 9275, 0)])
+    await relay.sendStockbit([tradeAt(1, 9275, 0)])
     await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
     const chart = page.getByRole("region", { name: "Chart" })
     await expect(chart.getByRole("heading", { name: code })).toBeVisible()
@@ -58,7 +86,7 @@ test.describe("signed in", () => {
     await expect(credit).toHaveCSS("color", "rgb(131, 154, 174)")
 
     // A delta: the next minute opens its own candle.
-    await relay.sendAjaib([tradeAt(2, 9300, 1)])
+    await relay.sendStockbit([tradeAt(2, 9300, 1)])
     await expect(chart).toContainText("One-minute candles: 2")
     await expect(chart).toContainText("9,300")
     relay.close()
@@ -73,15 +101,15 @@ test.describe("signed in", () => {
     const code = freshCode("FP")
     const sentAt = marketNow()
     const time = wibTime(sentAt)
-    await relay.sendAjaib([
-      ajaibTradeToday({
+    await relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + 1,
         time,
         ticker: code,
         price: 500,
         lot: 3,
       }),
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + 2,
         time,
         ticker: code,
@@ -108,8 +136,8 @@ test.describe("signed in", () => {
 
     // A delta: the next minute's sell runs CVD below zero.
     const next = sentAt + 60_000
-    await relay.sendAjaib([
-      ajaibTradeToday({
+    await relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + 3,
         time: wibTime(next),
         ticker: code,
@@ -140,6 +168,7 @@ test.describe("signed in", () => {
         price,
         lot,
       })
+    // Stockbit sends nothing, so all three enter once Ajaib's trades take over.
     // VKTR's block of 2026-12-29, between two regular trades.
     await relay.sendAjaib([
       trade(1, sentAt, 197, 392),
@@ -150,10 +179,50 @@ test.describe("signed in", () => {
     await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
     const minute = (at: number) => `${wibTime(at).slice(0, 5)}:00`
     const footprint = page.getByRole("region", { name: "Footprint" })
-    await expect(footprint).toContainText("Footprint minutes: 2.")
+    await expect(footprint).toContainText("Footprint minutes: 2.", {
+      timeout: TAKEOVER,
+    })
     await expect(footprint).toContainText(
       `${minute(next)}: Vol 3, Δ +3, CVD +395`
     )
+    relay.close()
+  })
+
+  test("Ajaib's trades wait while Stockbit sends, enter under BACKUP once it stops, and stand by again when it returns", async ({
+    page,
+  }) => {
+    const relay = await openIngest()
+    const base = freshTradeNumbers()
+    const code = freshCode("SB")
+    const sentAt = marketNow()
+    const trade = (seq: number, lot: number) => ({
+      seq: base + seq,
+      time: wibTime(sentAt),
+      ticker: code,
+      price: 500,
+      lot,
+    })
+    await page.setViewportSize({ width: 5120, height: 1440 })
+    await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+    const footprint = page.getByRole("region", { name: "Footprint" })
+    const feed = page.getByRole("group", { name: "Feed", exact: true })
+    await expect(feed).toBeVisible()
+
+    // Stockbit sends, which ends a takeover an earlier test left. Ajaib's
+    // trade then arrives before Stockbit's next, so that one on the page says
+    // Ajaib's is held.
+    await relay.sendStockbit([stockbitTradeToday(trade(1, 1))])
+    await relay.sendAjaib([ajaibTradeToday(trade(3, 20))])
+    await relay.sendStockbit([stockbitTradeToday(trade(2, 2))])
+    await expect(footprint).toContainText("Vol 3,")
+    await expect(feed).not.toContainText("BACKUP")
+
+    await expect(feed).toContainText("BACKUP", { timeout: TAKEOVER })
+    await expect(footprint).toContainText("Vol 23,")
+
+    await relay.sendStockbit([stockbitTradeToday(trade(4, 4))])
+    await expect(feed).not.toContainText("BACKUP")
+    await expect(footprint).toContainText("Vol 27,")
     relay.close()
   })
 
@@ -165,12 +234,12 @@ test.describe("signed in", () => {
     const code = freshCode("NV")
     const now = marketNow()
     // 20 minutes up to now, each 12,345 lots sold and 1,500 bought.
-    await relay.sendAjaib(
+    await relay.sendStockbit(
       Array.from({ length: 20 }, (_, index) => {
         const time = wibTime(now - (19 - index) * 60_000)
         const price = 500 + (index % 4) * 5
         return [
-          ajaibTradeToday({
+          stockbitTradeToday({
             seq: base + 2 * index + 1,
             time,
             ticker: code,
@@ -178,7 +247,7 @@ test.describe("signed in", () => {
             lot: 12_345,
             type: "SELL",
           }),
-          ajaibTradeToday({
+          stockbitTradeToday({
             seq: base + 2 * index + 2,
             time,
             ticker: code,
@@ -194,43 +263,14 @@ test.describe("signed in", () => {
     await expect(footprint).toContainText("Footprint minutes: 20")
     const candleChart = page.locator('[data-chart="candles"]')
     const footprintChart = page.locator('[data-chart="footprint"]')
-    // Each chart's visible logical range, in bars.
-    const range = async (chart: typeof candleChart) => {
-      const [from, to] = await Promise.all([
-        chart.getAttribute("data-from"),
-        chart.getAttribute("data-to"),
-      ])
-      return { from: Number(from), to: Number(to) }
-    }
     const width = async (chart: typeof candleChart) => {
       const { from, to } = await range(chart)
       return to - from
     }
 
-    // Both charts' ranges, once neither has moved for a moment: a pan is
-    // measured from there.
-    const settled = async () => {
-      let last = ""
-      await expect
-        .poll(
-          async () => {
-            const current = JSON.stringify([
-              await range(candleChart),
-              await range(footprintChart),
-            ])
-            const still = current === last
-            last = current
-            return still
-          },
-          { intervals: [250] }
-        )
-        .toBe(true)
-      return [await range(candleChart), await range(footprintChart)] as const
-    }
-
     // Exactly 10 whole minutes: a range 9 bars wide.
     await expect.poll(() => width(footprintChart)).toBe(9)
-    const [opened1, opened2] = await settled()
+    const [opened1, opened2] = await settled(page)
     expect(Number.isInteger(opened2.from)).toBe(true)
 
     // Dragging the candle chart moves the footprint chart by the same minutes,
@@ -294,7 +334,7 @@ test.describe("signed in", () => {
     await expect(ladder.locator("tr[data-here]")).toHaveCount(1)
 
     // Dragging the footprint chart moves the candle chart by the same minutes.
-    const [dragged1, dragged2] = await settled()
+    const [dragged1, dragged2] = await settled(page)
     const y2 = box2.y + 120
     await page.mouse.move(box2.x + box2.width / 2, y2)
     await page.mouse.down()
@@ -346,7 +386,7 @@ test.describe("signed in", () => {
     const code = freshCode("NM")
     const now = marketNow()
     const trade = (seq: number, at: number) =>
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + seq,
         time: wibTime(at),
         ticker: code,
@@ -354,7 +394,7 @@ test.describe("signed in", () => {
         lot: 10,
       })
     // 20 minutes up to now.
-    await relay.sendAjaib(
+    await relay.sendStockbit(
       Array.from({ length: 20 }, (_, index) =>
         trade(index + 1, now - (19 - index) * 60_000)
       )
@@ -366,36 +406,13 @@ test.describe("signed in", () => {
     )
     const candleChart = page.locator('[data-chart="candles"]')
     const footprintChart = page.locator('[data-chart="footprint"]')
-    const range = async (chart: typeof candleChart) => ({
-      from: Number(await chart.getAttribute("data-from")),
-      to: Number(await chart.getAttribute("data-to")),
-    })
-    // Both charts' ranges, once neither has moved for a moment.
-    const settled = async () => {
-      let last = ""
-      await expect
-        .poll(
-          async () => {
-            const current = JSON.stringify([
-              await range(candleChart),
-              await range(footprintChart),
-            ])
-            const still = current === last
-            last = current
-            return still
-          },
-          { intervals: [250] }
-        )
-        .toBe(true)
-      return [await range(candleChart), await range(footprintChart)] as const
-    }
     await expect
       .poll(async () => {
         const { from, to } = await range(footprintChart)
         return to - from
       })
       .toBe(9)
-    const [, opened2] = await settled()
+    const [, opened2] = await settled(page)
 
     // The footprint chart dragged back, its newest minute out of view; then the
     // pointer rests on the candle chart, on the minute 8 before that one.
@@ -410,7 +427,7 @@ test.describe("signed in", () => {
     await expect
       .poll(async () => (await range(footprintChart)).from)
       .toBeLessThan(opened2.from - 1)
-    const [rested1, rested2] = await settled()
+    const [rested1, rested2] = await settled(page)
     const bars = rested1.to - rested1.from + 1
     await page.mouse.move(
       box1.x +
@@ -420,11 +437,11 @@ test.describe("signed in", () => {
 
     // A minute after every one drawn: the candle chart scrolls on a bar by
     // itself.
-    await relay.sendAjaib([trade(21, now + 2 * 60_000)])
+    await relay.sendStockbit([trade(21, now + 2 * 60_000)])
     await expect
       .poll(async () => (await range(candleChart)).from)
       .toBeCloseTo(rested1.from + 1, 1)
-    expect((await settled())[1]).toEqual(rested2)
+    expect((await settled(page))[1]).toEqual(rested2)
     // The footprint chart's header goes on to that minute, not to the pointed
     // one.
     await expect(
@@ -436,6 +453,78 @@ test.describe("signed in", () => {
     relay.close()
   })
 
+  // The gap's minute is on the charts as a blank one, after the code's last
+  // candle, and the code's next trade takes its place.
+  for (const [opened, reload] of [
+    ["open through", false],
+    ["opened after", true],
+  ] as const)
+    test(`on a page ${opened} a relay gap, both charts go on to the code's next trade, in the minute the gap left blank`, async ({
+      page,
+    }) => {
+      const relay = await openIngest()
+      const base = freshTradeNumbers()
+      const code = freshCode("RG")
+      const trade = (seq: number, at: number) =>
+        stockbitTradeToday({
+          seq: base + seq,
+          time: wibTime(at),
+          ticker: code,
+          price: 500,
+          lot: 10,
+        })
+      // 20 minutes up to the one before now.
+      const traded = marketNow() - 60_000
+      await relay.sendStockbit(
+        Array.from({ length: 20 }, (_, index) =>
+          trade(index + 1, traded - (19 - index) * 60_000)
+        )
+      )
+      await page.setViewportSize({ width: 1920, height: 1080 })
+      await page.goto(`${DASHBOARD}${PAGE}?code=${code}`)
+      const footprintChart = page.locator('[data-chart="footprint"]')
+      // The footprint chart's last column is the minute of `at`: its ladder
+      // names it.
+      const expectLastColumn = (at: number) =>
+        expect(async () => {
+          const box = (await footprintChart.boundingBox())!
+          // The price scale is 72 px wide.
+          await page.mouse.move(box.x + 5, box.y + 120)
+          await page.mouse.move(box.x + (box.width - 72) * 0.95, box.y + 120)
+          await expect(
+            page.getByRole("tooltip", { name: "Footprint ladder" })
+          ).toContainText(`${wibTime(at).slice(0, 5)} WIB`, { timeout: 500 })
+        }).toPass({ timeout: 10_000 })
+      await expectLastColumn(traded)
+
+      // The gap opens and closes in one minute, so it leaves one blank.
+      await page.waitForTimeout(untilMinuteHasRoom(10_000))
+      const gapAt = marketNow()
+      const pill = page.getByRole("group", { name: "Feed", exact: true })
+      await relay.report("Stockbit", "closed")
+      await expect(pill).toContainText("UNAVAILABLE")
+      await relay.report("Stockbit", "alive")
+      await expect(pill).toContainText("LIVE")
+      if (reload) await page.reload()
+      await expectLastColumn(traded)
+
+      const [rested1, rested2] = await settled(page)
+      await relay.sendStockbit([trade(21, gapAt)])
+      await expectLastColumn(gapAt)
+      // The candle chart goes on by as many bars: more than one when another
+      // test's gap left a minute between them blank too.
+      await expect
+        .poll(async () => {
+          const [one, two] = await Promise.all([
+            range(page.locator('[data-chart="candles"]')),
+            range(footprintChart),
+          ])
+          return Math.abs(two.from - rested2.from - (one.from - rested1.from))
+        })
+        .toBeLessThan(0.05)
+      relay.close()
+    })
+
   test("the candle chart's volume pane splits each minute into buy and sell lots", async ({
     page,
   }) => {
@@ -444,15 +533,15 @@ test.describe("signed in", () => {
     const code = freshCode("VP")
     const time = wibTime(marketNow())
     // 3 lots bought, then 2 sold, in one minute.
-    await relay.sendAjaib([
-      ajaibTradeToday({
+    await relay.sendStockbit([
+      stockbitTradeToday({
         seq: base + 1,
         time,
         ticker: code,
         price: 500,
         lot: 3,
       }),
-      ajaibTradeToday({
+      stockbitTradeToday({
         seq: base + 2,
         time,
         ticker: code,
@@ -475,33 +564,43 @@ test.describe("signed in", () => {
     relay.close()
   })
 
-  test("a feed drop flips its pill, and both down dims the panes with STALE", async ({
+  test("the pill reads the feed still arriving, and both down dims the panes with STALE", async ({
     page,
   }) => {
     const relay = await openIngest()
-    await relay.sendAjaib(session1Today(freshTradeNumbers()).slice(0, 5))
+    // On-time trades, so an earlier test's past-stamped ones don't leave
+    // Stockbit DELAYED.
+    const base = freshTradeNumbers()
+    const code = freshCode("PL")
+    const time = wibTime(marketNow())
+    await relay.sendStockbit(
+      Array.from({ length: 5 }, (_, index) =>
+        stockbitTradeToday({
+          seq: base + index + 1,
+          time,
+          ticker: code,
+          price: 500,
+          lot: 1,
+        })
+      )
+    )
     await relay.report("Stockbit", "alive")
+    await relay.report("Ajaib", "alive")
     await page.goto(`${DASHBOARD}${LIVE}`)
     const conditions = page.getByRole("group", { name: "Market conditions" })
-    // Each item's text starts with its one-letter feed label, which a
-    // status such as UNAVAILABLE also contains.
-    const pill = (feed: string) =>
-      conditions
-        .getByRole("listitem")
-        .filter({ hasText: new RegExp(`^${feed}`) })
+    const pill = conditions.getByRole("group", { name: "Feed", exact: true })
     const chart = page.getByRole("region", { name: "Chart" })
     // The Test stage's clock offset puts the market in session 1.
     await expect(conditions.getByLabel("Market phase")).toHaveText("Session 1")
-    await expect(pill("S")).toContainText("LIVE")
-    await expect(pill("A")).toContainText("LIVE")
+    await expect(pill).toContainText("LIVE")
 
+    // Down to Ajaib alone: the panes stay live.
     await relay.report("Stockbit", "closed")
-    await expect(pill("S")).toContainText("UNAVAILABLE")
-    await expect(pill("A")).toContainText("LIVE")
+    await expect(pill).toContainText("LIVE")
     await expect(chart).not.toHaveAttribute("data-stale")
 
     await relay.report("Ajaib", "closed")
-    await expect(pill("A")).toContainText("UNAVAILABLE")
+    await expect(pill).toContainText("UNAVAILABLE")
     for (const name of ["Chart", "Watchlist", "Order book"])
       await expect(page.getByRole("region", { name })).toHaveAttribute(
         "data-stale",
@@ -527,18 +626,24 @@ test.describe("signed in", () => {
     })
     await page.goto(`${DASHBOARD}${LIVE}`)
     const conditions = page.getByRole("group", { name: "Market conditions" })
-    await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible()
+    await expect(
+      conditions.getByRole("group", { name: "Feed", exact: true })
+    ).toBeVisible()
     await expect.poll(() => dropPage !== undefined).toBe(true)
     dropPage!()
     await expect(conditions.getByRole("status")).toHaveText("Reconnecting…")
-    await expect(conditions.getByRole("list", { name: "Feeds" })).toBeHidden()
+    await expect(
+      conditions.getByRole("group", { name: "Feed", exact: true })
+    ).toBeHidden()
     await expect(page.getByRole("region", { name: "Chart" })).toHaveAttribute(
       "data-stale",
       "true"
     )
     // The reconnect's fresh snapshot brings the pills back.
     accept = true
-    await expect(conditions.getByRole("list", { name: "Feeds" })).toBeVisible({
+    await expect(
+      conditions.getByRole("group", { name: "Feed", exact: true })
+    ).toBeVisible({
       timeout: 15_000,
     })
   })
@@ -557,7 +662,7 @@ test.describe("signed in", () => {
     await expect(
       page
         .getByRole("group", { name: "Market conditions" })
-        .getByRole("list", { name: "Feeds" })
+        .getByRole("group", { name: "Feed", exact: true })
     ).toBeVisible()
     await expect.poll(() => dropPage !== undefined).toBe(true)
     await page.unrouteAll()

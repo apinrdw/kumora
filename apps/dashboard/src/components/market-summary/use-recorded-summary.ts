@@ -1,4 +1,8 @@
-import { fetchRecordedCandles, fetchRecordedGaps } from "@workspace/client"
+import {
+  clientRuntime,
+  fetchRecordedCandles,
+  fetchRecordedGaps,
+} from "@workspace/client"
 import {
   IHSG,
   type Candle,
@@ -8,8 +12,10 @@ import {
 import { Effect, Option } from "effect"
 import { useEffect, useState } from "react"
 
-import { runLoad } from "@/components/market-live/recorded-day"
+import { askAgain, runLoad } from "@/components/run-load"
 import { partialDayGaps } from "@/lib/volume-baseline"
+
+import { startIhsgLine } from "./ihsg-line-file"
 
 /** What Market Summary reads of its day's recorded GETs. */
 interface RecordedSummary {
@@ -31,9 +37,9 @@ const ihsgCandles = (day: WibDate) =>
 /**
  * `day`'s relay gaps and IHSG candles, from the recorded day GETs, once the
  * page is in the browser. Each GET lands on its own, so one that fails
- * costs only its own figures. Of the day's relay gaps it keeps those that
- * make it a partial day: most last a few seconds and miss nothing worth a
- * banner.
+ * costs only its own figures. The file of the chart that draws the candles
+ * starts with them. Of the day's relay gaps it keeps those that make it a
+ * partial day: most last a few seconds and miss nothing worth a banner.
  */
 export function useRecordedSummary(day: WibDate | undefined) {
   const [held, setHeld] = useState<{
@@ -52,18 +58,19 @@ export function useRecordedSummary(day: WibDate | undefined) {
           },
         }))
       )
+    clientRuntime.runFork(startIhsgLine)
     const stops = [
       runLoad(
-        fetchRecordedGaps(day).pipe(
+        askAgain(fetchRecordedGaps(day)).pipe(
           Effect.flatMap((gaps) => partialDayGaps(day, gaps)),
           Effect.flatMap((gaps) => land({ gaps }))
         )
       ),
       runLoad(
-        ihsgCandles(day).pipe(
-          Effect.tapError(() => land({ ihsg: [] })),
-          Effect.flatMap((ihsg) => land({ ihsg }))
-        )
+        // The first failure already shows no line; a later answer draws it.
+        askAgain(
+          Effect.tapError(ihsgCandles(day), () => land({ ihsg: [] }))
+        ).pipe(Effect.flatMap((ihsg) => land({ ihsg })))
       ),
     ]
     return () => {

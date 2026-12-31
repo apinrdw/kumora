@@ -1,7 +1,8 @@
-import { clientRuntime, fetchSectors } from "@workspace/client"
+import { fetchSectors } from "@workspace/client"
 import { Effect, Fiber } from "effect"
 import { useEffect, useState } from "react"
 
+import { marketRuntime } from "@/components/market-runtime"
 import { sectorLookup, type SectorLookup } from "@/lib/bubble-sectors"
 
 const NONE: SectorLookup = new Map()
@@ -12,7 +13,7 @@ const NONE: SectorLookup = new Map()
 export function useSectors(): SectorLookup {
   const [lookup, setLookup] = useState(NONE)
   useEffect(() => {
-    const fiber = clientRuntime.runFork(
+    const fiber = marketRuntime.runFork(
       fetchSectors.pipe(
         Effect.flatMap(sectorLookup),
         Effect.flatMap((found) => Effect.sync(() => setLookup(found))),
@@ -22,7 +23,7 @@ export function useSectors(): SectorLookup {
       )
     )
     return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
+      marketRuntime.runFork(Fiber.interrupt(fiber))
     }
   }, [])
   return lookup

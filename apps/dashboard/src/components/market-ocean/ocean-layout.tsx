@@ -1,7 +1,7 @@
 import { Tabs, TabsPanel } from "@ui-sdk/react/tabs"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
-import { useSyncExternalStore, type ReactNode } from "react"
+import { Activity, useSyncExternalStore, type ReactNode } from "react"
 
 import { KTabBar } from "@/components/k/tab-bar"
 import { useFillViewport } from "@/components/market-live/use-fill-viewport"
@@ -146,6 +146,29 @@ const FEED_AT: Record<Width, "tab" | "sonar"> = {
   wide: "sonar",
 }
 
+// The Market tabs that show some of the Sonar, which draws the feed the
+// Events tab holds below 2560 px, and of Breadth.
+const SONAR_UNDER: ReadonlyArray<MarketTab> = ["sonar", "events"]
+const BREADTH_UNDER: ReadonlyArray<MarketTab> = ["breadth"]
+
+// A Market pane at rest unless the tab `shown` is one it is `under`: React
+// keeps its state and DOM, and stops its effects.
+function Resting({
+  under,
+  shown,
+  children,
+}: {
+  under: ReadonlyArray<MarketTab>
+  shown: MarketTab
+  children: ReactNode
+}) {
+  return (
+    <Activity mode={under.includes(shown) ? "visible" : "hidden"}>
+      {children}
+    </Activity>
+  )
+}
+
 // Below 1280 px, before the page hydrates and once it has: before, with
 // no Watchlist · Book tab chosen, the book and its readout show in their
 // cells; after, those cells hide, their panes in the Book tab.
@@ -181,7 +204,8 @@ type Content = Cell | "map" | "events" | "breadth"
  * Book tab. No `sweeps` or `allCodes` (an index): the Code bar offers
  * neither. Every panel stays mounted; a pane that is a tab only at some
  * widths is re-homed, never remounted (`useRehomed`, or `useHome` for
- * the Sonar's feed).
+ * the Sonar's feed). The Sonar and Breadth rest while another tab covers
+ * them: they keep their state and their DOM, and React stops their effects.
  */
 // Decision: two stable tab groups, width-only tabs re-homed
 // (apps/dashboard/docs/adr/0177-market-ocean-switches-two-stable-tab-groups.md)
@@ -330,13 +354,15 @@ export function OceanLayout({
         {panel("map", panes.map, cn("[grid-area:market]", SIZED))}
         {panel(
           "sonar",
-          panes.sonar({
-            here: feed.at(
-              "sonar",
-              <div className="hidden min-[160rem]:contents">{early}</div>
-            ),
-            into: feed.into,
-          }),
+          <Resting under={SONAR_UNDER} shown={shown.market}>
+            {panes.sonar({
+              here: feed.at(
+                "sonar",
+                <div className="hidden min-[160rem]:contents">{early}</div>
+              ),
+              into: feed.into,
+            })}
+          </Resting>,
           cn("[grid-area:market]", SIZED)
         )}
         {panel(
@@ -347,7 +373,13 @@ export function OceanLayout({
           </>,
           "[grid-area:market] max-[80rem]:h-[min(75svh,48rem)] min-[80rem]:contain-size"
         )}
-        {panel("breadth", panes.breadth, cn("[grid-area:market]", SIZED))}
+        {panel(
+          "breadth",
+          <Resting under={BREADTH_UNDER} shown={shown.market}>
+            {panes.breadth}
+          </Resting>,
+          cn("[grid-area:market]", SIZED)
+        )}
       </Tabs>
       <Tabs value={shown.pane} className="contents">
         <Bar

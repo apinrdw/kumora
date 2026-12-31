@@ -95,9 +95,14 @@ export const HeldSessions = Schema.Struct({
 })
 export type HeldSessions = typeof HeldSessions.Type
 
-// A sealed day's answers never change, so the browser keeps them (spec
-// apinrdw/kumora#138, "Recorded day loads").
+// A sealed day's answers are kept by the browser for good (spec
+// apinrdw/kumora#138, "Recorded day loads"), those a walk may still correct
+// once its day takes no more batches (recorded-answers.ts).
 export const SEALED_CACHE = "private, max-age=31536000, immutable"
+
+// A sealed day's tape, candles and sweeps are kept a minute while a walk's
+// batch may still correct them, then for good, as its other answers are.
+export const CORRECTABLE_CACHE = "private, max-age=60"
 
 // A recorded-day answer's caching: kept for good once its day is sealed,
 // never before, when the next flush may change it.

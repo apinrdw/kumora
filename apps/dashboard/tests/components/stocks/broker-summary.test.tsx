@@ -5,14 +5,12 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { BrokerSummary } from "@/components/stocks/broker-summary"
+import type { Line, LineKey, SummaryRow } from "@/lib/broker-inventory"
 import {
   BrokerPair,
-  type Line,
-  type LineKey,
   type Segment,
-  type SummaryRow,
   type SummarySort,
-} from "@/lib/broker-inventory"
+} from "@/lib/inventory-view"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })

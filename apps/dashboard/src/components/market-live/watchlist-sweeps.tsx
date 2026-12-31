@@ -7,10 +7,10 @@ import { STANDOUT_LEVELS, type WibDate } from "@workspace/relay"
 import { Effect, Exit, Option } from "effect"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 
+import { askAgain, runLoad } from "@/components/run-load"
 import { makeStoredSwitch } from "@/lib/stored-value"
 
 import { CodeSweepList, RowCounts, type CodeSweep } from "./code-sweep-list"
-import { runLoad } from "./recorded-day"
 import {
   HeaderChip,
   makeLevelSetting,
@@ -18,7 +18,7 @@ import {
   useStoredLevel,
   type LevelFilter,
 } from "./standout-level-picker"
-import type { ReplayCursor } from "./replay-cursor"
+import { sweepsUntil, type ReplayCursor } from "./replay-cursor"
 import type { StandoutStore } from "./standout-store"
 import {
   makeWatchlistSweepsStore,
@@ -37,17 +37,9 @@ const NO_LEVELS: Pick<StandoutStore, "level" | "heldUpTo" | "subscribe"> = {
   subscribe: () => () => {},
 }
 
-// The second a recorded day's cursor is in, as its end, so a sweep shows
-// for the whole second it happened in and the list redraws once a second
-// while it plays; live, the end of time.
+// `sweepsUntil` of the cursor, redrawing the list as it changes.
 function useCursorSecond(cursor: ReplayCursor | undefined) {
-  const second = useCallback(
-    () =>
-      cursor === undefined
-        ? Number.POSITIVE_INFINITY
-        : Math.floor(cursor.state().at / 1000) * 1000 + 999,
-    [cursor]
-  )
+  const second = useCallback(() => sweepsUntil(cursor), [cursor])
   return useSyncExternalStore(cursor?.subscribe ?? unheard, second, second)
 }
 
@@ -71,7 +63,8 @@ const LOADS = 4
 // Loads each code's day `store` awaits while its tab is `shown`, LOADS at a
 // time, in watchlist order; a hidden tab loads nothing, so a page that
 // never shows it never asks. A newer ask, or the code leaving, stops the
-// older load. A load that brings no day (none recorded yet, or a failure)
+// older load. A load that brings no day (none recorded yet, or a failure that
+// `askAgain` gave up on)
 // isn't asked again until the store asks again or the tab shows again.
 function useDayLoads(
   store: WatchlistSweepsStore,
@@ -105,7 +98,8 @@ function useDayLoads(
           return true
         }
         const stop = runLoad(
-          fetchRecordedSweeps(date, asked.code).pipe(
+          // Inside `onExit`, which takes only one answer.
+          askAgain(fetchRecordedSweeps(date, asked.code)).pipe(
             Effect.onExit((exit) =>
               Effect.sync(() => {
                 if (!done()) return

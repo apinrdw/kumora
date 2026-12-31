@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/server/stocks/stocks.functions", () => ({
   stockListFn: () => mocks.stockListFn(),
 }))
-vi.mock("@/components/market-live/sign-in-again", () => ({
+vi.mock("@/components/sign-in-again", () => ({
   signInAgain: Effect.sync(() => {
     mocks.signedInAgain += 1
   }),

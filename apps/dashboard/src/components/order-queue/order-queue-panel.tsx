@@ -1,5 +1,4 @@
 import { IconRefresh, IconX } from "@tabler/icons-react"
-import { clientRuntime } from "@workspace/client"
 import type {
   FetchedOrderQueue,
   OrderQueueAnswer,
@@ -12,16 +11,19 @@ import { cn } from "@workspace/ui/lib/utils"
 import { DateTime, Effect, Fiber, Option, Predicate } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react"
 
-import { KButton, KIconButton } from "@/components/k"
+import { marketRuntime } from "@/components/market-runtime"
+import { KButton, KIconButton } from "@/components/k/button"
 import { SortButton } from "@/components/k/data-table"
-import { signInAgain } from "@/components/market-live/sign-in-again"
+import { signInAgain } from "@/components/sign-in-again"
 import { plain, tapeTime } from "@/lib/format"
 
 import { QUEUE_COLUMNS, SIDE_TONE } from "./order-queue-columns"
@@ -90,7 +92,7 @@ function useOrderQueue(code: StockCode, price: number, load: OrderQueueLoad) {
     const settle = (shown: Shown) =>
       Effect.sync(() => setAnswered({ request, asked, shown }))
     // A 401 sends the visitor to sign in; any other failure is shown.
-    const fiber = clientRuntime.runFork(
+    const fiber = marketRuntime.runFork(
       request.load(request.code, request.price).pipe(
         Effect.matchEffect({
           onFailure: (error) =>
@@ -108,7 +110,7 @@ function useOrderQueue(code: StockCode, price: number, load: OrderQueueLoad) {
       )
     )
     return () => {
-      clientRuntime.runFork(Fiber.interrupt(fiber))
+      marketRuntime.runFork(Fiber.interrupt(fiber))
     }
   }, [request, asked])
   const refresh = useCallback(() => setAsked((count) => count + 1), [])
@@ -441,9 +443,20 @@ const closedOf = (shown: Shown) =>
   (shown.answer._tag === "Fetched" || shown.answer._tag === "Recorded") &&
   !shown.answer.marketOpen
 
+// How often the header asks again which side of the book holds an edited
+// price.
+const SIDE_MS = 1_000
+
+const noSubscribe = () => () => {}
+const eachSecond = (listener: () => void) => {
+  const timer = setInterval(listener, SIDE_MS)
+  return () => clearInterval(timer)
+}
+
 // The header's level: its side, as clicked or as the book holds an edited
 // price (`sideOf`), toned as its orders are; just the price when it isn't on
-// the book.
+// the book. The book moves under an edited price without a new prop, so the
+// badge looks again by itself, and draws only when the side changes.
 function LevelBadge({
   level,
   price,
@@ -453,7 +466,13 @@ function LevelBadge({
   price: number
   sideOf: ((price: number) => LevelSide | undefined) | undefined
 }) {
-  const side = price === level.price ? level.side : sideOf?.(price)
+  const edited = price !== level.price
+  const read = () => (edited ? sideOf?.(price) : level.side)
+  const side = useSyncExternalStore(
+    edited ? eachSecond : noSubscribe,
+    read,
+    read
+  )
   const figure = Effect.runSync(plain(price))
   return (
     <span
@@ -477,9 +496,10 @@ function LevelBadge({
  * (`name`), and the level shown: a price the viewer edits takes its side
  * from `sideOf`, and `onPrice` hears it. Replayed at `replayAt` on a recorded
  * day, it shows the snapshot's age and no Refresh. It fills the frame it is
- * put in: a dialog's body.
+ * put in: a dialog's body. Memoized: the page around it redraws while the
+ * queue stands still, so pass it props that stay the same.
  */
-export function OrderQueuePanel({
+export const OrderQueuePanel = memo(function OrderQueuePanel({
   code,
   name,
   level,
@@ -574,4 +594,4 @@ export function OrderQueuePanel({
       />
     </section>
   )
-}
+})
