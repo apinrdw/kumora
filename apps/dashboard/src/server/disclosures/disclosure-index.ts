@@ -770,46 +770,11 @@ export const recordDayListed = Effect.fnUntraced(function* (
   yield* (yield* ArchiveDb).batch([
     {
       sql:
-        "INSERT INTO disclosure_day (day, listed_at, revisions_checked_at) " +
-        "VALUES (?1, ?2, ?2) ON CONFLICT (day) DO UPDATE SET " +
-        "listed_at = excluded.listed_at, " +
-        "revisions_checked_at = excluded.revisions_checked_at",
+        "INSERT INTO disclosure_day (day, listed_at) VALUES (?, ?) " +
+        "ON CONFLICT (day) DO UPDATE SET listed_at = excluded.listed_at",
       params: [day, listedAt],
     },
   ])
-})
-
-// Records that the pass over the older days has listed `day`, complete,
-// for revisions. Its listed_at stays the listing that completed it.
-export const recordRevisionsChecked = Effect.fnUntraced(function* (
-  day: WibDate,
-  checkedAt: string
-) {
-  yield* (yield* ArchiveDb).batch([
-    {
-      sql: "UPDATE disclosure_day SET revisions_checked_at = ? WHERE day = ?",
-      params: [checkedAt, day],
-    },
-  ])
-})
-
-// Up to `limit` complete days from `from` to before `before` that no run
-// has listed for revisions, the newest first.
-// Decision: a disclosure version keeps every revision IDX lists
-// (apps/dashboard/docs/adr/0198-a-disclosure-version-keeps-every-revision-idx-lists.md)
-export const uncheckedDays = Effect.fnUntraced(function* (
-  from: WibDate,
-  before: WibDate,
-  limit: number
-) {
-  const rows = yield* queryRows(Schema.Struct({ day: WibDate }), {
-    sql:
-      "SELECT day FROM disclosure_day WHERE complete_at IS NOT NULL " +
-      "AND revisions_checked_at IS NULL AND day >= ? AND day < ? " +
-      "ORDER BY day DESC LIMIT ?",
-    params: [from, before, limit],
-  })
-  return rows.map(({ day }) => day)
 })
 
 // An attachment row that waits to be stored: what keeps its day from being
