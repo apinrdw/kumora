@@ -40,8 +40,8 @@ const SHADE =
 
 // The month cells the table's server render holds: its rows are as many as
 // fit, so a stock of many months renders fewer rows there.
-// Decision: a stock's holders are read from its newest periods that fit a
-// row budget (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
+// Decision: a page renders a list of stored rows through BoundedRows
+// (apps/dashboard/docs/adr/0209-a-page-renders-a-list-of-stored-rows-through-boundedrows.md)
 export const CELLS_SHOWN = 6_000
 
 const OUTLINE = "data-selected:shadow-[inset_0_0_0_1.5px_var(--text-primary)]"
