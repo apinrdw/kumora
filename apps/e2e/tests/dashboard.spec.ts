@@ -102,3 +102,33 @@ test("the sidebar's links aren't underlined, and Collapse holds it to the icon r
   await expect(sidebar).toHaveCSS("width", "244px")
   await expect(sidebar.getByText("Market Ocean", { exact: true })).toBeVisible()
 })
+
+test("a server function answers the dashboard's own pages alone", async ({
+  page,
+}) => {
+  await page.goto(`${DASHBOARD}/account`)
+  const called = page.waitForRequest(/\/_serverFn\//)
+  const search = page.getByRole("combobox", { name: "Open a stock" })
+  // A focus before the page hydrates asks for nothing.
+  await expect(async () => {
+    await search.blur()
+    await search.focus()
+    await Promise.race([
+      called,
+      expect(search).toHaveAttribute("aria-expanded", "true", {
+        timeout: 1000,
+      }),
+    ])
+  }).toPass()
+  const request = await called
+  expect((await request.response())?.status()).toBe(200)
+
+  const from = async (site: string) => {
+    const headers = { ...(await request.allHeaders()), "sec-fetch-site": site }
+    const answer = await page.request.fetch(request.url(), { headers })
+    return answer.status()
+  }
+  expect(await from("same-origin")).toBe(200)
+  expect(await from("same-site")).toBe(403)
+  expect(await from("cross-site")).toBe(403)
+})
