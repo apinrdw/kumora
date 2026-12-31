@@ -35,13 +35,7 @@ import {
   STORE_SLOWEST_ANSWER,
   storedReports,
 } from "../archive/run.ts"
-import {
-  PROBE_REQUESTS_IN_TURN,
-  probe,
-  type Probed,
-  probes,
-  seed,
-} from "./deep.ts"
+import { PROBE_REQUESTS_IN_TURN, probe, type Probed, probes } from "./deep.ts"
 import { inArchive } from "./first-month.ts"
 import { FILENAME, recordsByFilename } from "./held.ts"
 import {
@@ -72,7 +66,7 @@ type StepServices = ArchiveBucket | ArchiveDb | HttpClient.HttpClient
 // KSEI_REQUEST_TIMEOUT (http.ts), which as a step also bounds reading the
 // body, plus STORE_SLOWEST_ANSWER for each of their calls in turn to the
 // archive's stores (PLAN_STORE_CALLS, REPORT_STORE_CALLS, ../archive/run.ts).
-// `seed`, `probes`, `summary` and `failed` ask KSEI nothing and keep the
+// `probes`, `summary` and `failed` ask KSEI nothing and keep the
 // runtime's 10 minutes.
 const kseiStep = (storeCalls: number) =>
   Effect.sync((): StepConfig => ({
@@ -314,10 +308,8 @@ const archiveListed = (
     )
   )
 
-// A Deep backfill's find, null when KSEI redirects it.
-// A seeded file KSEI no longer serves is no failure: Wayback saw it
-// once, and its month is probed like any other missing month. See
-// apinrdw/kumora#330.
+// A Deep backfill's find, null when KSEI redirects it: one KSEI stopped
+// serving since its probe is no failure. See apinrdw/kumora#330.
 const archiveFind = (run: RunId, report: ListedKseiReport) =>
   archiveReport(run, report, null).pipe(
     Effect.catchTag("NotOnKsei", () => Effect.succeed(null))
@@ -346,20 +338,14 @@ const storeFinds = Effect.fnUntraced(function* (
   }
 })
 
-// A Deep backfill after the scheduled pass: the seed's files, then a probe
-// per kind and year the archive still lacks a month of, then the probes'
-// finds. `tried` are the filenames the scheduled pass gave a `report:` step.
+// A Deep backfill after the scheduled pass: a probe per kind and year the
+// archive still lacks a month of, then the probes' finds. `tried` are the
+// filenames the scheduled pass gave a `report:` step.
 const deepBackfill = Effect.fnUntraced(function* (
   steps: WorkflowSteps<StepServices>,
   run: KseiRun,
   tried: ReadonlyArray<string>
 ) {
-  const seeded = yield* steps.do("seed", seed(tried))
-  const fromSeed = yield* storeFinds(steps, run, seeded)
-  const triedBefore = new Set([
-    ...tried,
-    ...seeded.map(({ filename }) => filename),
-  ])
   const probeStep = yield* batchStep(PROBE_REQUESTS_IN_TURN)
   const answers = yield* Effect.forEach(
     yield* steps.do("probes", probes(run.startedAt)),
@@ -374,23 +360,23 @@ const deepBackfill = Effect.fnUntraced(function* (
       )
   )
   const probed = answers.filter(Result.isSuccess).map(({ success }) => success)
-  // A find this run already tried, and failed to store, is in notStored.
+  // A find the scheduled pass tried, and failed to store, is in its
+  // notStored.
   const byProbing = yield* storeFinds(
     steps,
     run,
     probed
       .flatMap(({ found }) => found)
-      .filter(({ filename }) => !triedBefore.has(filename))
+      .filter(({ filename }) => !tried.includes(filename))
   )
   const monthsNotFound = (kind: KseiReportKind) =>
     probed
       .filter((step) => step.kind === kind)
       .flatMap(({ notFound }) => notFound)
   return {
-    archived: [...fromSeed.archived, ...byProbing.archived],
-    notStored: [...fromSeed.notStored, ...byProbing.notStored],
+    archived: byProbing.archived,
+    notStored: byProbing.notStored,
     finds: {
-      foundFromSeed: fromSeed.archived.map(({ filename }) => filename),
       foundByProbing: byProbing.archived.map(({ filename }) => filename),
       monthsNotFound: {
         "securities-statistics": monthsNotFound("securities-statistics"),

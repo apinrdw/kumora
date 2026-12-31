@@ -134,7 +134,6 @@ const deepBackfill = (
     {
       trigger: "deep",
       deep: {
-        foundFromSeed: [],
         foundByProbing: [],
         monthsNotFound: {
           "securities-statistics": [],

@@ -732,7 +732,7 @@ The database, near where the admin pages are served, that holds the report index
 _Avoid_: Archive database for the archives themselves, which are buckets of reports
 
 **Deep backfill**:
-A KSEI archive run an admin starts that also looks for KSEI reports older than KSEI's lists, by filenames known from elsewhere and by guessing each month's period end. A guess that finds an empty holdings report stores it and guesses on, earlier in the month, and a month whose held Securities holdings reports are all empty is looked for again, from the day before the earliest. Scheduled runs never do this.
+A KSEI archive run an admin starts that also looks for KSEI reports older than KSEI's lists, by guessing each month's period end. A guess that finds an empty holdings report stores it and guesses on, earlier in the month, and a month whose held Securities holdings reports are all empty is looked for again, from the day before the earliest. Scheduled runs never do this.
 _Avoid_: History run, full sync
 
 **KSEI listing range**:

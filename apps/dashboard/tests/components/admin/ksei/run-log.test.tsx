@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Schema } from "effect"
 import { act, type ComponentProps, useEffect, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -8,7 +9,7 @@ import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import type { DayLogFilter } from "@/lib/day-log"
 import { RunId } from "@/server/archive/run"
 import type { KseiLoggedRun, OpenedKseiRun } from "@/server/ksei/logged-runs"
-import type { DeepFinds } from "@/server/ksei/run-result"
+import { type DeepFinds, KseiRunResult } from "@/server/ksei/run-result"
 import type { ScheduledKseiRun } from "@/server/ksei/schedule"
 
 import { mountAt, renderAt } from "../../../support/render-at.tsx"
@@ -494,8 +495,7 @@ describe("opening a run of the KSEI day log", () => {
     now: NOW,
   })
   const deep: DeepFinds = {
-    foundFromSeed: ["StatisEfek20230131.txt.zip"],
-    foundByProbing: [],
+    foundByProbing: ["BalanceposEfek20190628.zip"],
     monthsNotFound: {
       "securities-statistics": ["2019-05", "2019-07", "2020-03"],
       "securities-holdings": [],
@@ -555,10 +555,35 @@ describe("opening a run of the KSEI day log", () => {
     await click(/Deep backfill/)
     expect(terms().slice(1, 2)).toEqual(["Started by: An admin"])
     expect(terms().slice(-4)).toEqual([
-      "Found from the seed: 1StatisEfek20230131.txt.zip",
-      "Found by probing: 0",
+      "MD5 differs: 0",
+      "Found by probing: 1BalanceposEfek20190628.zip",
       "Months not found: 3Securities statistics 2019: 05, 07Securities statistics 2020: 03",
       "Probes failed: 1Securities holdings 2021: timed out",
+    ])
+  })
+
+  test("shows the files an old Deep backfill's record says it found from the seed", async () => {
+    server.open.mockResolvedValue(
+      opened(
+        Schema.decodeUnknownSync(KseiRunResult)({
+          ...shared(AT),
+          trigger: "deep",
+          reportsAdded: 1,
+          newVersions: 0,
+          reportsChecked: 70,
+          md5Mismatches: [],
+          listingFailures: [],
+          notStored: [],
+          error: null,
+          deep: { ...deep, foundFromSeed: ["StatisEfek20230131.txt.zip"] },
+        })
+      )
+    )
+    await show([archiveRun(AT, { trigger: "deep", probeFailureCount: 1 })])
+    await click(/Deep backfill/)
+    expect(terms().slice(-4, -2)).toEqual([
+      "Found from the seed: 1StatisEfek20230131.txt.zip",
+      "Found by probing: 1BalanceposEfek20190628.zip",
     ])
   })
 

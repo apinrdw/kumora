@@ -6,7 +6,6 @@ import { TestClock } from "effect/testing"
 import { RunId } from "@/server/archive/run"
 import { kseiArchiveRun } from "@/server/ksei/archive-run"
 import { unlistedReport } from "@/server/ksei/listing"
-import { WAYBACK_SEED } from "@/server/ksei/wayback-seed"
 
 import { localSteps } from "../archive/local-steps.ts"
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
@@ -97,29 +96,17 @@ const recordOf = (bucket: MemoryBucket, filename: string) => {
 const reportPuts = (bucket: MemoryBucket) =>
   bucket.puts.filter((key) => key.startsWith("reports/"))
 
-// Seeded from Wayback: both are in the committed seed.
-const SEEDED_STATIS = "StatisEfek20230131.txt.zip"
-const SEEDED_BALANCEPOS = "BalanceposEfek20210730.zip"
-// June 2019's Kepemilikan Efek is in no seed: its period end is Friday the
-// 28th.
-const PROBED_BALANCEPOS = "BalanceposEfek20190628.zip"
-// Before the archive's first month, November 2018: one seeded, one a probe
-// would find.
-const OLD_SEEDED = "StatisEfek20080131.txt.zip"
-const OLD_UNSEEDED = "BalanceposEfek20181031.zip"
+// Two KSEI serves and no longer lists.
+const STATIS = "StatisEfek20230131.txt.zip"
+const BALANCEPOS = "BalanceposEfek20210730.zip"
+// June 2019's period end is Friday the 28th.
+const JUNE_2019 = "BalanceposEfek20190628.zip"
+// Before the archive's first month, November 2018.
+const OLD_STATIS = "StatisEfek20080131.txt.zip"
+const OLD_BALANCEPOS = "BalanceposEfek20181031.zip"
 
-describe("the Wayback seed", () => {
-  it.effect("names only KSEI reports, each once", () =>
-    Effect.gen(function* () {
-      assert.strictEqual(new Set(WAYBACK_SEED).size, WAYBACK_SEED.length)
-      for (const filename of WAYBACK_SEED)
-        assert.isDefined(yield* unlistedReport(filename), filename)
-      assert.isUndefined(yield* unlistedReport("Nonexistent123.zip"))
-    })
-  )
-
-  // The same names as scripts/ksei-wayback-seed.test.mts.
-  it.effect("takes a filename only under its kind's own suffixes", () =>
+describe("a file no listing names", () => {
+  it.effect("is a KSEI report only under its kind's own suffixes", () =>
     Effect.gen(function* () {
       for (const filename of [
         "StatisEfek20200131.txt.zip",
@@ -127,52 +114,46 @@ describe("the Wayback seed", () => {
         "BalanceposEfek20081031.txt.zip",
       ])
         assert.isDefined(yield* unlistedReport(filename), filename)
-      assert.isUndefined(yield* unlistedReport("StatisEfek20200131.zip"))
+      for (const filename of ["StatisEfek20200131.zip", "Nonexistent123.zip"])
+        assert.isUndefined(yield* unlistedReport(filename), filename)
     })
   )
 })
 
 describe("a deep backfill", () => {
   it.effect(
-    "stores seeded files with no listing, and probes the months still missing",
+    "stores the files its probes find, with no listing",
     () =>
       Effect.gen(function* () {
-        assert.include(WAYBACK_SEED, SEEDED_STATIS)
-        assert.include(WAYBACK_SEED, SEEDED_BALANCEPOS)
-        assert.notInclude(WAYBACK_SEED, PROBED_BALANCEPOS)
         const ksei = fakeKsei()
-        for (const filename of [
-          SEEDED_STATIS,
-          SEEDED_BALANCEPOS,
-          PROBED_BALANCEPOS,
-        ])
+        for (const filename of [STATIS, BALANCEPOS, JUNE_2019])
           serve(ksei, filename)
         const bucket = memoryBucket()
 
         const result = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
 
-        const seeded = recordOf(bucket, SEEDED_BALANCEPOS)
+        const july = recordOf(bucket, BALANCEPOS)
         assert.isTrue(
-          seeded.key.startsWith("reports/securities-holdings/2021-07-30/")
+          july.key.startsWith("reports/securities-holdings/2021-07-30/")
         )
-        assert.deepInclude(seeded.record, {
+        assert.deepInclude(july.record, {
           kind: "securities-holdings",
           periodEnd: "2021-07-30",
-          filename: SEEDED_BALANCEPOS,
-          url: `${DOWNLOAD}${SEEDED_BALANCEPOS}`,
+          filename: BALANCEPOS,
+          url: `${DOWNLOAD}${BALANCEPOS}`,
           listing: null,
         })
-        assert.deepInclude(recordOf(bucket, SEEDED_STATIS).record, {
+        assert.deepInclude(recordOf(bucket, STATIS).record, {
           kind: "securities-statistics",
           periodEnd: "2023-01-31",
           listing: null,
         })
-        const probed = recordOf(bucket, PROBED_BALANCEPOS)
+        const june = recordOf(bucket, JUNE_2019)
         assert.isTrue(
-          probed.key.startsWith("reports/securities-holdings/2019-06-28/")
+          june.key.startsWith("reports/securities-holdings/2019-06-28/")
         )
-        assert.deepInclude(probed.record, {
-          url: `${DOWNLOAD}${PROBED_BALANCEPOS}`,
+        assert.deepInclude(june.record, {
+          url: `${DOWNLOAD}${JUNE_2019}`,
           listing: null,
         })
         // Newest first, each day under both names, stopping at the find.
@@ -201,11 +182,11 @@ describe("a deep backfill", () => {
         })
         assert.isNotNull(result.deep)
         const deep = result.deep!
-        assert.deepStrictEqual(
-          [...deep.foundFromSeed].sort(),
-          [SEEDED_BALANCEPOS, SEEDED_STATIS].sort()
-        )
-        assert.deepStrictEqual(deep.foundByProbing, [PROBED_BALANCEPOS])
+        assert.deepStrictEqual([...deep.foundByProbing].sort(), [
+          JUNE_2019,
+          BALANCEPOS,
+          STATIS,
+        ])
         const notFound = deep.monthsNotFound
         // Nothing serves May 2019's Statistik Efek.
         assert.include(notFound["securities-statistics"], "2019-05")
@@ -225,10 +206,9 @@ describe("a deep backfill", () => {
     "asks KSEI for nothing before the archive's first month",
     () =>
       Effect.gen(function* () {
-        assert.include(WAYBACK_SEED, OLD_SEEDED)
         const ksei = fakeKsei()
-        serve(ksei, OLD_SEEDED)
-        serve(ksei, OLD_UNSEEDED)
+        serve(ksei, OLD_STATIS)
+        serve(ksei, OLD_BALANCEPOS)
         const bucket = memoryBucket()
         const counts = new Map<string, number>()
 
@@ -240,8 +220,8 @@ describe("a deep backfill", () => {
         )
 
         const asked = ksei.requests.map(({ url }) => url)
-        assert.notInclude(asked, `${DOWNLOAD}${OLD_SEEDED}`)
-        assert.notInclude(asked, `${DOWNLOAD}${OLD_UNSEEDED}`)
+        assert.notInclude(asked, `${DOWNLOAD}${OLD_STATIS}`)
+        assert.notInclude(asked, `${DOWNLOAD}${OLD_BALANCEPOS}`)
         assert.deepStrictEqual(
           asked.filter((url) => /Efek(?:2017|20180)/.test(url)),
           []
@@ -317,13 +297,21 @@ describe("a deep backfill", () => {
       Effect.gen(function* () {
         const ksei = kseiListingNothing()
         // January to October 2023, all of 2023 before the listing range.
-        const seeded = WAYBACK_SEED.filter((name) =>
-          /^StatisEfek2023(?:0\d|10)/.test(name)
-        )
-        assert.strictEqual(seeded.length, 10)
-        // November and December 2018, found by probing.
+        const statistics2023 = [
+          "0131",
+          "0228",
+          "0331",
+          "0428",
+          "0531",
+          "0627",
+          "0731",
+          "0831",
+          "0929",
+          "1031",
+        ].map((day) => `StatisEfek2023${day}.txt.zip`)
+        // And November and December 2018.
         for (const filename of [
-          ...seeded,
+          ...statistics2023,
           "BalanceposEfek20181130.zip",
           "BalanceposEfek20181231.zip",
         ])
@@ -335,8 +323,7 @@ describe("a deep backfill", () => {
         yield* deepBackfill(ksei, bucket, "deep-1763089200000", first)
         yield* deepBackfill(ksei, bucket, "deep-1763175600000", second)
 
-        // Held from the seed's files this same run stored.
-        assert.notInclude([...first.keys()], "probe:securities-statistics:2023")
+        assert.include([...first.keys()], "probe:securities-statistics:2023")
         assert.include([...first.keys()], "probe:securities-holdings:2018")
         assert.deepStrictEqual(probeSteps(second.keys()).sort(), [
           "probe:securities-holdings:2019",
@@ -394,7 +381,7 @@ describe("a deep backfill", () => {
         yield* TestClock.setTime(startedAt.getTime())
 
         // Before any probe is planned, the worst case.
-        const first = yield* Effect.exit(invoke("seed"))
+        const first = yield* Effect.exit(invoke("probes"))
         assert.isTrue(Exit.isFailure(first) && Cause.hasDies(first.cause))
         // February, in which a new run would probe January 2024 too.
         yield* TestClock.adjust("2 hours")
@@ -419,8 +406,7 @@ describe("a deep backfill", () => {
     () =>
       Effect.gen(function* () {
         const ksei = fakeKsei()
-        for (const filename of [SEEDED_STATIS, PROBED_BALANCEPOS])
-          serve(ksei, filename)
+        for (const filename of [STATIS, JUNE_2019]) serve(ksei, filename)
         const bucket = memoryBucket()
         const first = yield* deepBackfill(ksei, bucket, "deep-1763089200000")
         bucket.puts.length = 0
@@ -429,14 +415,12 @@ describe("a deep backfill", () => {
         const second = yield* deepBackfill(ksei, bucket, "deep-1763175600000")
 
         assert.deepStrictEqual(reportPuts(bucket), [])
-        // No file is downloaded: every GET of a file is a seeded name KSEI
-        // doesn't serve.
-        const fileGets = ksei.requests.filter(
-          ({ method, url }) => method === "GET" && url.startsWith(DOWNLOAD)
+        assert.deepStrictEqual(
+          ksei.requests.filter(
+            ({ method, url }) => method === "GET" && url.startsWith(DOWNLOAD)
+          ),
+          []
         )
-        assert.isAbove(fileGets.length, 0)
-        for (const { url } of fileGets)
-          assert.isFalse(ksei.files.has(url), `${url} downloaded again`)
         // Held months aren't probed again.
         assert.notInclude(
           ksei.requests.map(({ url }) => url),
@@ -447,12 +431,43 @@ describe("a deep backfill", () => {
           reportsAdded: 0,
           newVersions: 0,
         })
-        assert.deepStrictEqual(second.deep?.foundFromSeed, [])
         assert.deepStrictEqual(second.deep?.foundByProbing, [])
         assert.deepStrictEqual(
           second.deep?.monthsNotFound,
           first.deep?.monthsNotFound
         )
+      }),
+    30_000
+  )
+
+  it.effect(
+    "tries a listed file it couldn't store once, though a probe finds it too",
+    () =>
+      Effect.gen(function* () {
+        const ksei = fakeKsei()
+        // Listed, though its month is before the KSEI listing range.
+        const filename = "StatisEfek20231031.txt.zip"
+        const url = `${DOWNLOAD}${filename}`
+        ksei.listings["securities-statistics"].push({
+          date: "2023-10-31T10:20:01.000000Z",
+          name: "Master Securities October 31, 2023",
+          pdf_en: [{ url, filename }],
+        })
+        ksei.files.set(url, fileOf("not a zip"))
+
+        const result = yield* deepBackfill(
+          ksei,
+          memoryBucket(),
+          "deep-1763089200000"
+        )
+
+        const sent = ksei.requests.filter((request) => request.url === url)
+        assert.deepStrictEqual(
+          sent.map(({ method }) => method),
+          ["GET", "HEAD"]
+        )
+        assert.deepStrictEqual(result.notStored, [filename])
+        assert.deepStrictEqual(result.deep?.foundByProbing, [])
       }),
     30_000
   )
@@ -487,7 +502,7 @@ describe("a deep backfill", () => {
         assert.isBelow(ksei.requests.length, 10_000)
         assert.isBelow(counts.size, 1_000)
         assert.strictEqual(result.outcome, "complete")
-        assert.deepStrictEqual(result.deep?.foundFromSeed, [])
+        assert.deepStrictEqual(result.deep?.foundByProbing, [])
       }),
     30_000
   )
@@ -497,8 +512,8 @@ describe("a deep backfill", () => {
     () =>
       Effect.gen(function* () {
         const ksei = fakeKsei()
-        serve(ksei, SEEDED_STATIS)
-        serve(ksei, PROBED_BALANCEPOS)
+        serve(ksei, STATIS)
+        serve(ksei, JUNE_2019)
         const configs = new Map<string, StepConfig | undefined>()
 
         yield* deepBackfill(
@@ -517,10 +532,7 @@ describe("a deep backfill", () => {
         // turn at 2 s each: listing, healing and a run record for `plan`, a
         // file, a record and its row for a `report:`.
         assert.isAtLeast(timeoutOf("plan") ?? 0, 120_000 + 14 * 2_000)
-        for (const name of [
-          `report:${SEEDED_STATIS}`,
-          `report:${PROBED_BALANCEPOS}`,
-        ])
+        for (const name of [`report:${STATIS}`, `report:${JUNE_2019}`])
           assert.isAtLeast(timeoutOf(name) ?? 0, 120_000 + 4 * 2_000, name)
         // Twelve months, four at once, each up to seven days under two names
         // and a GET a day: 63 requests in turn at KSEI's slowest 8 s, and one
@@ -529,8 +541,7 @@ describe("a deep backfill", () => {
           step.startsWith("probe:")
         ))
           assert.isAtLeast(timeoutOf(name) ?? 0, 63 * 8_000 + 120_000, name)
-        // `seed`, `probes` and `summary` ask KSEI nothing.
-        assert.isUndefined(configs.get("seed"))
+        // `probes` and `summary` ask KSEI nothing.
         assert.isTrue(configs.has("probes"))
         assert.isUndefined(configs.get("probes"))
         assert.isUndefined(configs.get("summary"))
