@@ -1,21 +1,9 @@
-import type { Page } from "@playwright/test"
-
 import { expect, test } from "../support/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
+import { openPalette } from "../support/flows"
 
 test.use({ storageState: MEMBER.storageState })
-
-// The palette, opened by its shortcut on a page just loaded: retried until
-// hydration lets it open.
-async function openPalette(page: Page) {
-  const palette = page.getByRole("dialog", { name: "Command palette" })
-  await expect(async () => {
-    await page.keyboard.press("Control+k")
-    await expect(palette).toBeVisible({ timeout: 1000 })
-  }).toPass()
-  return palette
-}
 
 test("Ctrl+K opens the command palette, and a page command opens that page", async ({
   page,

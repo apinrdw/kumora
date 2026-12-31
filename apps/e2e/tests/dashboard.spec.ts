@@ -4,7 +4,7 @@ import { expect, test } from "../support/test"
 
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { followRequests } from "../support/answered"
-import { accountMenu, expectHome } from "../support/flows"
+import { accountMenu, expectHome, openPalette } from "../support/flows"
 import { wibToday } from "../support/ingest"
 
 test.use({ storageState: MEMBER.storageState })
@@ -65,8 +65,12 @@ for (const [place, width] of [
       loads += 1
     })
     await page.setViewportSize({ width, height: 900 })
-    // Before the page hydrates, a click on a link loads the next document.
-    await page.goto(`${DASHBOARD}/account`, { waitUntil: "networkidle" })
+    await page.goto(`${DASHBOARD}/account`)
+    // Before the page hydrates, a click on a link loads the next document. The
+    // network can go idle long before that, between two waves of modules.
+    const palette = await openPalette(page)
+    await page.keyboard.press("Escape")
+    await expect(palette).toBeHidden()
     await page.getByRole("link", { name: "KUMORA AI" }).click()
     await expectHome(page)
     expect(loads).toBe(1)
