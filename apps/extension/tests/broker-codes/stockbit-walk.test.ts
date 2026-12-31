@@ -149,6 +149,13 @@ const fakeStockbit = (
     buyer_type: "BROKER_TYPE_LOCAL",
     seller_type: "BROKER_TYPE_FOREIGN",
   })
+  // Each row built once: a walk pages some of them many times over.
+  const built = new Map<number, ReturnType<typeof row>>()
+  const rowOf = (number: number) => {
+    const held = built.get(number) ?? row(number)
+    built.set(number, held)
+    return held
+  }
   const page = (url: URL, now: number) => {
     const params = url.searchParams
     const limit = Number(params.get("limit"))
@@ -207,7 +214,7 @@ const fakeStockbit = (
             200,
             JSON.stringify({
               message: "Successfully loaded running trade data",
-              data: { is_open_market: open, running_trade: rows.map(row) },
+              data: { is_open_market: open, running_trade: rows.map(rowOf) },
             })
           )
         )

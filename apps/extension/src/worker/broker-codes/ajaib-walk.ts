@@ -85,12 +85,11 @@ export type AjaibWalkPosition = typeof AjaibWalkPosition.Type
 // Whether the first pass didn't post the tape's row at `offset`: one its
 // page boundaries skipped, one past where it reached, or one it read but
 // didn't post. In the first pass, every row counts.
-const SPAN = PASS_SIZES.first + 1
-const firstMissed = (position: Walking) => {
+const firstMissed = (position: Walking, firstSize: number) => {
   if (position.pass === "first") return () => true
   const missed = new Set(position.missed)
   return (offset: number) =>
-    (offset + 1) % SPAN === 0 ||
+    (offset + 1) % (firstSize + 1) === 0 ||
     offset >= position.reached ||
     missed.has(offset)
 }
@@ -241,8 +240,12 @@ export const makeAjaibWalk = Effect.fnUntraced(function* (options: {
     day: WibDate,
     trades: ReadonlyArray<TapeTrade>
   ) => Effect.Effect<void>
+  // Small pages for a test, whose tape then needn't hold a day's rows. The
+  // worker leaves it out.
+  readonly passSizes?: Readonly<Record<Walking["pass"], number>>
 }) {
   const { tab, store } = options
+  const passSizes = options.passSizes ?? PASS_SIZES
   const keep = options.keep ?? (() => Effect.void)
   const trades = options.trades ?? (() => Effect.void)
   const report = options.phase ?? (() => Effect.void)
@@ -335,8 +338,8 @@ export const makeAjaibWalk = Effect.fnUntraced(function* (options: {
     from: Walking
   ) {
     const { day, pass, lastTimestamp } = from
-    const size = PASS_SIZES[pass]
-    const missed = firstMissed(from)
+    const size = passSizes[pass]
+    const missed = firstMissed(from, passSizes.first)
     // The pass's pages for the options page: page k holds offsets from
     // (k - 1)(size + 1), and the pass ends at the first page short of size,
     // so N rows take floor((N + 1) / (size + 1)) + 1 pages. N is the day's

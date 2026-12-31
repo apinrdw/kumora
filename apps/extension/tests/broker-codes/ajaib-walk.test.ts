@@ -45,15 +45,19 @@ const N = 300
 const TIMES = dayTrades()
 // A busy day's tape, which the first pass takes in two pages of 50,000.
 const BUSY_N = 60_000
-const busyRows = () =>
-  Array.from({ length: BUSY_N }, (_, at) => ({
+const busyRows = (count = BUSY_N) =>
+  Array.from({ length: count }, (_, at) => ({
     number: at + 1,
     date: "2026-11-12",
     timestamp: wib("2026-11-12", "09:00:00") + at * 100,
   }))
-// A walk of the busy day decodes 120,000 rows, slow on purpose, so its
-// tests set their own timeout.
+// The walk of the busy day decodes 120,000 rows, slow on purpose, so its
+// test sets its own timeout. It holds the walk to its real page
+// sizes; every other test that pages past one asks for SMALL_PAGES, which take
+// SMALL_N rows in the same two pages a pass.
 const BUSY_TIMEOUT = 30_000
+const SMALL_PAGES = { first: 500, second: 499 } as const
+const SMALL_N = 600
 
 interface TapeRow {
   readonly number: number
@@ -285,6 +289,19 @@ const walkWith = (
   store = memoryStore().store
 ) => makeAjaibWalk({ tab, post: production.post, store })
 
+// A walk in small pages, over a tape of `busyRows(SMALL_N)`.
+const smallWalkWith = (
+  tab: ReturnType<typeof fakeAjaib>,
+  production = fakeProduction(),
+  store = memoryStore().store
+) =>
+  makeAjaibWalk({
+    tab,
+    post: production.post,
+    store,
+    passSizes: SMALL_PAGES,
+  })
+
 describe("Ajaib's walk of the day", () => {
   it.effect(
     "walks the whole day at 50,000 then 49,999 rows a page under one last_timestamp, posting every trade 1..N, then end",
@@ -361,58 +378,54 @@ describe("Ajaib's walk of the day", () => {
         // The first pass's only page leads with a row without a trade
         // number, and says it is the last; the second pass's pages don't.
         const firstPage = (path: string) =>
-          sizeOf(path) === 50_000 && pageOf(path) === 1
+          sizeOf(path) === 500 && pageOf(path) === 1
         const tab = fakeAjaib({
-          rows: busyRows(),
+          rows: busyRows(SMALL_N),
           malformed: firstPage,
           lastPage: firstPage,
         })
-        const walk = yield* walkWith(tab, production)
+        const walk = yield* smallWalkWith(tab, production)
         assert.deepStrictEqual(yield* walk.walk(DAY), { _tag: "walked" })
         assert.deepStrictEqual(
           tab.walkPages().map((path) => [sizeOf(path), pageOf(path)]),
           [
-            [50_000, 1],
-            [49_999, 1],
-            [49_999, 2],
+            [500, 1],
+            [499, 1],
+            [499, 2],
           ]
         )
-        assert.deepStrictEqual(missingOf(production.held(), BUSY_N), [])
-      }),
-    BUSY_TIMEOUT
+        assert.deepStrictEqual(missingOf(production.held(), SMALL_N), [])
+      })
   )
 
-  it.effect(
-    "stops a pass whose tape never stops paging at 100 pages",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(wib("2026-11-12", "17:30:00"))
-        const production = fakeProduction()
-        // Every page of a pass answers in full and says more follow: rows
-        // without a trade number, so the day's own trades never page out.
-        const endless = (size: number) =>
-          `{"has_next":true,"results":[${Array.from({ length: size }, () => "{}").join(",")}]}`
-        const bodies = new Map(
-          [50_000, 49_999].map((size) => [size, endless(size)] as const)
-        )
-        const tab = fakeAjaib({
-          answer: (request) => {
-            if (request._tag !== "page-fetch") return undefined
-            const body = bodies.get(sizeOf(request.path))
-            return body === undefined
-              ? undefined
-              : Effect.succeed({ ...STATUS(200), body })
-          },
-        })
-        const walk = yield* walkWith(tab, production)
-        assert.deepStrictEqual(yield* walk.walk(DAY), { _tag: "walked" })
-        const pages = tab.walkPages()
-        assert.lengthOf(pages, 200)
-        assert.strictEqual(pageOf(pages[99] ?? ""), 100)
-        assert.strictEqual(sizeOf(pages[100] ?? ""), 49_999)
-        assert.deepStrictEqual(production.ends(), [{ n: String(N) }])
-      }),
-    BUSY_TIMEOUT
+  it.effect("stops a pass whose tape never stops paging at 100 pages", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(wib("2026-11-12", "17:30:00"))
+      const production = fakeProduction()
+      // Every page of a pass answers in full and says more follow: rows
+      // without a trade number, so the day's own trades never page out.
+      const endless = (size: number) =>
+        `{"has_next":true,"results":[${Array.from({ length: size }, () => "{}").join(",")}]}`
+      const bodies = new Map(
+        [500, 499].map((size) => [size, endless(size)] as const)
+      )
+      const tab = fakeAjaib({
+        answer: (request) => {
+          if (request._tag !== "page-fetch") return undefined
+          const body = bodies.get(sizeOf(request.path))
+          return body === undefined
+            ? undefined
+            : Effect.succeed({ ...STATUS(200), body })
+        },
+      })
+      const walk = yield* smallWalkWith(tab, production)
+      assert.deepStrictEqual(yield* walk.walk(DAY), { _tag: "walked" })
+      const pages = tab.walkPages()
+      assert.lengthOf(pages, 200)
+      assert.strictEqual(pageOf(pages[99] ?? ""), 100)
+      assert.strictEqual(sizeOf(pages[100] ?? ""), 499)
+      assert.deepStrictEqual(production.ends(), [{ n: String(N) }])
+    })
   )
 
   it.effect("never posts a row of another date", () =>
@@ -890,11 +903,11 @@ describe("Ajaib's walk: stopping and carrying on", () => {
         // The worker stops during the first pass's second page.
         let stopped = false
         const first = fakeAjaib({
-          rows: busyRows(),
+          rows: busyRows(SMALL_N),
           answer: (request) => {
             if (
               request._tag !== "page-fetch" ||
-              sizeOf(request.path) !== 50_000 ||
+              sizeOf(request.path) !== 500 ||
               pageOf(request.path) !== 2
             )
               return undefined
@@ -902,7 +915,7 @@ describe("Ajaib's walk: stopping and carrying on", () => {
             return Effect.never
           },
         })
-        const before = yield* walkWith(first, production, kept.store)
+        const before = yield* smallWalkWith(first, production, kept.store)
         const fiber = yield* Effect.forkChild(before.walk(DAY))
         for (let turn = 0; turn < 100_000 && !stopped; turn++)
           yield* Effect.yieldNow
@@ -914,19 +927,20 @@ describe("Ajaib's walk: stopping and carrying on", () => {
             pass: "first" as const,
             page: 2,
             lastTimestamp: start + HOUR,
-            fetched: 50_000,
-            reached: 50_000,
+            fetched: 500,
+            reached: 500,
             missed: [],
           })
         )
 
         yield* TestClock.adjust("10 minutes")
-        const second = fakeAjaib({ rows: busyRows() })
+        const second = fakeAjaib({ rows: busyRows(SMALL_N) })
         const trades: Array<number> = []
         const after = yield* makeAjaibWalk({
           tab: second,
           post: production.post,
           store: kept.store,
+          passSizes: SMALL_PAGES,
           trades: (fetched) =>
             Effect.sync(() => {
               trades.push(fetched)
@@ -934,8 +948,8 @@ describe("Ajaib's walk: stopping and carrying on", () => {
         })
         assert.deepStrictEqual(yield* after.walk(DAY), { _tag: "walked" })
         // The resumed walk counts on from the trades fetched before.
-        assert.strictEqual(trades[0], 50_000)
-        assert.strictEqual(trades.at(-1), BUSY_N)
+        assert.strictEqual(trades[0], 500)
+        assert.strictEqual(trades.at(-1), SMALL_N)
         assert.deepStrictEqual(
           kept.held(),
           Option.some({ day: DAY, pass: "done" as const })
@@ -943,33 +957,32 @@ describe("Ajaib's walk: stopping and carrying on", () => {
         assert.deepStrictEqual(
           second.walkPages().map((path) => [sizeOf(path), pageOf(path)]),
           [
-            [50_000, 2],
-            [49_999, 1],
-            [49_999, 2],
+            [500, 2],
+            [499, 1],
+            [499, 2],
           ]
         )
         for (const path of second.walkPages())
           assert.strictEqual(lastTimestampOf(path), start + HOUR)
-        assert.deepStrictEqual(missingOf(production.held(), BUSY_N), [])
+        assert.deepStrictEqual(missingOf(production.held(), SMALL_N), [])
 
         // A walked day isn't walked again.
         const third = fakeAjaib()
-        const again = yield* walkWith(third, production, kept.store)
+        const again = yield* smallWalkWith(third, production, kept.store)
         assert.deepStrictEqual(yield* again.walk(DAY), { _tag: "walked" })
         assert.deepStrictEqual(third.paths, [])
-      }),
-    BUSY_TIMEOUT
+      })
   )
 
-  // The busy day's walk pages, in order: the first pass's two, then the
+  // The small walk's pages, in order: the first pass's two, then the
   // second's. Call k is where a worker stopped before page k answered.
-  const BUSY_WALK_PAGES = [
-    [50_000, 1],
-    [50_000, 2],
-    [49_999, 1],
-    [49_999, 2],
+  const SMALL_WALK_PAGES = [
+    [500, 1],
+    [500, 2],
+    [499, 1],
+    [499, 2],
   ] as const
-  for (const [stopAt, [stopSize, stopPage]] of BUSY_WALK_PAGES.entries())
+  for (const [stopAt, [stopSize, stopPage]] of SMALL_WALK_PAGES.entries())
     it.effect(
       `posts a row the first pass couldn't read when the worker restarts before walk page ${stopAt + 1} (${stopSize} rows, page ${stopPage})`,
       () =>
@@ -982,8 +995,8 @@ describe("Ajaib's walk: stopping and carrying on", () => {
           // newest row lacking a trade number; the restarted worker's tape
           // sends that row whole.
           const first = fakeAjaib({
-            rows: busyRows(),
-            malformed: (path) => sizeOf(path) === 50_000 && pageOf(path) === 1,
+            rows: busyRows(SMALL_N),
+            malformed: (path) => sizeOf(path) === 500 && pageOf(path) === 1,
             answer: (request) => {
               if (
                 request._tag !== "page-fetch" ||
@@ -995,7 +1008,7 @@ describe("Ajaib's walk: stopping and carrying on", () => {
               return Effect.never
             },
           })
-          const before = yield* walkWith(first, production, kept.store)
+          const before = yield* smallWalkWith(first, production, kept.store)
           const fiber = yield* Effect.forkChild(before.walk(DAY))
           for (let turn = 0; turn < 100_000 && !stopped; turn++)
             yield* Effect.yieldNow
@@ -1003,15 +1016,14 @@ describe("Ajaib's walk: stopping and carrying on", () => {
           assert.isTrue(stopped)
 
           yield* TestClock.adjust("10 minutes")
-          const after = yield* walkWith(
-            fakeAjaib({ rows: busyRows() }),
+          const after = yield* smallWalkWith(
+            fakeAjaib({ rows: busyRows(SMALL_N) }),
             production,
             kept.store
           )
           assert.deepStrictEqual(yield* after.walk(DAY), { _tag: "walked" })
-          assert.deepStrictEqual(missingOf(production.held(), BUSY_N), [])
-        }),
-      BUSY_TIMEOUT
+          assert.deepStrictEqual(missingOf(production.held(), SMALL_N), [])
+        })
     )
 
   it.effect(
@@ -1211,7 +1223,8 @@ const signedTab = (
 
 // A walk of `tab` that keeps every phase it reports.
 const phasedWalk = Effect.fnUntraced(function* (
-  tab: ReturnType<typeof fakeAjaib>
+  tab: ReturnType<typeof fakeAjaib>,
+  pages: { readonly passSizes?: typeof SMALL_PAGES } = {}
 ) {
   const phases: Array<WalkPhase> = []
   const walk = yield* makeAjaibWalk({
@@ -1222,6 +1235,7 @@ const phasedWalk = Effect.fnUntraced(function* (
       Effect.sync(() => {
         phases.push(phase)
       }),
+    ...pages,
   })
   return { walk, phases }
 })
@@ -1480,7 +1494,8 @@ describe("Ajaib's walk: its walk token", () => {
         const start = wib("2026-11-12", "17:30:00")
         yield* TestClock.setTime(start)
         const { walk, phases } = yield* phasedWalk(
-          fakeAjaib({ rows: busyRows() })
+          fakeAjaib({ rows: busyRows(SMALL_N) }),
+          { passSizes: SMALL_PAGES }
         )
         assert.deepStrictEqual(yield* walk.walk(DAY), { _tag: "walked" })
         const page = (pass: "first" | "second", at: number) => ({
@@ -1500,8 +1515,7 @@ describe("Ajaib's walk: its walk token", () => {
             page("second", 2),
           ]
         )
-      }),
-    BUSY_TIMEOUT
+      })
   )
 
   it.effect(
