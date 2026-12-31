@@ -41,8 +41,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # Full history, for check-extension-version.mts's
-          # merge-base with the PR's base branch. It costs about a second of
+          # Full history, for the merge-base with the PR's base branch
+          # that extension-version and applied-migrations take
+          # (scripts/repo-checks.mts). It costs about a second of
           # checkout (5 s for fallow's full clone, 4 s shallow, run 43219223062).
           fetch-depth: 0
       # Decision: vp is the CLI; pnpm resolves underneath; turbo still runs the tasks

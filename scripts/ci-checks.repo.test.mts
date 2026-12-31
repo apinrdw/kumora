@@ -1,13 +1,15 @@
 // `vp run check` is what a contributor runs locally, and each CI job runs one
 // `check:*` script, so local and CI checks are the same work only while
 // `check` is exactly the union of the `check:*` scripts and those scripts
-// leave out none of the turbo tasks or `scripts/check-*.mts` checks.
+// leave out none of the turbo tasks or `scripts/check-*.mts` checks, and
+// check-repo.mts none of the checks a script exports.
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
 import { Effect, FileSystem, Path, Schema } from "effect"
 
 import { CHECK_KINDS, turboDryRun } from "./lib/turbo.mts"
 import { projectDirs } from "./lib/workspace.mts"
+import { repoChecks } from "./repo-checks.mts"
 
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })
@@ -85,6 +87,33 @@ layer(NodeServices.layer)("check scripts", (it) => {
         const turbo = steps.findIndex((c) => turboRun.test(c))
         assert.deepStrictEqual(steps.slice(turbo + 1).sort(), checks.sort())
       })
+  )
+
+  it.effect("check-repo.mts runs every check a script exports", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const read = (name: string) =>
+        fs.readFileString(path.join(import.meta.dirname, name))
+      const scripts = (yield* fs.readDirectory(import.meta.dirname)).filter(
+        (name) => name.endsWith(".mts") && !name.endsWith(".test.mts")
+      )
+      const exported = (yield* Effect.forEach(scripts, read))
+        .flatMap((source) => [
+          ...source.matchAll(/^export const (check[A-Z]\w*)/gm),
+        ])
+        .map(([, name]) => name)
+        // It judges a pushed tag, for release.yml.
+        .filter((name) => name !== "checkReleaseTag")
+      const ran = [
+        ...(yield* read("repo-checks.mts")).matchAll(
+          /^ +yield\* (check[A-Z]\w*)\(/gm
+        ),
+      ].map(([, name]) => name)
+      assert.isAbove(exported.length, 0, "found an exported check")
+      assert.deepStrictEqual(ran.sort(), exported.sort())
+      assert.lengthOf(Object.keys(repoChecks), ran.length)
+    })
   )
 
   it.effect(

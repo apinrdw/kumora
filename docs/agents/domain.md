@@ -34,7 +34,7 @@ A term shared by more than one context belongs in the system-wide section of `GL
 
 ## Decisions are ADRs
 
-A decision that clears the bar is an ADR, and each line that enacts it carries a `Decision:` pointer to that ADR. Any other choice gets a plain why-comment, or nothing. `scripts/check-decision-docs.mts` enforces the pointer, path and numbering rules below.
+A decision that clears the bar is an ADR, and each line that enacts it carries a `Decision:` pointer to that ADR. Any other choice gets a plain why-comment, or nothing. `scripts/decision-docs.mts` enforces the pointer, path and numbering rules below.
 
 - **The bar.** A choice clears it when undoing it reaches beyond its line, meaning it does at least one of these:
   - binds more than one site, across files or packages;

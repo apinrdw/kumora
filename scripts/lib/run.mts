@@ -10,7 +10,7 @@ const errorMessage = Effect.fnUntraced(function* (error: unknown) {
   return error instanceof Error ? error.message : String(error)
 })
 
-const report = Effect.fnUntraced(function* <E>(cause: Cause.Cause<E>) {
+export const report = Effect.fnUntraced(function* <E>(cause: Cause.Cause<E>) {
   if (Cause.hasInterruptsOnly(cause)) return
   if (Cause.hasDies(cause) || !Cause.hasFails(cause))
     return yield* Effect.logError(cause)

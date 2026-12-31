@@ -66,7 +66,7 @@
       "inputs": ["scripts/**", "vitest.config.*", "vite.config.ts"]
     },
     // All of scripts/**, not only what these tests import: root-test-inputs
-    // reads every test's source and ci-checks lists scripts/check-*.mts.
+    // reads every test's source and ci-checks every check's.
     "//#test:repo": {
       "inputs": [
         "scripts/**",

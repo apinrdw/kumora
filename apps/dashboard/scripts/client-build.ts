@@ -1,5 +1,5 @@
-// Builds the dashboard's client half in memory, for
-// scripts/check-page-modules.mts. It is here because Vite is this workspace's
+// Builds the dashboard's client half in memory, for the page-modules check in
+// scripts/repo-checks.mts. It is here because Vite is this workspace's
 // dependency. The server half needs Alchemy's Cloudflare plugin, which only a
 // deploy adds, so a plain `vite build` fails; the client half doesn't.
 import { relative, resolve } from "node:path"

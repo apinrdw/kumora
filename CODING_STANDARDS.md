@@ -4,7 +4,7 @@ Read during review, not implementation. Each rule is a judgement call a reviewer
 
 ## Shell in package scripts
 
-A pipe in an npm script hides the producer's failure, because `sh` has no `pipefail`. CI fails on a pipe fed by a command outside the allowlist that `scripts/package-scripts.mts` defines. The reviewer's part is the remaining shape: a script that writes to a file or to a remote (`> file`, `secret bulk`, `deploy`) must stop before the write when the step that produced its input failed. The spec can be wrong here too; a prescribed line is still reviewed.
+A pipe in an npm script hides the producer's failure, because `sh` has no `pipefail`. CI fails on a pipe fed by a command outside the allowlist that `scripts/package-scripts.repo.test.mts` defines. The reviewer's part is the remaining shape: a script that writes to a file or to a remote (`> file`, `secret bulk`, `deploy`) must stop before the write when the step that produced its input failed. The spec can be wrong here too; a prescribed line is still reviewed.
 
 ## One definition per shared value
 
