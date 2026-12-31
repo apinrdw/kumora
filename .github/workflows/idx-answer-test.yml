@@ -1,0 +1,25 @@
+# Temporary: one plain request, to learn whether IDX answers a GitHub runner
+# (apinrdw/kumora#1330). Deleted before the PR is ready.
+name: IDX answer test
+
+on:
+  push:
+    branches: [cleanup/10.4-idx-rule-list]
+    paths: [.github/workflows/idx-answer-test.yml]
+
+permissions: {}
+
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          curl -sS --max-time 60 -A 'rule-list-check/1.0' -H 'Accept: application/json' \
+            -D headers.txt -o body.txt -w 'status %{http_code}, %{size_download} bytes, %{content_type}\n' \
+            'https://www.idx.id/primary/Regulation/GetTradingRegulations?lang=id'
+          grep -iE '^(HTTP|server|content-type|cf-mitigated|location|retry-after)' headers.txt
+          echo '--- body'
+          base64 -w 0 < <(gzip -9c body.txt)
+          echo
+          head -c 1500 body.txt
