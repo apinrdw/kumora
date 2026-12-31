@@ -14,7 +14,7 @@ import {
   OutcomeLine,
   useAccountAction,
   type Outcome,
-} from "./account-section"
+} from "@/components/account-section"
 
 const ended = (error: unknown, message: string): Effect.Effect<Outcome> =>
   Effect.succeed(

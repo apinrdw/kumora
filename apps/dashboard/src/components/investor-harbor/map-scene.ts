@@ -3,7 +3,7 @@
 // `map-paint.ts` places them.
 import { Effect, Order } from "effect"
 
-import { percentChangeText, percentOf } from "@/components/stocks/holder-cells"
+import { percentChangeText, percentOf } from "@/components/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
 import { lotsOfShares, rupiah } from "@/lib/format"
 import {

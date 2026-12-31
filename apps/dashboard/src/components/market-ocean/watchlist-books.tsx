@@ -27,7 +27,7 @@ import {
 } from "@/components/market-live/day-state-store"
 import { useAuctionIndicative } from "@/components/market-live/market-conditions"
 import { priceTone } from "@/components/market-live/price-tone"
-import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
+import type { StockCodeList } from "@/components/use-stock-code-list"
 import type { WatchedBooksStore } from "@/components/market-live/watched-books-store"
 import {
   WATCHLIST_FIELD,

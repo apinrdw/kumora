@@ -10,7 +10,7 @@
 // - pane 1: `FooterView`, the Vol / Δ / CVD cells, with `FooterLabels` in
 //   the price-scale strip.
 // - chart-pair.ts opens and refits its window and pans it with the candle
-//   chart; chart-zoom.ts hears the viewer zoom it; price-axis.ts labels its
+//   chart; chart-zoom.ts hears the viewer zoom it; ../price-axis.ts labels its
 //   IDX ticks and caps its rows; the hover ladder is footprint-ladder.tsx.
 import { MINUTE_MS } from "@workspace/relay"
 import type { RelayGap } from "@workspace/relay"
@@ -59,7 +59,7 @@ import { FootprintLadder, type Hovered } from "./footprint-ladder"
 import { makeListenerStore } from "./listener-store"
 import { attachOrderFlowMarks, type OrderFlowTipAt } from "./order-flow-marks"
 import { OrderFlowTip } from "./order-flow-tip"
-import { idxPriceAxis, rowCapped } from "./price-axis"
+import { idxPriceAxis, rowCapped } from "@/components/price-axis"
 import type { ReplayCursor } from "./replay-cursor"
 import { savedZoom, saveZoom } from "./use-chart-settings"
 

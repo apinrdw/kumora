@@ -32,7 +32,7 @@ import { Effect } from "effect"
 import { useState } from "react"
 
 import { kFocus } from "@/components/k/styles"
-import { useStockListOnDemand } from "@/components/stocks/use-stock-list"
+import { useStockListOnDemand } from "@/components/use-stock-list"
 import { NAV, visibleNav } from "@/lib/nav"
 import type { Viewer } from "@/server/auth/gate"
 

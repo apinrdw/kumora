@@ -4,7 +4,7 @@
 import type { LoaderError } from "@workspace/server/loader"
 import { Effect, Exit } from "effect"
 
-import type { Outcome } from "@/components/account/account-section"
+import type { Outcome } from "@/components/account-section"
 import { orSignInAgain } from "@/components/sign-in-again"
 
 export const callOutcome = <A>(

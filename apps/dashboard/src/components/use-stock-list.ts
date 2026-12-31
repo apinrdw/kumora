@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { useCallback, useRef, useState } from "react"
 
 import { signInAgain } from "@/components/sign-in-again"
-import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
+import type { StockCodeList } from "@/components/use-stock-code-list"
 import { stockListFn } from "@/server/stocks/stocks.functions"
 
 const LOADING: StockCodeList = { _tag: "Loading" }

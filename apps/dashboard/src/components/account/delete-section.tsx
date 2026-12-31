@@ -12,7 +12,7 @@ import {
   OutcomeLine,
   useAccountAction,
   type Outcome,
-} from "./account-section"
+} from "@/components/account-section"
 
 const requestLink = Effect.fnUntraced(function* (
   email: string

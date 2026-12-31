@@ -3,7 +3,7 @@
 import { IconAlertTriangle } from "@tabler/icons-react"
 import { Effect } from "effect"
 
-import { percentOf } from "@/components/stocks/holder-cells"
+import { percentOf } from "@/components/holder-cells"
 import type { BandFigure } from "@/lib/investor-harbor-band-figure"
 import { BAND_TITLE } from "@/lib/investor-harbor-graph"
 import { type OwnerRow, ownerRowText } from "@/lib/investor-harbor-owners"

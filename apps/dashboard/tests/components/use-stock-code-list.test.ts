@@ -13,7 +13,7 @@ import {
   RETRY_INTERVAL,
   followStockCodeList,
   type StockCodeList,
-} from "@/components/market-live/use-stock-code-list"
+} from "@/components/use-stock-code-list"
 
 const DAY = WibDate.make("2026-11-09")
 const LIST = JSON.stringify({

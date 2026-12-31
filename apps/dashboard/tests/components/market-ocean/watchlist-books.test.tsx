@@ -23,7 +23,7 @@ import {
   applyConditions,
   resetConditions,
 } from "@/components/market-live/market-conditions"
-import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
+import type { StockCodeList } from "@/components/use-stock-code-list"
 import { makeWatchedBooksStore } from "@/components/market-live/watched-books-store"
 import { WatchlistBooks } from "@/components/market-ocean/watchlist-books"
 

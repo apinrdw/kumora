@@ -7,8 +7,8 @@ import { FEED_LABEL } from "@/lib/feed-label"
 
 import { useDayStateFallback, type DayStateStore } from "./day-state-store"
 import { useMergedStale } from "./market-conditions"
-import { StockCodePicker } from "./stock-code-picker"
-import type { StockCodeList } from "./use-stock-code-list"
+import { StockCodePicker } from "@/components/stock-code-picker"
+import type { StockCodeList } from "@/components/use-stock-code-list"
 
 // The width the header's picker and any field beside it share.
 export const WATCHLIST_FIELD = "w-[180px] min-w-0"

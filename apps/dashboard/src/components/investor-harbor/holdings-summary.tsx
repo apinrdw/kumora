@@ -5,7 +5,7 @@ import type { WibDate } from "@workspace/relay"
 import { Effect } from "effect"
 import type { ReactNode } from "react"
 
-import { percentOf } from "@/components/stocks/holder-cells"
+import { percentOf } from "@/components/holder-cells"
 import { CLOSES_NOT_READ, uncountedText } from "@/lib/close-texts"
 import { count, listed, plain, rupiah } from "@/lib/format"
 import type { FocusView } from "@/lib/investor-harbor"

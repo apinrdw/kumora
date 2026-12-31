@@ -6,8 +6,8 @@ import {
 } from "@workspace/ui/components/dialog"
 import { useEffect, useState } from "react"
 
-import { StockCodePicker } from "./stock-code-picker"
-import type { StockCodeList } from "./use-stock-code-list"
+import { StockCodePicker } from "@/components/stock-code-picker"
+import type { StockCodeList } from "@/components/use-stock-code-list"
 
 // The keyboard palette: Ctrl/⌘+K anywhere opens a search over the day's
 // codes, focused (the dialog focuses its first field); picking one selects

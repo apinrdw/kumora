@@ -12,7 +12,7 @@ import {
   lotsChangeSize,
   percentChangeSize,
   percentOf,
-} from "@/components/stocks/holder-cells"
+} from "@/components/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
 import { count, rupiah, shares } from "@/lib/format"
 import {

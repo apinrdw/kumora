@@ -10,10 +10,7 @@ import { loadServerFn } from "@workspace/server/loader"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
-import {
-  OutcomeLine,
-  useAccountAction,
-} from "@/components/account/account-section"
+import { OutcomeLine, useAccountAction } from "@/components/account-section"
 import { ArchiveCard } from "@/components/admin/archive/archive-card"
 import { nameOf } from "@/components/admin/disclosures/category-name"
 import { kFocus } from "@/components/k/styles"

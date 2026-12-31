@@ -29,7 +29,7 @@ import {
   THRESHOLDS,
   ThroughChips,
   Trend,
-} from "@/components/stocks/holder-cells"
+} from "@/components/holder-cells"
 import { TREND_PERIODS } from "@/domain/holdings"
 import {
   type SecuritiesAccountLine,

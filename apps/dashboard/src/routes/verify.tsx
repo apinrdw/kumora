@@ -4,7 +4,7 @@ import { Effect } from "effect"
 
 import { AuthPage } from "@/components/auth/auth-page"
 import { VerifyToContinue } from "@/components/auth/verify-notices"
-import { ImpersonationBanner } from "@/components/shell/impersonation-banner"
+import { ImpersonationBanner } from "@/components/impersonation-banner"
 import { safeRedirect } from "@/lib/redirect"
 import { verifyScreenFn } from "@/server/auth/gate.functions"
 

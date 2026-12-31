@@ -26,11 +26,7 @@ import { BoundedRows } from "@/components/k/bounded-rows"
 import { KChip } from "@/components/k/chip"
 import { KEmptyState } from "@/components/k/empty-state"
 import { kCard, kFocus, kTooltip } from "@/components/k/styles"
-import {
-  MoveChip,
-  offListText,
-  percentOf,
-} from "@/components/stocks/holder-cells"
+import { MoveChip, offListText, percentOf } from "@/components/holder-cells"
 import { count, lotsOfShares } from "@/lib/format"
 import type { CustodianBook, FocusView } from "@/lib/investor-harbor"
 import { nodeDetailsOf } from "@/lib/investor-harbor-details"

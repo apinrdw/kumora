@@ -62,4 +62,100 @@
     "@effect/platform-bun",
     "@effect/platform-node",
   ],
+  // A new page's folder and routes get a zone and a rule here: a file in no zone
+  // may import anything.
+  //
+  // Decision: a page imports nothing from another page's folder
+  // (docs/adr/0032-a-page-imports-nothing-from-another-pages-folder.md)
+  "boundaries": {
+    "zones": [
+      {
+        "name": "market-ocean",
+        "patterns": [
+          "apps/dashboard/src/components/market-live/**",
+          "apps/dashboard/src/components/market-bubbles/**",
+          "apps/dashboard/src/components/order-book-radar/**",
+          "apps/dashboard/src/components/market-ocean/**",
+          "apps/dashboard/src/components/book-alerts/**",
+          "apps/dashboard/src/components/order-queue/**",
+          "apps/dashboard/src/routes/_app/market-ocean.tsx",
+          "apps/dashboard/src/routes/market-live.tsx",
+          "apps/dashboard/src/routes/market-bubbles.tsx",
+          "apps/dashboard/src/routes/order-book-radar.tsx",
+        ],
+      },
+      {
+        "name": "investor-harbor",
+        "patterns": [
+          "apps/dashboard/src/components/investor-harbor/**",
+          "apps/dashboard/src/routes/_app/investor-harbor.tsx",
+          "apps/dashboard/src/routes/holder-map.tsx",
+        ],
+      },
+      {
+        "name": "investor-tides",
+        "patterns": [
+          "apps/dashboard/src/components/investor-tides/**",
+          "apps/dashboard/src/routes/_app/investor-tides.tsx",
+          "apps/dashboard/src/routes/holder-moves.tsx",
+        ],
+      },
+      {
+        "name": "stock-page",
+        "patterns": [
+          "apps/dashboard/src/components/stocks/**",
+          "apps/dashboard/src/routes/_app/stocks.*",
+        ],
+      },
+      {
+        "name": "market-summary",
+        "patterns": [
+          "apps/dashboard/src/components/market-summary/**",
+          "apps/dashboard/src/routes/_app/market-summary.tsx",
+        ],
+      },
+      {
+        "name": "admin",
+        "patterns": [
+          "apps/dashboard/src/components/admin/**",
+          "apps/dashboard/src/routes/_app/admin/**",
+        ],
+      },
+      {
+        "name": "access",
+        "patterns": [
+          "apps/dashboard/src/components/account/**",
+          "apps/dashboard/src/components/auth/**",
+          "apps/dashboard/src/routes/_app/account.tsx",
+          "apps/dashboard/src/routes/_app/delete-account.tsx",
+          "apps/dashboard/src/routes/account-deleted.tsx",
+          "apps/dashboard/src/routes/forgot-password.tsx",
+          "apps/dashboard/src/routes/reset-password.tsx",
+          "apps/dashboard/src/routes/sign-in.tsx",
+          "apps/dashboard/src/routes/sign-up.tsx",
+          "apps/dashboard/src/routes/verify.tsx",
+        ],
+      },
+      {
+        "name": "shell",
+        "patterns": [
+          "apps/dashboard/src/components/shell/**",
+          "apps/dashboard/src/routes/_app.tsx",
+          "apps/dashboard/src/routes/__root.tsx",
+          "apps/dashboard/src/routes/_app/index.tsx",
+          "apps/dashboard/src/routes/_app/$.tsx",
+        ],
+      },
+    ],
+    "rules": [
+      { "from": "market-ocean", "allow": [] },
+      { "from": "investor-harbor", "allow": [] },
+      { "from": "investor-tides", "allow": [] },
+      { "from": "stock-page", "allow": [] },
+      { "from": "market-summary", "allow": [] },
+      { "from": "admin", "allow": [] },
+      { "from": "access", "allow": [] },
+      { "from": "shell", "allow": [] },
+    ],
+  },
 }

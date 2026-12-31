@@ -4,7 +4,10 @@ import type { Viewer } from "@/server/auth/gate"
 
 import { AppHeader, HEADER_HEIGHT } from "./app-header"
 import { AppSidebar } from "./app-sidebar"
-import { BANNER_HEIGHT, ImpersonationBanner } from "./impersonation-banner"
+import {
+  BANNER_HEIGHT,
+  ImpersonationBanner,
+} from "@/components/impersonation-banner"
 import { MobileNav, NAV_HEIGHT } from "./mobile-nav"
 
 export function AppShell({

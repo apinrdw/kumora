@@ -18,7 +18,7 @@ import { clientRuntime } from "@workspace/client"
 import { Effect } from "effect"
 import { useState } from "react"
 
-import type { Outcome } from "@/components/account/account-section"
+import type { Outcome } from "@/components/account-section"
 import { KDialog } from "@/components/k/dialog"
 import { KInput } from "@/components/k/input"
 import type { AccountRow } from "@/lib/account-query"

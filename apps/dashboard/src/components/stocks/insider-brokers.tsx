@@ -10,7 +10,7 @@ import { Effect } from "effect"
 import { createContext, type ReactElement, useContext } from "react"
 
 import { kFocus } from "@/components/k/styles"
-import { BrokerChip } from "@/components/stocks/holder-cells"
+import { BrokerChip } from "@/components/holder-cells"
 import {
   day,
   isRealDay,

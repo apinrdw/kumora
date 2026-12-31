@@ -15,7 +15,7 @@ import {
   OutcomeLine,
   useAccountAction,
   type Outcome,
-} from "./account-section"
+} from "@/components/account-section"
 
 const saveName = (name: string) =>
   Effect.map(

@@ -46,7 +46,7 @@ import {
   type DayGeometry,
   useDayPointer,
 } from "@/components/stocks/inventory-pointer"
-import { idxPriceAxis } from "@/components/market-live/price-axis"
+import { idxPriceAxis } from "@/components/price-axis"
 import {
   type DaySpan,
   exDateMarks,
