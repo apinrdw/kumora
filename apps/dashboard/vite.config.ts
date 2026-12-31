@@ -1,5 +1,4 @@
 import { defineConfig } from "vite"
-import { devtools } from "@tanstack/devtools-vite"
 import { tanstackStart } from "@tanstack/react-start/plugin/vite"
 import viteReact from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
@@ -65,13 +64,7 @@ const config = defineConfig({
   // otherwise discovered mid-session in dev, which force-reloads the page. A
   // web worker is reached only through `new URL`, so its file is crawled too.
   optimizeDeps: { entries: ["src/routes/**/*.tsx", "src/**/*.worker.ts"] },
-  plugins: [
-    devtools(),
-    tailwindcss(),
-    tanstackStart(),
-    viteReact(),
-    devKeepAlive(),
-  ],
+  plugins: [tailwindcss(), tanstackStart(), viteReact(), devKeepAlive()],
   environments: {
     client: {
       build: {
