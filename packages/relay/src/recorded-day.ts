@@ -99,11 +99,11 @@ const cursorQuery = Effect.fnUntraced(function* (cursor: TapeCursor) {
   return cursor.before === undefined ? at : `${at}&before=${cursor.before}`
 })
 
-// The days whose stored boards were corrected after the browser may have
-// kept their answers for good (issue apinrdw/kumora#1223).
-// Decision: a repaired day's changed answers are asked at a new path
-// (packages/relay/docs/adr/0038-a-repaired-day-s-changed-answers-are-asked-at-a-new-path.md)
-const REPAIRED_DAYS: ReadonlySet<string> = new Set([
+// The days whose boards were corrected in R2, after browsers may have kept
+// their answers for good (issue apinrdw/kumora#1223).
+// Decision: a day corrected in R2 is asked at a new path
+// (packages/relay/docs/adr/0038-a-day-corrected-in-r2-is-asked-at-a-new-path.md)
+const CORRECTED_DAYS: ReadonlySet<string> = new Set([
   "2026-11-12",
   "2026-11-13",
   "2026-11-16",
@@ -123,11 +123,12 @@ const REPAIRED_DAYS: ReadonlySet<string> = new Set([
   "2026-12-11",
 ])
 
-// `path` as a browser that kept the answer from before the day's repair asks
-// it: with the repair's number. `recordedDayRequest` ignores it.
-const repairedPath = (date: WibDate, path: string) =>
+// The path of an answer a board correction changes. On a day corrected in R2
+// it carries the correction's number, so a browser never reuses the answer it
+// kept from before. `recordedDayRequest` ignores the number.
+const correctablePath = (date: WibDate, path: string) =>
   Effect.sync(() =>
-    REPAIRED_DAYS.has(date)
+    CORRECTED_DAYS.has(date)
       ? `${path}${path.includes("?") ? "&" : "?"}r=1`
       : path
   )
@@ -139,7 +140,7 @@ export const recordedDayPath = (date: WibDate, resource: RecordedResource) =>
       case "Codes":
         return `${base}/codes`
       case "Tape":
-        return yield* repairedPath(
+        return yield* correctablePath(
           date,
           `${base}/trades?${yield* cursorQuery(resource)}`
         )
@@ -148,14 +149,14 @@ export const recordedDayPath = (date: WibDate, resource: RecordedResource) =>
       // Decision: a recorded day's path carries the viewer protocol version
       // (packages/relay/docs/adr/0021-the-recorded-day-path-carries-the-viewer-protocol-version.md)
       case "Candles":
-        return yield* repairedPath(
+        return yield* correctablePath(
           date,
           `${base}/candles/${resource.code}?v=${ViewerProtocolVersion}`
         )
       case "Sweeps":
-        return yield* repairedPath(date, `${base}/sweeps/${resource.code}`)
+        return yield* correctablePath(date, `${base}/sweeps/${resource.code}`)
       case "SweepBrokers":
-        return yield* repairedPath(
+        return yield* correctablePath(
           date,
           `${base}/sweep-brokers/${resource.code}`
         )

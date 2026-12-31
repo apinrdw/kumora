@@ -106,14 +106,14 @@ describe("recorded day paths", () => {
   )
 
   it.effect(
-    "a repaired day's trades, candles, sweeps and sweep brokers are asked at a path no browser cached before the repair; its other answers, and other days, keep theirs",
+    "the trades, candles, sweeps and sweep brokers of a day corrected in R2 are asked at a path no browser cached before; its other answers, and other days, keep theirs",
     () =>
       Effect.gen(function* () {
         const code = StockCode.make("BREN")
         const at = DateTime.makeUnsafe(1796958000000)
-        const repaired = WibDate.make("2026-12-11")
+        const corrected = WibDate.make("2026-12-11")
         const pathOf = (resource: RecordedResource) =>
-          recordedDayPath(repaired, resource)
+          recordedDayPath(corrected, resource)
         const changed = [
           [
             { _tag: "Tape", at },
@@ -140,7 +140,7 @@ describe("recorded day paths", () => {
           assert.strictEqual(yield* pathOf(resource), path)
           assert.deepStrictEqual(
             yield* recordedDayRequest(locationOf(path)),
-            Option.some({ date: repaired, resource })
+            Option.some({ date: corrected, resource })
           )
         }
         assert.strictEqual(
@@ -151,7 +151,7 @@ describe("recorded day paths", () => {
           yield* pathOf({ _tag: "Heatmap", code }),
           "/market-live/days/2026-12-11/heatmap/BREN"
         )
-        // 9 December needed no repair.
+        // 9 December needed no correction.
         assert.strictEqual(
           yield* recordedDayPath(WibDate.make("2026-12-09"), {
             _tag: "Sweeps",
