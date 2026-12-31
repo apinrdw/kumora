@@ -72,7 +72,7 @@ describe("Investor Tides' Daily derivation", () => {
           yield* deriveMoveDay(day)
           const { lines } = yield* investorTidesRead({ kind: "daily", day })
           const panel = yield* dailyHolders(
-            (yield* stockPage(CODE, undefined)).dailyHolders,
+            (yield* stockPage(CODE)).dailyHolders,
             day
           )
           return {

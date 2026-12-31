@@ -82,7 +82,7 @@ describe("the stock page's Daily holders read", () => {
         const dates = datesOf(4)
         seedAbove5AtCap(db, dates, ["CAPS"], ABOVE_5_DAY_ROWS)
         const before = yield* retainedHeap
-        const page = yield* stockPage(StockCode.make("CAPS"), undefined).pipe(
+        const page = yield* stockPage(StockCode.make("CAPS")).pipe(
           Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
         )
         const retained = ((yield* retainedHeap) - before) / 2 ** 20
@@ -181,7 +181,7 @@ describe("the stock page's Major holders read", () => {
         const months = monthsOf(4)
         seedAbove1AtCap(db, months, ["CAPS"], ABOVE_1_MONTH_ROWS)
         const before = yield* retainedHeap
-        const page = yield* stockPage(StockCode.make("CAPS"), undefined).pipe(
+        const page = yield* stockPage(StockCode.make("CAPS")).pipe(
           Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
         )
         const retained = ((yield* retainedHeap) - before) / 2 ** 20

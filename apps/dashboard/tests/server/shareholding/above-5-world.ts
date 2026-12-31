@@ -224,7 +224,7 @@ export const publishList = Effect.fnUntraced(function* (
 
 // A stock's page as the stock page reads it.
 export const pageOf = ({ holdings }: World, code: string) =>
-  stockPage(StockCode.make(code), undefined).pipe(
+  stockPage(StockCode.make(code)).pipe(
     Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer))
   )
 

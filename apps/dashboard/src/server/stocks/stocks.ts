@@ -12,11 +12,7 @@ import { Auth } from "@/server/auth/auth"
 import { decide } from "@/server/auth/policy"
 import { refusal } from "@/server/auth/refusal"
 import { accountOf } from "@/server/auth/session-account"
-import type {
-  InvestorHarborQuery,
-  Month,
-  MovesSelection,
-} from "@/domain/holdings"
+import type { InvestorHarborQuery, MovesSelection } from "@/domain/holdings"
 import { brokerInventory } from "@/server/broker-totals/inventory"
 import { investorHarborRead } from "@/server/holdings/investor-harbor"
 import { investorHarborSearchList } from "@/server/holdings/investor-harbor-search-list"
@@ -46,17 +42,14 @@ const stockCode = Effect.fnUntraced(function* (code: string) {
   return stock.value
 })
 
-// `month` is what a tab left open since an earlier Release sends
-// (`stockPage`).
 export const stockPageView = Effect.fn("stockPageView")(function* (
   headers: Headers,
-  code: string,
-  month: Month | undefined
+  code: string
 ) {
   // Decision: the Stock page opens on Broker inventory, Holdings at ?tab=holdings
   // (apps/dashboard/docs/adr/0172-the-stock-page-opens-on-broker-inventory.md)
   yield* authorize(headers, yield* stockHref(code, "holdings"))
-  return yield* stockPage(yield* stockCode(code), month)
+  return yield* stockPage(yield* stockCode(code))
 })
 
 // The Broker inventory tab's read, as of today on Market Live Waves' clock,

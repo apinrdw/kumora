@@ -108,7 +108,7 @@ const runRecord = (
 
 // A stock's ≥1% holders of `dataDate`, as the stock page reads them.
 const holdersOf = ({ holdings }: World, dataDate: string, code: string) =>
-  stockPage(StockCode.make(code), undefined).pipe(
+  stockPage(StockCode.make(code)).pipe(
     Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer)),
     Effect.map(
       ({ majorHolders }) =>
@@ -372,7 +372,7 @@ describe("an above-1% parse run", () => {
         yield* archive(w, "cron-2026-11-14T13")
         yield* parse(w, "cron-2026-11-14")
         const read = (code: string) =>
-          stockPage(StockCode.make(code), undefined).pipe(
+          stockPage(StockCode.make(code)).pipe(
             Effect.provide(
               Layer.merge(w.holdings.layer, memoryArchiveDb().layer)
             ),
@@ -434,8 +434,7 @@ describe("an above-1% parse run", () => {
         yield* archive(w, "cron-2026-11-14T13")
         yield* parse(w, "cron-2026-11-14")
         const { majorHolders: months } = yield* stockPage(
-          StockCode.make("AADI"),
-          undefined
+          StockCode.make("AADI")
         ).pipe(
           Effect.provide(Layer.merge(w.holdings.layer, memoryArchiveDb().layer))
         )
@@ -462,8 +461,7 @@ describe("an above-1% parse run", () => {
         yield* archive(w, "cron-2026-11-14T13")
         yield* parse(w, "cron-2026-11-14")
         const { majorHolders: months } = yield* stockPage(
-          StockCode.make("BSDE"),
-          undefined
+          StockCode.make("BSDE")
         ).pipe(
           Effect.provide(Layer.merge(w.holdings.layer, memoryArchiveDb().layer))
         )
@@ -495,8 +493,7 @@ describe("an above-1% parse run", () => {
         yield* archive(w, "cron-2026-11-14T13")
         yield* parse(w, "cron-2026-11-14")
         const { majorHolders: months } = yield* stockPage(
-          StockCode.make("TLKM"),
-          undefined
+          StockCode.make("TLKM")
         ).pipe(
           Effect.provide(Layer.merge(w.holdings.layer, memoryArchiveDb().layer))
         )

@@ -70,7 +70,7 @@ const read = (
 
 Effect.runFork(
   Effect.gen(function* () {
-    const page = yield* stockPage(CODE, undefined)
+    const page = yield* stockPage(CODE)
     // In a memory router, as the page is, so the panels' links resolve.
     const router = createRouter({
       routeTree: createRootRoute({ component: () => panels }),

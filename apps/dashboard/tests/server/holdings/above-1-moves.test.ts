@@ -107,7 +107,7 @@ describe("Investor Tides' Monthly, in a month with two above-1% reports", () => 
 
   it.effect("links to the report its stock's Major holders shows", () =>
     Effect.gen(function* () {
-      const page = yield* stockPage(CODE, undefined).pipe(
+      const page = yield* stockPage(CODE).pipe(
         Effect.provide(
           Layer.mergeAll(
             seeded().layer,
