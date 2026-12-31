@@ -4,12 +4,12 @@
   "agentGuidance": false,
   "tasks": {
     // Only apps/extension builds; the apps deploy through Alchemy instead.
-    // Decision: CI's package tasks hash no Markdown, so GLOSSARY edits replay cache
-    // (docs/adr/0017-ci-package-tasks-hash-no-markdown.md)
+    // Its build names a git commit, which no task hash covers.
+    // Decision: a build names the last commit of its sources, and turbo never replays one
+    // (docs/adr/0033-an-extension-build-names-the-last-commit-of-its-sources.md)
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**"],
-      "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
+      "cache": false
     },
     "dev": {
       "cache": false,
@@ -47,6 +47,8 @@
         "!**/*.md"
       ]
     },
+    // Decision: CI's package tasks hash no Markdown, so GLOSSARY edits replay cache
+    // (docs/adr/0017-ci-package-tasks-hash-no-markdown.md)
     "transit": {
       "dependsOn": ["^transit"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md"]

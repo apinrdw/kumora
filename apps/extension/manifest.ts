@@ -21,14 +21,18 @@ const STOCKBIT_TAB = "https://stockbit.com/*"
 const STOCKBIT_COOKIES = "https://*.stockbit.com/*"
 
 export const manifest = (
-  productionDashboard: string
+  productionDashboard: string,
+  // What the build was made from (build-stamp.ts).
+  stamp: string
 ): chrome.runtime.ManifestV3 => ({
   manifest_version: 3,
   name: "Kumora relay",
-  // One version, the package's: Chrome shows it on chrome://extensions.
+  // One version, the package's. chrome://extensions shows `version_name` in
+  // its place, which adds the build's stamp.
   version: packageJson.version,
+  version_name: `${packageJson.version} (${stamp})`,
   description:
-    "Relays Stockbit's and Ajaib's live data from signed-in tabs to Kumora's Market Live Waves.",
+    "Relays Stockbit's and Ajaib's live data from signed-in tabs to Kumora's Market Ocean.",
   // Port messages keep the service worker alive from 110, websocket traffic
   // from 116. Manifest-declared MAIN-world scripts need 111.
   minimum_chrome_version: "116",

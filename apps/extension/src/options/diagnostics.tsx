@@ -22,8 +22,9 @@ import { optionsRuntime } from "./runtime.ts"
 import { useStored } from "./use-stored.ts"
 
 const copyDiagnostics = Effect.gen(function* () {
+  const { version, version_name } = chrome.runtime.getManifest()
   const text = yield* diagnosticsText({
-    version: chrome.runtime.getManifest().version,
+    version: version_name ?? version,
     stopped: yield* loadRelayStopped,
     errors: yield* errorLogStore.load,
     keys: yield* loadDiagnosticKeys,

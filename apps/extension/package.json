@@ -1,6 +1,6 @@
 {
   "name": "extension",
-  "version": "0.0.83",
+  "version": "0.0.84",
   "type": "module",
   "private": true,
   "scripts": {
@@ -19,6 +19,7 @@
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@tailwindcss/vite": "^4",
     "@types/chrome": "^0.3.7",

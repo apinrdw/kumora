@@ -1,9 +1,13 @@
+import { fileURLToPath } from "node:url"
+
+import { NodeServices } from "@effect/platform-node"
 import { parseStage, stageUrl } from "@workspace/deploy"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { Effect } from "effect"
 import { defineConfig, type Plugin } from "vite"
 
+import { buildStamp } from "./build-stamp.ts"
 import { manifest, optionsPage, scriptEntries } from "./manifest.ts"
 
 // Production's dashboard, the target the relay always sends to.
@@ -15,14 +19,20 @@ const productionDashboard = Effect.runSync(
   )
 )
 
-// Writes dist/manifest.json from manifest.ts.
+const repoRoot = fileURLToPath(new URL("../..", import.meta.url))
+
+// Writes dist/manifest.json from manifest.ts, stamped anew on each rebuild of
+// `vite build --watch` too.
 const manifestPlugin = (): Plugin => ({
   name: "kumora-extension-manifest",
-  generateBundle() {
+  async generateBundle() {
+    const stamp = await Effect.runPromise(
+      Effect.provide(buildStamp(repoRoot), NodeServices.layer)
+    )
     this.emitFile({
       type: "asset",
       fileName: "manifest.json",
-      source: JSON.stringify(manifest(productionDashboard), null, 2),
+      source: JSON.stringify(manifest(productionDashboard, stamp), null, 2),
     })
   },
 })

@@ -7,9 +7,9 @@ import {
 import type { ErrorLogEntry } from "../worker/error-log.ts"
 import type { RelayStopped } from "../worker/settings.ts"
 
-// The plain text Copy diagnostics puts on the clipboard: the version, the
-// stopped relay's cause, the kept error lines, the broker codes keys and the
-// kept stall records, oldest first.
+// The plain text Copy diagnostics puts on the clipboard: the version with the
+// build's stamp, the stopped relay's cause, the kept error lines, the broker
+// codes keys and the kept stall records, oldest first.
 export const diagnosticsText = Effect.fnUntraced(function* (parts: {
   readonly version: string
   readonly stopped: Option.Option<RelayStopped>

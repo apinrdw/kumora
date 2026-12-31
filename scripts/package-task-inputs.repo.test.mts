@@ -1,6 +1,7 @@
 // A Markdown-only edit, such as a GLOSSARY change, must not rerun a package's
-// checks, so no package task CI runs, nor a task one depends on (test's
-// transit), may hash a Markdown file. The root vp check task lints, formats and
+// tests, so no package task turbo caches in CI, nor a task one depends on
+// (test's transit), may hash a Markdown file. An extension build is never
+// cached (docs/adr/0033-an-extension-build-names-the-last-commit-of-its-sources.md). The root vp check task lints, formats and
 // type-checks the whole tree, Markdown included, so it must hash every file.
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
@@ -32,10 +33,12 @@ layer(NodeServices.layer)("package task inputs", (it) => {
       assert.isAbove(markdown.length, 0, "found Markdown in a package")
 
       const tasks = yield* turboDryRun(CHECK_KINDS)
-      const checked = tasks.filter((task) => task.package !== "//")
-      assert.includeMembers(
-        [...new Set(checked.map((task) => task.task))],
-        ["build", "test"]
+      const checked = tasks.filter(
+        (task) => task.package !== "//" && task.task !== "build"
+      )
+      assert.include(
+        checked.map((task) => task.task),
+        "test"
       )
       assert.deepStrictEqual(
         checked.flatMap((task) =>

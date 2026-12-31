@@ -393,7 +393,7 @@ const main = Effect.gen(function* () {
   yield* Effect.forkScoped(stockbitPacer.run)
   yield* Effect.forkScoped(ajaibPacer.run)
   // Ajaib's paced calls served before a walk's, and whether their tab is still
-  // there. The code list feeds Market Live Waves' search, so it goes first.
+  // there. The code list feeds Market Ocean's search, so it goes first.
   const ajaibFirstTab = {
     ...ajaibPacer.tab("backfill"),
     attached: ajaibTab.attached,

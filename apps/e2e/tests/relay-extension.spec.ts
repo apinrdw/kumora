@@ -1050,7 +1050,11 @@ test("the options page shows a stopped relay, and copies diagnostics without the
     await options.getByRole("button", { name: "Copy diagnostics" }).click()
     await expect(options.getByText("Copied.")).toBeVisible()
     const copied = await options.evaluate(() => navigator.clipboard.readText())
-    expect(copied).toContain("Kumora relay ")
+    // The version, then the build's stamp: a commit, or none in CI's shallow
+    // clone (apps/extension/build-stamp.ts).
+    expect(copied).toMatch(
+      /^Kumora relay \d+\.\d+\.\d+ \((commit unknown|[0-9a-f]{10}(-dirty)? \d{4}-\d\d-\d\d)\)$/m
+    )
     expect(copied).toContain("Relay stopped: 2026-11-10T")
     expect(copied).toContain("Error: main died")
     expect(copied).toContain("Error Code list fetch failed\nError: no tab")
