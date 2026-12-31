@@ -59,7 +59,7 @@ const FAILED: SeededKseiRun = {
   error: `KSEI's Securities statistics listing answered 405; ${LISTING_ERROR}`,
 }
 
-const DEEP: SeededKseiRun = {
+const DEEP = {
   ...COMPLETE,
   id: "deep-1763089200000",
   trigger: "deep",
@@ -70,7 +70,6 @@ const DEEP: SeededKseiRun = {
   newVersions: 0,
   md5Mismatches: [],
   deep: {
-    foundFromSeed: ["StatisEfek20230131.txt.zip", "BalanceposEfek20210730.zip"],
     foundByProbing: ["BalanceposEfek20190628.zip"],
     monthsNotFound: {
       "securities-statistics": ["2019-05", "2019-07", "2020-03"],
@@ -80,7 +79,7 @@ const DEEP: SeededKseiRun = {
       { kind: "securities-holdings", year: 2021, message: "timed out" },
     ],
   },
-}
+} satisfies SeededKseiRun
 
 const DAY = 86_400_000
 
@@ -629,7 +628,6 @@ test.describe.serial("an admin's KSEI archive", () => {
       startedAt: new Date(started).toISOString(),
       finishedAt: new Date(started + 60_000).toISOString(),
       deep: {
-        foundFromSeed: [],
         foundByProbing: [],
         monthsNotFound: {
           "securities-statistics": ["2018-12", "2019-01"],
@@ -673,6 +671,44 @@ test.describe.serial("an admin's KSEI archive", () => {
     await expect(
       wall(page).getByRole("region", { name: /^Securities holdings/ })
     ).toContainText("looked for it, and KSEI had no file.")
+  })
+
+  test("an opened Deep backfill lists what it found by probing, and the files from the seed only when its record has them", async ({
+    page,
+  }) => {
+    // Older than the wall's run above, whose months not found it reads.
+    const deepAgo = (ago: number, deep: SeededKseiRun["deep"]) => {
+      const run = runAgo(ago, { trigger: "deep", outcome: "partial", deep })
+      return { ...run, id: `deep-${Date.parse(run.startedAt)}` }
+    }
+    const recent = deepAgo(3_600_000, DEEP.deep)
+    const old = deepAgo(7_200_000, {
+      ...DEEP.deep,
+      foundFromSeed: ["StatisEfek20230131.txt.zip"],
+    })
+    for (const run of [old, recent]) await seedKseiRun(run)
+
+    await page.goto(KSEI)
+    const open = async ({ id, startedAt }: SeededKseiRun) => {
+      const opener = dayLog(page)
+        .getByRole("listitem")
+        .filter({ has: page.locator(`time[datetime="${startedAt}"]`) })
+        .getByRole("button")
+        .first()
+      await expect(opener).toBeEnabled()
+      await opener.press("Enter")
+      const detail = dayLog(page).getByRole("region", {
+        name: `Deep backfill ${id} detail`,
+      })
+      await expect(
+        detail.getByRole("list", { name: "Found by probing" })
+      ).toHaveText("BalanceposEfek20190628.zip")
+      return detail
+    }
+    await expect(await open(recent)).not.toContainText("Found from the seed")
+    await expect(
+      (await open(old)).getByRole("list", { name: "Found from the seed" })
+    ).toHaveText("StatisEfek20230131.txt.zip")
   })
 
   // Near the end: its Securities holdings reports would change the footer

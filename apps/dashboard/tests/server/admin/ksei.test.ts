@@ -120,7 +120,6 @@ const deepBackfillAt = (startedAt: string): KseiRunResult => ({
   finishedAt: startedAt,
   outcome: "complete",
   deep: {
-    foundFromSeed: [],
     foundByProbing: [],
     monthsNotFound: {
       "securities-statistics": [],
@@ -294,7 +293,6 @@ describe("the KSEI archive page's ArchiveDb reads", () => {
         finishedAt: "2026-11-13T03:00:00.000Z",
         outcome: "complete",
         deep: {
-          foundFromSeed: [],
           foundByProbing: [],
           monthsNotFound: {
             "securities-statistics": [],
@@ -425,7 +423,6 @@ describe("the KSEI archive page's Deep backfill", () => {
         outcome: finds ? "complete" : "failed",
         deep: finds
           ? {
-              foundFromSeed: [],
               foundByProbing: [],
               monthsNotFound: {
                 "securities-statistics": [],
@@ -741,7 +738,6 @@ describe("KSEI's Deep backfill", () => {
         finishedAt: startedAt,
         outcome: "complete" as const,
         deep: {
-          foundFromSeed: [],
           foundByProbing: [],
           monthsNotFound: {
             "securities-statistics": [notFound],
@@ -805,7 +801,6 @@ describe("the KSEI archive page after the cutover", () => {
         finishedAt: "2025-06-15T16:00:00.000Z",
         outcome: "complete",
         deep: {
-          foundFromSeed: [],
           foundByProbing: [],
           monthsNotFound: {
             "securities-statistics": ["2020-07"],
@@ -1150,7 +1145,6 @@ describe("the KSEI coverage", () => {
   ): KseiRunResult => ({
     ...deepBackfillAt(startedAt),
     deep: {
-      foundFromSeed: [],
       foundByProbing: [],
       monthsNotFound: { [STATISTICS]: [], [HOLDINGS]: [] },
       probeFailures: [],
@@ -1737,7 +1731,6 @@ describe("late KSEI reports", () => {
         outcome: "partial",
         trigger: "deep",
         deep: {
-          foundFromSeed: [],
           foundByProbing: [],
           monthsNotFound: { [STATISTICS]: [], [HOLDINGS]: [] },
           probeFailures: [{ kind: HOLDINGS, year: 2021, message: "429" }],
@@ -1913,7 +1906,8 @@ describe("the KSEI schedule on Production", () => {
   )
 })
 
-// A partial Deep backfill with something of each kind to show.
+// A partial Deep backfill with something of each kind to show, recorded
+// when a run still kept `foundFromSeed`.
 const PARTIAL_DEEP: KseiRunResult = {
   ...deepBackfillAt("2026-11-10T02:13:20.000Z"),
   outcome: "partial",

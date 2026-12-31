@@ -37,7 +37,6 @@ const FAILED: KseiRunResult = {
   error: "KSEI answered 405",
 }
 const FINDS: NonNullable<KseiRunResult["deep"]> = {
-  foundFromSeed: [],
   foundByProbing: [],
   monthsNotFound: {
     "securities-statistics": ["2019-05"],

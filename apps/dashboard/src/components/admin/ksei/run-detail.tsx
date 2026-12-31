@@ -112,7 +112,11 @@ function Finds({
 }) {
   return (
     <>
-      <Filenames label="Found from the seed" filenames={foundFromSeed} />
+      {/* Decision: old run records keep the files found from the seed
+          (apps/dashboard/docs/adr/0052-old-run-records-still-decode.md) */}
+      {foundFromSeed !== undefined && (
+        <Filenames label="Found from the seed" filenames={foundFromSeed} />
+      )}
       <Filenames label="Found by probing" filenames={foundByProbing} />
       <MonthsNotFound monthsNotFound={monthsNotFound} />
       <Listed

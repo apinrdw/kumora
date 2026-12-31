@@ -1,8 +1,7 @@
-// A Deep backfill's own steps, after the scheduled pass: `seed`, the seeded
-// filenames still to fetch, `probes`, the months to probe, and
-// `probe:<kind>:<year>`, which guesses each one's period end. archive-run.ts
-// stores what they return with its `report:` steps. Spec apinrdw/kumora#327,
-// "Deep backfill".
+// A Deep backfill's own steps, after the scheduled pass: `probes`, the months
+// to probe, and `probe:<kind>:<year>`, which guesses each one's period end.
+// archive-run.ts stores what they find with its `report:` steps. Spec
+// apinrdw/kumora#327, "Deep backfill".
 import { DateTime, Effect, Schema, Semaphore } from "effect"
 import { HttpClient } from "effect/http"
 
@@ -14,7 +13,6 @@ import { isEmptyHoldingsReport } from "../holdings/ksei.ts"
 import { newestVersions } from "../holdings/months-to-parse.ts"
 import { monthsHeld } from "./coverage.ts"
 import { FIRST_YEAR, inArchive } from "./first-month.ts"
-import { recordsByFilename } from "./held.ts"
 import { MAX_KSEI_REPORT_BYTES } from "./http.ts"
 import { kindPrefix, reportKey } from "./keys.ts"
 import { KseiReportKind } from "./kind.ts"
@@ -25,7 +23,6 @@ import {
   unlistedReport,
 } from "./listing.ts"
 import { kseiListingRange } from "./listing-range.ts"
-import { WAYBACK_SEED } from "./wayback-seed.ts"
 
 // The calendar days a probe tries per month, from the month's last.
 const PROBE_DAYS = 7
@@ -40,22 +37,6 @@ const PROBE_CONCURRENCY = 4
 // empty.
 export const PROBE_REQUESTS_IN_TURN =
   Math.ceil(12 / PROBE_CONCURRENCY) * PROBE_DAYS * (MOST_NAMES_A_DAY + 1)
-
-// The seeded filenames from FIRST_MONTH on that the archive doesn't hold,
-// leaving out those this run already tried (`tried`): a step name may name
-// one file only once.
-export const seed = Effect.fnUntraced(function* (tried: ReadonlyArray<string>) {
-  const held = yield* recordsByFilename()
-  const skip = new Set(tried)
-  const reports = yield* Effect.forEach(
-    WAYBACK_SEED.filter((name) => !held.has(name) && !skip.has(name)),
-    unlistedReport
-  )
-  return yield* Effect.filter(
-    reports.filter((report) => report !== undefined),
-    ({ periodEnd }) => inArchive(periodEnd)
-  )
-})
 
 const Probed = Schema.Struct({
   // At most one a month that isn't an empty holdings report.

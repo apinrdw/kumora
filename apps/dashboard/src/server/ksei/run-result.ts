@@ -22,9 +22,12 @@ export const ListingFailure = Schema.Struct({
 
 // What a Deep backfill found beyond the scheduled pass.
 const DeepFinds = Schema.Struct({
-  // Seeded filenames stored, each with `listing: null`.
-  foundFromSeed: Schema.Array(Schema.String),
-  // Filenames a probe found and the run stored.
+  // Filenames stored from a list of known names, which a run fetched before
+  // it probed until December 2026. No new record has it.
+  // Decision: old run records keep the files found from the seed
+  // (apps/dashboard/docs/adr/0052-old-run-records-still-decode.md)
+  foundFromSeed: Schema.optionalKey(Schema.Array(Schema.String)),
+  // Filenames a probe found and the run stored, each with `listing: null`.
   foundByProbing: Schema.Array(Schema.String),
   // Per kind, the probed months (`YYYY-MM`) no probe found a file for, oldest
   // first. They don't make a run partial. The admin page's coverage reads them
