@@ -37,8 +37,8 @@ const AUTH_DB_ROLL = 3
 // scripts/auth-schema.ts replays the same directory for the drift check and
 // the handler test seam. apps/e2e/reset-test-stage.ts reads this resource's
 // state file, AuthDb.json, by this id.
-// Decision: every D1 is recreated in apac by cloning the one it replaces
-// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+// Decision: every D1 is created in apac, and replacing one copies nothing
+// (apps/dashboard/docs/adr/0124-every-d1-is-created-in-apac-and-replacing-one-copies-nothing.md)
 const AuthDb = Effect.gen(function* () {
   const { name, stage } = yield* Stack
   return yield* Cloudflare.D1.Database("AuthDb", {
@@ -55,8 +55,8 @@ const AuthDb = Effect.gen(function* () {
 // Decision: a data set gets a D1 of its own, read replication off
 // (apps/dashboard/docs/adr/0001-each-data-set-gets-its-own-d1-with-read-replication-off.md)
 //
-// Decision: every D1 is recreated in apac by cloning the one it replaces
-// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+// Decision: every D1 is created in apac, and replacing one copies nothing
+// (apps/dashboard/docs/adr/0124-every-d1-is-created-in-apac-and-replacing-one-copies-nothing.md)
 const HoldingsDb = apacDatabase("HoldingsDb", "./holdings-migrations")
 
 // Each buildable day's broker totals and candles: every stage's trading-day
@@ -67,8 +67,8 @@ const HoldingsDb = apacDatabase("HoldingsDb", "./holdings-migrations")
 // Decision: a data set gets a D1 of its own, read replication off
 // (apps/dashboard/docs/adr/0001-each-data-set-gets-its-own-d1-with-read-replication-off.md)
 //
-// Decision: every D1 is recreated in apac by cloning the one it replaces
-// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+// Decision: every D1 is created in apac, and replacing one copies nothing
+// (apps/dashboard/docs/adr/0124-every-d1-is-created-in-apac-and-replacing-one-copies-nothing.md)
 const BrokerTotalsDb = apacDatabase(
   "BrokerTotalsDb",
   "./broker-totals-migrations"
@@ -85,8 +85,8 @@ const BrokerTotalsDb = apacDatabase(
 // Decision: a Day close is kept at the seal, in a D1 of its own
 // (apps/dashboard/docs/adr/0184-a-day-close-is-kept-at-the-seal-in-a-d1-of-its-own.md)
 //
-// Decision: every D1 is recreated in apac by cloning the one it replaces
-// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+// Decision: every D1 is created in apac, and replacing one copies nothing
+// (apps/dashboard/docs/adr/0124-every-d1-is-created-in-apac-and-replacing-one-copies-nothing.md)
 const DayCloseDb = apacDatabase("DayCloseDb", "./day-close-migrations")
 
 // Both archives' metadata: the report index, read by the admin pages. On
@@ -95,8 +95,8 @@ const DayCloseDb = apacDatabase("DayCloseDb", "./day-close-migrations")
 // Decision: a data set gets a D1 of its own, read replication off
 // (apps/dashboard/docs/adr/0001-each-data-set-gets-its-own-d1-with-read-replication-off.md)
 //
-// Decision: every D1 is recreated in apac by cloning the one it replaces
-// (apps/dashboard/docs/adr/0124-every-d1-is-recreated-in-apac-by-cloning-the-one-it-replaces.md)
+// Decision: every D1 is created in apac, and replacing one copies nothing
+// (apps/dashboard/docs/adr/0124-every-d1-is-created-in-apac-and-replacing-one-copies-nothing.md)
 const ArchiveDb = apacDatabase("ArchiveDb", "./archive-migrations")
 
 // Decision: Production alone owns the mailer.pusat.ai sending subdomain
