@@ -1,6 +1,7 @@
 // IDX tick sizes and auto-reject price limits (spec apinrdw/kumora#517,
 // "Ticks, limits and excluded codes"), as constants. The research behind
-// them is docs/research/idx-board-ticks-limits.md.
+// them is docs/research/idx-board-ticks-limits.md; the decrees they follow now
+// are in rule-decrees.ts.
 import { Effect } from "effect"
 
 import type { WibDate } from "./schedule.ts"
