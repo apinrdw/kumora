@@ -56,6 +56,7 @@ const nothing = { recorded: Effect.succeed(false), codes: Effect.succeed([]) }
 const day: DayToMove = {
   answer: (resource) =>
     Effect.sync(() => new Response(JSON.stringify(resource))),
+  buildSweepBrokers: () => Effect.succeed(true),
   status: unread,
   dayValues: unread,
   dayVolumes: unread,

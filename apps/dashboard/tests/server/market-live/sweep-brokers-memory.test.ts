@@ -138,22 +138,23 @@ describe("the busiest code's sweep brokers", () => {
   )
 })
 
-// Three market minutes of 12,000 trades each, over more codes than a move's
-// step reads at once.
-const HEAVY_MINUTES = 3
-const TRADES_A_MINUTE = 12_000
+// More codes than a move's step reads at once.
 const HEAVY_CODES = Array.from({ length: 24 }, (_, index) => `H${100 + index}`)
 
-// A sealed day of heavy minutes with every code in, its sweep brokers still
-// to build, on `sql`.
-const heavyUnbuiltDay = Effect.fnUntraced(function* (sql: Sql) {
-  yield* at(`09:0${HEAVY_MINUTES}:10`)
+// A sealed day of `minutes` market minutes, each of `tradesAMinute` trades,
+// with every code in, its sweep brokers still to build, on `sql`.
+const heavyUnbuiltDay = Effect.fnUntraced(function* (
+  sql: Sql,
+  minutes: number,
+  tradesAMinute: number
+) {
+  yield* at(`09:0${minutes}:10`)
   const sealed = yield* tradingDay(sql)
-  for (let minute = 0; minute < HEAVY_MINUTES; minute++) {
-    const trades = Array.from({ length: TRADES_A_MINUTE }, (_, index) =>
+  for (let minute = 0; minute < minutes; minute++) {
+    const trades = Array.from({ length: tradesAMinute }, (_, index) =>
       stockbitTrade({
-        number: minute * TRADES_A_MINUTE + index + 1,
-        time: `09:0${minute}:${String(Math.floor(index / 1000)).padStart(2, "0")}.000`,
+        number: minute * tradesAMinute + index + 1,
+        time: `09:0${minute}:${String(1 + Math.floor(index / 1000)).padStart(2, "0")}.000`,
         code: HEAVY_CODES[index % HEAVY_CODES.length]!,
         price: 100,
         lots: 3,
@@ -165,8 +166,8 @@ const heavyUnbuiltDay = Effect.fnUntraced(function* (sql: Sql) {
   yield* at("17:00:00")
   yield* sealed.alarm
   yield* at("17:30:00")
-  const count = HEAVY_MINUTES * TRADES_A_MINUTE
-  const BATCH = 4_000
+  const count = minutes * tradesAMinute
+  const BATCH = 2_000
   for (let from = 0; from < count; from += BATCH)
     yield* sealed.brokerCodes(
       "Ajaib",
@@ -188,7 +189,7 @@ describe("the move to R2", () => {
     () =>
       Effect.gen(function* () {
         const sql = memorySql()
-        yield* heavyUnbuiltDay(sql)
+        yield* heavyUnbuiltDay(sql, 3, 12_000)
         const days = memoryDayBucket()
         let base = 0
         let held = 0
@@ -214,6 +215,72 @@ describe("the move to R2", () => {
         assert.isTrue(yield* day.movedToR2)
         assert.isAbove(held, 0)
         assert.isBelow(held, 12 * MIB, `${(held / MIB).toFixed(1)} MiB held`)
+      }),
+    { timeout: 60_000 }
+  )
+
+  // apinrdw/kumora#1485: a whole day's build ran past the 30 s of CPU of one
+  // alarm, and each alarm stopped there counted as a failed try.
+  it.effect(
+    "builds a heavy day's sweep brokers over several alarms, none a failed try",
+    () =>
+      Effect.gen(function* () {
+        const heavyMinutes = 5
+        const sql = memorySql()
+        yield* heavyUnbuiltDay(sql, heavyMinutes, 26_000)
+        const days = memoryDayBucket()
+        // Each try of the move: its count of tries in a row, and what the
+        // build stored in it.
+        const tries: Array<{ count: unknown; built: Array<unknown> }> = []
+        const opened = tradingDay(
+          {
+            ...sql,
+            exec: (query, ...bindings) => {
+              const [key, value] = bindings
+              if (key === "move-tries" && value !== undefined)
+                tries.push({ count: value, built: [] })
+              if (key === "sweep-brokers-built" && value !== undefined)
+                tries.at(-1)?.built.push(value)
+              return sql.exec(query, ...bindings)
+            },
+          },
+          [],
+          undefined,
+          { bucket: Effect.succeed(days.bucket), markCold: Effect.void }
+        )
+
+        // A GET between two alarms finishes the build and answers whole.
+        yield* TestClock.setTime(
+          DateTime.toEpochMillis(
+            DateTime.makeUnsafe("2026-11-24T00:00:00+07:00")
+          )
+        )
+        const asked = yield* opened
+        assert.isTrue(yield* asked.move)
+        yield* asked.alarm
+        assert.deepStrictEqual(
+          tries.map(({ built }) => built.length),
+          [4]
+        )
+        const { answer } = yield* asked.recordedSweepBrokers(HEAVY_CODES[0]!)
+        assert.lengthOf(answer.sweeps, heavyMinutes * 26)
+        yield* asked.evicted
+        yield* codesBeforeSweepBrokers(sql)
+        tries.length = 0
+
+        const day = yield* opened
+        assert.isTrue(yield* day.movedToR2)
+        assert.deepStrictEqual(
+          [...new Set(tries.map(({ count }) => count))],
+          ["1"]
+        )
+        // The last minute, and the mark that the build ended.
+        assert.deepStrictEqual(
+          tries.map(({ built }) => built.length).filter((built) => built > 0),
+          [4, 2]
+        )
+        const built = tries.flatMap((one) => one.built)
+        assert.strictEqual(new Set(built).size, heavyMinutes + 1)
       }),
     { timeout: 60_000 }
   )
@@ -250,6 +317,7 @@ describe("the move to R2", () => {
                 })
               )
             }),
+          buildSweepBrokers: () => Effect.succeed(true),
           status: unread,
           dayValues: unread,
           dayVolumes: unread,

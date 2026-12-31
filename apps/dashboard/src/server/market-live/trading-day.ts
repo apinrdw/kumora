@@ -2531,6 +2531,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   const dayToMove = {
     answer: recorded,
     status: brokerCodes.status(new URLSearchParams()),
+    buildSweepBrokers: sweepBrokers.buildSome,
     dayValues,
     dayVolumes,
     bookEvents: {

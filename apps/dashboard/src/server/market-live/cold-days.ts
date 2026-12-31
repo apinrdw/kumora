@@ -103,6 +103,11 @@ export interface DayToMove {
     resource: MovedResource
   ) => Effect.Effect<Response, unknown, WorkerEnv>
   readonly status: Effect.Effect<Response, unknown>
+  // Works out the sweep brokers of at most about `trades` more trades, if
+  // any are still to build; whether every one is built (sweep-brokers.ts).
+  readonly buildSweepBrokers: (
+    trades: number
+  ) => Effect.Effect<boolean, unknown>
   // Its answer to the next trading day's ask for its values
   // (previous-values.ts).
   readonly dayValues: Effect.Effect<Response, unknown>
@@ -153,6 +158,7 @@ export type MoveProgress = typeof MoveProgress.Type
 
 // Decision: a cold move takes one bounded step per alarm, well under 30 s of CPU
 // (apps/dashboard/docs/adr/0067-a-cold-move-takes-one-bounded-step-per-alarm.md)
+const BUILT_TRADES_PER_RUN = 100_000
 const CODES_PER_RUN = 250
 const SEGMENTS_PER_RUN = 50
 const BOOKS_PER_RUN = 20
@@ -310,11 +316,17 @@ interface MoveStep {
 }
 
 // The day's answers on its first run, and the views of the codes after
-// `after`.
+// `after`. A day whose sweep brokers are still to build has a share of them
+// built instead, and stays at `after`.
 const writeAnswers = Effect.fnUntraced(function* (
   { date, bucket, day }: MoveStep,
   after: StockCode | undefined
 ) {
+  if (!(yield* day.buildSweepBrokers(BUILT_TRADES_PER_RUN))) {
+    const here: MoveProgress =
+      after === undefined ? { _tag: "Answers" } : { _tag: "Answers", after }
+    return here
+  }
   const writeAnswer = Effect.fnUntraced(function* (resource: MovedResource) {
     const key = yield* answerKey(date, resource)
     if (key === undefined) return
