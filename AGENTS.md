@@ -26,7 +26,7 @@ Before reading a deployed stage's data (its recorded days, D1 rows, R2 files or 
 
 ### Relay extension
 
-A PR that changes `apps/extension` bumps `version` in its `package.json`, the owner's only way to tell unpacked builds apart; `scripts/check-extension-version.mts` fails it otherwise.
+A PR that changes `apps/extension` bumps `version` in its `package.json`, so the owner sees at a glance which unpacked build is newer (each build also names its commit, ADR 0033 in `docs/adr/`); `scripts/check-extension-version.mts` fails it otherwise.
 
 ### Toolchain CLI
 

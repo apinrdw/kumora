@@ -72,8 +72,9 @@ export interface DayWalk {
 }
 
 // A catch-up walk of a day on the extra target (extra-target.ts): one
-// site's, or the order numbers', which walks both sites. Its stop has no cause: it ends the catch-up only, and what stops the
-// extra target shows in its Target state.
+// site's, or the order numbers', which walks both sites. Its stop has no cause:
+// it ends the catch-up only, and what stops the extra target shows in its
+// Target state.
 export type CatchUpResult =
   | Exclude<WalkResult, { readonly _tag: "stopped" }>
   | { readonly _tag: "stopped" }
