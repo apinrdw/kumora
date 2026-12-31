@@ -384,21 +384,31 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
   }
 
   // One minute of the build: its rows replaced in one transaction with
-  // `facts`.
+  // `facts`; how many trades it worked them out from.
   const buildMinute = Effect.fnUntraced(function* (
     minute: number,
     facts: Readonly<Record<string, string>>
   ) {
-    const rows = yield* minuteRows(minute, {
-      codes: brokerCodes.heldCodes,
-      orders: brokerCodes.heldOrderNumbers,
-    })
+    let trades = 0
+    const rows = yield* minuteRows(
+      minute,
+      {
+        codes: brokerCodes.heldCodes,
+        orders: brokerCodes.heldOrderNumbers,
+      },
+      Effect.tap(store.minuteTrades(minute), (read) =>
+        Effect.sync(() => {
+          trades = read.length
+        })
+      )
+    )
     // A minute whose rows are all stored still writes `facts`, the
     // build's progress, so a build cut off after a long run of such minutes
     // resumes past them. See apinrdw/kumora#371.
     yield* store.writeSweepBrokers(rows.length, facts, () =>
       writeRows(minute, rows)
     )
+    return trades
   })
 
   // How many rows the table holds and their payload bytes as stored,
@@ -413,8 +423,8 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
     }
   })
 
-  // After the seal each recompute, and the build as it ends, logs
-  // its own line; before it, the counts ride the next `Rows written`. The
+  // After the seal each recompute, and each run of the build, logs its
+  // own line; before it, the counts ride the next `Rows written`. The
   // storage line is logged again the first time an object finds the sealed
   // day's codes complete, checked after every accepted batch. See spec
   // apinrdw/kumora#343, "Cost", and PR apinrdw/kumora#349.
@@ -449,11 +459,12 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
 
   // The build goes minute by minute, each minute's rows and its
   // progress in one transaction: a build that dies reruns from the minute
-  // after the last that landed. A day with no tape has no minute and builds
-  // nothing. See spec apinrdw/kumora#343, "The one-off build".
-  const build = Effect.gen(function* () {
+  // after the last that landed. A run stops after the minute that brings it to
+  // `most` trades; whether the build ended. A day with no tape has no minute
+  // and builds nothing. See spec apinrdw/kumora#343, "The one-off build".
+  const build = Effect.fnUntraced(function* (most: number) {
     const progress = yield* store.fact(Fact.sweepBrokersBuilt)
-    if (progress === SWEEP_BROKERS_BUILT) return
+    if (progress === SWEEP_BROKERS_BUILT) return true
     const reached = yield* minuteOf(progress)
     const span = yield* store.orderFlowMinutes
     if (span !== undefined) {
@@ -461,12 +472,19 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
         reached === undefined
           ? span.first
           : Math.max(span.first, reached + MINUTE_MS)
-      for (let minute = from; minute <= span.last; minute += MINUTE_MS)
-        yield* buildMinute(minute, reachedFact(minute))
+      let trades = 0
+      for (let minute = from; minute <= span.last; minute += MINUTE_MS) {
+        if (trades >= most) {
+          yield* recomputeLogged
+          return false
+        }
+        trades += yield* buildMinute(minute, reachedFact(minute))
+      }
     }
     yield* store.markSweepBrokersBuilt
     yield* recomputeLogged
     yield* completed
+    return true
   })
 
   // A day holding no codes as its object starts gets each batch's
@@ -485,27 +503,31 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
     built = true
   }
 
-  // The rows built first, if the day still needs its one-off build. Callers at
-  // once share one build: a build holds a whole market minute, and a cold
-  // move asks for several codes' answers together.
+  // Builds at most about `most` trades' rows, if the day still needs its
+  // one-off build; whether the day is built. Callers at once share one build:
+  // a build holds a whole market minute, and a cold move asks for several
+  // codes' answers together.
   // Decision: a cold move takes one bounded step per alarm
   // (apps/dashboard/docs/adr/0067-a-cold-move-takes-one-bounded-step-per-alarm.md)
   const building = yield* Semaphore.make(1)
-  const builtFirst = Effect.suspend(() =>
-    built
-      ? Effect.void
-      : building.withPermit(
-          Effect.suspend(() =>
-            built
-              ? Effect.void
-              : Effect.tap(build, () =>
-                  Effect.sync(() => {
-                    built = true
-                  })
-                )
+  const buildSome = (most: number) =>
+    Effect.suspend(() =>
+      built
+        ? Effect.succeed(true)
+        : building.withPermit(
+            Effect.suspend(() =>
+              built
+                ? Effect.succeed(true)
+                : Effect.tap(build(most), (ended) =>
+                    Effect.sync(() => {
+                      built = ended
+                    })
+                  )
+            )
           )
-        )
-  )
+    )
+  // The whole build, for an answer that needs every row.
+  const builtFirst = Effect.asVoid(buildSome(Infinity))
 
   // The rows are worked out from the codes and order numbers `held` reads,
   // the batch's, and written with `writeCodes` in one transaction
@@ -618,6 +640,7 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
     correctedMinute,
     completed,
     persisting,
+    buildSome,
     builtFirst,
     storage,
     listOf,
