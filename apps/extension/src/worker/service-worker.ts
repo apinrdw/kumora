@@ -508,7 +508,7 @@ const main = Effect.gen(function* () {
     trades: progress.trades,
     signedOut: progress.signedOut,
   })
-  const ajaibCatchUp = yield* extra.catchUp("Ajaib", ({ post, origin }) =>
+  const ajaibCatchUp = yield* extra.catchUp(({ post, origin }) =>
     Effect.flatMap(ajaibCatchUpStore(origin), (store) =>
       makeAjaibWalk({ tab: ajaibWalkTab, post, store })
     )
@@ -530,15 +530,13 @@ const main = Effect.gen(function* () {
   })
   // Stockbit fills what the Ajaib catch-up left, from the extra target's
   // own missing ranges.
-  const stockbitExtraCatchUp = yield* extra.catchUp(
-    "Stockbit",
-    ({ post, status }) =>
-      stockbitCatchUp({
-        tab: stockbitWalkTab,
-        post,
-        status,
-        signedOut: progress.signedOut,
-      })
+  const stockbitExtraCatchUp = yield* extra.catchUp(({ post, status }) =>
+    stockbitCatchUp({
+      tab: stockbitWalkTab,
+      post,
+      status,
+      signedOut: progress.signedOut,
+    })
   )
   // The History walk: Stockbit's gap walk of each older day, which walks a
   // day with nothing held whole. The extra target follows it with the
