@@ -622,7 +622,7 @@ function Book({ book }: { book: CustodianBook }) {
             <Head columns={["Holder", "Stocks", "Lots through it"]} />
             <tbody>
               {/* Decision: a page renders a list of stored rows through BoundedRows
-                  (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+                  (apps/dashboard/docs/adr/0209-a-page-renders-a-list-of-stored-rows-through-boundedrows.md) */}
               <BoundedRows rows={book.holders}>
                 {(holder) => <BookHolder key={holder.key} holder={holder} />}
               </BoundedRows>
@@ -639,7 +639,7 @@ function Book({ book }: { book: CustodianBook }) {
             <Head columns={["Stock", "Holders", "Lots through it"]} />
             <tbody>
               {/* Decision: a page renders a list of stored rows through BoundedRows
-                  (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+                  (apps/dashboard/docs/adr/0209-a-page-renders-a-list-of-stored-rows-through-boundedrows.md) */}
               <BoundedRows rows={book.stocks}>
                 {(stock) => <BookStock key={stock.code} stock={stock} />}
               </BoundedRows>
@@ -733,7 +733,7 @@ function Custodians({
           <Head columns={["Custodian", "Holders", "Lots"]} />
           <tbody>
             {/* Decision: a page renders a list of stored rows through BoundedRows
-                (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+                (apps/dashboard/docs/adr/0209-a-page-renders-a-list-of-stored-rows-through-boundedrows.md) */}
             <BoundedRows rows={custodians}>
               {(custodian) => (
                 <CustodianRow key={custodian.id} custodian={custodian} />
@@ -812,7 +812,7 @@ function OffList({
           className="flex flex-col text-[13px]"
         >
           {/* Decision: a page renders a list of stored rows through BoundedRows
-              (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+              (apps/dashboard/docs/adr/0209-a-page-renders-a-list-of-stored-rows-through-boundedrows.md) */}
           <BoundedRows rows={holders}>
             {(holder) => (
               <OffListRow

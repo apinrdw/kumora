@@ -116,7 +116,7 @@ function Versions({
   return (
     <ul aria-label={`${label} versions`} className="flex flex-col gap-1">
       {/* Decision: a page renders a list of stored rows through BoundedRows
-          (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+          (apps/dashboard/docs/adr/0209-a-page-renders-a-list-of-stored-rows-through-boundedrows.md) */}
       <BoundedRows rows={versions}>
         {({ date, sha256, archivedAt, bytes }) => (
           <li

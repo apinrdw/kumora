@@ -456,7 +456,7 @@ function TableRows<TRow extends object>({
   const rowHeight = density === "compact" ? "h-9" : "h-11 text-sm"
   // A table's rows are often stored rows, as many as a read returns.
   // Decision: a page renders a list of stored rows through BoundedRows
-  // (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
+  // (apps/dashboard/docs/adr/0209-a-page-renders-a-list-of-stored-rows-through-boundedrows.md)
   return (
     <BoundedRows rows={rows}>
       {(row) => {

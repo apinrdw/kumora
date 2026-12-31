@@ -294,7 +294,7 @@ export function HolderRows({
       </div>
       <ol aria-label={title}>
         {/* Decision: a page renders a list of stored rows through BoundedRows
-            (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md) */}
+            (apps/dashboard/docs/adr/0209-a-page-renders-a-list-of-stored-rows-through-boundedrows.md) */}
         <BoundedRows rows={ranked}>
           {(row): ReactNode => (
             <HolderRow

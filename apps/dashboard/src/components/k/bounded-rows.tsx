@@ -6,7 +6,7 @@ import type { ReactNode } from "react"
 // server render alone (apinrdw/kumora#673's review).
 //
 // Decision: a page renders a list of stored rows through BoundedRows
-// (apps/dashboard/docs/adr/0133-a-stocks-holders-are-read-from-its-newest-periods-that-fit-a-row-budget.md)
+// (apps/dashboard/docs/adr/0209-a-page-renders-a-list-of-stored-rows-through-boundedrows.md)
 export const ROWS_SHOWN = 200
 
 /**
