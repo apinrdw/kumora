@@ -2,10 +2,7 @@
 import { NotFound } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
-import {
-  authorizeArchive,
-  importingAsConflict,
-} from "@/server/admin/archive-access"
+import { authorizeArchive } from "@/server/admin/archive-access"
 import { DISCLOSURES_PATH } from "@/server/admin/disclosures"
 import { timePart } from "@/server/admin/part-timing"
 import type { Timed } from "@/server/archive/page-read"
@@ -39,7 +36,7 @@ export const openedRun = Effect.fnUntraced(function* <
     DISCLOSURES_PATH
   ).pipe(timed("authorize"))
   const now = DateTime.formatIso(yield* DateTime.now)
-  const { run } = yield* read(timed).pipe(importingAsConflict)
+  const { run } = yield* read(timed)
   return run === undefined
     ? yield* new NotFound({ message: "This run is no longer recorded." })
     : ({ run, now } satisfies OpenedRun<RunRecord>)

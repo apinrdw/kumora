@@ -9,10 +9,7 @@ import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import type { FileRoutesByFullPath } from "@/routeTree.gen"
-import {
-  authorizeArchive,
-  importingAsConflict,
-} from "@/server/admin/archive-access"
+import { authorizeArchive } from "@/server/admin/archive-access"
 import { timePart } from "@/server/admin/part-timing"
 import { RUN_IN_PROGRESS, startNow } from "@/server/admin/start-now"
 import { readPage } from "@/server/archive/page-read"
@@ -89,7 +86,7 @@ export const disclosureArchivePage = Effect.fn("disclosureArchivePage")(
         recentAttachmentMigrationRuns: recentAttachmentMigrationRuns(now),
       },
       timed
-    ).pipe(timed("reads"), importingAsConflict)
+    ).pipe(timed("reads"))
     const { earliestDay, recentWaiting, backfillLeft } = read.coverage
     const parsingOn = (on: ParsedCategory) =>
       read.parsing.some(({ category, parsing }) => category === on && parsing)

@@ -22,12 +22,7 @@ import { makeHeatmapStore } from "@/components/market-live/heatmap-store"
 import type { Sql } from "@/server/market-live/day-store"
 import { SEALED_CACHE } from "@/server/market-live/routes"
 
-import {
-  sealedBeforeOrderFlow,
-  stockbitBook,
-  stockbitTrade,
-  tradingDay,
-} from "./day-harness"
+import { stockbitBook, stockbitTrade, tradingDay } from "./day-harness"
 import { memorySql } from "./sql"
 
 const wib = (time: string) => DateTime.makeUnsafe(`2026-11-09T${time}+07:00`)
@@ -370,7 +365,7 @@ describe("the book heatmap", () => {
   )
 
   it.effect(
-    "a sealed day answers its quiet minutes to the end of the relay's streaming, as the page that watched them showed and as the one-off build answers",
+    "a sealed day answers its quiet minutes to the end of the relay's streaming, as the page that watched them showed and as a restarted object answers",
     () =>
       Effect.gen(function* () {
         const sql = memorySql()
@@ -397,14 +392,13 @@ describe("the book heatmap", () => {
         assert.deepStrictEqual(page.slices(), sealed.slices)
 
         yield* day.evicted
-        yield* sealedBeforeOrderFlow(sql)
         yield* TestClock.setTime(
           DateTime.toEpochMillis(
             DateTime.makeUnsafe("2026-11-10T10:00:00+07:00")
           )
         )
-        const built = yield* heatmap(yield* tradingDay(sql))
-        assert.deepStrictEqual(built, sealed)
+        const restarted = yield* heatmap(yield* tradingDay(sql))
+        assert.deepStrictEqual(restarted, sealed)
       })
   )
 

@@ -5,7 +5,7 @@ import { runServerEffectResult } from "@workspace/server"
 import { Effect, Layer } from "effect"
 
 import { archiveDbD1 } from "../archive/archive-db.ts"
-import { disclosureBucketR2, disclosureWorkflowBinding } from "./bindings.ts"
+import { disclosureWorkflowBinding } from "./bindings.ts"
 import { scheduledDisclosureRun } from "./runs.ts"
 
 // Decision: a cron runner returns a Promise, standing in for scheduled
@@ -13,12 +13,6 @@ import { scheduledDisclosureRun } from "./runs.ts"
 export const runDisclosureCron = (scheduledTime: number) =>
   runServerEffectResult(
     scheduledDisclosureRun(scheduledTime).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          disclosureBucketR2,
-          archiveDbD1,
-          disclosureWorkflowBinding
-        )
-      )
+      Effect.provide(Layer.mergeAll(archiveDbD1, disclosureWorkflowBinding))
     )
   )

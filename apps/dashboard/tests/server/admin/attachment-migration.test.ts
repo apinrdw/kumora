@@ -17,7 +17,6 @@ import { DisclosureKey } from "@/server/disclosures/key"
 import { plain } from "../../plain.ts"
 import { fakeWorkflow } from "../archive/fake-workflow.ts"
 import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
-import { memoryBucket } from "../archive/memory-bucket.ts"
 import {
   ATTACHMENT_MIGRATION,
   latestRunId,
@@ -79,7 +78,6 @@ const admin = () => {
     layer: Layer.mergeAll(
       auth.layer,
       db.layer,
-      memoryBucket().layer,
       Layer.effect(
         AttachmentMigrationWorkflow,
         Effect.service(ArchiveWorkflow)

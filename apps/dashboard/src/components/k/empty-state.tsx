@@ -145,7 +145,7 @@ export function KEmptyState({
 }
 
 /**
- * Async state shared by data surfaces (KDataTable, KMetricCard).
+ * A data surface's async state (KDataTable).
  * `restricted` is the permission-limited state.
  */
 export type KDataState =

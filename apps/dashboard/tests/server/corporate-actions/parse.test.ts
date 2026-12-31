@@ -11,17 +11,13 @@ import {
   encodeIngestUp,
 } from "@workspace/relay"
 import { WorkerEnv } from "@workspace/server"
-import { DateTime, Deferred, Effect, Fiber, Layer, Scope } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Layer, Logger, Scope } from "effect"
 import { TestClock } from "effect/testing"
 
 import { writeBuiltDay, type DayBuild } from "@/server/broker-totals/db"
 import { brokerInventory } from "@/server/broker-totals/inventory"
 import { ArchiveDb } from "@/server/archive/archive-db"
-import {
-  parseKeptReplies,
-  parseReply,
-  type ReplyToParse,
-} from "@/server/corporate-actions/parse"
+import { parseReply, type ReplyToParse } from "@/server/corporate-actions/parse"
 import {
   makeTradingDay,
   type PeerState,
@@ -267,10 +263,7 @@ const tradingDay = Effect.fnUntraced(function* (date = "2026-12-23") {
     yield* TestClock.setTime(Date.parse(`${date}T17:00:00+07:00`))
     yield* day.alarm.pipe(Effect.provide(env))
   })
-  const reparse = parseKeptReplies.pipe(
-    Effect.provide(Layer.merge(archive.layer, closes.layer))
-  )
-  return { send, sealed, actions, frames, trade, seal, reparse, archive }
+  return { send, sealed, actions, frames, trade, seal, archive }
 })
 
 // Factors to 6 places, as a trader reads them.
@@ -399,9 +392,6 @@ describe("parsing kept corporate-action replies", () => {
           JSON.stringify(rightissue),
           "2026-12-23T01:40:03.000Z"
         )
-        assert.deepStrictEqual(rounded(day.actions()), expected)
-        // A parse over every kept reply changes nothing either.
-        yield* day.reparse
         assert.deepStrictEqual(rounded(day.actions()), expected)
       })
   )
@@ -686,7 +676,6 @@ describe("parsing kept corporate-action replies", () => {
           splitsBody([splitRow(RMKE)]),
           "2026-12-24T01:40:01.000Z"
         )
-        yield* day.reparse
         assert.deepStrictEqual(
           day.actions().map(({ status, resolvedBy, source }) => ({
             status,
@@ -720,14 +709,18 @@ describe("parsing kept corporate-action replies", () => {
           resolvedBy: null,
         }
         assert.deepStrictEqual(day.actions(), [correctedRow])
-        // An older reply sent again doesn't bring the old terms back, nor
-        // does a parse over every reply.
+        // The older replies sent again, oldest first, don't bring the old
+        // terms back.
         yield* day.send(
           "stocksplit",
           splitsBody([splitRow(RMKE)]),
           "2026-12-23T01:40:01.000Z"
         )
-        yield* day.reparse
+        yield* day.send(
+          "stocksplit",
+          splitsBody([splitRow(RMKE)]),
+          "2026-12-24T01:40:01.000Z"
+        )
         assert.deepStrictEqual(day.actions(), [correctedRow])
       })
   )
@@ -783,8 +776,14 @@ describe("parsing kept corporate-action replies", () => {
           "2026-12-23T02:30:00.000Z"
         )
         assert.deepStrictEqual(day.actions(), standing)
-        // Nor does a parse over every kept reply, oldest first.
-        yield* day.reparse
+        // Nor do all four sent again, oldest first.
+        for (const [row, receivedAt] of [
+          [RMKE, "2026-12-23T01:00:00.000Z"],
+          [{ ...RMKE, new: 4 }, "2026-12-23T02:00:00.000Z"],
+          [{ ...RMKE, exDate: "2026-07-20" }, "2026-12-23T02:30:00.000Z"],
+          [RMKE, "2026-12-23T03:00:00.000Z"],
+        ] as const)
+          yield* day.send("stocksplit", splitsBody([splitRow(row)]), receivedAt)
         assert.deepStrictEqual(day.actions(), standing)
       })
   )
@@ -838,6 +837,113 @@ describe("parsing kept corporate-action replies", () => {
         )
       })
   )
+})
+
+// Every warning logged while `test` runs, whole.
+const withWarnings = <A, E, R>(
+  test: (warnings: ReadonlyArray<unknown>) => Effect.Effect<A, E, R>
+) => {
+  const warnings: Array<unknown> = []
+  const capture = Logger.make(({ logLevel, message }) => {
+    if (logLevel === "Warn") warnings.push(message)
+  })
+  return test(warnings).pipe(Effect.provide(Logger.layer([capture])))
+}
+
+describe("a corporate-action reply that can't be read", () => {
+  const AT = "2026-12-23T01:40:01.000Z"
+  const PKPK = stocksplit.data.stocksplit[0]!
+  const BMAS = rightissue.data.rightissue[0]!
+
+  // Each reply, with what its one warning says of it beside its id. The
+  // warnings are compared whole, so none can carry the body.
+  const UNREAD: ReadonlyArray<{
+    readonly name: string
+    readonly type: ReplyType
+    readonly body: string
+    readonly rows: number
+    readonly unread: number
+    readonly first: string
+  }> = [
+    {
+      name: "the recorded split with its old shares as a number",
+      type: "stocksplit",
+      body: JSON.stringify({
+        data: { stocksplit: [{ ...PKPK, stocksplit_old: 1 }] },
+      }),
+      rows: 1,
+      unread: 1,
+      first: 'Expected string\n  at ["stocksplit_old"]',
+    },
+    {
+      name: "two of three rights issues, the first without a price yet",
+      type: "rightissue",
+      body: JSON.stringify({
+        data: {
+          rightissue: [
+            BMAS,
+            { ...BMAS, rightissue_price: 0 },
+            { ...BMAS, company_symbol: 7 },
+          ],
+        },
+      }),
+      rows: 3,
+      unread: 2,
+      first: 'Expected a value greater than 0\n  at ["rightissue_price"]',
+    },
+    {
+      name: "a page of HTML",
+      type: "stocksplit",
+      body: "<!doctype html><title>Sign in</title>",
+      rows: 0,
+      unread: 0,
+      first: "No list at data.stocksplit",
+    },
+    {
+      name: "a null list",
+      type: "reversesplit",
+      body: JSON.stringify({ data: { stock_reverse: null } }),
+      rows: 0,
+      unread: 0,
+      first: "No list at data.stock_reverse",
+    },
+    {
+      name: "a list under another key",
+      type: "rightissue",
+      body: JSON.stringify({ data: { rights: [BMAS] } }),
+      rows: 0,
+      unread: 0,
+      first: "No list at data.rightissue",
+    },
+  ]
+  for (const { name, type, body, ...counted } of UNREAD)
+    it.effect(`${name} logs one warning`, () =>
+      withWarnings((warnings) =>
+        Effect.gen(function* () {
+          const day = yield* tradingDay()
+          const id = Number(yield* day.send(type, body, AT))
+          assert.deepStrictEqual(warnings, [
+            ["Corporate actions not read", { type, id, ...counted }],
+          ])
+        })
+      )
+    )
+
+  for (const [name, type, body] of [
+    ["an empty list", "stocksplit", splitsBody([])],
+    ["a recorded split", "stocksplit", JSON.stringify(stocksplit)],
+    ["a recorded reverse split", "reversesplit", JSON.stringify(reversesplit)],
+    ["the recorded rights issues", "rightissue", JSON.stringify(rightissue)],
+  ] as const)
+    it.effect(`${name} logs none`, () =>
+      withWarnings((warnings) =>
+        Effect.gen(function* () {
+          const day = yield* tradingDay()
+          yield* day.send(type, body, AT)
+          assert.deepStrictEqual(warnings, [])
+        })
+      )
+    )
 })
 
 // One day of RMKE around `close`: YP buys `lots` from AK.

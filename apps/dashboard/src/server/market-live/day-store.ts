@@ -242,9 +242,6 @@ export const Fact = {
   // counts as JSON, none on a day no batch carried order numbers for, which
   // has no order_number_chunks table.
   orderNumbers: "order-numbers",
-  // The one-off build of a day's order flow rows (order-flow-build.ts): the
-  // last minute it wrote, then ORDER_FLOW_BUILT.
-  orderFlowBuilt: "order-flow-built",
   // The one-off build of a day's sweep brokers rows (sweep-brokers.ts): the
   // last minute it wrote, then SWEEP_BROKERS_BUILT, each under
   // SWEEP_BROKERS_SHAPE.
@@ -310,15 +307,13 @@ export const TAPE_SUMMARY_BUILT = "built"
 
 export const DAY_CLOSE_STALE = "stale"
 
-export const ORDER_FLOW_BUILT = "built"
 // Decision: build progress names the rows' shape, so an older shape rebuilds
 // (apps/dashboard/docs/adr/0081-the-sweep-brokers-build-names-its-rows-shape.md)
 export const SWEEP_BROKERS_SHAPE = "split"
 export const SWEEP_BROKERS_BUILT = `${SWEEP_BROKERS_SHAPE}:built`
 
-// What the one-off build writes of one minute: every stock's footprint row,
-// and the minute as its progress; a walked day's build writes its candles
-// too.
+// What a walked day's build writes of one minute: every stock's candle and
+// footprint row.
 export interface BuiltMinute {
   readonly minute: number
   readonly candles: ReadonlyArray<StoredCandle>
@@ -607,19 +602,16 @@ export const makeDayStore = (sql: Sql) =>
       meter.facts += Object.keys(flush.facts).length
     })
 
-    // One minute of the one-off build, with its progress, in one
-    // transaction: a build that dies reruns from the minute after the last
-    // one that landed.
+    // One minute of a walked day's build (order-flow-build.ts), in one
+    // transaction.
     const writeBuiltMinute = Effect.fnUntraced(function* (built: BuiltMinute) {
       const footprints = yield* footprintTexts(built.footprints)
       yield* meteredTransaction(() => {
         insertCandles(built.candles)
         insertFootprints(footprints)
-        insertFact(Fact.orderFlowBuilt, String(built.minute))
       })
       meter.candles += built.candles.length
       meter.footprints += built.footprints.length
-      meter.facts += 1
     })
 
     const writeCorrectedMinute = Effect.fnUntraced(function* (
@@ -648,9 +640,6 @@ export const makeDayStore = (sql: Sql) =>
       meter.facts += Object.keys(corrected.facts).length
     })
 
-    const markOrderFlowBuilt = Effect.sync(() =>
-      insertFact(Fact.orderFlowBuilt, ORDER_FLOW_BUILT)
-    )
     const markSweepBrokersBuilt = Effect.sync(() =>
       insertFact(Fact.sweepBrokersBuilt, SWEEP_BROKERS_BUILT)
     )
@@ -903,12 +892,6 @@ export const makeDayStore = (sql: Sql) =>
     // The minutes the stored trades numbered `first` to `last` fall in,
     // ascending; none when it holds none of them.
     const minutesOfTrades = tape.minutesOf
-
-    // Whether the day stored neither a trade nor a book chunk.
-    const storedNothing = Effect.gen(function* () {
-      if (tape.highestNumber() !== undefined) return false
-      return sql.exec("SELECT 1 FROM book_chunks LIMIT 1").length === 0
-    })
 
     // One stock's regular-board trades in one minute, ascending by trade
     // number. The tape has no code index (tape-chunks.ts), so this
@@ -1236,7 +1219,6 @@ export const makeDayStore = (sql: Sql) =>
       write,
       writeBuiltMinute,
       writeCorrectedMinute,
-      markOrderFlowBuilt,
       sweepBrokerMinute,
       writeSweepBrokers,
       markSweepBrokersBuilt,
@@ -1246,7 +1228,6 @@ export const makeDayStore = (sql: Sql) =>
       minuteTape,
       minuteTrades,
       minutesOfTrades,
-      storedNothing,
       takeMeter,
       takeUsage,
       orderFlowStorage,

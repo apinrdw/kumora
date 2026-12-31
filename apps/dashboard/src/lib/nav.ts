@@ -24,13 +24,7 @@ export type NavItem = {
   link: LinkProps
   /** The feature the page belongs to; the item shows only to accounts that may view it. */
   feature: Feature
-  badge?:
-    | { kind: "pill"; text: string }
-    | { kind: "count"; value: number }
-    | { kind: "dot"; label: string }
   mobile?: boolean
-  /** A second entry into another item's screen; it never shows as the active item. */
-  alias?: boolean
 }
 
 export type NavGroup = { label: string; items: ReadonlyArray<NavItem> }

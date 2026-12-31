@@ -1,11 +1,9 @@
 // Run now and Parse now on an archive's admin page: each starts a run of one
-// kind now, refused while one of that kind is queued or running, or while the
-// kind's runs are still importing.
+// kind now, refused while one of that kind is queued or running.
 import { Conflict } from "@workspace/server"
 import { DateTime, Effect } from "effect"
 
 import { PARSING_OFF } from "@/lib/disclosure-run-log"
-import { importingAsConflict } from "@/server/admin/archive-access"
 import { dailyRunIdAt, type RunId } from "@/server/archive/run"
 import type { startRunOf } from "@/server/archive/runs"
 import {
@@ -40,10 +38,7 @@ export const startNow = Effect.fnUntraced(function* <Trigger extends string, R>(
   // DuplicateRunId: another start in the same millisecond took the id.
   yield* runs
     .start(id, trigger)
-    .pipe(
-      Effect.catchTags({ RunInProgress: refused, DuplicateRunId: refused }),
-      importingAsConflict
-    )
+    .pipe(Effect.catchTags({ RunInProgress: refused, DuplicateRunId: refused }))
   return { id }
 })
 

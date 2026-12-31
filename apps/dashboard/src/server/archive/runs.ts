@@ -2,8 +2,7 @@
 // (run-rows.ts), the one-run-at-a-time start from its cron or an admin page,
 // and the last run the page shows. Spec apinrdw/kumora#303, "Starting a
 // run", and #659. Each archive passes its ArchiveSource (run.ts) and
-// provides its own ArchiveBucket, for the cutover import (run-import.ts), and
-// its own ArchiveWorkflow. Its page parts (`lastRunRead`, `runRead`,
+// provides its own ArchiveWorkflow. Its page parts (`lastRunRead`, `runRead`,
 // `lastRunsRead`, `lastRecordedRead`, `latestRunWhereRead`) and their
 // statements are plain functions, not Effects, as reportIndexOf
 // (report-index.ts) is: each archive builds them once at module load, and
@@ -13,7 +12,6 @@ import { DateTime, Effect, Schema } from "effect"
 import type { Statement } from "../d1.ts"
 import type { ArchiveDbError } from "./archive-db.ts"
 import { ArchiveDb } from "./archive-db.ts"
-import type { ArchiveBucket, BucketError } from "./bucket.ts"
 import { RETENTION } from "./retention.ts"
 import {
   type ArchiveSource,
@@ -22,7 +20,6 @@ import {
   type RunSummaryBase,
 } from "./run.ts"
 import type { Rows } from "./page-read.ts"
-import { importedKind, importOnce } from "./run-import.ts"
 import {
   type ArchiveRunKind,
   decodeRun,
@@ -96,7 +93,6 @@ const viewedRunRead = <
   source: ArchiveSource<Trigger, Summary, RunRecord>,
   statement: Statement
 ) => ({
-  kinds: [importedKind(source)],
   statements: [statement],
   read: ([rows = []]: ReadonlyArray<Rows>) =>
     Effect.gen(function* () {
@@ -141,7 +137,6 @@ export const lastRunsRead = <
 ) => {
   const lastRun = lastRunRead(source)
   return {
-    kinds: lastRun.kinds,
     statements: [...lastRun.statements, runsBeforeStatement(source)],
     read: ([latest = [], before = []]: ReadonlyArray<Rows>) =>
       Effect.gen(function* () {
@@ -169,44 +164,32 @@ export const lastRunsRead = <
 // (apps/dashboard/docs/adr/0128-archivedb-is-the-source-of-truth-for-runs.md)
 const PAGE_ROWS = 2
 
-const triggerPage = <Trigger extends string>(
-  source: ArchiveRunKind & { readonly triggers: ReadonlyArray<Trigger> },
-  trigger: NoInfer<Trigger>,
-  offset: number
-) => triggerRunsStatement(source, trigger, { offset, limit: PAGE_ROWS })
+const triggerPage = (source: ArchiveRunKind, trigger: string, offset: number) =>
+  triggerRunsStatement(source, trigger, { offset, limit: PAGE_ROWS })
 
-// The newest run of `trigger` that its reader past retention takes, however
-// old: undefined when it takes none. It reads the trigger's rows newest
-// first, a page at a time, and stops at the first taken: the first page
-// rides in the page's batch, and a later one, which only a trigger whose
-// newest PAGE_ROWS runs are all passed over needs, has a batch of its own. A
-// record that no longer decodes is passed over. Only a trigger with a reader
-// past retention has one: the cutover import brought its run along.
+// The newest run of `trigger` that `accept` takes, however old: undefined
+// when it takes none. It reads the trigger's rows newest first, a page at a
+// time, and stops at the first taken: the first page rides in the page's
+// batch, and a later one, which only a trigger whose newest PAGE_ROWS runs
+// are all passed over needs, has a batch of its own. A record that no longer
+// decodes is passed over.
 export const latestRunWhereRead = <
   Trigger extends string,
   Summary extends RunSummaryBase,
   RunRecord extends RunBase,
-  Kept extends Trigger,
 >(
-  source: ArchiveSource<Trigger, Summary, RunRecord> & {
-    readonly readersPastRetention: Readonly<
-      Record<Kept, (run: RunRecord) => boolean>
-    >
-  },
-  trigger: Kept
+  source: ArchiveSource<Trigger, Summary, RunRecord>,
+  trigger: NoInfer<Trigger>,
+  accept: (run: RunRecord) => boolean
 ) => ({
-  kinds: [importedKind(source)],
   statements: [triggerPage(source, trigger, 0)],
   read: ([first = []]: ReadonlyArray<Rows>) =>
     Effect.gen(function* () {
       let rows = first
       for (let offset = 0; ; offset += PAGE_ROWS) {
-        const taken = (yield* decodeRuns(source.result, rows)).find(
-          source.readersPastRetention[trigger]
-        )
+        const taken = (yield* decodeRuns(source.result, rows)).find(accept)
         if (taken !== undefined) return taken
         if (rows.length < PAGE_ROWS) return undefined
-        // The first page's batch imported the kind.
         ;[rows = []] = yield* (yield* ArchiveDb).batch([
           triggerPage(source, trigger, offset + PAGE_ROWS),
         ])
@@ -226,7 +209,6 @@ export const lastRecordedRead = <
 >(
   source: ArchiveSource<Trigger, Summary, RunRecord>
 ) => ({
-  kinds: [importedKind(source)],
   statements: [lastRunStatement(source), runsBeforeStatement(source)],
   read: ([latest = [], before = []]: ReadonlyArray<Rows>) =>
     Effect.gen(function* () {
@@ -272,10 +254,9 @@ const claim = <
   | RunInProgress
   | DuplicateRunId
   | ArchiveDbError
-  | BucketError
   | WorkflowError
   | Schema.SchemaError,
-  ArchiveDb | ArchiveBucket | ArchiveWorkflow
+  ArchiveDb | ArchiveWorkflow
 > =>
   Effect.gen(function* () {
     const db = yield* ArchiveDb
@@ -354,7 +335,6 @@ export const startRunOf = <
   trigger: Trigger
 ) =>
   Effect.gen(function* () {
-    yield* importOnce(source)
     const record = yield* source.running({
       id,
       trigger,
@@ -406,12 +386,6 @@ export const scheduledRun = <
         // A second firing for the same scheduled time (a retried invocation).
         DuplicateRunId: () =>
           Effect.logInfo(`${source.runName} ${id} already started`),
-        // This firing imported what one invocation can; the next load or
-        // start imports more.
-        RunsImporting: () =>
-          Effect.logWarning(
-            `${source.runName} ${id} skipped: its runs are still importing from R2`
-          ),
       })
     )
   })

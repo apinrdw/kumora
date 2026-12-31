@@ -7,7 +7,6 @@ import { archiveDbD1 } from "@/server/archive/archive-db"
 import { RunId } from "@/server/archive/run"
 import { attachmentMigrationWorkflowBinding } from "@/server/attachment-migration/bindings"
 import { Auth } from "@/server/auth/auth"
-import { disclosureBucketR2 } from "@/server/disclosures/bindings"
 
 import {
   migrateAttachmentsNow,
@@ -17,7 +16,6 @@ import {
 const services = Layer.mergeAll(
   Auth.layer,
   archiveDbD1,
-  disclosureBucketR2,
   attachmentMigrationWorkflowBinding
 )
 

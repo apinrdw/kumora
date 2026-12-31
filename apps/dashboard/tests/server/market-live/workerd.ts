@@ -35,15 +35,13 @@ const Rows = Schema.Struct({
 })
 
 // What one operation billed: the trading day's start, its uncounted
-// `before`, and the operation itself; the operation's answer, and the
-// tables the day holds after it.
+// `before`, and the operation itself; and the operation's answer.
 const Billed = Schema.Struct({
   start: Rows,
   before: Rows,
   rows: Rows,
   status: Schema.Number,
   answer: Schema.String,
-  tables: Schema.Array(Schema.String),
 })
 
 // What the whole day billed in its live hours, its seal and its walk; the

@@ -135,8 +135,7 @@ export const makeBoardCorrections = Effect.fnUntraced(function* (options: {
       .filter((trade) => trade.board === "RG")
     const rows = yield* minuteRowsOf(
       minute,
-      regular.filter((trade) => codes.has(trade.code)),
-      true
+      regular.filter((trade) => codes.has(trade.code))
     )
     const sweeps = new Map(rows.footprints.map((row) => [row.code, row.sweeps]))
     const emptied = [...codes].filter((code) => !sweeps.has(code))

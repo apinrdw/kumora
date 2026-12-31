@@ -2,13 +2,10 @@
 // test reads one part without the page around it.
 import { Effect } from "effect"
 
-import type { Rows } from "@/server/archive/page-read"
-import { type ImportedKind, readRuns } from "@/server/archive/run-import"
-import type { Statement } from "@/server/d1"
+import { ArchiveDb } from "@/server/archive/archive-db"
+import type { PageRead } from "@/server/archive/page-read"
 
-// A part with no run kinds infers none of their errors or services.
-export const readAlone = <A, E2, R2, E1 = never, R1 = never>(part: {
-  readonly kinds: ReadonlyArray<ImportedKind<E1, R1>>
-  readonly statements: ReadonlyArray<Statement>
-  readonly read: (rows: ReadonlyArray<Rows>) => Effect.Effect<A, E2, R2>
-}) => Effect.flatMap(readRuns(part.kinds, part.statements), part.read)
+export const readAlone = <A, E, R>(part: PageRead<A, E, R>) =>
+  Effect.flatMap(ArchiveDb, (db) =>
+    Effect.flatMap(db.batch(part.statements), part.read)
+  )

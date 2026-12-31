@@ -1,11 +1,7 @@
 // What every archive's runs share: a run's id and outcome, the fields its
 // record always holds, and the ArchiveSource through which an archive
 // describes its own runs to the shared run machinery (runs.ts, history.ts).
-// ArchiveDb holds the runs (run-rows.ts). Before it did, each archive's
-// bucket held them, where the cutover import (run-import.ts) reads them:
-//
-//   runs/<run-id>.json                                     one per run
-//   runs/latest.json                                       { id } of the last run
+// ArchiveDb holds the runs (run-rows.ts).
 import { Effect, Result, Schema } from "effect"
 
 import type { IndexedArchiveName } from "./indexed-archive.ts"
@@ -125,28 +121,6 @@ export const PLAN_STORE_CALLS = 14
 // held, the file, its record, and the record's row in the report index.
 export const REPORT_STORE_CALLS = 4
 
-// Where an archive run's records lived in R2. A run that isn't an archive
-// run, such as the KSEI parse run, kept its own under another prefix in the
-// same bucket (`ArchiveSource.runsPrefix`).
-export const RUNS_PREFIX = "runs/"
-
-// <prefix><id>.json, a run's record.
-export const runKey = Effect.fnUntraced(function* (
-  id: RunId,
-  prefix: string = RUNS_PREFIX
-) {
-  return `${prefix}${id}.json`
-})
-
-// <prefix>latest.json, the pointer at the last run started, until ArchiveDb
-// held the runs.
-export const latestRunKey = Effect.fnUntraced(function* (prefix: string) {
-  return `${prefix}latest.json`
-})
-
-// The pointer at <prefix>latest.json.
-export const LatestRun = Schema.Struct({ id: RunId })
-
 // What every archive's run summary holds: a list of recent runs' row.
 export interface RunSummaryBase {
   readonly id: RunId
@@ -190,16 +164,6 @@ export type RunKind =
   | "migrate-attachments"
   | "match-inferred-brokers"
 
-// A kind's readers past retention, by trigger: each takes or passes over a
-// run of its trigger, for a read of the newest run taken, however old: the
-// trigger's (latestRunWhereRead, runs.ts) or every trigger's (lastRecordedRead,
-// runs.ts; lastDoneStatement, run-rows.ts; kseiListsRead, ../ksei/runs.ts). Keyed by trigger, so a trigger has
-// at most one: the cutover import keeps a reader's progress by its trigger
-// (run-import.ts).
-export type ReadersPastRetention<Trigger extends string, RunRecord> = {
-  readonly [T in Trigger]?: (run: RunRecord) => boolean
-}
-
 // One kind of an archive's runs, as the shared run machinery reads and
 // writes them. `RunRecord` is its run record, `Summary` the part of it a list
 // of recent runs shows: some of its fields, and how long some of its lists
@@ -213,14 +177,7 @@ export interface ArchiveSource<
   readonly runName: string
   readonly archive: RunArchive
   readonly runKind: RunKind
-  // Where its run records and latest pointer lived in the bucket, as
-  // RUNS_PREFIX, for the cutover import.
-  readonly runsPrefix: string
-  // Every trigger that starts its runs.
-  readonly triggers: ReadonlyArray<Trigger>
-  // The id of the run `trigger` starts at `epochMs`. Ids of one trigger must
-  // sort as their starts do: the cutover import lists each trigger's ids
-  // from 30 days ago on.
+  // The id of the run `trigger` starts at `epochMs`.
   readonly runIdAt: (trigger: Trigger, epochMs: number) => Effect.Effect<RunId>
   readonly result: Schema.Codec<RunRecord, unknown>
   // A Struct of record fields and of `summaryCounts`, which the recent runs
@@ -237,9 +194,6 @@ export interface ArchiveSource<
       | Extract<keyof RunRecord, string>
       | `${Extract<keyof RunRecord, string>}.${string}`
   }
-  // The runs older than 30 days a reader still finds: the cutover import
-  // brings along the newest each takes.
-  readonly readersPastRetention: ReadersPastRetention<Trigger, RunRecord>
   // A run's record from its start until it ends.
   readonly running: (run: Run<Trigger>) => Effect.Effect<RunRecord>
 }

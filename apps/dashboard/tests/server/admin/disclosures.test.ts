@@ -58,7 +58,6 @@ import {
   type MemoryArchiveDb,
   memoryArchiveDb,
 } from "../archive/memory-archive-db.ts"
-import { memoryBucket } from "../archive/memory-bucket.ts"
 import {
   ATTACHMENT_MIGRATION,
   OWNERSHIP_CHANGE_PARSE,
@@ -187,7 +186,6 @@ const archive = (stageKind: "preview" | "production" = "preview") => {
       Layer.succeed(WorkerEnv)({
         STAGE_KIND: stageKind,
       } as unknown as WorkerEnv["Service"]),
-      memoryBucket().layer,
       db.layer,
       workflow.layer,
       Layer.effect(
@@ -524,7 +522,6 @@ describe("the Disclosures admin page", () => {
       return Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-26T04:00:00.000Z"))
         seedHistory(db, "2026-11-26")
-        // Past the cutover import, as a stage that has run is.
         seedRun(db, DISCLOSURE_RUN, PARTIAL, { latest: true })
         seedRun(db, REGISTER_REPORT_PARSE, PARSED, { latest: true })
         seedRun(db, ATTACHMENT_MIGRATION, MIGRATED, { latest: true })
@@ -959,7 +956,6 @@ describe("one disclosure day, for the admin page", () => {
         seedDay(db, "2026-11-09", { complete: true })
         seedDay(db, DAY, { complete: false })
         seedDay(db, "2026-11-26", { complete: false })
-        // Past the cutover import, as a stage that has run is.
         seedResult(db, PARTIAL)
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         const sentFor = (day: string) =>

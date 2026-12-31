@@ -216,22 +216,6 @@ export const orderNumbersMoved = Effect.sync(() =>
 const orderSourceOf = (source: number) =>
   Effect.sync(() => ORDER_SOURCES[source]!)
 
-// What a day recorded before apinrdw/kumora#561 holds and the store drops
-// at its start: the broker trades index, one row per side of each trade, and
-// the facts of its rebuild. The row budgets' busy day (billing/busy-day.ts)
-// makes them from these, to measure the drop.
-export const BROKER_TRADES_INDEX = `CREATE TABLE broker_trades (
-    broker TEXT NOT NULL,
-    investor_type TEXT NOT NULL,
-    side TEXT NOT NULL,
-    number INTEGER NOT NULL,
-    PRIMARY KEY (broker, investor_type, side, number)
-  ) WITHOUT ROWID`
-export const DroppedFact = {
-  brokerTrades: "broker-trades",
-  indexWake: "index-wake",
-} as const
-
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS broker_code_chunks (
     chunk INTEGER PRIMARY KEY,
@@ -251,17 +235,13 @@ const SCHEMA = [
     lots REAL NOT NULL,
     board TEXT NOT NULL
   )`,
-  // Decision: tape_summary holds a row per chunk; old sealed days build it once
+  // Decision: tape_summary holds a row per chunk, standing once its fact says so
   // (apps/dashboard/docs/adr/0057-the-tape-summary-holds-a-row-per-chunk.md)
   `CREATE TABLE IF NOT EXISTS tape_summary (
     chunk INTEGER PRIMARY KEY,
     taped INTEGER NOT NULL,
     holes TEXT NOT NULL
   )`,
-  // Decision: a day recorded before #561 drops its unread broker trades index
-  // (apps/dashboard/docs/adr/0058-days-before-561-drop-their-broker-trades-index.md)
-  "DROP TABLE IF EXISTS broker_trades",
-  `DELETE FROM facts WHERE key IN ('${DroppedFact.brokerTrades}', '${DroppedFact.indexWake}')`,
 ]
 
 // The status reads the chunks this many at a time, so a 1.5M-trade
@@ -392,8 +372,7 @@ const runsOf = (chunk: number, marks: Uint8Array) => {
 // A walk day's batches keep its summary, so its status reads it
 // as a sealed day's does. In workerd a page of 5,000 trades in 5 chunks
 // billed 11 rows read and 5 written here, against 5,000 reading the chunks'
-// trades. A tape stored before the summary is summarized whole at its first
-// such write, as the comment at `summarizeTape` bills it.
+// trades. The tape's first such write summarizes it whole.
 export const summarizeAddedTrades =
   (sql: Sql, numbers: ReadonlyArray<number>) => () => {
     if (numbers.length === 0) return
@@ -1047,19 +1026,15 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
     return true
   }
 
-  // The codes-complete fact counted from the chunks and written, and its
-  // value.
-  const recountCodesComplete = () => {
-    const complete = codesHeldThroughN()
-    sql.exec(
+  // The codes-complete fact counted from the chunks and written.
+  const recountCodesComplete = () =>
+    void sql.exec(
       "INSERT OR REPLACE INTO facts VALUES (?, ?)",
       Fact.codesComplete,
-      String(complete)
+      String(codesHeldThroughN())
     )
-    return complete
-  }
 
-  // Decision: each batch writes the codes-complete fact; old days write it once
+  // Decision: each batch writes the codes-complete fact, and a GET reads it alone
   // (apps/dashboard/docs/adr/0059-the-codes-complete-fact-is-written-per-batch.md)
   const recountCodesCompleteIfStale = (nRaised: boolean) => {
     const [kept] = sql.exec(
@@ -1338,7 +1313,7 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
 
   // Every chunk into the tally, SCAN_PAGE at a time, each run of adjacent
   // chunks of a page with its unfielded trades.
-  // Decision: tape_summary holds a row per chunk; old sealed days build it once
+  // Decision: tape_summary holds a row per chunk, standing once its fact says so
   // (apps/dashboard/docs/adr/0057-the-tape-summary-holds-a-row-per-chunk.md)
   const scan = Effect.fnUntraced(function* (tally: Tally) {
     let summarized = (yield* fact(Fact.tapeSummary)) === TAPE_SUMMARY_BUILT
@@ -1438,14 +1413,12 @@ export const makeBrokerCodes = Effect.fnUntraced(function* (options: {
   // from its codes-complete fact. Market Live Waves' answers read this, not the
   // status's `complete`. Play asked for the codes answer that carries it
   // beside the recorded tape, which left the page (spec apinrdw/kumora#996).
-  // Decision: each batch writes the codes-complete fact; old days write it once
+  // Decision: each batch writes the codes-complete fact, and a GET reads it alone
   // (apps/dashboard/docs/adr/0059-the-codes-complete-fact-is-written-per-batch.md)
-  const codesComplete = Effect.gen(function* () {
-    const kept = yield* fact(Fact.codesComplete)
-    if (kept !== undefined) return kept === "true"
-    if ((yield* fact(Fact.brokerCodesN)) === undefined) return false
-    return yield* Effect.sync(recountCodesComplete)
-  })
+  const codesComplete = Effect.map(
+    fact(Fact.codesComplete),
+    (kept) => kept === "true"
+  )
 
   // The codes-complete fact counted from the day's chunks, not written: the
   // seal writes it with the sealed marker.

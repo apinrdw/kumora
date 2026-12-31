@@ -20,7 +20,6 @@ import {
   type MemoryArchiveDb,
   memoryArchiveDb,
 } from "../archive/memory-archive-db.ts"
-import { memoryBucket } from "../archive/memory-bucket.ts"
 import { OWNERSHIP_CHANGE_PARSE, seedRun } from "../archive/runs.ts"
 
 // The parse cron's run of 14 Nov 2026, which read a run's bound and left
@@ -65,7 +64,6 @@ const catchUp = () => {
     db,
     ownershipChange,
     layer: Layer.mergeAll(
-      memoryBucket().layer,
       db.layer,
       Layer.effect(
         OwnershipChangeParseWorkflow,

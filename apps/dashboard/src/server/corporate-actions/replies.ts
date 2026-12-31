@@ -1,8 +1,8 @@
 // Stockbit's corporate-action replies as the dashboard keeps them (spec
 // apinrdw/kumora#1113, "Corporate actions store"): every CorporateActionReply
 // the relay sends, whole, in ArchiveDb's corporate_action_reply
-// (archive-migrations/0015). Nothing changes or removes a kept reply, so a
-// parser fix can read every one again.
+// (archive-migrations/0015). Nothing changes or removes a kept reply: the
+// table is the record of what Stockbit sent, and no code reads a body back.
 // Decision: corporate actions come from Stockbit through the relay
 // (packages/relay/docs/adr/0037-corporate-actions-come-from-stockbit-through-the-relay.md)
 import type { IngestUp } from "@workspace/relay"

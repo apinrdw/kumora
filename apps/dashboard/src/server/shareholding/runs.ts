@@ -9,35 +9,29 @@ import {
   type ArchiveSource,
   hourlyRunIdAt,
   type RunId,
-  RUNS_PREFIX,
 } from "../archive/run.ts"
-import { importedKind } from "../archive/run-import.ts"
 import {
   lastRunsRead,
   runRead,
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
-import { isDone, lastDoneStatement, writeRunRow } from "../archive/run-rows.ts"
+import { lastDoneStatement, writeRunRow } from "../archive/run-rows.ts"
 import {
   ArchiveRunResult,
-  ArchiveTrigger,
   runningResult,
   RunSummary,
+  type ArchiveTrigger,
 } from "./run-result.ts"
 
 const SHAREHOLDING_RUNS = {
   runName: "Archive run",
   archive: "shareholding",
   runKind: "archive",
-  runsPrefix: RUNS_PREFIX,
-  triggers: ArchiveTrigger.literals,
   runIdAt: hourlyRunIdAt,
   result: ArchiveRunResult,
   summary: RunSummary,
   summaryCounts: { notStoredCount: "notStored" },
-  // The newest run that read IDX's list, which listReadAt reads.
-  readersPastRetention: { cron: isDone, admin: isDone },
   running: runningResult,
 } satisfies ArchiveSource<ArchiveTrigger, RunSummary, ArchiveRunResult>
 
@@ -58,7 +52,6 @@ const DoneRun = Schema.Struct({ started_at: Schema.Number })
 // Decision: a report is late only once IDX's list was read past its deadline
 // (apps/dashboard/docs/adr/0151-a-report-is-late-only-once-idxs-list-was-read-past-its-deadline.md)
 export const listReadAt = {
-  kinds: [importedKind(SHAREHOLDING_RUNS)],
   statements: [lastDoneStatement(SHAREHOLDING_RUNS)],
   read: ([rows = []]: ReadonlyArray<Rows>) =>
     Effect.map(

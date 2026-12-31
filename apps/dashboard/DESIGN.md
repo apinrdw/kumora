@@ -241,7 +241,7 @@ Note: `--font-mono` is deliberately Manrope. The `num` utility sets `font-family
 
 ### Hierarchy
 
-- **Display** (650, 28px/34px, tabular): the headline figure of a metric card. Compact metrics use 20px/28px semibold.
+- **Display** (650, 28px/34px, tabular): a card's headline figure, such as Market Summary's lead figures.
 - **Headline** (700, 24px/32px): the page h1 ("Investor Tides", "Account"). One per page. Auth pages use 20px semibold.
 - **Lead** (500, 18px/28px): the one sentence that opens a summary page.
 - **Title** (600, 15px/22px): section and panel titles; the wordmark uses 15px extrabold.
@@ -280,7 +280,7 @@ A fixed radius scale (overriding shadcn's `calc()` radii on purpose): 4px (xs) f
 
 ## Components
 
-The kit lives in `apps/dashboard/src/components/k/` (`KButton`, `KChip`, `KBadge`, `KStatusPill`, `KInput`, `KSelect`, `KMetricCard`, `KDataTable`, `KDialog`, `KEmptyState`, `KSourceLine`, `Delta`, `KTooltip`, `KSkeleton`). New screens compose these rather than raw shadcn primitives.
+The kit lives in `apps/dashboard/src/components/k/` (`KButton`, `KChip`, `KBadge`, `KStatusPill`, `KInput`, `KSelect`, `KDataTable`, `KDialog`, `KEmptyState`, `KSourceLine`, `Delta`, `KTooltip`, `KSkeleton`). New screens compose these rather than raw shadcn primitives.
 
 ### Buttons
 
@@ -304,7 +304,6 @@ Precise and quiet.
 
 - **Corner Style:** 10px.
 - **Background:** Surface with a 1px border, 16px padding, no shadow.
-- **Metric card:** a label row with an optional status pill, the display figure (with a muted unit), a `Delta` line, then the provenance line. A STALE card gets an amber border and dims its figure to secondary text.
 
 ### Inputs / Fields
 
@@ -314,7 +313,7 @@ Precise and quiet.
 
 ### Navigation
 
-- **Sidebar:** grouped links with 10px uppercase group labels; 36px items, secondary text, muted 18px icons. Hover fills Raised. Active fills Selected, makes the text semibold primary text and turns the icon Teal. Items can carry a small teal pill badge, a count, or an amber dot. The foot shows the decision-support disclaimer.
+- **Sidebar:** grouped links with 10px uppercase group labels; 36px items, secondary text, muted 18px icons. Hover fills Raised. Active fills Selected, makes the text semibold primary text and turns the icon Teal. The foot shows the decision-support disclaimer.
 - **Header:** breadcrumbs (last crumb semibold primary text), stock search, WIB clock.
 - **Mobile:** a bottom nav replaces the rail below 768px.
 
@@ -345,12 +344,6 @@ Flat, square-ended data marks with a 4px radius, in the colors reserved for what
 - **Diverging bar** (`KMeter shape="diverging"`): a signed figure drawn from a centre line at zero over a Canvas track, Up green to the right and Down red to the left. Every row of a table shares one scale, its largest size either way.
 - **Mirrored bars** (Foreign flow): two ranked lists back to back round one centre line on one scale, sells to the left and buys to the right, their codes at the outer edges.
 - **Held place:** a chart or list still waiting on its figures keeps its size as a dashed box that says what it waits on, so the page doesn't move when they come.
-
-### Ticker Row
-
-- **Use:** a watchlist row: stock code and name, last price, change, volume, freshness pill.
-- **Density:** compact 36px (13px text), comfortable 44px (14px), or a card form on mobile (Surface, 10px radius, 12px padding) with the same cells in the same order.
-- **Selected:** Selected fill plus a 2px Teal bar on the left edge (inset shadow).
 
 ### Running Trade Tape (signature)
 

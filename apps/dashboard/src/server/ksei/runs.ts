@@ -2,16 +2,11 @@
 // its runs in ArchiveDb, starts, and the last runs, recent runs and latest
 // Deep backfill its admin page reads in one ArchiveDb batch. Spec
 // apinrdw/kumora#327, "Starting a run".
-import { type DateTime, Effect, Predicate, Schema } from "effect"
+import { type DateTime, Effect, Schema } from "effect"
 
 import { recentRunsRead } from "../archive/history.ts"
 import type { Rows } from "../archive/page-read.ts"
-import {
-  type ArchiveSource,
-  dailyRunIdAt,
-  type RunId,
-  RUNS_PREFIX,
-} from "../archive/run.ts"
+import { type ArchiveSource, dailyRunIdAt, type RunId } from "../archive/run.ts"
 import {
   judged,
   lastRunsRead,
@@ -20,11 +15,9 @@ import {
   scheduledRun,
   startRunOf,
 } from "../archive/runs.ts"
-import { importedKind } from "../archive/run-import.ts"
 import {
   decodeRuns,
   IS_DONE,
-  isDone,
   kindParams,
   OF_KIND,
   writeRunRow,
@@ -33,21 +26,14 @@ import { KseiReportKind } from "./kind.ts"
 import {
   KseiRunResult,
   KseiRunSummary,
-  KseiTrigger,
   runningKseiResult,
+  type KseiTrigger,
 } from "./run-result.ts"
-
-const readBothLists = Predicate.and(
-  isDone,
-  ({ listingFailures }: KseiRunResult) => listingFailures.length === 0
-)
 
 const KSEI_RUNS = {
   runName: "KSEI archive run",
   archive: "ksei",
   runKind: "archive",
-  runsPrefix: RUNS_PREFIX,
-  triggers: KseiTrigger.literals,
   runIdAt: dailyRunIdAt,
   result: KseiRunResult,
   summary: KseiRunSummary,
@@ -56,14 +42,6 @@ const KSEI_RUNS = {
     listingFailureCount: "listingFailures",
     notStoredCount: "notStored",
     probeFailureCount: "deep.probeFailures",
-  },
-  // The newest runs to have read both kinds' lists, which kseiListsRead reads,
-  // and the latest Deep backfill that has ended with its finds, for
-  // lastKseiDeepBackfills.
-  readersPastRetention: {
-    cron: readBothLists,
-    admin: readBothLists,
-    deep: (run) => run.deep !== null,
   },
   running: runningKseiResult,
 } satisfies ArchiveSource<KseiTrigger, KseiRunSummary, KseiRunResult>
@@ -81,7 +59,11 @@ export const recentKseiRuns = (now: DateTime.Utc) =>
 // The run with `id`, for the day log to open: undefined without one.
 export const kseiRunById = (id: RunId) => runRead(KSEI_RUNS, id)
 
-const deepBackfillWithFinds = latestRunWhereRead(KSEI_RUNS, "deep")
+const deepBackfillWithFinds = latestRunWhereRead(
+  KSEI_RUNS,
+  "deep",
+  ({ deep }) => deep !== null
+)
 
 // The latest Deep backfill that has ended with its finds, however old: the
 // months it found nothing for are the coverage's "not found". And the latest
@@ -112,7 +94,6 @@ export type KseiListsRead = typeof ListsRead.Type
 // Decision: a KSEI report is late only once its kind's list was read past its deadline
 // (apps/dashboard/docs/adr/0156-a-ksei-report-is-late-only-once-its-kinds-list-was-read-past-its-deadline.md)
 export const kseiListsRead = {
-  kinds: [importedKind(KSEI_RUNS)],
   statements: [
     {
       sql: `SELECT ${KseiReportKind.literals

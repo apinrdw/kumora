@@ -4,8 +4,7 @@
 // today's code stores them, written straight into the object's SQLite, and
 // its tape summary as the seal writes it. The
 // trading day makes the tables first, so the day has today's shape. It also
-// holds the broker trades index and its rebuild's fact, as a day recorded
-// before apinrdw/kumora#561 does, and the book events its live books found.
+// holds the book events its live books found.
 import { gzipSync } from "node:zlib"
 
 import {
@@ -20,9 +19,7 @@ import { Clock, DateTime, Effect } from "effect"
 
 import { BROKER_TOTALS_VERSION } from "../src/server/broker-totals/version.ts"
 import {
-  BROKER_TRADES_INDEX,
   CHUNK,
-  DroppedFact,
   RECORD,
   SOURCE,
   Source,
@@ -31,7 +28,6 @@ import {
 import { durableSql } from "../src/server/market-live/durable-sql.ts"
 import {
   Fact,
-  ORDER_FLOW_BUILT,
   SWEEP_BROKERS_BUILT,
 } from "../src/server/market-live/day-store.ts"
 import {
@@ -41,14 +37,10 @@ import {
 } from "../src/server/market-live/tape-chunks.ts"
 import { makeTradingDay } from "../src/server/market-live/trading-day.ts"
 import {
-  BROKERS,
   BUSY_DAY,
   BUSY_MINUTES,
   BUSY_OPEN,
   BUSY_SPAN_MS,
-  BUYER_STEP,
-  FOREIGN_EVERY,
-  SELLER_STEP,
   busyCodes,
   busyLevel,
 } from "./busy-figures.ts"
@@ -182,7 +174,6 @@ export const buildBusyDay = Effect.fnUntraced(function* (
   if (exec("SELECT 1 FROM facts WHERE key = ?", Fact.sealed).length > 0)
     return 0
   const { trades, codes, holes, bookEvents, orderFlowEvents } = BUSY_DAY
-  const brokers = BROKERS.join("")
   yield* Effect.sync(() =>
     storage.transactionSync(() => {
       for (const number of holes)
@@ -217,15 +208,6 @@ export const buildBusyDay = Effect.fnUntraced(function* (
           '{"lots":900,"peakLots":2400,"ticks":2,"widestTicks":6}'
         FROM n`
       )
-      exec(BROKER_TRADES_INDEX)
-      exec(
-        `${numbers(trades)} INSERT INTO broker_trades
-        SELECT substr('${brokers}', (x * ${BUYER_STEP}) % ${BROKERS.length} * 2 + 1, 2),
-          CASE x % ${FOREIGN_EVERY} WHEN 0 THEN 'F' ELSE 'D' END, 'buy', x FROM n
-        UNION ALL
-        SELECT substr('${brokers}', (x * ${SELLER_STEP}) % ${BROKERS.length} * 2 + 1, 2),
-          CASE (x + 1) % ${FOREIGN_EVERY} WHEN 0 THEN 'F' ELSE 'D' END, 'sell', x FROM n`
-      )
     })
   )
   for (let chunk = 0; chunk < Math.ceil(trades / CHUNK); chunk++) {
@@ -255,11 +237,9 @@ export const buildBusyDay = Effect.fnUntraced(function* (
       Fact.crossCheck,
       JSON.stringify({ walkedTo: String(trades), ended: true }),
     ],
-    [DroppedFact.brokerTrades, "built"],
     // Built by an older build version, as a day the reconcile cron has yet
     // to poke: with a broker totals DB, a batch runs its buildable check.
     [Fact.brokerTotals, String(BROKER_TOTALS_VERSION - 1)],
-    [Fact.orderFlowBuilt, ORDER_FLOW_BUILT],
     [Fact.sweepBrokersBuilt, SWEEP_BROKERS_BUILT],
     [Fact.gaps, '{"gaps":[]}'],
     [Fact.bookEvents, "recorded"],

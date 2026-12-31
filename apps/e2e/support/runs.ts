@@ -1,7 +1,6 @@
 // Seeds runs into the Test stage's ArchiveDb, in
 // archive-migrations/0002_runs.sql's columns, as a start and its run's steps
-// would write them. Each seed marks its run kind imported, so the cutover
-// import never reads the bucket's old run records over it.
+// would write them.
 import type {
   RunArchive,
   RunKind,
@@ -26,9 +25,6 @@ export function seedRunRow(
   { latest }: { readonly latest: boolean }
 ) {
   writeTo("ArchiveDb", (db) => {
-    db.prepare(
-      "INSERT OR IGNORE INTO run_import (archive, run_kind) VALUES (?, ?)"
-    ).run(archive, runKind)
     if (latest)
       db.prepare(
         "UPDATE run SET latest = NULL WHERE archive = ? AND run_kind = ?"
