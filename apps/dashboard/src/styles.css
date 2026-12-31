@@ -180,16 +180,6 @@
 
   --shadow-popover: var(--shadow-popover);
   --shadow-modal: var(--shadow-modal);
-
-  --animate-marquee: marquee 42s linear infinite;
-  @keyframes marquee {
-    from {
-      transform: translateX(0);
-    }
-    to {
-      transform: translateX(-50%);
-    }
-  }
 }
 
 @layer base {
