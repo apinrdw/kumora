@@ -839,7 +839,7 @@ test.describe("the Broker inventory tab", () => {
     const quote = page.getByRole("group", { name: "Last close" })
     await page.goto(`${DASHBOARD}/stocks/BBCA`)
     // 3M opens on a 9,000 open; the newest day closes at 9,900.
-    await expect(quote).toContainText(/^9,900\s*▲ 10\.00% naik\s*over 3M/)
+    await expect(quote).toContainText(/^9,900\s*▲ 10\.00% up\s*over 3M/)
     await expect(quote).toContainText("RECORDED")
     // Until the page hydrates, a click does nothing.
     await expect(async () => {
@@ -847,7 +847,7 @@ test.describe("the Broker inventory tab", () => {
       await expect(page).toHaveURL(/[?&]range=1Y/, { timeout: 1000 })
     }).toPass()
     // 1Y reaches the oldest day, which opens at 11,000.
-    await expect(quote).toContainText(/^9,900\s*▼ 10\.00% turun\s*over 1Y/)
+    await expect(quote).toContainText(/^9,900\s*▼ 10\.00% down\s*over 1Y/)
     // Holdings has no Range: the same header, without the close.
     await page
       .getByRole("tablist", { name: "Stock views" })

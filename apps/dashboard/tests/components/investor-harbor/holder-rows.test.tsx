@@ -98,10 +98,10 @@ describe("The Holders section around a stock", () => {
       "7.65% SVF GT SUBCO (SINGAPORE) PTE. LTD. 5% and above Rp2,095.35 B Foreign · Others · in 1 stock · 91.1 B shares · Unchanged BUT DEUTSCHE BANK AG 91.1 B shares",
       "7.43% TAOBAO CHINA HOLDING LIMITED 5% and above Rp2,036.22 B Foreign · Corporate · in 1 stock · 88.53 B shares · Unchanged CITIBANK, N. A 88.53 B shares",
       expect.stringMatching(
-        /^7\.13% PT GOTO GOJEK TOKOPEDIA TBK 5% and above Rp1,952\.01 B Local · Corporate · in 2 stocks · 84\.87 B shares · Up ▲ 0\.04% naik ▲ 4,700,000 naik lots KI CIPTADANA SEKURITAS ASIA 84\.87 B shares$/
+        /^7\.13% PT GOTO GOJEK TOKOPEDIA TBK 5% and above Rp1,952\.01 B Local · Corporate · in 2 stocks · 84\.87 B shares · Up ▲ 0\.04% up ▲ 4,700,000 up lots KI CIPTADANA SEKURITAS ASIA 84\.87 B shares$/
       ),
       expect.stringMatching(
-        /^3\.32% MORGAN STANLEY AND CO INTERNATIONAL PLC Rp909\.96 B Foreign · Corporate · in 11 stocks · 39\.56 B shares · Down ▼ 0\.47% turun ▼ 55,976,012 turun lots$/
+        /^3\.32% MORGAN STANLEY AND CO INTERNATIONAL PLC Rp909\.96 B Foreign · Corporate · in 11 stocks · 39\.56 B shares · Down ▼ 0\.47% down ▼ 55,976,012 down lots$/
       ),
     ])
   })

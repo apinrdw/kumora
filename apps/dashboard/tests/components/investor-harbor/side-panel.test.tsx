@@ -328,7 +328,7 @@ describe("The side panel's holder rows", () => {
     await mount(stock)
     expect(holderRows().map(wordsOf)).toEqual([
       `52.83% ${LONG} 5% and above Local · Corporate · in 1 stock · 5.28 B shares · Unchanged`,
-      "6.95% DJONI 5% and above Local · Individual · in 3 stocks · 695 M shares · Down ▼ 0.77% turun ▼ 50,000 turun lots YP BROKER YP 600 K shares",
+      "6.95% DJONI 5% and above Local · Individual · in 3 stocks · 695 M shares · Down ▼ 0.77% down ▼ 50,000 down lots YP BROKER YP 600 K shares",
       expect.stringMatching(
         /^5\.10% RISEN 5% and above 4\.50% at month-end · Foreign · Type unknown · .* · Up into 5%$/
       ),
@@ -1045,7 +1045,7 @@ describe("The side panel's selection", () => {
       (item) => item.firstElementChild?.textContent === "Holder move"
     )
     expect(textOf(moved)).toMatch(
-      /^Holder move ?Down ?▼ 0\.77% turun · ▼ 50,000 turun lots · Rp750 M$/
+      /^Holder move ?Down ?▼ 0\.77% down · ▼ 50,000 down lots · Rp750 M$/
     )
     expect(moved?.innerHTML).toMatch(/class="[^"]*text-down[^"]*">Rp750 M</)
   })
@@ -1082,9 +1082,7 @@ describe("The side panel's selection", () => {
       ["Shares", "1 B shares"],
       [
         "Holder move",
-        expect.stringMatching(
-          /^Up ?▲ 0\.50% naik · ▲ 50,000 naik lots · Rp14 B$/
-        ),
+        expect.stringMatching(/^Up ?▲ 0\.50% up · ▲ 50,000 up lots · Rp14 B$/),
       ],
     ])
     expect(

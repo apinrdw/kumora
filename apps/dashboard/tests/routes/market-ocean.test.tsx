@@ -147,7 +147,7 @@ test("at 17:00 the live day turns to today's close and the day strip still asks 
   mocks.market = { today: MONDAY, changesIn: LATER }
   const { router, links, close } = await open("/market-ocean?code=BBCA")
   await act(() => vi.advanceTimersByTimeAsync(0))
-  expect(await links()).toEqual(["Today · live", "Fri, Nov 6IHSG ▲ 0.50% naik"])
+  expect(await links()).toEqual(["Today · live", "Fri, Nov 6IHSG ▲ 0.50% up"])
 
   // 17:00: the loader turns to today's close, and the page remounts its day.
   mocks.market = {
@@ -162,8 +162,8 @@ test("at 17:00 the live day turns to today's close and the day strip still asks 
   expect(freshLoads()).toBe(1)
   expect(await links()).toEqual([
     "Today · live",
-    "Mon, Nov 9IHSG ▲ 0.50% naik",
-    "Fri, Nov 6IHSG ▲ 0.50% naik",
+    "Mon, Nov 9IHSG ▲ 0.50% up",
+    "Fri, Nov 6IHSG ▲ 0.50% up",
   ])
   await close()
 })
