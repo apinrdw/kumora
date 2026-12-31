@@ -1037,20 +1037,20 @@ test.describe.serial("the stock page", () => {
       ])
       await expect(panelMonth(holderSize(page))).toHaveText("Oct 2026")
       await expect(sizeBar(page)).toContainText(
-        /Scrip\s*50\.00%\s*0\.00% tidak berubah/
+        /Scrip\s*50\.00%\s*0\.00% unchanged/
       )
       await expect(sizeBar(page)).toContainText(
-        /≥5% holders\s*16\.00%\s*▼ 1\.00% turun/
+        /≥5% holders\s*16\.00%\s*▼ 1\.00% down/
       )
       await expect(sizeBar(page)).toContainText(
-        /<5% holders\s*34\.00%\s*▲ 1\.00% naik/
+        /<5% holders\s*34\.00%\s*▲ 1\.00% up/
       )
       // CP's ≥5% holders hold 16 of its 17 B shares.
       await expect(sizeType(page, "Corporate")).toHaveText(
-        /Corporate\s*16\.00%\s*▼ 1\.00% turun\s*1\.00%\s*0\.00% tidak berubah\s*94\.12%/
+        /Corporate\s*16\.00%\s*▼ 1\.00% down\s*1\.00%\s*0\.00% unchanged\s*94\.12%/
       )
       await expect(sizeType(page, "Insurance")).toHaveText(
-        /Insurance\s*0\.00%\s*0\.00% tidak berubah\s*0\.00%\s*0\.00% tidak berubah\s*–/
+        /Insurance\s*0\.00%\s*0\.00% unchanged\s*0\.00%\s*0\.00% unchanged\s*–/
       )
       await expect(holderSize(page)).toContainText("Changes are from Apr 2026.")
       // Its notes sit behind the (i) button.
@@ -1091,7 +1091,7 @@ test.describe.serial("the stock page", () => {
         sizeChoice(page, "Share of", "Shares outstanding")
       ).toHaveAttribute("aria-disabled", "true")
       await expect(sizeBar(page)).toContainText(
-        /≥5% holders\s*41\.67%\s*▼ 1\.81% turun/
+        /≥5% holders\s*41\.67%\s*▼ 1\.81% down/
       )
 
       await page.reload()
@@ -1508,23 +1508,21 @@ test.describe.serial("the stock page", () => {
           .getByRole("row")
           .filter({ hasText: "PT DWIMURIA INVESTAMA ANDALAN" })
           .first()
-      ).toContainText(
-        /Up\s*SQ\s*▲ 1,000 naik\s*54\.94% → 54\.95%\s*▲ 0\.01% naik/
-      )
+      ).toContainText(/Up\s*SQ\s*▲ 1,000 up\s*54\.94% → 54\.95%\s*▲ 0\.01% up/)
       // Its accounts, largest first, each with its broker code or Custodian;
       // the shuffled one pairs unchanged.
       await expect(
         table.getByRole("row").filter({ hasText: "PT BANK CENTRAL ASIA TBK" })
       ).toContainText(
-        /Custodian\s*PT BANK CENTRAL ASIA TBK.*INDONESIA0 tidak berubah/
+        /Custodian\s*PT BANK CENTRAL ASIA TBK.*INDONESIA0 unchanged/
       )
       await expect(
         table.getByRole("row").filter({ hasText: "PT BCA SEKURITAS" })
-      ).toContainText(/SQ\s*PT BCA SEKURITAS.*▲ 1,000 naik/)
+      ).toContainText(/SQ\s*PT BCA SEKURITAS.*▲ 1,000 up/)
       await expect(
         table.getByRole("row").filter({ hasText: "BANK GAMMA LTD" }).first()
       ).toContainText(
-        /Off list\s*Custodian\s*▼ 63,000,000\s+turun\s*5\.10% → under 5%/,
+        /Off list\s*Custodian\s*▼ 63,000,000\s+down\s*5\.10% → under 5%/,
         // A closed tooltip stays in the row, hidden.
         { useInnerText: true }
       )
@@ -1585,7 +1583,7 @@ test.describe.serial("the stock page", () => {
       await expect(daily).toContainText("vs 23 Nov 2026: 0 new, 0 up, 1 down")
       // In lots, as the page shows shares.
       await expect(rowOf("PT SELLING HOLDER")).toContainText(
-        /Down\s+SQ\s+▼ 25,000\s+turun\s*20\.00% → 19\.75%/,
+        /Down\s+SQ\s+▼ 25,000\s+down\s*20\.00% → 19\.75%/,
         { useInnerText: true }
       )
       await expect(rowOf("PT STEADY HOLDER")).not.toContainText(/[▲▼]/)
@@ -1625,13 +1623,13 @@ test.describe.serial("the stock page", () => {
       await expect(
         holderRow(page, "PT DWIMURIA INVESTAMA ANDALAN")
       ).toContainText(
-        /Controller·Corporate·Local\s*Unchanged\s*54\.94%0\.00% tidak berubah\s*677,299,501▲ 1 naik/
+        /Controller·Corporate·Local\s*Unchanged\s*54\.94%0\.00% unchanged\s*677,299,501▲ 1 up/
       )
       await expect(holderRow(page, "ANTHONI SALIM")).toContainText(
-        /Affiliate of controller·Individual·Local\s*Up\s*1\.60%▲ 0\.10% naik/
+        /Affiliate of controller·Individual·Local\s*Up\s*1\.60%▲ 0\.10% up/
       )
       await expect(holderRow(page, "BLACKROCK INC")).toContainText(
-        /Investment manager·Foreign·UNITED STATES\s*Down\s*1\.10%▼ 0\.20% turun/
+        /Investment manager·Foreign·UNITED STATES\s*Down\s*1\.10%▼ 0\.20% down/
       )
       // A holder on two rows shows once, summed, its scrip row included.
       const salim = holderRow(page, "PT. SALIM GROUP")

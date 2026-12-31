@@ -71,6 +71,7 @@
       "inputs": [
         "scripts/**",
         "vitest.config.*",
+        ".node-version",
         "turbo.json",
         "package.json",
         "apps/*/package.json",

@@ -201,8 +201,8 @@ describe("the Bars view", () => {
       ],
     })
     expect(text()).toContain("Changes are from Sep 2026.")
-    expect(barPart("≥5% holders")).toBe("25.00% ▲ 5.00% naik")
-    expect(barPart("<5% holders")).toBe("25.00% ▼ 5.00% turun")
-    expect(barPart("Scrip")).toBe("50.00% 0.00% tidak berubah")
+    expect(barPart("≥5% holders")).toBe("25.00% ▲ 5.00% up")
+    expect(barPart("<5% holders")).toBe("25.00% ▼ 5.00% down")
+    expect(barPart("Scrip")).toBe("50.00% 0.00% unchanged")
   })
 })

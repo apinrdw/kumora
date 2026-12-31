@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
-    "@types/node": "^22",
+    "@types/node": "^24",
     "@types/ws": "^8.18.2",
     "@workspace/deploy": "workspace:*",
     "@workspace/relay": "workspace:*",

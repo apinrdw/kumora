@@ -106,7 +106,7 @@ test.describe("Investor Tides", () => {
     await expect(
       moves(page).filter({ hasText: "MAYBANK SEKURITAS INDONESIA" })
     ).toContainText(
-      /Renamed from PT MAYBANK SEKURITAS INDONESIA - REGISTRAR\s*Up\s*ZP.*▲ 200 naik/
+      /Renamed from PT MAYBANK SEKURITAS INDONESIA - REGISTRAR\s*Up\s*ZP.*▲ 200 up/
     )
     await expect(stock(page, "ASRI")).toHaveCount(0)
 

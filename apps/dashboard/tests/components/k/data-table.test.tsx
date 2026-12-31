@@ -172,7 +172,7 @@ describe("KDataTable cell kinds", () => {
     expect(bbca[0]).toContain("BBCA")
     expect(bbca[0]).toContain("Bank Central Asia")
     expect(bbca[1]).toContain("▲ </span>1.35%")
-    expect(bbca[1]).toContain("naik")
+    expect(bbca[1]).toContain("> up</span>")
     expect(bbca[2]).toContain("Rp9,275")
     expect(bbca[3]).toMatch(/class="text-up"[^>]*>\+Rp128.6 B/)
     expect(bbca[4]).toContain("12.4 M shares")
@@ -180,7 +180,7 @@ describe("KDataTable cell kinds", () => {
     expect(bbca[6]).toContain("14:45 WIB")
 
     expect(tlkm[0]).not.toContain("Bank Central Asia")
-    expect(tlkm[1]).toContain("turun")
+    expect(tlkm[1]).toContain("> down</span>")
     expect(tlkm[2]).toContain(">—<")
     expect(tlkm[3]).toMatch(/class="text-down"[^>]*>−Rp2.5 M/)
     expect(tlkm[4]).toContain("900 shares")

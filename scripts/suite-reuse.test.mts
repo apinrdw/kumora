@@ -381,6 +381,7 @@ describe("judgeReuse of e2e from the previous staging commit", () => {
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     ".bun-version",
+    ".node-version",
     ".github/workflows/e2e.yml",
     "package.json",
     "turbo.json",

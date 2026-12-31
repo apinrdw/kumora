@@ -509,7 +509,7 @@ test("the chart header shows the selected code's last price and change, and an i
   ])
   const chart = page.getByRole("region", { name: "Chart" })
   await expect(chart.getByLabel("Last price")).toHaveText("26,150")
-  await expect(chart.getByLabel("Change")).toHaveText("350 ▼ 1.32% turun")
+  await expect(chart.getByLabel("Change")).toHaveText("350 ▼ 1.32% down")
 
   // Ajaib's list has no index; the day's list adds the three.
   await chart.getByRole("combobox", { name: "Search stock code" }).fill("ihsg")

@@ -768,7 +768,7 @@ test.describe("Investor Harbor", () => {
     // Perintis is down on 19 Nov; Agung holds as it did.
     await expect(band(page, "5% and above").nth(0)).toContainText("Unchanged")
     await expect(band(page, "5% and above").nth(1)).toContainText(
-      /Down\s*▼ 0\.77% turun\s*▼ [\d,]+ turun lots/
+      /Down\s*▼ 0\.77% down\s*▼ [\d,]+ down lots/
     )
 
     // Panca left Sep's ≥1% list and Djoni Aug's.

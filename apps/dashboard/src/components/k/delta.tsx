@@ -12,9 +12,9 @@ import {
 import type { Direction } from "@/lib/format"
 
 const WORD = {
-  up: "naik",
-  down: "turun",
-  flat: "tidak berubah",
+  up: "up",
+  down: "down",
+  flat: "unchanged",
 } as const satisfies Record<Direction, string>
 
 export type DeltaProps = {
@@ -29,7 +29,7 @@ export type DeltaProps = {
 
 // Decision: a change shows ▲/▼ and no sign; a balance keeps its +/− sign
 // (apps/dashboard/docs/adr/0168-only-a-change-gets-a-triangle-a-balance-keeps-its-sign.md)
-/** A change: ▲ 1.23% in green, ▼ 1.23% in red, a muted 0.00%, plus "naik"/"turun" for screen readers. */
+/** A change: ▲ 1.23% in green, ▼ 1.23% in red, a muted 0.00%, plus "up", "down" or "unchanged" for screen readers. */
 export function Delta({
   value,
   size = changePercent,
