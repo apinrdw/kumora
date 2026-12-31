@@ -39,7 +39,7 @@ import {
   MoveChip,
   offListText,
   THRESHOLDS,
-} from "@/components/stocks/holder-cells"
+} from "@/components/holder-cells"
 import {
   BuiltDays,
   FiledRowBrokers,

@@ -45,7 +45,7 @@ import { LotsAtPrice } from "./lots-at-price"
 import { sweepsUntil, type ReplayCursor } from "./replay-cursor"
 import { makeSweepStore, type SweepStore } from "./sweep-store"
 import { SweepTip } from "./sweep-tip"
-import { INVESTOR_TEXT } from "./investor-text"
+import { INVESTOR_TEXT } from "@/components/investor-text"
 
 // The sweeps and the instant the page shows them at: a recorded day's
 // cursor, or live the end of time.

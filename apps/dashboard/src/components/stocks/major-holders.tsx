@@ -33,7 +33,7 @@ import {
   OwnershipBar,
   percentChangeSize,
   percentOf,
-} from "@/components/stocks/holder-cells"
+} from "@/components/holder-cells"
 import { NoMonth, PanelHead } from "@/components/stocks/panel-head"
 import type { Month } from "@/domain/holdings"
 import { everyMonth } from "@/lib/every-month"

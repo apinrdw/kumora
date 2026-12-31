@@ -14,7 +14,7 @@ import {
   OutcomeLine,
   useAccountAction,
   type Outcome,
-} from "./account-section"
+} from "@/components/account-section"
 
 // Where both change-email links land, as Better Auth's callbackURL. A link
 // that fails comes back with `?error=<code>`.

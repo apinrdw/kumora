@@ -7,7 +7,7 @@ import { Effect } from "effect"
 import type { CSSProperties } from "react"
 
 import { kFocus } from "@/components/k/styles"
-import { MOVEMENT } from "@/components/stocks/holder-movement"
+import { MOVEMENT } from "@/components/holder-movement"
 import { monthOf } from "@/domain/holdings"
 import type { MonthCell } from "@/lib/every-month"
 import type { MonthPick } from "@/lib/holdings-month"

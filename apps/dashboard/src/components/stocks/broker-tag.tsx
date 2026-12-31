@@ -4,7 +4,7 @@
 import type { BrokerCode, InvestorType } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 
-import { INVESTOR_TEXT } from "@/components/market-live/investor-text"
+import { INVESTOR_TEXT } from "@/components/investor-text"
 
 const TYPE_NAME = {
   F: "Foreign",

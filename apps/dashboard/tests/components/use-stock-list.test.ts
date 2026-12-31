@@ -6,7 +6,7 @@ import { StockCode } from "@workspace/relay"
 import { Effect } from "effect"
 import { beforeEach, vi } from "vitest"
 
-import { loadStockList } from "@/components/stocks/use-stock-list"
+import { loadStockList } from "@/components/use-stock-list"
 
 const mocks = vi.hoisted(() => ({
   stockListFn: vi.fn<() => Promise<unknown>>(),

@@ -42,7 +42,7 @@ import {
   THRESHOLDS,
   ThroughChips,
   Trend,
-} from "@/components/stocks/holder-cells"
+} from "@/components/holder-cells"
 import { useSearchDraft } from "@/components/use-search-draft"
 import { monthOf, type MoveKind, TREND_PERIODS } from "@/domain/holdings"
 import { CLOSES_NOT_READ, uncountedText } from "@/lib/close-texts"

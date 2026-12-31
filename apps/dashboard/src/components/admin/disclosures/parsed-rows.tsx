@@ -12,7 +12,7 @@ import { nameOf } from "@/components/admin/disclosures/category-name"
 import { KBadge, type KBadgeTone } from "@/components/k/badge"
 import { KButton } from "@/components/k/button"
 import { orSignInAgain } from "@/components/sign-in-again"
-import { OpenInvestorHarborLink } from "@/components/stocks/holder-cells"
+import { OpenInvestorHarborLink } from "@/components/holder-cells"
 import { plain, price } from "@/lib/format"
 import type { DisclosureKey } from "@/server/disclosures/key"
 import type {

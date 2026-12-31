@@ -20,7 +20,7 @@ import { sweepTip, type SweepTipText } from "@/lib/sweeps"
 
 import { sweepsUntil, type ReplayCursor } from "./replay-cursor"
 import type { SweepStore, TipAt } from "./sweep-store"
-import { INVESTOR_TEXT } from "./investor-text"
+import { INVESTOR_TEXT } from "@/components/investor-text"
 
 // The tooltip sits this far from its point, on the side with more room,
 // and at least this far inside the viewport's edges.

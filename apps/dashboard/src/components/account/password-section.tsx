@@ -14,7 +14,7 @@ import {
   OutcomeLine,
   useAccountAction,
   type Outcome,
-} from "./account-section"
+} from "@/components/account-section"
 
 const changePassword = Effect.fnUntraced(function* (
   form: HTMLFormElement

@@ -13,7 +13,7 @@ import {
   MoveChip,
   offListText,
   percentOf,
-} from "@/components/stocks/holder-cells"
+} from "@/components/holder-cells"
 import { directionTone, rupiah } from "@/lib/format"
 import type { HolderMove, MapHolder } from "@/lib/investor-harbor"
 import type { InvestorHarborLink } from "@/server/holdings/investor-harbor-schema"

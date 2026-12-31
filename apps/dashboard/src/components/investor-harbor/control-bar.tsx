@@ -6,7 +6,7 @@ import type { WibDate } from "@workspace/relay"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
-import { percentOf } from "@/components/stocks/holder-cells"
+import { percentOf } from "@/components/holder-cells"
 import { CLOSES_NOT_READ, uncountedText } from "@/lib/close-texts"
 import { count, idr, listed, rupiah } from "@/lib/format"
 import {

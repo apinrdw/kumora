@@ -6,7 +6,7 @@ import { expect, test, vi } from "vitest"
 
 import { StockCode } from "@workspace/relay"
 
-import { StockCodePicker } from "@/components/market-live/stock-code-picker"
+import { StockCodePicker } from "@/components/stock-code-picker"
 
 // React's `act` warns outside a test environment that declares itself.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })

@@ -12,7 +12,7 @@ import {
   OutcomeLine,
   useAccountAction,
   type Outcome,
-} from "@/components/account/account-section"
+} from "@/components/account-section"
 import {
   InProgressNote,
   QUIET,

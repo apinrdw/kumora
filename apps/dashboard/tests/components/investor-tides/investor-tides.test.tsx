@@ -14,7 +14,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { InvestorTidesPage } from "@/components/investor-tides/investor-tides"
 import { ROWS_SHOWN } from "@/components/k/bounded-rows"
 import type * as SegmentedControl from "@/components/k/segmented-control"
-import type * as HolderCells from "@/components/stocks/holder-cells"
+import type * as HolderCells from "@/components/holder-cells"
 import type { HolderId } from "@/lib/holder-identity"
 import type { MoveKind } from "@/domain/holdings"
 import type { ListedPrice } from "@/domain/share-splits"
@@ -29,7 +29,7 @@ import {
 // What was drawn since a test last emptied it: each stock's rows, by its link
 // to Investor Harbor, and the page's and the rail's own controls, by label.
 const drawn = vi.hoisted(() => new Array<string | undefined>())
-vi.mock("@/components/stocks/holder-cells", async (importOriginal) => {
+vi.mock("@/components/holder-cells", async (importOriginal) => {
   const real = await importOriginal<typeof HolderCells>()
   return {
     ...real,

@@ -68,14 +68,17 @@ import {
   useReplayCursor,
 } from "./recorded-day"
 import type { ReplayCursor } from "./replay-cursor"
-import { StockCodePicker } from "./stock-code-picker"
+import { StockCodePicker } from "@/components/stock-code-picker"
 import { useSweepAlertPlayer } from "./sweep-alert-player"
 import { useSweeps } from "./sweep-log"
 import type { SweepStore } from "./sweep-store"
 import { TransportBar } from "./transport-bar"
 import { useHeatmap } from "./use-heatmap"
 import { useRememberedTopN } from "./use-chart-settings"
-import { useStockCodeList, type StockCodeList } from "./use-stock-code-list"
+import {
+  useStockCodeList,
+  type StockCodeList,
+} from "@/components/use-stock-code-list"
 import { useWatchlist } from "./use-watchlist"
 import { makeWatchedBooksStore } from "./watched-books-store"
 import { useWatchlistSweeps } from "./watchlist-sweeps"

@@ -7,10 +7,7 @@ import { useHydrated } from "@tanstack/react-router"
 import { Effect, Schema } from "effect"
 import { useState } from "react"
 
-import {
-  OutcomeLine,
-  useAccountAction,
-} from "@/components/account/account-section"
+import { OutcomeLine, useAccountAction } from "@/components/account-section"
 
 import { KBadge, type KBadgeTone } from "@/components/k/badge"
 import { KButton } from "@/components/k/button"

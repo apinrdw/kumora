@@ -2,8 +2,8 @@
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
-import { percentOf } from "@/components/stocks/holder-cells"
-import { MOVEMENT } from "@/components/stocks/holder-movement"
+import { percentOf } from "@/components/holder-cells"
+import { MOVEMENT } from "@/components/holder-movement"
 import type { MapHolder } from "@/lib/investor-harbor"
 import type { ShownMove } from "@/lib/investor-harbor-graph"
 import { dayDateLabel } from "@/lib/stock-page-display"

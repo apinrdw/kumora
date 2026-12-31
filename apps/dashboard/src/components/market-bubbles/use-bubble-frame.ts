@@ -2,7 +2,7 @@ import type { MarketPhase } from "@workspace/relay"
 import { Effect } from "effect"
 import { useEffect, useMemo, useState } from "react"
 
-import type { StockCodeList } from "@/components/market-live/use-stock-code-list"
+import type { StockCodeList } from "@/components/use-stock-code-list"
 import {
   bubblesOf,
   windowEnd,

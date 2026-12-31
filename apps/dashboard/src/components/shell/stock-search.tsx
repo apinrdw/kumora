@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from "react"
 
 import { asksForSearch } from "@/components/search-key"
 import { KIconButton } from "@/components/k/button"
-import { StockCodePicker } from "@/components/market-live/stock-code-picker"
-import { useStockListOnDemand } from "@/components/stocks/use-stock-list"
+import { StockCodePicker } from "@/components/stock-code-picker"
+import { useStockListOnDemand } from "@/components/use-stock-list"
 
 // The Shell header's stock search: the stocks with parsed holdings, loaded
 // on the first focus; picking one opens its stock page. `/` outside a text

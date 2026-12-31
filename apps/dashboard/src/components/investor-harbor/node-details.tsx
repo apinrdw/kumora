@@ -14,7 +14,7 @@ import type { Ref } from "react"
 
 import { KButton } from "@/components/k/button"
 import { kFocus } from "@/components/k/styles"
-import { MoveChip, percentOf } from "@/components/stocks/holder-cells"
+import { MoveChip, percentOf } from "@/components/holder-cells"
 import { KSEI_TYPE_LABELS } from "@/domain/holdings"
 import { lotsOfShares, rupiah, shares } from "@/lib/format"
 import type { FocusView } from "@/lib/investor-harbor"
