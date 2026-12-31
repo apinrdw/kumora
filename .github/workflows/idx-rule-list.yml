@@ -1,0 +1,32 @@
+# Reads IDX's trading-rule list once a day and fails when it holds a newer
+# decree than the code follows, or can't be read. GitHub mails a failed
+# scheduled run to whoever last changed its cron line; nothing else is sent.
+# Decision: the owner accepted IDX's terms-of-use exposure for its automated reads
+# (apps/dashboard/docs/adr/0009-the-owner-accepted-idx-s-terms-of-use-exposure.md)
+name: IDX rule list
+
+# No other trigger: a push or a button would ask IDX more than once a day.
+on:
+  schedule:
+    - cron: "17 23 * * *" # 06:17 WIB, before the market opens
+
+permissions:
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      # Decision: vp is the CLI; pnpm resolves underneath; turbo still runs the tasks
+      # (docs/adr/0021-vp-is-the-cli-pnpm-resolves-underneath-turbo-still-runs-the-tasks.md)
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          # Decision: .node-version pins Node, and every other mention follows it
+          # (docs/adr/0034-node-version-pins-node-and-every-other-mention-follows-it.md)
+          node-version-file: .node-version
+          cache: true
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run idx:rule-list

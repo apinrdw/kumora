@@ -6,6 +6,7 @@ Sites:
 
 - `.github/workflows/ci.yml`
 - `.github/workflows/e2e.yml`
+- `.github/workflows/idx-rule-list.yml`
 - `.github/workflows/release.yml`
 - `.github/workflows/teardown-preview.yml`
 - `.github/workflows/unit-tests-cache.yml`
