@@ -49,8 +49,7 @@ export const MOST_NAMES_A_DAY = Math.max(
 
 // A filename of a kind's prefix and one of that kind's suffixes, its parts
 // captured as prefix, year, month and day. A filename names its keys in R2,
-// so nothing else passes. scripts/ksei-wayback-seed.mts repeats it for the
-// seed it writes.
+// so nothing else passes.
 const SHAPE_PATTERNS = SHAPES.map(
   ({ prefix, suffixes }) =>
     `${prefix}\\d{8}(?:${suffixes.map((suffix) => suffix.replaceAll(".", "\\.")).join("|")})$`
