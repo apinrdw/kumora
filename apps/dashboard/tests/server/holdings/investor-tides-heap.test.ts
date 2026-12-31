@@ -89,7 +89,9 @@ describe("Investor Tides' Daily derivation and read", () => {
         seedAbove5AtCap(db, DATES, STOCKS, BLOCKS)
         renameEveryOtherDay(db, DATES)
         const day = WibDate.make(DATES.at(-1) ?? "")
-        yield* deriveMoveDay(day).pipe(Effect.provide(db.layer))
+        yield* deriveMoveDay(day).pipe(
+          Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
+        )
         db.statements.length = 0
         const before = yield* retainedHeap
         const read = yield* investorTidesRead({ kind: "daily", day }).pipe(
@@ -133,7 +135,9 @@ describe("Investor Tides' Monthly derivation and read", () => {
         const db = memoryHoldingsDb()
         seedAbove1AtCap(db, MONTHS, STOCKS, HOLDERS)
         const month = WibDate.make(MONTHS.at(-1) ?? "")
-        yield* deriveMoveMonth(month).pipe(Effect.provide(db.layer))
+        yield* deriveMoveMonth(month).pipe(
+          Effect.provide(Layer.merge(db.layer, memoryArchiveDb().layer))
+        )
         db.statements.length = 0
         const before = yield* retainedHeap
         const read = yield* investorTidesRead({

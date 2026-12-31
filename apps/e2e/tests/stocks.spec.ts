@@ -509,8 +509,32 @@ const dwimuria = (kb: number) => ({
     },
   ],
 })
+// Two holders of a stock split 1:5 on 20 Nov 2026, whose new shares KSEI's
+// list first counts on the 24th.
+const splitHolders = (kept: number, sold: number, soldHundredths: number) => ({
+  issuer: "SPLIT ONCE Tbk",
+  holders: [
+    { name: "PT STEADY HOLDER", shares: kept, hundredths: 4500 },
+    { name: "PT SELLING HOLDER", shares: sold, hundredths: soldHundredths },
+  ].map(({ name, shares, hundredths }) => ({
+    name,
+    holderKey: name.slice(3),
+    hundredths,
+    accounts: [
+      {
+        custodian: "PT BCA SEKURITAS",
+        name,
+        origin: "local" as const,
+        domicile: "INDONESIA",
+        scripless: shares,
+      },
+    ],
+  })),
+})
+
 const ABOVE_5_DAYS = {
   "2026-11-23": {
+    SPLO: splitHolders(90_000_000, 40_000_000, 2000),
     BBCA: {
       issuer: BBCA,
       holders: [
@@ -533,6 +557,7 @@ const ABOVE_5_DAYS = {
     },
   },
   "2026-11-24": {
+    SPLO: splitHolders(450_000_000, 197_500_000, 1975),
     BBCA: {
       issuer: BBCA,
       holders: [
@@ -1638,6 +1663,41 @@ test.describe.serial("the stock page", () => {
       await expect(panel(page)).toHaveCount(0)
       await expect(majorHolders(page)).toHaveCount(0)
       await expect(page.getByText(/No holdings data/)).toHaveCount(0)
+    })
+
+    test("counts a change across a split in new shares, and none while the split is held", async ({
+      page,
+    }) => {
+      const split = {
+        code: "SPLO",
+        kind: "split",
+        exDate: "2026-11-20",
+        oldShares: 1,
+        newShares: 5,
+      } as const
+      seedCorporateActions([{ ...split, status: "applied", factor: 0.2 }])
+      await page.goto(`${DASHBOARD}/stocks/SPLO?tab=holdings`)
+      const daily = dailyHolders(page)
+      const rowOf = (name: string) =>
+        daily
+          .getByRole("table", { name: "Daily holders" })
+          .getByRole("row")
+          .filter({ hasText: name })
+          .first()
+      await expect(daily).toContainText("vs 23 Nov 2026: 0 new, 0 up, 1 down")
+      // In lots, as the page shows shares.
+      await expect(rowOf("PT SELLING HOLDER")).toContainText(
+        /Down\s+SQ\s+▼ 25,000\s+turun\s*20\.00% → 19\.75%/,
+        { useInnerText: true }
+      )
+      await expect(rowOf("PT STEADY HOLDER")).not.toContainText(/[▲▼]/)
+
+      seedCorporateActions([{ ...split, status: "held" }])
+      await page.reload()
+      await expect(daily).toContainText("vs 23 Nov 2026: 0 new, 0 up, 1 down")
+      await expect(rowOf("PT SELLING HOLDER")).toContainText("20.00% → 19.75%")
+      await expect(rowOf("PT SELLING HOLDER")).not.toContainText("25,000")
+      await expect(rowOf("PT STEADY HOLDER")).not.toContainText(/[▲▼]/)
     })
 
     test("says so for a stock without an above-5% holder", async ({ page }) => {

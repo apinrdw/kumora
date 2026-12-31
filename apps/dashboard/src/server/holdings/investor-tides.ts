@@ -55,6 +55,8 @@ const DerivedMoveLine = Schema.Struct({
   // largest change first; the view model looks up their broker codes. None
   // on a month.
   custodians: Schema.Array(Schema.String),
+  // In the period's own shares; undefined across a split of an unknown share
+  // factor, but for a New holder's.
   shareChange: Schema.UndefinedOr(Schema.Number),
   stake: Schema.Struct({
     before: Schema.optional(Schema.Number),
@@ -218,7 +220,8 @@ const STRIP = (kind: MoveKind) => `
 // Each strip period's stocks, one row each, with the shares their holders
 // gained and shed toward the tide: an Up's or a Down's change, a crossing's
 // stake above the threshold, ?1 (% × 100), only. A row per stock keeps a
-// Monthly strip in budget where its lines (about 1,200 a month) would not.
+// Monthly strip in budget where its lines (about 1,200 a month) would not. None
+// for a stock with a line of an unknown share change: it has no tide.
 //
 // Decision: a crossing counts toward the tide only above the report's
 // threshold (apps/dashboard/docs/adr/0167-a-crossing-counts-toward-the-tide-only-above-the-reports-threshold.md)
@@ -227,7 +230,7 @@ const SHARES_SQL = (lines: string) => `
     SUM(CASE WHEN shares > 0 THEN shares ELSE 0 END) AS in_shares,
     SUM(CASE WHEN shares < 0 THEN shares ELSE 0 END) AS out_shares
   FROM (
-    SELECT data_date, stock_code,
+    SELECT data_date, stock_code, share_change,
       CASE move
         WHEN 'up' THEN share_change
         WHEN 'down' THEN share_change
@@ -236,9 +239,9 @@ const SHARES_SQL = (lines: string) => `
       END AS shares
     FROM ${lines}
     WHERE data_date IN (SELECT data_date FROM strip)
-      AND share_change IS NOT NULL
   )
-  GROUP BY data_date, stock_code`
+  GROUP BY data_date, stock_code
+  HAVING COUNT(*) = COUNT(share_change)`
 
 // `read`, or undefined, logged, when it fails.
 const orNone = <A, E, R>(

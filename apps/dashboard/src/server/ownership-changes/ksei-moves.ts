@@ -20,9 +20,11 @@ import {
 import { HolderKey } from "@/domain/holdings"
 import { KseiMoveKey, kseiMoveKey, reportKey } from "@/domain/ownership-changes"
 import { replacements } from "@/domain/replaced-reports"
+import { newSharesFrom } from "@/domain/share-splits"
 import { throughOf } from "@/lib/daily-holders"
 import { groupBy } from "@/lib/group-by"
 
+import { readSplitsOf } from "../corporate-actions/store.ts"
 import { decodeRows } from "../d1.ts"
 import { DisclosureKey } from "../disclosures/key.ts"
 import { HoldingsDb } from "../holdings/db.ts"
@@ -156,7 +158,9 @@ export const KseiMoveRow = Schema.Struct({
   move: KseiMoveKind,
   percentBefore: Stated,
   percentAfter: Stated,
-  // Shares as KSEI lists them, never adjusted for corporate actions.
+  // Shares as KSEI's list of that day counts them, never adjusted for a later
+  // corporate action. On the first list with a split's new shares, those before
+  // are in new shares too.
   sharesBefore: Stated,
   sharesAfter: Stated,
   netChange: Stated,
@@ -173,13 +177,19 @@ const HELD = `FROM above_5_holder h
   WHERE h.data_date = sized.data_date AND h.stock_code = sized.stock_code
   AND h.holder_name = sized.name AND h.percentage_hundredths = sized.stake_now`
 // Those that the line's change leads to from a holding of the parsed day
-// before it (above-5-moves.ts).
+// before it (above-5-moves.ts), in the shares the line counts: over the factor
+// of a split whose new shares first show between the two (`sharesAcross`). Of
+// several splits there it takes the newest, and then finds none.
 const CHANGED = `${HELD} AND EXISTS (
     SELECT 1 FROM above_5_move_day d JOIN above_5_holder b
       ON b.data_date = d.against AND b.stock_code = sized.stock_code
     WHERE d.data_date = sized.data_date
     AND b.percentage_hundredths = sized.stake_before
-    AND b.scripless = h.scripless - sized.share_change
+    AND h.scripless - sized.share_change = ROUND(b.scripless / COALESCE((
+      SELECT factor FROM split
+      WHERE listed > d.against AND listed <= sized.data_date
+      ORDER BY listed DESC LIMIT 1
+    ), 1.0))
     AND (b.holder_key = h.holder_key OR b.holder_name = sized.renamed_from)
   )`
 const ONLY =
@@ -187,22 +197,54 @@ const ONLY =
 
 const Cut = Schema.Struct({ day: Schema.NullOr(WibDate) })
 
+// The splits a line's change counts, ?2 a JSON array of the first list with
+// each one's new shares and its factor.
+const SPLIT = `split AS (
+    SELECT value->>0 AS listed, value->>1 AS factor FROM json_each(?2)
+  )`
+
+// The stock's splits of a known share factor, as SPLIT takes them. They are in
+// another database than its moves: a failed read is logged, and a move of a
+// split's day may then show no holding.
+//
+// Decision: corporate actions adjust on read, to today's basis
+// (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
+const splitParam = Effect.fnUntraced(
+  function* (code: StockCode) {
+    const splits: Array<readonly [listed: WibDate, factor: number]> = []
+    for (const { exDate, shareFactor } of yield* readSplitsOf(code))
+      if (shareFactor !== null)
+        splits.push([yield* newSharesFrom(exDate), shareFactor])
+    return JSON.stringify(splits)
+  },
+  (read, code) =>
+    Effect.catchCause(read, (cause) =>
+      Effect.logError("The Insider tab's splits not read", cause).pipe(
+        Effect.annotateLogs({ code }),
+        Effect.as("[]")
+      )
+    )
+)
+
 // The stock's KSEI moves, and with more lines than are read the newest day
 // not read whole, `cutThrough`, whose lines are left out. A line's identity is
 // keyed by the name it was first listed under, so its holder key is taken from
-// the day's name, as a report's is.
+// the day's name, as a report's is. A line whose share change isn't known, across
+// a held split, is left out: no report's shares can agree with it, and listed
+// it would stand beside the report that made it.
 //
 // Decision: Holder moves are derived at parse time
 // (apps/dashboard/docs/adr/0134-holder-moves-are-derived-at-parse-time.md)
 const kseiMovesOf = Effect.fnUntraced(function* (code: StockCode) {
-  const sized = `WITH sized AS (
+  const sized = `WITH ${SPLIT}, sized AS (
     SELECT *, SUM(length(through)) OVER newest AS text,
       ROW_NUMBER() OVER newest AS line
     FROM above_5_move INDEXED BY above_5_move_by_stock
-    WHERE stock_code = ? AND move <> 'transfer'
+    WHERE stock_code = ?1 AND move <> 'transfer' AND share_change IS NOT NULL
     WINDOW newest AS (ORDER BY data_date DESC, holder ROWS UNBOUNDED PRECEDING)
   )`
   const fits = `line <= ${KSEI_LINES} AND text <= ${CUSTODIAN_TEXT}`
+  const params = [code, yield* splitParam(code)]
   const [rows = [], cut = []] = yield* (yield* HoldingsDb).batch([
     {
       sql: `${sized} SELECT data_date AS day, holder AS identity, name, move, share_change AS change,
@@ -210,11 +252,11 @@ const kseiMovesOf = Effect.fnUntraced(function* (code: StockCode) {
         COALESCE((SELECT ${ONLY} ${HELD}), (SELECT ${ONLY} ${CHANGED})) AS held,
         (SELECT MIN(h.scripless) ${HELD}) AS heldAbout
         FROM sized WHERE ${fits}`,
-      params: [code],
+      params,
     },
     {
       sql: `${sized} SELECT MAX(data_date) AS day FROM sized WHERE NOT (${fits})`,
-      params: [code],
+      params,
     },
   ])
   const lines = yield* decodeRows(Line)(rows)

@@ -26,8 +26,8 @@ export interface KseiLine {
   // report.
   readonly holderKey: HolderKey | undefined
   readonly move: typeof KseiMoveKind.Type
-  // Against the trading day before; New's its whole holding, Off list's its
-  // whole last one out.
+  // Against the trading day before, in the day's shares, whatever split is
+  // between them; New's its whole holding, Off list's its whole last one out.
   readonly change: number
   // % × 100, the day before's and the day's; null off the list.
   readonly stakeBefore: number | null

@@ -44,7 +44,8 @@ export interface MoveLine {
   readonly through: ReadonlyArray<BrokerCode | "custodian">
   // Against the period before: a New holder's whole holding, an Off-list
   // holder's whole last holding out, as the report gives no shares under
-  // its threshold.
+  // its threshold. In the period's shares; undefined across a split whose ratio
+  // isn't known.
   readonly shareChange: number | undefined
   // % × 100; absent on the side where it isn't listed.
   readonly stake: { readonly before?: number; readonly now?: number }
@@ -52,13 +53,18 @@ export interface MoveLine {
   // On a Transfer, the brokers its shares left and reached; else none.
   readonly transfer: Transfer<BrokerCode | "custodian"> | undefined
   readonly trend: ReadonlyArray<TrendCell>
-  // Its tide shares at the stock's close; undefined without a close, while
-  // its split is held, or on a Transfer. A crossing's is its least.
+  // Its tide shares at the stock's close; undefined without a close or a share
+  // change, while its split is held, or on a Transfer. A crossing's is its least.
   readonly value: number | undefined
 }
 
-// Why a stock that moved has no tide.
-export type Untided = "no close" | "split held" | "transfer only"
+// Why a stock that moved has no tide: "split held" gives its old shares no
+// value at the new close, and "split ratio unknown" a line no share change.
+export type Untided =
+  | "no close"
+  | "split held"
+  | "split ratio unknown"
+  | "transfer only"
 
 // What a page says of a stock with no tide: its reason, or that the closes
 // couldn't be read, when it may well have had one.
@@ -137,7 +143,9 @@ const valued = Effect.fnUntraced(function* (
   return {
     ...line,
     value:
-      typeof close !== "number" || line.move === "transfer"
+      typeof close !== "number" ||
+      line.move === "transfer" ||
+      line.shareChange === undefined
         ? undefined
         : (yield* tideShares(kind, line.move, line.shareChange, line.stake)) *
           close,
@@ -169,9 +177,11 @@ const stocksOf = (
         const untided: NoTide | undefined =
           counted.length === 0
             ? "transfer only"
-            : typeof close === "number"
-              ? undefined
-              : close
+            : typeof close !== "number"
+              ? close
+              : counted.some(({ shareChange }) => shareChange === undefined)
+                ? "split ratio unknown"
+                : undefined
         return {
           code,
           issuerName: of[0]?.issuerName ?? code,

@@ -12,7 +12,7 @@ import {
 } from "@workspace/server"
 import { DateTime, Effect, Result, Schema } from "effect"
 
-import type { ArchiveDb } from "../archive/archive-db.ts"
+import type { ArchiveDb, ArchiveDbError } from "../archive/archive-db.ts"
 import { ArchiveBucket, type BucketError } from "../archive/bucket.ts"
 import type { NewestVersion } from "../archive/report-index.ts"
 import { ParseFailure, type Run, type RunId, runError } from "../archive/run.ts"
@@ -235,13 +235,17 @@ export interface Derived {
   // The dates whose derived rows are stale, oldest first.
   readonly stale: Effect.Effect<
     ReadonlyArray<string>,
-    HoldingsDbError,
-    HoldingsDb
+    HoldingsDbError | ArchiveDbError,
+    HoldingsDb | ArchiveDb
   >
   // Replaces a date's derived rows.
   readonly derive: (
     date: string
-  ) => Effect.Effect<unknown, HoldingsDbError, HoldingsDb>
+  ) => Effect.Effect<
+    unknown,
+    HoldingsDbError | ArchiveDbError,
+    HoldingsDb | ArchiveDb
+  >
 }
 
 // `derive-reconcile`, then a `derive:` step per stale date. Fails only when
@@ -249,7 +253,7 @@ export interface Derived {
 // rows as they were, stale, and the next run's `derive-reconcile` picks it
 // again; its failure is the run's, named by the date.
 export const deriveDates = Effect.fnUntraced(function* (
-  steps: WorkflowSteps<HoldingsDb>,
+  steps: WorkflowSteps<HoldingsDb | ArchiveDb>,
   derived: Derived
 ): Effect.fn.Return<ReadonlyArray<typeof ParseFailure.Type>, StepFailed> {
   const dates = yield* steps.do("derive-reconcile", derived.stale)

@@ -97,7 +97,9 @@ const storedByVersion1 = Effect.gen(function* () {
     .run()
   yield* Effect.gen(function* () {
     for (const month of yield* staleMoveMonths()) yield* deriveMoveMonth(month)
-  }).pipe(Effect.provide(w.holdings.layer))
+  }).pipe(
+    Effect.provide(Layer.merge(w.holdings.layer, memoryArchiveDb().layer))
+  )
   return w
 })
 

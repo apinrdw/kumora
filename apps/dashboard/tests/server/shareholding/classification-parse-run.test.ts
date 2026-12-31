@@ -12,6 +12,7 @@ import { stockPage } from "@/server/holdings/stock-page"
 import { archiveRun } from "@/server/shareholding/archive-run"
 import { classificationParseRuns } from "@/server/shareholding/classification-parse"
 
+import { memoryArchiveDb } from "../archive/memory-archive-db.ts"
 import {
   type BrokenFixture,
   classificationFixture,
@@ -109,7 +110,7 @@ const runRecord = ({ bucket }: World, id: string) =>
 
 const page = ({ holdings }: World, code: string) =>
   stockPage(StockCode.make(code), undefined).pipe(
-    Effect.provide(holdings.layer)
+    Effect.provide(Layer.merge(holdings.layer, memoryArchiveDb().layer))
   )
 
 // The stock's month of `dataDate` on its stock page; undefined when that

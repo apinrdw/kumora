@@ -12,7 +12,11 @@
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import { type ShareSplit, splitsByList } from "@/domain/share-splits"
+import { groupBy } from "@/lib/group-by"
+
 import { sha256Hex } from "../archive/hash.ts"
+import { readSplits } from "../corporate-actions/store.ts"
 import { decodeRows } from "../d1.ts"
 import { HoldingsDb, type HoldingsDbError } from "./db.ts"
 import type { DerivedMoveLine } from "./investor-tides.ts"
@@ -52,12 +56,13 @@ export interface MovesSource<Rows> {
     period: WibDate
   ) => Effect.Effect<Rows, HoldingsDbError, HoldingsDb>
   // A stock's issuer name and lines in `period` from its rows of `read`'s
-  // periods, oldest first.
+  // periods, oldest first, and its splits.
   readonly linesOf: (
     rows: Rows,
     code: StockCode,
     read: ReadonlyArray<WibDate>,
-    period: WibDate
+    period: WibDate,
+    splits: ReadonlyArray<ShareSplit>
   ) => Effect.Effect<{
     readonly issuerName: string
     readonly lines: ReadonlyArray<StockMoveLine>
@@ -83,20 +88,31 @@ const parsedPeriods = Effect.fnUntraced(function* (table: string) {
 })
 
 // What each of `periods`' lines are derived from, in their order: a digest
-// of the derivation's version and of each parsed period up to it. A stock's
-// lines read its periods as far back as its window's budget fits, and a
-// holder's identity comes from all of them, so a period depends on every
-// period before it.
+// of the derivation's version, of each parsed period up to it, and of the
+// splits whose new shares first show on each. A stock's lines read its periods
+// as far back as its window's budget fits, and a holder's identity comes from
+// all of them, so a period depends on every period before it, and a split that
+// is stored, applied, dismissed or corrected on every one from that list on.
 const basesOf = Effect.fnUntraced(function* (
   version: number,
-  periods: ReadonlyArray<ParsedRow>
+  periods: ReadonlyArray<ParsedRow>,
+  splits: ReadonlyArray<ShareSplit>
 ) {
+  const byList = yield* splitsByList(
+    periods.map(({ data_date }) => data_date),
+    splits
+  )
   const encoder = new TextEncoder()
   const bases: Array<string> = []
   let basis = String(version)
   for (const { data_date, sha256, parser_version } of periods) {
+    const between = (byList.get(data_date) ?? []).map(
+      ({ code, exDate, shareFactor }) => [code, exDate, shareFactor]
+    )
     basis = yield* sha256Hex(
-      encoder.encode(JSON.stringify([basis, data_date, sha256, parser_version]))
+      encoder.encode(
+        JSON.stringify([basis, data_date, sha256, parser_version, between])
+      )
     )
     bases.push(basis)
   }
@@ -106,8 +122,8 @@ const basesOf = Effect.fnUntraced(function* (
 const DerivedRow = Schema.Struct({ data_date: WibDate, basis: Schema.String })
 
 // The parsed periods whose lines are missing or derived from another basis,
-// oldest first: a period newly parsed or parsed again, and every parsed
-// period after it.
+// oldest first: a period newly parsed or parsed again, or the first whose list
+// counts a split that changed, and every parsed period after it.
 export const stalePeriods = Effect.fnUntraced(function* <Rows>(
   source: MovesSource<Rows>
 ) {
@@ -121,7 +137,7 @@ export const stalePeriods = Effect.fnUntraced(function* <Rows>(
       basis,
     ])
   )
-  const bases = yield* basesOf(source.version, periods)
+  const bases = yield* basesOf(source.version, periods, yield* readSplits)
   return periods.flatMap(({ data_date }, at) =>
     derived.get(data_date) === bases[at] ? [] : [data_date]
   )
@@ -216,7 +232,8 @@ const stageStockLines = Effect.fnUntraced(function* <Rows>(
   source: MovesSource<Rows>,
   stocks: ReadonlyArray<MovedStock>,
   read: ReadonlyArray<WibDate>,
-  period: WibDate
+  period: WibDate,
+  splits: ReadonlyMap<StockCode, ReadonlyArray<ShareSplit>>
 ) {
   const rows = yield* source.read(stocks, period)
   const staged = yield* monthRows(`${source.lines}_pending`, MOVE_COLUMNS)
@@ -226,7 +243,8 @@ const stageStockLines = Effect.fnUntraced(function* <Rows>(
       rows,
       code,
       read.filter((each) => each >= since),
-      period
+      period,
+      splits.get(code) ?? []
     )
     for (const line of lines) {
       yield* staged.add(yield* moveRow(code, issuerName, line))
@@ -250,8 +268,9 @@ export const derivePeriod = Effect.fnUntraced(function* <Rows>(
 ) {
   const db = yield* HoldingsDb
   const periods = yield* parsedPeriods(source.window.parsed)
+  const splits = yield* readSplits
   const at = periods.findIndex(({ data_date }) => data_date === period)
-  const basis = (yield* basesOf(source.version, periods))[at]
+  const basis = (yield* basesOf(source.version, periods, splits))[at]
   if (basis === undefined) return 0
   const read = periods.slice(0, at + 1).map(({ data_date }) => data_date)
   const against = read.at(-2)
@@ -268,12 +287,13 @@ export const derivePeriod = Effect.fnUntraced(function* <Rows>(
           },
         ]),
   ])
+  const byCode = yield* groupBy(splits, ({ code }) => code)
   let count = 0
   for (const stocks of yield* readsOf(
     yield* decodeRows(MovedStock)(stockRows),
     source.window.budget
   ))
-    count += yield* stageStockLines(source, stocks, read, period)
+    count += yield* stageStockLines(source, stocks, read, period, byCode)
   yield* db.batch([
     {
       sql: `DELETE FROM ${source.lines} WHERE data_date = ?`,

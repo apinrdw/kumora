@@ -13,6 +13,7 @@
 import { StockCode, type WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
+import type { ShareSplit } from "@/domain/share-splits"
 import type { TrendCell } from "@/lib/holder-identity"
 import {
   type HolderLine,
@@ -102,7 +103,7 @@ type StockRows = Effect.Success<ReturnType<typeof readStocks>>
 
 // A Major holders line of the month, when it moved: no aliases, rename or
 // Through, and the stake under 1% on the side it isn't listed. A New
-// holder's whole holding came in, an Off-list one's last went out.
+// holder's whole holding came in.
 const moveLine = (line: HolderLine, trend: ReadonlyArray<TrendCell>) =>
   Effect.sync((): StockMoveLine | undefined => {
     const { change } = line
@@ -114,12 +115,7 @@ const moveLine = (line: HolderLine, trend: ReadonlyArray<TrendCell>) =>
       renamedFrom: undefined,
       move: change,
       custodians: [],
-      shareChange:
-        change === "new"
-          ? line.total
-          : change === "off list"
-            ? -line.total
-            : line.shareChange,
+      shareChange: change === "new" ? line.total : line.shareChange,
       stake:
         change === "off list"
           ? { before: line.percentageHundredths }
@@ -141,12 +137,14 @@ const monthlyLines = Effect.fnUntraced(function* (
   rows: StockRows,
   code: StockCode,
   read: ReadonlyArray<WibDate>,
-  month: WibDate
+  month: WibDate,
+  splits: ReadonlyArray<ShareSplit>
 ) {
   const holdings = yield* decodeRows(HoldingOfStock)(rows.get(code) ?? [])
   const months = yield* above1Months(
     read.map((data_date) => ({ data_date })),
-    holdings
+    holdings,
+    splits
   )
   const moves = yield* monthMoves(months)
   const held = yield* majorHoldersOn(months, month, moves)
@@ -166,7 +164,8 @@ const monthlyLines = Effect.fnUntraced(function* (
 const MONTHLY: MovesSource<StockRows> = {
   // Bumped whenever deriving changes what it stores: the run then derives
   // every month again.
-  version: 1,
+  // 2: a change across a split is in its new shares.
+  version: 2,
   window: MONTHLY_WINDOW,
   lines: "above_1_move",
   derived: "above_1_move_month",
