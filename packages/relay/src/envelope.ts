@@ -16,7 +16,8 @@ import type { WibDate } from "./schedule.ts"
 // relaying while the owner reloads it.
 // 2: the Order queue's request and page (spec apinrdw/kumora#988).
 // 3: Stockbit's corporate-action replies (spec apinrdw/kumora#1113).
-export const IngestProtocolVersion = 3
+// 4: a corporate-action reply may be of the bonus list (apinrdw/kumora#1375).
+export const IngestProtocolVersion = 4
 const acceptedIngestVersions: ReadonlyArray<unknown> = [
   IngestProtocolVersion,
   IngestProtocolVersion - 1,
@@ -241,12 +242,14 @@ const OrderQueuePage = Schema.TaggedStruct("OrderQueuePage", {
 export type OrderQueuePage = typeof OrderQueuePage.Type
 
 // Stockbit's corporate-action lists, each a route of
-// `exodus.stockbit.com/corpaction/` (apinrdw/kumora#1119). Cash dividends and
-// the other routes are no corporate actions here.
+// `exodus.stockbit.com/corpaction/` (apinrdw/kumora#1119). `bonus` lists
+// stock dividends too (apinrdw/kumora#1375). Cash dividends and the other
+// routes are no corporate actions here.
 export const CorporateActionType = Schema.Literals([
   "stocksplit",
   "reversesplit",
   "rightissue",
+  "bonus",
 ])
 
 // One answer of Stockbit's corporate-action list for `type`, as the raw body

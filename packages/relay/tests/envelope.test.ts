@@ -116,6 +116,13 @@ describe("ingest envelope, up", () => {
             year: 2022,
             body: '{"data":{"stock_reverse":[]},"message":"ok"}',
           },
+          {
+            _tag: "CorporateActionReply",
+            protocolVersion: IngestProtocolVersion,
+            receivedAt,
+            type: "bonus",
+            body: '{"data":{"bonus":[]},"message":"ok"}',
+          },
         ]
         for (const message of messages)
           assert.deepStrictEqual(yield* roundTrip(message), message)

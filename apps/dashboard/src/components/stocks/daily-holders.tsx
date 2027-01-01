@@ -54,7 +54,7 @@ const NOTES = (
     <p className="m-0">
       IDX's daily above-5% report. Percent of listed shares as IDX publishes it
       each trading day; holders under 5% are not listed. Moves follow shares,
-      but a stock split is no move and shows no change in lots.
+      but a stock split or bonus issue is no move and shows no change in lots.
     </p>
     <p className="m-0">
       Lots: the change in shares, a New holder's whole holding in and an

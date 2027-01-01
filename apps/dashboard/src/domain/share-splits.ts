@@ -1,21 +1,26 @@
 // A stock split or reverse split between KSEI's lists of holders and a close,
 // or between two lists (spec apinrdw/kumora#1236): a close is on the new shares
 // from the ex-date, while the above-5% and above-1% lists still count the old
-// ones for two trading days, and a month's list stands for weeks. Pure: the
-// read is server/corporate-actions/store.ts.
+// ones for two trading days, and a month's list stands for weeks. Bonus shares
+// and stock dividends are such a split too, whose new shares the lists count
+// from the day they are paid out, some three weeks after the ex-date. Pure:
+// the read is server/corporate-actions/store.ts.
 import { StockCode, WibDate } from "@workspace/relay"
 import { Effect, Schema } from "effect"
 
 import { groupBy } from "../lib/group-by.ts"
 import { tradingDayAfter } from "../lib/trading-days.ts"
 
-// A stock's applied split or reverse split, or a held one, whose factor
-// isn't known.
+// A stock's applied split, reverse split or bonus issue, or a held one, whose
+// factor isn't known.
 export const ShareSplit = Schema.Struct({
   code: StockCode,
   exDate: WibDate,
-  // The adjustment factor (GLOSSARY.md), old shares over new: it multiplies
-  // a price from before the ex-date and divides shares. Null while held.
+  // The day bonus shares are paid out; null for a split or reverse split.
+  paidOn: Schema.NullOr(WibDate),
+  // The adjustment factor (GLOSSARY.md), the shares before over those after:
+  // it multiplies a price from before the ex-date and divides shares. Null
+  // while held.
   factor: Schema.NullOr(Schema.Number),
   // The factor that counts shares: null while held, and when an admin applied
   // the closes' factor, whose prices are rounded to a tick. That one values a
@@ -24,20 +29,23 @@ export const ShareSplit = Schema.Struct({
 })
 export type ShareSplit = typeof ShareSplit.Type
 
-type Terms = Pick<ShareSplit, "exDate" | "factor">
+type Dates = Pick<ShareSplit, "exDate" | "paidOn">
+type Terms = Dates & Pick<ShareSplit, "factor">
 
-// The first day whose KSEI list counts the new shares of a split of `exDate`:
-// the second trading day after it, as trades settle.
+// The first day whose KSEI list counts a split's new shares: the second
+// trading day after the ex-date, as trades settle, or the day bonus shares
+// are paid out.
 //
 // Decision: corporate actions adjust on read, to today's basis
 // (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
-export const newSharesFrom = (exDate: WibDate) =>
-  Effect.flatMap(tradingDayAfter(exDate), tradingDayAfter)
+export const newSharesFrom = ({ exDate, paidOn }: Dates) =>
+  paidOn === null
+    ? Effect.flatMap(tradingDayAfter(exDate), tradingDayAfter)
+    : Effect.succeed(paidOn)
 
-// Whether a KSEI list dated `list` counts the new shares of a split of
-// `exDate`.
-export const holdsNewShares = (list: WibDate, exDate: WibDate) =>
-  Effect.map(newSharesFrom(exDate), (from) => list >= from)
+// Whether a KSEI list dated `list` counts the split's new shares.
+export const holdsNewShares = (list: WibDate, split: Dates) =>
+  Effect.map(newSharesFrom(split), (from) => list >= from)
 
 // The splits whose new shares first show on each of `lists`, KSEI lists'
 // dates, oldest first, by that list: those between it and the one before. One
@@ -48,7 +56,7 @@ export const splitsByList = Effect.fnUntraced(function* <S extends ShareSplit>(
 ) {
   const byList = new Map<string, Array<S>>()
   for (const split of splits) {
-    const from = yield* newSharesFrom(split.exDate)
+    const from = yield* newSharesFrom(split)
     const at = lists.findIndex((list) => list >= from)
     const list = lists[at]
     if (at < 1 || list === undefined) continue
@@ -150,10 +158,10 @@ const splitsBetween = <S extends Terms>(
   list: WibDate,
   splits: ReadonlyArray<S>
 ) =>
-  Effect.filter(splits, ({ exDate }) =>
-    exDate > on
+  Effect.filter(splits, (split) =>
+    split.exDate > on
       ? Effect.succeed(false)
-      : Effect.map(holdsNewShares(list, exDate), (counted) => !counted)
+      : Effect.map(holdsNewShares(list, split), (counted) => !counted)
   )
 
 // A share as the list dated `list` counts it, at `close`, the stock's close

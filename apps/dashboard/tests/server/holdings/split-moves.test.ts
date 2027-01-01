@@ -9,6 +9,7 @@ import { StockCode, WibDate } from "@workspace/relay"
 import { DateTime, Effect, Layer } from "effect"
 
 import { dailyHolders } from "@/lib/daily-holders"
+import { investorHarborView } from "@/lib/investor-harbor"
 import { investorTidesView } from "@/lib/investor-tides"
 import { majorHolders } from "@/lib/major-holders"
 import { writeBuiltDay } from "@/server/broker-totals/db"
@@ -652,6 +653,102 @@ describe("a KSEI move of the split's day", () => {
   )
 })
 
+// SPMA's 100:30: IDX's previous close went from 222 to 171 on the ex-date,
+// while KSEI's lists counted the old shares until the payout day.
+describe("bonus shares, paid out three weeks after their ex-date", () => {
+  const BONUS = {
+    code: CODE,
+    kind: "bonus",
+    exDate: "2026-07-09",
+    paidOn: "2026-07-30",
+    oldShares: 100,
+    newShares: 30,
+    status: "applied",
+    factor: 1 / 1.3,
+    factorBasis: "terms",
+  } satisfies SeededCorporateAction
+  const HELD_BONUS = {
+    ...BONUS,
+    status: "held",
+    factor: undefined,
+    factorBasis: undefined,
+  } satisfies SeededCorporateAction
+  const LISTS: Lists = {
+    "2026-07-08": [
+      ["STEADY", 100 * M, 1_000],
+      ["SELLER", 200 * M, 2_000],
+    ],
+    "2026-07-09": [
+      ["STEADY", 100 * M, 1_000],
+      ["SELLER", 200 * M, 2_000],
+    ],
+    "2026-07-29": [
+      ["STEADY", 100 * M, 1_000],
+      ["SELLER", 200 * M, 2_000],
+    ],
+    // SELLER sells 13 M new shares as they come.
+    "2026-07-30": [
+      ["STEADY", 130 * M, 1_000],
+      ["SELLER", 247 * M, 1_900],
+    ],
+  }
+  const CLOSES = {
+    "2026-07-08": 222,
+    "2026-07-09": 171,
+    "2026-07-29": 171,
+    "2026-07-30": 171,
+  }
+  const spma = Effect.fnUntraced(function* (action: SeededCorporateAction) {
+    const world = makeWorld([action])
+    world.days(LISTS)
+    for (const [date, close] of Object.entries(CLOSES))
+      yield* world.close(date, close)
+    yield* deriveDays.pipe(Effect.provide(world.layer))
+    return {
+      lines: yield* linesOf("daily").pipe(Effect.provide(world.layer)),
+      // STEADY's and SELLER's worth on each list's day, in Rp bn.
+      worth: yield* Effect.forEach(Object.keys(CLOSES), (date) =>
+        investorHarborRead(
+          { focus: { kind: "stock", code: CODE } },
+          WibDate.make(date)
+        ).pipe(
+          Effect.flatMap(investorHarborView),
+          Effect.map(({ focus }) => {
+            const value = focus?.bands.find(({ band }) => band === "5%")?.value
+            return value && Math.round(value.sum / 1e8) / 10
+          }),
+          Effect.provide(world.layer)
+        )
+      ),
+    }
+  })
+
+  it.effect(
+    "leave a stake's worth alone on the ex-date and are no buying",
+    () =>
+      Effect.gen(function* () {
+        const { lines, worth } = yield* spma(BONUS)
+        // 300 M × 222, then 390 M × 171 until SELLER's 13 M are gone.
+        assert.deepStrictEqual(worth, [66.6, 66.7, 66.7, 64.5])
+        assert.deepStrictEqual(
+          lines,
+          new Map([["SELLER", ["down", -13 * M, -13 * M]]])
+        )
+      })
+  )
+
+  it.effect("have no worth and no share change while held", () =>
+    Effect.gen(function* () {
+      const { lines, worth } = yield* spma(HELD_BONUS)
+      assert.deepStrictEqual(worth, [66.6, undefined, undefined, 64.5])
+      assert.deepStrictEqual(
+        lines,
+        new Map([["SELLER", ["down", undefined, null]]])
+      )
+    })
+  )
+})
+
 // Days in a row while most splits fall, then weeks apart: a split shows between
 // neighbours and between lists far apart, several of them at once too.
 const LISTS = [
@@ -690,13 +787,22 @@ describe("every change between two lists", () => {
         for (let seed = 1; seed <= STOCKS; seed++) {
           const code = `S${String(seed).padStart(3, "0")}`
           const { splits, days } = history(seed)
-          for (const [exDate, { times, held }] of splits)
+          for (const [exDate, { times, held, paidOn }] of splits)
             actions.push({
               code,
-              kind: times > 1 ? "split" : "reverse_split",
+              ...(paidOn === null
+                ? {
+                    kind: times > 1 ? "split" : "reverse_split",
+                    oldShares: 1,
+                    newShares: times,
+                  }
+                : {
+                    kind: "bonus",
+                    oldShares: 10,
+                    newShares: Math.round((times - 1) * 10),
+                    paidOn,
+                  }),
               exDate,
-              oldShares: 1,
-              newShares: times,
               status: held ? "held" : "applied",
               factor: held ? undefined : 1 / times,
               factorBasis: held ? undefined : "terms",

@@ -39,18 +39,25 @@ const RATIOS = [
   [4, 1],
   [10, 1],
 ] as const
+// What each share is after bonus shares of 100:30, 2:1 and 1:1.
+const BONUSES = [1.3, 1.5, 2] as const
 export const SEEDS = 400
 
 // A stock's history told day by day, as a holder who never trades lives it:
 // on an ex-date the shares they own and the price change together, so their
 // stake's worth never does; KSEI's list catches up on the second trading
-// day after. A held split happened all the same, but nobody knows its terms
+// day after, or the day bonus shares are paid out. A held split happened all the same, but nobody knows its terms
 // for sure.
 export const history = (seed: number) => {
   const next = random(seed)
   const splits = new Map<
     string,
-    { readonly times: number; readonly held: boolean }
+    {
+      readonly times: number
+      readonly held: boolean
+      // A bonus issue's alone.
+      readonly paidOn: string | null
+    }
   >()
   for (let count = Math.floor(next() * 4); count > 0; count--) {
     const [oldShares, newShares] =
@@ -58,10 +65,18 @@ export const history = (seed: number) => {
     // Often a few days after another one.
     const at = 5 + Math.floor(next() * (next() < 0.5 ? 6 : TRADING.length - 5))
     const exDate = TRADING[at]
+    const held = next() < 0.3
+    const bonus = next() < 0.3
     if (exDate !== undefined)
       splits.set(exDate, {
-        times: newShares / oldShares,
-        held: next() < 0.3,
+        times: bonus
+          ? (BONUSES[Math.floor(next() * BONUSES.length)] ?? BONUSES[0])
+          : newShares / oldShares,
+        held,
+        // After the last day told, when that is too soon.
+        paidOn: bonus
+          ? (TRADING[at + 1 + Math.floor(next() * 20)] ?? "2027-02-26")
+          : null,
       })
   }
   let owned = 1_000_000
@@ -80,12 +95,15 @@ export const history = (seed: number) => {
   >()
   const priced = new Set<string>()
   const counted = new Set<string>()
-  const settling: Array<{ exDate: string; times: number; wait: number }> = []
+  const settling: Array<{
+    exDate: string
+    times: number
+    from: string | undefined
+  }> = []
   for (const date of CALENDAR) {
     if (TRADING.includes(date)) {
       for (const each of settling) {
-        each.wait -= 1
-        if (each.wait !== 0) continue
+        if (each.from !== date) continue
         listed *= each.times
         counted.add(each.exDate)
       }
@@ -94,7 +112,11 @@ export const history = (seed: number) => {
         owned *= split.times
         price /= split.times
         priced.add(date)
-        settling.push({ exDate: date, times: split.times, wait: 2 })
+        settling.push({
+          exDate: date,
+          times: split.times,
+          from: split.paidOn ?? TRADING[TRADING.indexOf(date) + 2],
+        })
       }
     }
     days.set(date, {

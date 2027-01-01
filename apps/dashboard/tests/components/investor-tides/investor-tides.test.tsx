@@ -572,9 +572,9 @@ describe("Investor Tides", () => {
       )
     )
     expect(stocks()[1]).toBe(
-      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor HarborNo tide · Split held"
+      "NSSSNSSS TBKCrossings 1 in · 1 outInvestor HarborNo tide · Split or bonus held"
     )
-    expect(text()).toContain("No tide: 1 stock (split held 1)")
+    expect(text()).toContain("No tide: 1 stock (split or bonus held 1)")
   })
 
   test("says when no stock has a close", async () => {
@@ -595,7 +595,9 @@ describe("Investor Tides", () => {
       )
     )
     expect(headline()?.[1]).toBe("No stock has a tide.")
-    expect(text()).toContain("No tide: 2 stocks (no close 1, split held 1)")
+    expect(text()).toContain(
+      "No tide: 2 stocks (no close 1, split or bonus held 1)"
+    )
   })
 
   test("says the closes couldn't be read, not that there were none", async () => {
@@ -621,7 +623,7 @@ describe("Investor Tides", () => {
       )
     )
     expect(stocks()).toEqual([
-      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M upKSEI's list still counts the shares from before the split of 19 Nov 2026.",
+      "ENRGENRG TBKInvestor Harbor▲ Rp19.5 M upKSEI's list doesn't count the new shares of 19 Nov 2026 yet.",
       "NSSSNSSS TBKCrossings 1 in · 1 outInvestor Harbor▲ Rp689.92 B up",
     ])
   })

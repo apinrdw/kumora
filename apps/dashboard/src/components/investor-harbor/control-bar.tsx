@@ -184,7 +184,7 @@ const closeLine = (
     if (close === undefined) return `No close on ${on}, so no values.`
     const heldIn = (band: Band) => prices[band].get(focus.code) === "split held"
     if (heldIn("5%"))
-      return `No values: a split of ${focus.code} is held, not yet applied, so the close of ${on} doesn't fit the shares listed.`
+      return `No values: a split or bonus issue of ${focus.code} is held, not yet applied, so the close of ${on} doesn't fit the shares listed.`
     const lines = [`Values at the close of ${on}, ${yield* idr(close)}.`]
     const daily = uncounted["5%"].get(focus.code)
     if (daily !== undefined) lines.push(yield* uncountedText(daily))
@@ -195,7 +195,7 @@ const closeLine = (
       )
     if (heldIn("1%"))
       lines.push(
-        `None in the ${BAND_TITLE["1%"]} band: a split of ${focus.code} is held, not yet applied.`
+        `None in the ${BAND_TITLE["1%"]} band: a split or bonus issue of ${focus.code} is held, not yet applied.`
       )
     return lines.join(" ")
   })

@@ -1007,8 +1007,8 @@ export const lastClose = (candles: CandleColumns) =>
   })
 
 // One ex-date's marker on the chart: its axis day and its tag, `SS 1:5`,
-// `RS 3:2` or `HMETD 9:1`, with `· not adjusted` for a factor of 1 and
-// `· held` for a held corporate action.
+// `RS 3:2`, `HMETD 9:1` or `Bonus 100:30`, with `· not adjusted` for a factor
+// of 1 and `· held` for a held corporate action.
 export interface ExDateMark {
   readonly day: number
   readonly tag: string
@@ -1018,6 +1018,7 @@ const KIND_TAG = {
   split: "SS",
   reverse_split: "RS",
   rights_issue: "HMETD",
+  bonus: "Bonus",
 } as const satisfies Record<
   BrokerInventoryRead["exDates"][number]["kind"],
   string

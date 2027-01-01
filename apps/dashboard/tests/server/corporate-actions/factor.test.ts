@@ -13,11 +13,36 @@ describe("the factor from Stockbit's terms", () => {
     Effect.gen(function* () {
       assert.deepStrictEqual(
         yield* termsFactor(
-          { oldShares: 9, newShares: 1, exercisePrice: 100 },
+          {
+            kind: "rights_issue",
+            oldShares: 9,
+            newShares: 1,
+            exercisePrice: 100,
+          },
           Option.none()
         ),
         Option.none()
       )
+    })
+  )
+})
+
+// IDX's own previous close, for these and the four others of 2026, is in
+// parse.test.ts.
+describe("the factor of bonus shares", () => {
+  it.effect("is the old shares over the old and new together", () =>
+    Effect.gen(function* () {
+      for (const [oldShares, newShares, factor] of [
+        [1, 1, 1 / 2],
+        [100, 30, 100 / 130],
+      ] as const)
+        assert.deepStrictEqual(
+          yield* termsFactor(
+            { kind: "bonus", oldShares, newShares, exercisePrice: null },
+            Option.none()
+          ),
+          Option.some(factor)
+        )
     })
   )
 })

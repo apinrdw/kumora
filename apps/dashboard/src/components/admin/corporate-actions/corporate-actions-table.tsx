@@ -40,6 +40,7 @@ const KIND = {
   split: "Split",
   reverse_split: "Reverse split",
   rights_issue: "Rights issue",
+  bonus: "Bonus issue",
 } as const satisfies Record<CorporateActionRow["kind"], string>
 
 const STATUS = {
@@ -169,6 +170,12 @@ const COLUMNS: ReadonlyArray<KColumn<Row>> = [
         {row.oldShares}:{row.newShares}
       </span>
     ),
+  },
+  {
+    key: "paidOn",
+    label: "Paid out",
+    description: "The day a bonus issue's new shares reach their holders.",
+    cell: (row) => <span className="num">{row.paidOn ?? NONE}</span>,
   },
   {
     key: "exercisePrice",

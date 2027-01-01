@@ -32,8 +32,8 @@ const NOTES = (
     </p>
     <p className="m-0">
       A trade counts on its own day, or on its report's published day when it
-      has no usable date. Lots from before a split are adjusted to today's,
-      unlike the list's.
+      has no usable date. Lots from before a split or bonus issue are adjusted
+      to today's, unlike the list's.
     </p>
     <p className="m-0">
       The value is the lots at the price filed, never at a close. A price more

@@ -14,7 +14,7 @@ const day = (date: string) => WibDate.make(date)
 
 const PKPK = StockCode.make("PKPK")
 const split = (exDate: string, factor: number | null = 0.2) =>
-  ({ code: PKPK, exDate: day(exDate), factor }) as ShareSplit
+  ({ code: PKPK, exDate: day(exDate), paidOn: null, factor }) as ShareSplit
 
 // The split named of PKPK on the list dated `list` at a close of `on`.
 const named = Effect.fnUntraced(function* (

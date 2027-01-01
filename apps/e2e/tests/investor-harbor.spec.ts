@@ -2918,7 +2918,7 @@ test.describe("Investor Harbor", () => {
     // The shares shown times the close aren't the value, so it says why.
     await expect(
       page.getByText(
-        "Values at the close of 20 Nov 2026, Rp150. KSEI's list still counts the shares from before the split of 20 Nov 2026."
+        "Values at the close of 20 Nov 2026, Rp150. KSEI's list doesn't count the new shares of 20 Nov 2026 yet."
       )
     ).toBeVisible()
 
@@ -2926,7 +2926,7 @@ test.describe("Investor Harbor", () => {
     await page.reload()
     await expect(
       page.getByText(
-        "No values: a split of TRUE is held, not yet applied, so the close of 20 Nov 2026 doesn't fit the shares listed."
+        "No values: a split or bonus issue of TRUE is held, not yet applied, so the close of 20 Nov 2026 doesn't fit the shares listed."
       )
     ).toBeVisible()
     await expect(band(page, "5% and above").first()).not.toContainText("Rp")

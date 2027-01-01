@@ -317,8 +317,8 @@ const closesOn = Effect.fnUntraced(function* (
   // Left out once, or every day would go through all of them.
   const oldest = [...closes.keys()].sort()[0]
   if (oldest === undefined) return { prices: new Map(), splits: [] }
-  const recent = yield* Effect.filter(splits, ({ exDate }) =>
-    Effect.map(holdsNewShares(oldest, exDate), (held) => !held)
+  const recent = yield* Effect.filter(splits, (split) =>
+    Effect.map(holdsNewShares(oldest, split), (held) => !held)
   )
   const prices = new Map<WibDate, ReadonlyMap<StockCode, ListedPrice>>()
   for (const [day, on] of closes)

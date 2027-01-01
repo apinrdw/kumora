@@ -180,6 +180,47 @@ describe("the broker inventory read, adjusted for corporate actions", () => {
     })
   )
 
+  it.effect(
+    "counts bonus shares on top of the old ones, from the ex-date and not the payout day",
+    () =>
+      Effect.gen(function* () {
+        // SPMA's 100:30, whose previous close IDX set at 171 for 222.
+        const read = yield* adjustedRead(
+          {
+            "2026-07-08": session(222, 1_000),
+            "2026-07-09": session(171, 1_300),
+            "2026-07-30": session(175, 1_300),
+          },
+          [
+            {
+              code: "RMKE",
+              kind: "bonus",
+              exDate: "2026-07-09",
+              paidOn: "2026-07-30",
+              oldShares: 100,
+              newShares: 30,
+              status: "applied",
+              factor: 1 / 1.3,
+            },
+          ],
+          { from: "2026-07-08", to: "2026-07-30" },
+          "2026-07-31"
+        )
+        assert.deepStrictEqual(near(read.candles.close), [170.769231, 171, 175])
+        assert.deepStrictEqual(near(read.candles.volume), [1_300, 1_300, 1_300])
+        assert.deepStrictEqual([...new Set(read.averageFactor)], [1])
+        assert.deepStrictEqual(read.exDates, [
+          {
+            day: day("2026-07-09"),
+            kind: "bonus",
+            oldShares: 100,
+            newShares: 30,
+            state: "adjusted",
+          },
+        ])
+      })
+  )
+
   // Calibration: a rights issue that scaled lots, as a split does, fails.
   it.effect(
     "scales prices and averages before an in-the-money rights issue, never lots",

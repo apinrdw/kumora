@@ -35,6 +35,7 @@ import {
 } from "../market-live/protobuf"
 import { memorySql } from "../market-live/sql"
 import recorded from "../market-live/fixtures/ajaib-trades-2026-11-09.json"
+import bonus from "./fixtures/stockbit-bonus.json"
 import reversesplit from "./fixtures/stockbit-reversesplit.json"
 import rightissue from "./fixtures/stockbit-rightissue.json"
 import stocksplit from "./fixtures/stockbit-stocksplit.json"
@@ -60,7 +61,7 @@ const relaySocket = () => {
   }
 }
 
-type ReplyType = "stocksplit" | "reversesplit" | "rightissue"
+type ReplyType = "stocksplit" | "reversesplit" | "rightissue" | "bonus"
 
 // Stockbit's split or reverse split row, the fixture's shape with these terms.
 const splitRow = (row: {
@@ -80,6 +81,18 @@ const splitRow = (row: {
   stocksplit_ratio: "9.999 : 1",
   stocksplit_factor: "123",
 })
+
+// Stockbit's bonus row, the fixture's SPMA with these fields changed.
+const SPMA = bonus.data.bonus.find(
+  ({ company_symbol }) => company_symbol === "SPMA"
+)!
+const bonusBody = (
+  rows: ReadonlyArray<{ readonly [field in keyof typeof SPMA]?: unknown }>
+) =>
+  JSON.stringify({
+    data: { bonus: rows.map((row) => ({ ...SPMA, ...row })) },
+    message: "ok",
+  })
 
 // Stockbit's rights issue row, the fixture's shape with these terms.
 const rightsRow = (row: {
@@ -394,6 +407,137 @@ describe("parsing kept corporate-action replies", () => {
         )
         assert.deepStrictEqual(rounded(day.actions()), expected)
       })
+  )
+
+  it.effect(
+    "the recorded bonus shares and stock dividends parse with their payout day, each applied over IDX's closes",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        // Each one's cum close, and the previous close IDX set from it.
+        const CLOSES: Record<string, readonly [number, number]> = {
+          RISE: [9_700, 6_550],
+          MEGA: [5_050, 2_530],
+          MEJA: [118, 101],
+          WINS: [530, 525],
+          SPMA: [222, 171],
+          PPGL: [468, 280],
+        }
+        for (const row of bonus.data.bonus) {
+          const closes = CLOSES[row.company_symbol]
+          if (closes === undefined) continue
+          day.sealed(row.stocksplit_cumdate, row.company_symbol, closes[0])
+          day.sealed(
+            row.stocksplit_exdate,
+            row.company_symbol,
+            closes[1],
+            closes[1]
+          )
+        }
+        yield* day.send(
+          "bonus",
+          JSON.stringify(bonus),
+          "2026-12-23T01:40:04.000Z"
+        )
+        const paidOn = day.archive.database
+          .prepare(
+            "SELECT code, kind, paid_on AS paidOn FROM corporate_action ORDER BY ex_date"
+          )
+          .all()
+          .map((row) => [row.code, row.kind, row.paidOn])
+        assert.deepStrictEqual(paidOn, [
+          ["RISE", "bonus", "2026-02-09"],
+          ["WGSH", "bonus", "2026-04-24"],
+          ["MEGA", "bonus", "2026-04-30"],
+          ["CNMA", "bonus", "2026-04-28"],
+          ["MEJA", "bonus", "2026-05-08"],
+          ["WINS", "bonus", "2026-06-18"],
+          ["SPMA", "bonus", "2026-07-30"],
+          ["PPGL", "bonus", "2026-11-25"],
+          ["PSSI", "bonus", "2026-11-27"],
+        ])
+        assert.deepStrictEqual(
+          rounded(day.actions())
+            .filter(({ code }) => code in CLOSES)
+            .map(({ code, status, factor }) => [code, status, factor]),
+          [
+            ["RISE", "applied", 0.675676],
+            ["MEGA", "applied", 0.5],
+            ["MEJA", "applied", 0.857143],
+            ["WINS", "applied", 0.986111],
+            ["SPMA", "applied", 0.769231],
+            ["PPGL", "applied", 0.6],
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "two bonus rows of one ex-date are held as one, which an admin's resolution settles for good, and logged",
+    () =>
+      withWarnings((warnings) =>
+        Effect.gen(function* () {
+          const day = yield* tradingDay()
+          day.sealed("2026-07-08", "SPMA", 222, 220)
+          // From both: 222 × 100 ÷ (100 + 30 + 20).
+          day.sealed("2026-07-09", "SPMA", 148, 148)
+          const rows = [
+            { sahambonus_id: "7735", stocksplit_new: "20" },
+            { sahambonus_id: "7730" },
+          ]
+          const sent = yield* day.send(
+            "bonus",
+            bonusBody(rows),
+            "2026-12-23T01:40:01.000Z"
+          )
+          const stored = () =>
+            day
+              .actions()
+              .map(({ newShares, status, resolvedBy }) => [
+                newShares,
+                status,
+                resolvedBy,
+              ])
+          assert.deepStrictEqual(stored(), [[30, "held", null]])
+          assert.deepStrictEqual(warnings, [
+            [
+              "Two bonus rows on one ex-date",
+              { id: Number(sent), place: "SPMA 2026-07-09" },
+            ],
+          ])
+          day.archive.database.exec(
+            "UPDATE corporate_action SET status = 'dismissed', resolved_by = 'admin@example.com'"
+          )
+          // The next day's list, in the other order.
+          yield* day.send(
+            "bonus",
+            bonusBody([...rows].reverse()),
+            "2026-12-24T01:40:01.000Z"
+          )
+          assert.deepStrictEqual(stored(), [
+            [30, "dismissed", "admin@example.com"],
+          ])
+        })
+      )
+  )
+
+  it.effect("a moved payout day replaces the row", () =>
+    Effect.gen(function* () {
+      const day = yield* tradingDay()
+      yield* day.send("bonus", bonusBody([{}]), "2026-12-23T01:40:01.000Z")
+      yield* day.send(
+        "bonus",
+        bonusBody([{ stocksplit_paymentdate: "2026-08-03" }]),
+        "2026-12-24T01:40:01.000Z"
+      )
+      assert.deepStrictEqual(
+        day.archive.database
+          .prepare("SELECT paid_on AS paidOn FROM corporate_action")
+          .all()
+          .map(({ paidOn }) => paidOn),
+        ["2026-08-03"]
+      )
+    })
   )
 
   it.effect(
@@ -892,6 +1036,23 @@ describe("a corporate-action reply that can't be read", () => {
       first: 'Expected a value greater than 0\n  at ["rightissue_price"]',
     },
     {
+      name: "bonus shares with no payout day yet",
+      type: "bonus",
+      body: bonusBody([{ stocksplit_paymentdate: "" }]),
+      rows: 1,
+      unread: 1,
+      first:
+        'Expected a string matching the RegExp ^\\d{4}-\\d{2}-\\d{2}$\n  at ["stocksplit_paymentdate"]',
+    },
+    {
+      name: "bonus shares paid out on their ex-date",
+      type: "bonus",
+      body: bonusBody([{ stocksplit_paymentdate: "2026-07-09" }]),
+      rows: 1,
+      unread: 1,
+      first: "the payout day must come after the ex-date",
+    },
+    {
       name: "a page of HTML",
       type: "stocksplit",
       body: "<!doctype html><title>Sign in</title>",
@@ -934,6 +1095,7 @@ describe("a corporate-action reply that can't be read", () => {
     ["a recorded split", "stocksplit", JSON.stringify(stocksplit)],
     ["a recorded reverse split", "reversesplit", JSON.stringify(reversesplit)],
     ["the recorded rights issues", "rightissue", JSON.stringify(rightissue)],
+    ["the recorded bonus shares", "bonus", JSON.stringify(bonus)],
   ] as const)
     it.effect(`${name} logs none`, () =>
       withWarnings((warnings) =>

@@ -109,6 +109,28 @@ const CORPORATE_ACTION_DAYS: ReadonlyArray<SeededDay> = ACTION_DAYS.map(
     ],
   })
 )
+// SPMA over the same days: 222 until a 100:30 stock dividend's ex-date on day
+// 8, then 171, IDX's own previous close for it. YP buys 1,000 lots a day.
+const BONUS_DAYS: ReadonlyArray<SeededDay> = ACTION_DAYS.map((day, index) => ({
+  day,
+  price: index < 8 ? 222 : 171,
+  flows: [
+    { broker: "YP", investorType: "D", buyLots: 1_000, sellLots: 0 },
+    { broker: "AK", investorType: "F", buyLots: 0, sellLots: 1_000 },
+  ],
+}))
+const SPMA_ACTIONS: ReadonlyArray<SeededCorporateAction> = [
+  {
+    code: "SPMA",
+    kind: "bonus",
+    exDate: SPLIT_EX,
+    paidOn: ACTION_DAYS[18] ?? "",
+    oldShares: 100,
+    newShares: 30,
+    status: "applied",
+    factor: 100 / 130,
+  },
+]
 const RMKE_ACTIONS: ReadonlyArray<SeededCorporateAction> = [
   {
     code: "RMKE",
@@ -520,8 +542,9 @@ test.describe("the Broker inventory tab", () => {
       BBCA: BROKER_DAYS,
       WBSA: SPLIT_DAYS,
       RMKE: CORPORATE_ACTION_DAYS,
+      SPMA: BONUS_DAYS,
     })
-    seedCorporateActions(RMKE_ACTIONS)
+    seedCorporateActions([...RMKE_ACTIONS, ...SPMA_ACTIONS])
     // The header's issuer name, the same months "the stock page" seeds.
     seedClassificationMonths(MONTHS)
   })
@@ -560,6 +583,25 @@ test.describe("the Broker inventory tab", () => {
     await expect(candle(RIGHTS_EX)).toHaveText(/C 418$/)
     // YP's 400 lots a day before the split count as 2,000 of today's.
     await expect.poll(() => plottedLines(page)).toContainEqual("YP [D] +20,800")
+  })
+
+  test("adjusts every day before a stock dividend from its ex-date, so the chart has no drop", async ({
+    page,
+  }) => {
+    await page.goto(`${DASHBOARD}/stocks/SPMA`)
+    const exDates = textCopy(page).getByRole("list", { name: "Ex-dates" })
+    await expect(exDates.getByRole("listitem")).toHaveText([/Bonus 100:30$/])
+    await expect(exDates.locator("time")).toHaveAttribute("datetime", SPLIT_EX)
+    const candle = (day: string) =>
+      textCopy(page)
+        .getByRole("list", { name: "Candles" })
+        .getByRole("listitem")
+        .filter({ has: page.locator(`a[href$="day=${day}"]`) })
+    // 222 × 100 ÷ 130, and 171 as traded since.
+    await expect(candle(ACTION_DAYS[7] ?? "")).toHaveText(/C 170\.77$/)
+    await expect(candle(SPLIT_EX)).toHaveText(/C 171$/)
+    // 8 days of 1,300 of today's lots, and 12 of 1,000.
+    await expect.poll(() => plottedLines(page)).toContainEqual("YP [D] +22,400")
   })
 
   test("opens first, its tab before Holdings, on Top 5 net buy and sell over 3M", async ({

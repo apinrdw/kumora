@@ -1,7 +1,7 @@
 // The corporate actions store (spec apinrdw/kumora#1113): each parsed
-// split, reverse split and rights issue, in ArchiveDb's corporate_action
-// table (archive-migrations/0016_corporate_actions.sql), beside the kept
-// Stockbit replies they come from, which nothing rebuilds.
+// split, reverse split, rights issue and bonus issue, in ArchiveDb's
+// corporate_action table (archive-migrations/0016_corporate_actions.sql),
+// beside the kept Stockbit replies they come from, which nothing rebuilds.
 //
 // Decision: a corporate action's row has one write rule
 // (apps/dashboard/docs/adr/0193-a-corporate-action-s-row-has-one-write-rule.md)
@@ -40,6 +40,8 @@ export interface Terms {
   readonly newShares: number
   // A rights issue's alone.
   readonly exercisePrice: number | null
+  // The day bonus shares are paid out; theirs alone.
+  readonly paidOn: WibDate | null
 }
 
 // A stored corporate action, as the admin page lists it.
@@ -50,6 +52,7 @@ export const CorporateActionRow = Schema.Struct({
   oldShares: Schema.Number,
   newShares: Schema.Number,
   exercisePrice: Schema.NullOr(Schema.Number),
+  paidOn: Schema.NullOr(WibDate),
   status: CorporateActionStatus,
   factor: Schema.NullOr(Schema.Number),
   factorBasis: Schema.NullOr(FactorBasis),
@@ -59,7 +62,7 @@ export const CorporateActionRow = Schema.Struct({
 export type CorporateActionRow = typeof CorporateActionRow.Type
 
 export const ROW_COLUMNS =
-  "code, kind, ex_date AS exDate, old_shares AS oldShares, new_shares AS newShares, exercise_price AS exercisePrice, status, factor, factor_basis AS factorBasis, resolved_by AS resolvedBy"
+  "code, kind, ex_date AS exDate, old_shares AS oldShares, new_shares AS newShares, exercise_price AS exercisePrice, paid_on AS paidOn, status, factor, factor_basis AS factorBasis, resolved_by AS resolvedBy"
 
 // An action a read of the code's days marks: applied with its factor, or
 // held, which applies nothing.
@@ -109,15 +112,15 @@ const decodeSplits = Schema.decodeUnknownEffect(Schema.Array(ShareSplit))
 export const MAX_SPLITS = 1000
 
 const SPLITS_SQL = {
-  sql: "SELECT code, ex_date AS exDate, CASE status WHEN 'applied' THEN factor END AS factor, CASE WHEN status = 'applied' AND factor_basis IS NOT 'close' THEN factor END AS shareFactor FROM corporate_action WHERE kind IN ('split', 'reverse_split') AND status IN ('applied', 'held') ORDER BY ex_date DESC, code LIMIT ?",
+  sql: "SELECT code, ex_date AS exDate, CASE status WHEN 'applied' THEN factor END AS factor, CASE WHEN status = 'applied' AND factor_basis IS NOT 'close' THEN factor END AS shareFactor, paid_on AS paidOn FROM corporate_action WHERE kind IN ('split', 'reverse_split', 'bonus') AND status IN ('applied', 'held') ORDER BY ex_date DESC, code LIMIT ?",
   params: [MAX_SPLITS],
   // Its row budget (holdings/investor-harbor-schema.ts, `Budgeted`).
   rows: MAX_SPLITS,
 }
 
-// Every stock's applied and held splits and reverse splits, newest first,
-// for what reads KSEI's lists of many stocks. A rights issue leaves a holder's
-// shares alone.
+// Every stock's applied and held splits, reverse splits and bonus shares,
+// newest first, for what reads KSEI's lists of many stocks. A rights issue
+// leaves a holder's shares alone.
 export const readSplits = Effect.gen(function* () {
   const [rows = []] = yield* (yield* ArchiveDb).batch([SPLITS_SQL])
   return yield* decodeSplits(rows).pipe(Effect.orDie)
@@ -135,7 +138,7 @@ const TERMS: typeof FactorBasis.Type = "terms"
 // The row at the terms' place while it still holds these terms: a write
 // computed from terms a reply has since replaced changes nothing.
 const THESE_TERMS =
-  "code = ? AND kind = ? AND ex_date = ? AND old_shares = ? AND new_shares = ? AND exercise_price IS ?"
+  "code = ? AND kind = ? AND ex_date = ? AND old_shares = ? AND new_shares = ? AND exercise_price IS ? AND paid_on IS ?"
 
 // A kept reply, by what orders it among the others: when the relay received
 // it, then its id.
@@ -154,8 +157,8 @@ export type Checked =
 // The parse's statements number one listed action's parameters alike:
 // ?1 code, ?2 kind, ?3 ex-date, ?4 Stockbit's id, ?5 and ?6 when the reply
 // was received and its id, ?7 old shares, ?8 new shares, ?9 exercise price,
-// then what a replaced row takes: ?10 status, ?11 factor, ?12 its basis,
-// ?13 source.
+// ?10 payout day, then what a replaced row takes: ?11 status, ?12 factor, ?13
+// its basis, ?14 source.
 //
 // Whether the reply is the newest to list the action: no row it matches,
 // the one at its place or the one that carries its Stockbit id at another
@@ -177,28 +180,30 @@ WHERE kind = ?2 AND stockbit_id = ?4 AND (code, ex_date) <> (?1, ?3)
 const CONFIRM = `UPDATE corporate_action
 SET confirmed_at = ?5, confirmed_id = ?6, stockbit_id = ?4
 WHERE code = ?1 AND kind = ?2 AND ex_date = ?3 AND old_shares = ?7
-  AND new_shares = ?8 AND exercise_price IS ?9
+  AND new_shares = ?8 AND exercise_price IS ?9 AND paid_on IS ?10
   AND ${NEWEST}`
 
 // Terms the reply gives for the first time or changes: the row at their
 // place, whole, with no admin's resolution. A row that holds them already
 // is left as CONFIRM wrote it.
 const REPLACE = `INSERT INTO corporate_action
-  (code, kind, ex_date, old_shares, new_shares, exercise_price, status,
+  (code, kind, ex_date, old_shares, new_shares, exercise_price, paid_on, status,
    factor, factor_basis, source, resolved_by, stockbit_id, confirmed_at,
    confirmed_id)
-SELECT ?1, ?2, ?3, ?7, ?8, ?9, ?10, ?11, ?12, ?13, NULL, ?4, ?5, ?6
+SELECT ?1, ?2, ?3, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, ?4, ?5, ?6
 WHERE ${NEWEST}
 ON CONFLICT (code, kind, ex_date) DO UPDATE SET
   old_shares = excluded.old_shares, new_shares = excluded.new_shares,
-  exercise_price = excluded.exercise_price, status = excluded.status,
+  exercise_price = excluded.exercise_price, paid_on = excluded.paid_on,
+  status = excluded.status,
   factor = excluded.factor, factor_basis = excluded.factor_basis,
   source = excluded.source, resolved_by = NULL,
   stockbit_id = excluded.stockbit_id, confirmed_at = excluded.confirmed_at,
   confirmed_id = excluded.confirmed_id
 WHERE (corporate_action.old_shares, corporate_action.new_shares)
     <> (excluded.old_shares, excluded.new_shares)
-  OR corporate_action.exercise_price IS NOT excluded.exercise_price`
+  OR corporate_action.exercise_price IS NOT excluded.exercise_price
+  OR corporate_action.paid_on IS NOT excluded.paid_on`
 
 // Decision: a corporate action's row has one write rule
 // (apps/dashboard/docs/adr/0193-a-corporate-action-s-row-has-one-write-rule.md)
@@ -227,6 +232,7 @@ export const list = (
       action.oldShares,
       action.newShares,
       action.exercisePrice,
+      action.paidOn,
       checked.status,
       checked.status === "applied" ? checked.factor : null,
       checked.status === "applied" ? TERMS : null,
@@ -234,7 +240,7 @@ export const list = (
     ]
     return [
       { sql: REMOVE_MOVED, params: params.slice(0, 6) },
-      { sql: CONFIRM, params: params.slice(0, 9) },
+      { sql: CONFIRM, params: params.slice(0, 10) },
       ...(yield* settle(action, checked, reply)),
       { sql: REPLACE, params },
     ]
@@ -263,6 +269,7 @@ export const settle = (
       terms.oldShares,
       terms.newShares,
       terms.exercisePrice,
+      terms.paidOn,
       ...(confirmedBy === undefined
         ? []
         : [confirmedBy.receivedAt, confirmedBy.id]),
@@ -287,6 +294,7 @@ const UnresolvedRow = Schema.Struct({
   oldShares: Schema.Number,
   newShares: Schema.Number,
   exercisePrice: Schema.NullOr(Schema.Number),
+  paidOn: Schema.NullOr(WibDate),
 })
 
 // The most actions a check holds at once.
@@ -306,7 +314,7 @@ export const eachUnresolved = <E, R>(
     for (;;) {
       const [rows = []] = yield* archive.batch([
         {
-          sql: "SELECT code, kind, ex_date AS exDate, old_shares AS oldShares, new_shares AS newShares, exercise_price AS exercisePrice FROM corporate_action WHERE status = ? AND resolved_by IS NULL AND (code, kind, ex_date) > (?, ?, ?) ORDER BY code, kind, ex_date LIMIT ?",
+          sql: "SELECT code, kind, ex_date AS exDate, old_shares AS oldShares, new_shares AS newShares, exercise_price AS exercisePrice, paid_on AS paidOn FROM corporate_action WHERE status = ? AND resolved_by IS NULL AND (code, kind, ex_date) > (?, ?, ?) ORDER BY code, kind, ex_date LIMIT ?",
           params: [status, ...after, CHECK_PAGE],
         },
       ])
@@ -378,6 +386,7 @@ export const resolve = (
         seen.oldShares,
         seen.newShares,
         seen.exercisePrice,
+        seen.paidOn,
         seen.status,
         seen.factor,
         seen.factorBasis,

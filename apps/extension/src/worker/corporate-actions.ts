@@ -119,7 +119,7 @@ export const backfillPending = Effect.fnUntraced(function* (
 })
 
 // A try that called Stockbit and missed waits this long before the next:
-// three lists a day need no faster retry. Waiting on a sign-in or a tab
+// a few lists a day need no faster retry. Waiting on a sign-in or a tab
 // calls nothing, so the first tick after either goes at once.
 export const CORPORATE_ACTION_RETRY = Duration.minutes(5)
 

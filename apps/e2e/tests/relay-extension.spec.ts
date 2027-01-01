@@ -166,6 +166,7 @@ test("the relay fetches Stockbit's corporate actions from the Stockbit tab, send
         ["stocksplit", '{"message":"ok","data":{"stocksplit":[]}}'],
         ["reversesplit", '{"message":"ok","data":{"stock_reverse":[]}}'],
         ["rightissue", '{"message":"ok","data":{"rightissue":[]}}'],
+        ["bonus", '{"message":"ok","data":{"bonus":[]}}'],
       ])
     // Each call carried the tab's own token; none renewed it.
     const corporateCalls = brokers.requests.filter(
@@ -175,7 +176,7 @@ test("the relay fetches Stockbit's corporate actions from the Stockbit tab, send
     )
     expect(
       corporateCalls.map((request) => request.headers.authorization)
-    ).toEqual(Array(3).fill(`Bearer ${STOCKBIT_TOKEN}`))
+    ).toEqual(Array(4).fill(`Bearer ${STOCKBIT_TOKEN}`))
     expect(
       brokers.requests.some((request) => request.path === "/login/refresh")
     ).toBe(false)

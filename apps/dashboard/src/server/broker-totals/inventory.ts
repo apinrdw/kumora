@@ -177,8 +177,8 @@ export const brokerInventory = Effect.fnUntraced(function* (
   // (apps/dashboard/docs/adr/0191-corporate-actions-adjust-on-read-to-today-s-basis.md)
   //
   // What `day`'s figures are multiplied by: its prices by every applied
-  // action's factor with a later ex-date, its lots divided by the splits' and
-  // reverse splits' alone, and its value, for the averages, by the rights
+  // action's factor with a later ex-date, its lots divided by every one's but
+  // the rights issues', and its value, for the averages, by the rights
   // issues' alone.
   const factorsOn = (day: WibDate) => {
     let lots = 1

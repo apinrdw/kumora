@@ -55,8 +55,27 @@ const RightsRow = Schema.Struct({
   rightissue_price: Schema.Int.check(Schema.isGreaterThan(0)),
 })
 
+// Bonus shares and stock dividends, in the split's fields but for the id:
+// `stocksplit_new` is what comes on top of the old, and `stocksplit_paymentdate`
+// the day the new shares are paid out (apinrdw/kumora#1375).
+const BonusRow = Schema.Struct({
+  sahambonus_id: Schema.String,
+  company_symbol: StockCode,
+  stocksplit_exdate: WibDate,
+  stocksplit_old: Shares,
+  stocksplit_new: Shares,
+  stocksplit_paymentdate: WibDate,
+}).check(
+  Schema.makeFilter(
+    (row) =>
+      row.stocksplit_paymentdate > row.stocksplit_exdate ||
+      "the payout day must come after the ex-date"
+  )
+)
+
 const decodeSplit = Schema.decodeUnknownResult(SplitRow)
 const decodeRights = Schema.decodeUnknownResult(RightsRow)
+const decodeBonus = Schema.decodeUnknownResult(BonusRow)
 
 const splitOf = (kind: Kind) => (row: unknown) =>
   Result.map(decodeSplit(row), (split): Parsed => ({
@@ -66,6 +85,7 @@ const splitOf = (kind: Kind) => (row: unknown) =>
     oldShares: split.stocksplit_old,
     newShares: split.stocksplit_new,
     exercisePrice: null,
+    paidOn: null,
     stockbitId: split.stocksplit_id,
   }))
 
@@ -77,7 +97,20 @@ const rightsOf = (row: unknown) =>
     oldShares: rights.rightissue_old,
     newShares: rights.rightissue_new,
     exercisePrice: rights.rightissue_price,
+    paidOn: null,
     stockbitId: rights.rightissue_id,
+  }))
+
+const bonusOf = (row: unknown) =>
+  Result.map(decodeBonus(row), (bonus): Parsed => ({
+    code: bonus.company_symbol,
+    kind: "bonus",
+    exDate: bonus.stocksplit_exdate,
+    oldShares: bonus.stocksplit_old,
+    newShares: bonus.stocksplit_new,
+    exercisePrice: null,
+    paidOn: bonus.stocksplit_paymentdate,
+    stockbitId: bonus.sahambonus_id,
   }))
 
 // The key each list's rows sit under, and what reads one row.
@@ -85,6 +118,7 @@ const LISTS = {
   stocksplit: { key: "stocksplit", read: splitOf("split") },
   reversesplit: { key: "stock_reverse", read: splitOf("reverse_split") },
   rightissue: { key: "rightissue", read: rightsOf },
+  bonus: { key: "bonus", read: bonusOf },
 } as const
 
 const decodeBody = Schema.decodeUnknownOption(
@@ -93,6 +127,30 @@ const decodeBody = Schema.decodeUnknownOption(
   )
 )
 const decodeList = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
+
+// A stock can give bonus shares and a stock dividend on one ex-date (KLAS,
+// November 2024), which one list now holds as two rows of one place in the
+// table. The one of the lowest id stands for both, so each reply writes the
+// same one: the exchange's previous close is from both, so the check holds it
+// for an admin.
+const onePerExDate = Effect.fnUntraced(function* (
+  reply: number,
+  actions: ReadonlyArray<Parsed>
+) {
+  const kept = new Map<string, Parsed>()
+  for (const action of [...actions].sort(
+    (a, b) => Number(a.stockbitId) - Number(b.stockbitId)
+  )) {
+    const place = `${action.code} ${action.exDate}`
+    if (kept.has(place))
+      yield* Effect.logWarning("Two bonus rows on one ex-date", {
+        id: reply,
+        place,
+      })
+    else kept.set(place, action)
+  }
+  return [...kept.values()]
+})
 
 // The actions a reply lists. A row without whole terms is skipped, and a
 // reply without its list gives none. Either logs one warning, since the
@@ -120,7 +178,7 @@ const parseBody = Effect.fnUntraced(function* ({
       unread: unread.length,
       first,
     })
-  return actions
+  return type === "bonus" ? yield* onePerExDate(id, actions) : actions
 })
 
 const HELD: Checked = { status: "held" }

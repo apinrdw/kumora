@@ -7,6 +7,8 @@ export const CorporateActionKind = Schema.Literals([
   "split",
   "reverse_split",
   "rights_issue",
+  // New shares on top of the old for nothing, a stock dividend's too.
+  "bonus",
 ])
 
 // Applied: it adjusts. Held: it disagrees with the exchange's previous
