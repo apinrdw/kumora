@@ -6,10 +6,10 @@ import type { ReactNode } from "react"
 import { NoAccess } from "@/components/no-access"
 import { NotFound } from "@/components/not-found"
 import { AppShell } from "@/components/shell/app-shell"
+import { accessTo, dropGateAnswer } from "@/lib/gate-answer"
 import { pageFeature } from "@/lib/page-feature"
+import type { PageAccess } from "@/server/auth/gate"
 import { gatePageFn } from "@/server/auth/gate.functions"
-
-type PageAccess = Awaited<ReturnType<typeof gatePageFn>>
 
 // Every page in the shell sits under this layout, behind the sign-in gate.
 export const Route = createFileRoute("/_app")({
@@ -18,14 +18,21 @@ export const Route = createFileRoute("/_app")({
   beforeLoad: ({
     location,
     matches,
+    preload,
   }): Promise<{ readonly access: PageAccess }> => {
     const feature = Effect.runSync(pageFeature(matches))
     // A page that names no feature has nothing the policy could allow.
-    if (feature === undefined) throw notFound()
+    if (feature === undefined) {
+      if (!preload) Effect.runSync(dropGateAnswer)
+      throw notFound()
+    }
     return runLoader(
       Effect.map(
-        loadServerFn(() =>
-          gatePageFn({ data: { href: location.href, feature } })
+        accessTo(
+          { location, feature, preload },
+          loadServerFn(() =>
+            gatePageFn({ data: { href: location.href, feature } })
+          )
         ),
         (access) => ({ access })
       )
