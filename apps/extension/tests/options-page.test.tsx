@@ -345,7 +345,7 @@ it.live(
       })
       const lists = (years: ReadonlyArray<number>) =>
         years.flatMap((year) =>
-          ["stocksplit", "reversesplit", "rightissue"].map((list) => ({
+          ["stocksplit", "reversesplit", "rightissue", "bonus"].map((list) => ({
             type: list,
             year,
           }))
@@ -357,7 +357,7 @@ it.live(
       })
       expect(
         find('output[aria-label="Corporate actions backfill"]').textContent
-      ).toBe("2 of 6 lists kept (2025–2026)")
+      ).toBe("2 of 8 lists kept (2025–2026)")
       yield* Effect.promise(() =>
         chrome.storage.local.set({
           corporateActionsBackfill: {
@@ -369,7 +369,7 @@ it.live(
       yield* settle
       expect(
         find('output[aria-label="Corporate actions backfill"]').textContent
-      ).toBe("Done 23 Dec 08:41 WIB: 6 of 6 lists kept (2025–2026)")
+      ).toBe("Done 23 Dec 08:41 WIB: 8 of 8 lists kept (2025–2026)")
       // A week on it runs again: what it has kept since, and when it last
       // kept them all.
       yield* Effect.promise(() =>
@@ -383,6 +383,6 @@ it.live(
       yield* settle
       expect(
         find('output[aria-label="Corporate actions backfill"]').textContent
-      ).toBe("3 of 6 lists kept (2025–2026), last done 16 Dec 08:41 WIB")
+      ).toBe("4 of 8 lists kept (2025–2026), last done 16 Dec 08:41 WIB")
     })
 )

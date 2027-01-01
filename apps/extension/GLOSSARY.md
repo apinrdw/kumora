@@ -33,7 +33,7 @@ Ajaib's stock code list, fetched once a WIB day from the Ajaib tab with the page
 _Avoid_: universe
 
 **Corporate-action fetch**:
-Stockbit's split, reverse split and rights issue lists, fetched once a WIB day from the Stockbit tab with the tab's own sign-in and sent up raw, and again to each target's fresh socket when it is that socket's day's. It never renews the sign-in: with no token, an expired one or one Stockbit refused, it waits for the tab's next token. The options page shows when the day's lists were last all kept and why the last try failed.
+Stockbit's split, reverse split, rights issue and bonus issue lists, fetched once a WIB day from the Stockbit tab with the tab's own sign-in and sent up raw, and again to each target's fresh socket when it is that socket's day's. It never renews the sign-in: with no token, an expired one or one Stockbit refused, it waits for the tab's next token. The options page shows when the day's lists were last all kept and why the last try failed.
 _Avoid_: corporate-action sync
 
 **Corporate-action backfill**:

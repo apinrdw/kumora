@@ -468,8 +468,16 @@ _Avoid_: Backfill (that is the relay's REST fetch of missed trades)
 ### Corporate actions
 
 **Corporate action**:
-A split, reverse split or rights issue of one stock code, with its ex-date and ratio, and for a rights issue its exercise price, as Stockbit lists it. Cash dividends, bonus shares and stock dividends are not corporate actions here.
+A split, reverse split, rights issue or bonus issue of one stock code, with its ex-date and ratio, for a rights issue its exercise price and for a bonus issue its payout day, as Stockbit lists it. A cash dividend is not a corporate action here.
 _Avoid_: Aksi korporasi (in text), event
+
+**Bonus issue**:
+New shares a company gives its holders for nothing, on top of the ones they hold: bonus shares, and a stock dividend, which Stockbit lists among them. Its ratio is the old shares to the new ones on top, so 100:30 leaves 130.
+_Avoid_: Stock dividend (for the kind), saham bonus (in text)
+
+**Payout day**:
+The day a bonus issue's new shares reach their holders, some three weeks after its ex-date, and the first day KSEI's lists count them.
+_Avoid_: Payment date, distribution date
 
 **Ex-date**:
 The first trading day a code trades without what a corporate action gives: the first day on the new basis.
@@ -482,15 +490,15 @@ A code's last close before an ex-date.
 What a rights issue leaves a share worth on paper: the cum close times the old shares plus the exercise price times the new shares, over the old and new shares together.
 
 **Adjustment factor**:
-What a price from before an ex-date is multiplied by. A split's is its old shares over its new, and it divides lots too; a reverse split's is the same, above 1. A rights issue's is the TERP over the cum close, touches prices only, and is 1 when the exercise price is at or above the cum close.
+What a price from before an ex-date is multiplied by. A split's is its old shares over its new, and it divides lots too; a reverse split's is the same, above 1. A bonus issue's is its old shares over the old and new together, and it divides lots too. A rights issue's is the TERP over the cum close, touches prices only, and is 1 when the exercise price is at or above the cum close.
 _Avoid_: Ratio (that is the action's own terms)
 
 **Adjusted**:
-Said of a price, lots figure or average once every applied corporate action up to today has multiplied it by its adjustment factor, so a day reads on today's basis in every range. Rupiah value and Freq are never adjusted. The Broker inventory chart shows adjusted figures only, and marks each ex-date with its action and ratio, `SS 1:5`, adding `· not adjusted` for a rights issue whose factor is 1 and `· held` for a held corporate action.
+Said of a price, lots figure or average once every applied corporate action up to today has multiplied it by its adjustment factor, so a day reads on today's basis in every range. Rupiah value and Freq are never adjusted. The Broker inventory chart shows adjusted figures only, and marks each ex-date with its action and ratio, `SS 1:5` or `Bonus 100:30`, adding `· not adjusted` for a rights issue whose factor is 1 and `· held` for a held corporate action.
 _Avoid_: Normalised, back-filled
 
 **Corporate-action reply**:
-One answer of Stockbit's corporate-action list for a split, reverse split or rights issue, as the relay received it: the list, the year asked for if any, when it arrived, and the raw body. Kept whole in ArchiveDb and never changed or removed, so every parse reads the same replies.
+One answer of Stockbit's corporate-action lists (splits, reverse splits, rights issues or bonus issues), as the relay received it: the list, the year asked for if any, when it arrived, and the raw body. Kept whole in ArchiveDb and never changed or removed, so every parse reads the same replies.
 _Avoid_: Corporate-action response, payload
 
 **IDX day summary**:
@@ -920,11 +928,11 @@ The page that shows, across every stock, the holders that moved in one period: a
 _Avoid_: Holder moves (the page's former name; holder moves are its rows' changes), 5% holders page, block-holder feed
 
 **Holder move**:
-A holder's change against the period before: New, Up, Down, Transfer or Off list. An unchanged holder has none. A change across a split or reverse split counts in the new shares, so the split itself is none; while the split is held, the move goes by the holder's percentage and states no shares. Nor has an above-5% holder a move when something else, such as a stock dividend, only restated its shares. `src/domain/share-splits.ts` and `src/domain/holdings.ts` say which changes those are.
+A holder's change against the period before: New, Up, Down, Transfer or Off list. An unchanged holder has none. A change across a split, reverse split or bonus issue counts in the new shares, so the split itself is none; while the split is held, the move goes by the holder's percentage and states no shares. Nor has an above-5% holder a move when something no corporate action tells only restated its shares. `src/domain/share-splits.ts` and `src/domain/holdings.ts` say which changes those are.
 _Avoid_: Move (that is how a hot day turns cold), exit, entry
 
 **Tide**:
-A stock's net holder change in one period, in rupiah: the shares its holders gained or shed, valued at the stock's close on the period's trading day (a month's report date), with no earlier close standing in. From a split's ex-date until the lists count the new shares, on the second trading day after it, each old share counts as the new ones it became. Up and Down count their change. A crossing (a New or Off-list holder) counts only what surely crossed the report's threshold: a New holder's stake above it, an Off-list holder's last stake above it, since the report shows nothing under it; so a holder handing its stake to others nets out instead of showing as an inflow. A Transfer leaves it unchanged. A stock has no tide when it has no close that day, while such a split is a held corporate action, when a split leaves one of its moves without a share change, or when its only moves are Transfers. The market's tide for a period sums its stocks' in and out.
+A stock's net holder change in one period, in rupiah: the shares its holders gained or shed, valued at the stock's close on the period's trading day (a month's report date), with no earlier close standing in. From a split's ex-date until the lists count the new shares, on the second trading day after it or a bonus issue's payout day, each old share counts as the new ones it became. Up and Down count their change. A crossing (a New or Off-list holder) counts only what surely crossed the report's threshold: a New holder's stake above it, an Off-list holder's last stake above it, since the report shows nothing under it; so a holder handing its stake to others nets out instead of showing as an inflow. A Transfer leaves it unchanged. A stock has no tide when it has no close that day, while such a split is a held corporate action, when a split leaves one of its moves without a share change, or when its only moves are Transfers. The market's tide for a period sums its stocks' in and out.
 _Avoid_: Broker net flow (that is broker buying and selling), net flow, holder flow, net change
 
 **Investor Harbor**:

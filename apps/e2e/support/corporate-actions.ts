@@ -6,12 +6,14 @@ import { writeTo } from "./local-d1"
 /** One stored corporate action. */
 export interface SeededCorporateAction {
   readonly code: string
-  readonly kind: "split" | "reverse_split" | "rights_issue"
+  readonly kind: "split" | "reverse_split" | "rights_issue" | "bonus"
   readonly exDate: string
   readonly oldShares: number
   readonly newShares: number
   /** A rights issue's alone. */
   readonly exercisePrice?: number
+  /** The payout day; bonus shares' alone. */
+  readonly paidOn?: string
   readonly status: "applied" | "held" | "dismissed"
   /** Set whenever it is applied. */
   readonly factor?: number
@@ -26,7 +28,7 @@ export function seedCorporateActions(
     for (const code of new Set(actions.map((action) => action.code)))
       clear.run(code)
     const insert = db.prepare(
-      "INSERT INTO corporate_action (code, kind, ex_date, old_shares, new_shares, exercise_price, status, factor, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'e2e')"
+      "INSERT INTO corporate_action (code, kind, ex_date, old_shares, new_shares, exercise_price, paid_on, status, factor, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'e2e')"
     )
     for (const action of actions)
       insert.run(
@@ -36,6 +38,7 @@ export function seedCorporateActions(
         action.oldShares,
         action.newShares,
         action.exercisePrice ?? null,
+        action.paidOn ?? null,
         action.status,
         action.factor ?? null
       )

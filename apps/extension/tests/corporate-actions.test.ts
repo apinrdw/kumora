@@ -39,6 +39,7 @@ const URLS = [
   "https://exodus.stockbit.com/corpaction/stocksplit",
   "https://exodus.stockbit.com/corpaction/reversesplit",
   "https://exodus.stockbit.com/corpaction/rightissue",
+  "https://exodus.stockbit.com/corpaction/bonus",
 ]
 const bodyOf = (url: string) =>
   `{"data":{"${new URL(url).pathname.split("/").at(-1)}":[]},"message":"ok"}`
@@ -149,6 +150,7 @@ describe("Stockbit's corporate actions", () => {
             ["stocksplit", bodyOf(URLS[0]!), false],
             ["reversesplit", bodyOf(URLS[1]!), false],
             ["rightissue", bodyOf(URLS[2]!), false],
+            ["bonus", bodyOf(URLS[3]!), false],
           ]
         )
         assert.strictEqual(
@@ -159,10 +161,10 @@ describe("Stockbit's corporate actions", () => {
 
         yield* TestClock.adjust("1 hour")
         yield* relay.tick("2026-12-23T09:40:00")
-        assert.lengthOf(relay.fetches, 3)
+        assert.lengthOf(relay.fetches, 4)
 
         yield* relay.tick("2026-12-24T08:40:00")
-        assert.lengthOf(relay.fetches, 6)
+        assert.lengthOf(relay.fetches, 8)
       })
   )
 
@@ -175,7 +177,7 @@ describe("Stockbit's corporate actions", () => {
         const sent = yield* relay.corporateActions.catchUp(
           WibDate.make("2026-12-23")
         )
-        assert.lengthOf(sent, 3)
+        assert.lengthOf(sent, 4)
         assert.deepStrictEqual(
           yield* relay.corporateActions.catchUp(WibDate.make("2026-12-24")),
           []
@@ -194,7 +196,7 @@ describe("Stockbit's corporate actions", () => {
         assert.lengthOf(restarted.fetches, 0)
         assert.lengthOf(
           yield* restarted.corporateActions.catchUp(WibDate.make("2026-12-23")),
-          3
+          4
         )
       })
   )
@@ -217,8 +219,8 @@ describe("Stockbit's corporate actions", () => {
         relay.signIn(LIVE)
         yield* TestClock.adjust("10 seconds")
         yield* relay.tick("2026-12-23T08:40:20")
-        assert.lengthOf(relay.fetches, 3)
-        assert.lengthOf(yield* relay.sent, 3)
+        assert.lengthOf(relay.fetches, 4)
+        assert.lengthOf(yield* relay.sent, 4)
         assert.isUndefined(relay.stored()?.failure)
       })
   )
@@ -241,7 +243,7 @@ describe("Stockbit's corporate actions", () => {
         relay.signIn(token("2026-12-24T23:00:00", 4243))
         yield* TestClock.adjust("10 seconds")
         yield* relay.tick("2026-12-23T09:40:10")
-        assert.lengthOf(relay.fetches, 4)
+        assert.lengthOf(relay.fetches, 5)
         assert.isFalse(relay.fetches.some(({ url }) => url === REFRESH_URL))
       })
   )
@@ -273,12 +275,12 @@ describe("Stockbit's corporate actions", () => {
         yield* relay.tick("2026-12-23T08:45:00")
         assert.deepStrictEqual(
           relay.fetches.slice(3).map(({ url }) => url),
-          [URLS[2]]
+          URLS.slice(2)
         )
-        assert.lengthOf(yield* relay.sent, 1)
+        assert.lengthOf(yield* relay.sent, 2)
         assert.lengthOf(
           yield* relay.corporateActions.catchUp(WibDate.make("2026-12-23")),
-          3
+          4
         )
         assert.isUndefined(relay.stored()?.failure)
         assert.isDefined(relay.stored()?.fetchedAt)
@@ -325,14 +327,14 @@ describe("the corporate-action backfill", () => {
         const sent = yield* relay.sent
         assert.deepStrictEqual(
           sent
-            .slice(3)
+            .slice(4)
             .map((message) =>
               message._tag === "CorporateActionReply"
                 ? [message.type, message.year, message.body]
                 : message._tag
             ),
           relay.fetches
-            .slice(3)
+            .slice(4)
             .map(({ url }) => [
               new URL(url).pathname.split("/").at(-1),
               Number(new URL(url).searchParams.get("year")),
@@ -348,7 +350,7 @@ describe("the corporate-action backfill", () => {
 
         yield* TestClock.adjust("1 hour")
         yield* relay.tick("2026-12-23T09:40:00")
-        assert.lengthOf(relay.fetches, 9)
+        assert.lengthOf(relay.fetches, 12)
       })
   )
 
@@ -365,7 +367,7 @@ describe("the corporate-action backfill", () => {
             message._tag === "CorporateActionReply" ? message.year : "other"
           )
         ),
-        [undefined, undefined, undefined]
+        URLS.map(() => undefined)
       )
     })
   )
@@ -386,7 +388,7 @@ describe("the corporate-action backfill", () => {
         yield* TestClock.adjust("10 seconds")
         yield* relay.tick("2026-12-23T08:40:10")
         assert.deepStrictEqual(
-          relay.fetches.slice(3).map(({ url }) => url),
+          relay.fetches.slice(4).map(({ url }) => url),
           [...yearUrls(2025), ...yearUrls(2026)]
         )
       })
@@ -405,8 +407,8 @@ describe("the corporate-action backfill", () => {
         })
         yield* relay.tick("2026-12-23T08:40:00")
         assert.deepStrictEqual(
-          relay.fetches.slice(3).map(({ url }) => url),
-          yearUrls(2025)
+          relay.fetches.slice(4).map(({ url }) => url),
+          yearUrls(2025).slice(0, 3)
         )
         assert.deepStrictEqual(relay.stored()?.failure, {
           at: DateTime.toEpochMillis(wib("2026-12-23T08:40:00")),
@@ -426,9 +428,9 @@ describe("the corporate-action backfill", () => {
         yield* restarted.tick("2026-12-23T08:45:00")
         assert.deepStrictEqual(
           restarted.fetches.map(({ url }) => url),
-          [yearUrls(2025)[2], ...yearUrls(2026)]
+          [...yearUrls(2025).slice(2), ...yearUrls(2026)]
         )
-        assert.lengthOf(restarted.backfill()?.kept ?? [], 6)
+        assert.lengthOf(restarted.backfill()?.kept ?? [], 8)
         assert.isDefined(restarted.backfill()?.completedAt)
         assert.isUndefined(restarted.stored()?.failure)
       })
@@ -442,18 +444,18 @@ describe("the corporate-action backfill", () => {
           url.includes("year=") ? answer(401, "{}") : answer(200, bodyOf(url)),
       })
       yield* relay.tick("2026-12-23T08:40:00")
-      assert.lengthOf(relay.fetches, 4)
+      assert.lengthOf(relay.fetches, 5)
       assert.strictEqual(relay.stored()?.failure?.reason, "signed-out")
 
       relay.answer((url) => answer(200, bodyOf(url)))
       yield* TestClock.adjust("1 hour")
       yield* relay.tick("2026-12-23T09:40:00")
-      assert.lengthOf(relay.fetches, 4)
+      assert.lengthOf(relay.fetches, 5)
 
       relay.signIn(token("2026-12-24T23:00:00", 4243))
       yield* TestClock.adjust("10 seconds")
       yield* relay.tick("2026-12-23T09:40:10")
-      assert.lengthOf(relay.fetches, 10)
+      assert.lengthOf(relay.fetches, 13)
       assert.isFalse(relay.fetches.some(({ url }) => url === REFRESH_URL))
     })
   )
@@ -464,14 +466,14 @@ describe("the corporate-action backfill", () => {
       Effect.gen(function* () {
         const relay = yield* harness({ connected: true })
         yield* relay.tick("2026-12-16T08:40:00")
-        assert.lengthOf(relay.fetches, 9)
+        assert.lengthOf(relay.fetches, 12)
         yield* relay.sent
 
         // Six days on, only the day's lists.
         yield* TestClock.adjust("6 days")
         yield* relay.tick("2026-12-22T08:40:00")
         assert.deepStrictEqual(
-          relay.fetches.slice(9).map(({ url }) => url),
+          relay.fetches.slice(12).map(({ url }) => url),
           URLS
         )
         yield* relay.sent
@@ -479,12 +481,12 @@ describe("the corporate-action backfill", () => {
         yield* TestClock.adjust("1 day")
         yield* relay.tick("2026-12-23T08:40:00")
         assert.deepStrictEqual(
-          relay.fetches.slice(12).map(({ url }) => url),
+          relay.fetches.slice(16).map(({ url }) => url),
           [...URLS, ...yearUrls(2025), ...yearUrls(2026)]
         )
         assert.deepStrictEqual(
           (yield* relay.sent)
-            .slice(3)
+            .slice(4)
             .map((message) =>
               message._tag === "CorporateActionReply"
                 ? [message.type, message.year]
@@ -539,6 +541,32 @@ describe("the corporate-action backfill", () => {
       })
   )
 
+  // An update that adds a list (apinrdw/kumora#1375) finds a backfill done.
+  it.effect("fetches a list it has never kept, without the others again", () =>
+    Effect.gen(function* () {
+      const first = yield* harness({ connected: true })
+      yield* first.tick("2026-12-23T08:40:00")
+      const relay = yield* harness({
+        connected: true,
+        held: {
+          ...first.stored()!,
+          replies: first
+            .stored()!
+            .replies.filter(({ type }) => type !== "bonus"),
+        },
+        backfill: {
+          ...first.backfill()!,
+          kept: first.backfill()!.kept.filter(({ type }) => type !== "bonus"),
+        },
+      })
+      yield* relay.tick("2026-12-23T09:40:00")
+      assert.deepStrictEqual(
+        relay.fetches.map(({ url }) => url),
+        [URLS[3], yearUrls(2025)[3], yearUrls(2026)[3]]
+      )
+    })
+  )
+
   it.effect("a new year fetches that year's lists alone", () =>
     Effect.gen(function* () {
       const relay = yield* harness({ connected: true })
@@ -547,7 +575,7 @@ describe("the corporate-action backfill", () => {
       relay.signIn(token("2027-01-05T23:00:00"))
       yield* relay.tick("2027-01-04T08:40:00")
       assert.deepStrictEqual(
-        relay.fetches.slice(9).map(({ url }) => url),
+        relay.fetches.slice(12).map(({ url }) => url),
         [...URLS, ...yearUrls(2027)]
       )
     })

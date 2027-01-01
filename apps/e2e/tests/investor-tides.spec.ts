@@ -128,9 +128,9 @@ test.describe("Investor Tides", () => {
     await expect(
       table(page).getByText(/^KSEI's list still counts the shares/)
     ).toHaveText([
-      "KSEI's list still counts the shares from before the split of 19 Nov 2026.",
+      "KSEI's list doesn't count the new shares of 19 Nov 2026 yet.",
     ])
-    await expect(stock(page, "BIKE")).toContainText("before the split of")
+    await expect(stock(page, "BIKE")).toContainText("new shares of")
 
     // A ranked tide picks its stock, which the URL keeps.
     await clickUntil(rankedTide(page, "ENRG"), () =>

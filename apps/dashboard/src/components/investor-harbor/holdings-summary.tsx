@@ -49,7 +49,9 @@ const valueNote = (
   if (unvalued.splitHeld.length === 0)
     return Effect.succeed("No close that day")
   return Effect.succeed(
-    unvalued.noClose.length === 0 ? "Split held" : "No close, or split held"
+    unvalued.noClose.length === 0
+      ? "Split or bonus held"
+      : "No close, or split or bonus held"
   )
 }
 
@@ -67,7 +69,7 @@ const unvaluedText = Effect.fnUntraced(function* (
     )
   if (splitHeld.length > 0)
     reasons.push(
-      `${splitHeld.length === 1 ? "a split" : "splits"} of ${yield* listed(splitHeld)} ${splitHeld.length === 1 ? "is" : "are"} held, not yet applied`
+      `${splitHeld.length === 1 ? "a split or bonus issue" : "splits or bonus issues"} of ${yield* listed(splitHeld)} ${splitHeld.length === 1 ? "is" : "are"} held, not yet applied`
     )
   return `${without} of ${holdings} holdings ${without === 1 ? "has" : "have"} no value: ${reasons.join("; ")}.`
 })

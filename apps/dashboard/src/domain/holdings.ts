@@ -347,7 +347,7 @@ interface ListedStake {
 }
 
 // Whether a holder's shares were restated between two above-5% lists, by a
-// stock dividend or a split nobody listed, and not traded: they change by over
+// split or a bonus issue nobody listed, and not traded: they change by over
 // 1% and its percentage is the same to two decimals. No trade does that at 5%
 // or more. A split the corporate actions hold is taken out first, which tells
 // what a holder also traded (share-splits.ts).

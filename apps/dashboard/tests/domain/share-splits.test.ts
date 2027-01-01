@@ -9,6 +9,7 @@ import { holdsNewShares, listedPrice } from "@/domain/share-splits"
 import { CALENDAR, history, random, SEEDS, TRADING } from "./split-history.ts"
 
 const day = (date: string) => WibDate.make(date)
+const splitOf = (exDate: string) => ({ exDate: day(exDate), paidOn: null })
 
 describe("a KSEI list", () => {
   // RAJA's and PRDA's lists, and KSEI's dates for PKPK, whose second day
@@ -20,17 +21,26 @@ describe("a KSEI list", () => {
   ] as const)
     it.effect(`counts the new shares of ${exDate} from ${firstNew}`, () =>
       Effect.gen(function* () {
-        assert.isFalse(yield* holdsNewShares(day(lastOld), day(exDate)))
-        assert.isTrue(yield* holdsNewShares(day(firstNew), day(exDate)))
+        assert.isFalse(yield* holdsNewShares(day(lastOld), splitOf(exDate)))
+        assert.isTrue(yield* holdsNewShares(day(firstNew), splitOf(exDate)))
       })
     )
+
+  // SPMA's 100:30.
+  it.effect("counts bonus shares from the day they are paid out", () =>
+    Effect.gen(function* () {
+      const bonus = { exDate: day("2026-07-09"), paidOn: day("2026-07-30") }
+      assert.isFalse(yield* holdsNewShares(day("2026-07-29"), bonus))
+      assert.isTrue(yield* holdsNewShares(day("2026-07-30"), bonus))
+    })
+  )
 
   it.effect("counts weekdays in a year with no baked calendar", () =>
     Effect.gen(function* () {
       // A Friday.
-      const exDate = day("2020-06-12")
-      assert.isFalse(yield* holdsNewShares(day("2020-06-15"), exDate))
-      assert.isTrue(yield* holdsNewShares(day("2020-06-16"), exDate))
+      const split = splitOf("2020-06-12")
+      assert.isFalse(yield* holdsNewShares(day("2020-06-15"), split))
+      assert.isTrue(yield* holdsNewShares(day("2020-06-16"), split))
     })
   )
 })
@@ -44,10 +54,13 @@ describe("a listed share's price", () => {
         const wrong: Array<string> = []
         for (let seed = 1; seed <= SEEDS; seed++) {
           const { splits, days, worth } = history(seed)
-          const known = [...splits].map(([exDate, { times, held }]) => ({
-            exDate: day(exDate),
-            factor: held ? null : 1 / times,
-          }))
+          const known = [...splits].map(
+            ([exDate, { times, held, paidOn }]) => ({
+              exDate: day(exDate),
+              paidOn: paidOn === null ? null : day(paidOn),
+              factor: held ? null : 1 / times,
+            })
+          )
           const pick = random(seed + 10_000)
           for (let pair = 0; pair < 40; pair++) {
             const on = TRADING[Math.floor(pick() * TRADING.length)] ?? ""

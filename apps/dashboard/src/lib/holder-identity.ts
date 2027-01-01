@@ -56,8 +56,8 @@ export interface MoveRule<H> {
   readonly shares: (holder: H) => Effect.Effect<number>
   // Without it no period has a split.
   readonly acrossSplit?: AcrossSplit<H>
-  // Whether a holder's shares were restated since `before`, by a stock dividend
-  // or a split nobody listed: it is unchanged, and its trend's bar counts none.
+  // Whether a holder's shares were restated since `before`, by a split or
+  // a bonus issue nobody listed: it is unchanged, and its trend's bar counts none.
   // Without it none is.
   readonly restated?: (before: H, now: H) => Effect.Effect<boolean>
   // Whether a holder gone since the period before and one new in this

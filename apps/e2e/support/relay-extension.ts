@@ -73,6 +73,7 @@ const CORPORATE_ACTION_LISTS: Readonly<Record<string, string>> = {
   "/corpaction/stocksplit": "stocksplit",
   "/corpaction/reversesplit": "stock_reverse",
   "/corpaction/rightissue": "rightissue",
+  "/corpaction/bonus": "bonus",
 }
 
 // A status GET answers the same status whatever its `?after=` names.

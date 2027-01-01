@@ -19,6 +19,7 @@ import {
 
 import { memoryArchiveDb } from "../archive/memory-archive-db"
 import { memorySql } from "../market-live/sql"
+import bonus from "./fixtures/stockbit-bonus.json"
 import reversesplit from "./fixtures/stockbit-reversesplit.json"
 import rightissue from "./fixtures/stockbit-rightissue.json"
 import stocksplit from "./fixtures/stockbit-stocksplit.json"
@@ -49,6 +50,7 @@ const FIXTURES = {
   stocksplit: JSON.stringify(stocksplit),
   reversesplit: JSON.stringify(reversesplit),
   rightissue: JSON.stringify(rightissue),
+  bonus: JSON.stringify(bonus),
 } as const
 type ReplyType = keyof typeof FIXTURES
 

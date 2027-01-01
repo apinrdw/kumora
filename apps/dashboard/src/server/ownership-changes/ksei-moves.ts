@@ -212,9 +212,9 @@ const SPLIT = `split AS (
 const splitParam = Effect.fnUntraced(
   function* (code: StockCode) {
     const splits: Array<readonly [listed: WibDate, factor: number]> = []
-    for (const { exDate, shareFactor } of yield* readSplitsOf(code))
-      if (shareFactor !== null)
-        splits.push([yield* newSharesFrom(exDate), shareFactor])
+    for (const split of yield* readSplitsOf(code))
+      if (split.shareFactor !== null)
+        splits.push([yield* newSharesFrom(split), split.shareFactor])
     return JSON.stringify(splits)
   },
   (read, code) =>

@@ -5,24 +5,30 @@
 // instead.
 import { Effect, Option } from "effect"
 
-// A corporate action's ratio, and a rights issue's exercise price: none for
-// a split or reverse split.
+import type { CorporateActionKind } from "./action.ts"
+
+// A corporate action's kind and ratio, and a rights issue's exercise price:
+// none for any other kind.
 export interface FactorTerms {
+  readonly kind: typeof CorporateActionKind.Type
   readonly oldShares: number
   readonly newShares: number
   readonly exercisePrice: number | null
 }
 
-// A split's or reverse split's old shares over its new. A rights issue's
-// TERP over its cum close, 1 when the exercise price is at or above the cum
-// close, and none without a cum close.
+// A split's or reverse split's old shares over its new, which take their
+// place. Bonus shares come on top, so theirs is the old over the old and new
+// together. A rights issue's TERP over its cum close, 1 when the exercise
+// price is at or above the cum close, and none without a cum close.
 export const termsFactor = (
-  { oldShares, newShares, exercisePrice }: FactorTerms,
+  { kind, oldShares, newShares, exercisePrice }: FactorTerms,
   cumClose: Option.Option<number>
 ): Effect.Effect<Option.Option<number>> =>
   Effect.sync(() =>
     exercisePrice === null
-      ? Option.some(oldShares / newShares)
+      ? Option.some(
+          oldShares / (kind === "bonus" ? oldShares + newShares : newShares)
+        )
       : Option.map(cumClose, (cum) =>
           exercisePrice >= cum
             ? 1

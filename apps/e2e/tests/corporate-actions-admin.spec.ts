@@ -112,6 +112,35 @@ test("an admin applies a held split's factor, dismisses it and restores it", asy
   expect(await fitsTheWidth(page)).toBe(true)
 })
 
+test("an admin applies a held bonus issue's factor, its payout day shown", async ({
+  page,
+}) => {
+  const code = unseededCode()
+  seedCorporateActions([
+    {
+      code,
+      kind: "bonus",
+      exDate: "2026-07-09",
+      paidOn: "2026-07-30",
+      oldShares: 100,
+      newShares: 30,
+      status: "held",
+    },
+  ])
+  await page.goto(PAGE)
+  const row = page.getByRole("row").filter({ hasText: code })
+  for (const text of ["Bonus issue", "2026-07-09", "100:30", "2026-07-30"])
+    await expect(row).toContainText(text)
+  await row
+    .getByRole("button", {
+      name: `Apply Stockbit's factor for ${code} bonus issue ex 2026-07-09`,
+    })
+    .click()
+  await expect(row).toContainText("Applied")
+  // 100 ÷ 130, not 100 ÷ 30.
+  await expect(row).toContainText("0.769")
+})
+
 test("a click on a held split a reply corrected since the page loaded resolves nothing", async ({
   page,
 }) => {

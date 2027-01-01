@@ -190,7 +190,7 @@ const unreadSince = Effect.fnUntraced(function* (
   return (yield* decodeRows(Unread)(rows))[0]?.unread ?? 0
 })
 
-// `code`'s splits and reverse splits that adjust.
+// `code`'s splits, reverse splits and bonus shares that adjust.
 const splitsOf = Effect.fnUntraced(function* (code: StockCode, today: WibDate) {
   return (yield* readMarkedActions(code, today)).flatMap(
     (action): ReadonlyArray<Split> =>

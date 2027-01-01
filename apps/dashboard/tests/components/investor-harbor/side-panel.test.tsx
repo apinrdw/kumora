@@ -763,6 +763,7 @@ describe("The side panel's values", () => {
   const split = (code: string) => ({
     code: StockCode.make(code),
     exDate: DAY,
+    paidOn: null,
     factor: null,
     shareFactor: null,
   })
@@ -776,7 +777,7 @@ describe("The side panel's values", () => {
       })
     )
     expect(textOf(panel())).toContain(
-      "2 of 3 holdings have no value: BSDE has no close on 20 Nov 2026; a split of TLKM is held, not yet applied."
+      "2 of 3 holdings have no value: BSDE has no close on 20 Nov 2026; a split or bonus issue of TLKM is held, not yet applied."
     )
     await mount(
       viewOf({
@@ -785,9 +786,9 @@ describe("The side panel's values", () => {
         splits: ["BSDE", "TLKM", "TRUE"].map(split),
       })
     )
-    expect(figures()[0]).toEqual(["Value held", "—", "Split held"])
+    expect(figures()[0]).toEqual(["Value held", "—", "Split or bonus held"])
     expect(textOf(panel())).toContain(
-      "3 of 3 holdings have no value: splits of BSDE, TLKM, and TRUE are held, not yet applied."
+      "3 of 3 holdings have no value: splits or bonus issues of BSDE, TLKM, and TRUE are held, not yet applied."
     )
   })
 
@@ -795,7 +796,7 @@ describe("The side panel's values", () => {
     const closes = [close("TRUE", 150)]
     await mount(viewOf({ ...stockRead, closes, splits: [split("TRUE")] }))
     expect(textOf(panel())).toContain(
-      "No values: a split of TRUE is held, not yet applied, so the close of 20 Nov 2026 doesn't fit the shares listed."
+      "No values: a split or bonus issue of TRUE is held, not yet applied, so the close of 20 Nov 2026 doesn't fit the shares listed."
     )
     // The day's list has the new shares; the month's still hasn't.
     await mount(
@@ -806,7 +807,7 @@ describe("The side panel's values", () => {
       })
     )
     expect(textOf(panel())).toContain(
-      "None in the 1% to 5% band: a split of TRUE is held, not yet applied."
+      "None in the 1% to 5% band: a split or bonus issue of TRUE is held, not yet applied."
     )
     expect(textOf(panel())).toContain("Values at the close of 20 Nov 2026")
   })
@@ -822,7 +823,7 @@ describe("The side panel's values", () => {
     const closes = [close("TRUE", 150)]
     const values = "Values at the close of 20 Nov 2026, Rp150."
     const old = (day: string) =>
-      `KSEI's list still counts the shares from before the split of ${day}.`
+      `KSEI's list doesn't count the new shares of ${day} yet.`
     const said = async (splits: InvestorHarborRead["splits"]) => {
       await mount(viewOf({ ...stockRead, closes, splits }))
       return [...(panel()?.querySelectorAll("p") ?? [])]
@@ -857,13 +858,13 @@ describe("The side panel's values", () => {
     )
     const text = textOf(panel())
     expect(text).toContain(
-      "KSEI's list still counts TLKM's shares from before the split of 9 Nov 2026."
+      "KSEI's list doesn't count TLKM's new shares of 9 Nov 2026 yet."
     )
     expect(text).toContain(
-      "KSEI's list still counts TRUE's shares from before the split of 20 Nov 2026."
+      "KSEI's list doesn't count TRUE's new shares of 20 Nov 2026 yet."
     )
     // No value of it to explain.
-    expect(text).not.toContain("BSDE's shares")
+    expect(text).not.toContain("BSDE's new shares")
   })
 
   test("say the closes couldn't be read, not that there were none", async () => {

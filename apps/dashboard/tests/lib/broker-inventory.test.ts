@@ -1359,6 +1359,13 @@ describe("the ex-date markers", () => {
             newShares: 104,
             state: "adjusted",
           },
+          {
+            day: WibDate.make("2026-11-06"),
+            kind: "bonus",
+            oldShares: 100,
+            newShares: 30,
+            state: "adjusted",
+          },
         ],
       } satisfies BrokerInventoryRead
       expect(yield* exDateMarks(marked.days, marked.exDates)).toStrictEqual([
@@ -1366,6 +1373,7 @@ describe("the ex-date markers", () => {
         { day: 1, tag: "RS 3:2 · held" },
         { day: 3, tag: "HMETD 9:1 · not adjusted" },
         { day: 4, tag: "HMETD 655:104" },
+        { day: 4, tag: "Bonus 100:30" },
       ])
     })
   )
