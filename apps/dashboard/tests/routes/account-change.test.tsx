@@ -81,7 +81,7 @@ vi.mock("@/server/auth/account-page.functions", () => ({
       role: "member",
       signInMethods: [],
       sessions: [],
-      allowed: {},
+      allowed: { "own.delete": true },
       configAdmin: false,
     }
   },
@@ -107,6 +107,13 @@ vi.mock("@/server/admin/accounts.functions", () => ({
 vi.mock("@/server/auth/google.functions", () => ({
   googleSignInFn: () => Promise.resolve(false),
 }))
+vi.mock("@/server/auth/turnstile.functions", () => ({
+  turnstileSiteKeyFn: () => Promise.resolve("site key"),
+}))
+vi.mock("@/components/auth/turnstile", () => ({
+  CAPTCHA_HEADER: "x-captcha-response",
+  useTurnstile: () => ({ ref: () => {}, token: "passed", reset: () => {} }),
+}))
 vi.mock("@/server/stocks/stocks.functions", () => ({
   stockListFn: () => new Promise(() => {}),
 }))
@@ -123,6 +130,17 @@ vi.mock("@/lib/auth-client", () => ({
           server.session = email
         }),
     },
+    signUp: {
+      email: ({ email }: { email: string }) =>
+        server.change(() => {
+          server.session = email
+        }),
+    },
+    // The delete link's token, spent.
+    $fetch: () =>
+      server.change(() => {
+        server.session = null
+      }),
     admin: {
       impersonateUser: ({ userId }: { userId: string }) =>
         server.change(() => {
@@ -144,7 +162,10 @@ vi.mock("@/routeTree.gen", async () => {
   const { Route: Home } = await import("@/routes/_app/index")
   const { Route: Account } = await import("@/routes/_app/account")
   const { Route: Users } = await import("@/routes/_app/admin/users")
+  const { Route: Delete } = await import("@/routes/_app/delete-account")
   const { Route: SignIn } = await import("@/routes/sign-in")
+  const { Route: SignUp } = await import("@/routes/sign-up")
+  const { Route: Deleted } = await import("@/routes/account-deleted")
   const root = createRootRoute({ component: Outlet })
   const under = (parent: unknown, id: string, path?: string) =>
     ({ id, path, getParentRoute: () => parent }) as never
@@ -158,7 +179,10 @@ vi.mock("@/routeTree.gen", async () => {
   return {
     routeTree: root.addChildren([
       SignIn.update(under(root, "/sign-in", "/sign-in")),
+      SignUp.update(under(root, "/sign-up", "/sign-up")),
+      Deleted.update(under(root, "/account-deleted", "/account-deleted")),
       app.addChildren([
+        Delete.update(under(app, "/delete-account", "/delete-account")),
         Home.update(under(app, "/", "/")),
         Account.update(under(app, "/account", "/account")),
         Users.update(under(app, "/admin/users", "/admin/users")),
@@ -213,17 +237,32 @@ const go = async (to: "/account" | "/market-ocean" | "/admin/users") => {
   await settle()
 }
 
+// Lets the gate answer and holds each read of `/account`, until the function
+// it returns is called.
+const holdReads = () => {
+  let release = () => {}
+  const held = new Promise<void>((done) => {
+    release = done
+  })
+  server.reads = 0
+  server.slow = () => (server.reads === 0 ? Promise.resolve() : held)
+  return () => {
+    server.slow = quick
+    release()
+  }
+}
+
 const signOut = async (name: string) => {
   await click("button", `Account menu for ${name}`)
   await click('[role="menuitem"]', "Sign out")
 }
-const signIn = async (email: string) => {
-  const set = (name: string, value: string) => {
+const fill = (fields: Readonly<Record<string, string>>) => {
+  for (const [name, value] of Object.entries(fields))
     document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!.value =
       value
-  }
-  set("email", email)
-  set("password", "a passphrase")
+}
+const signIn = async (email: string) => {
+  fill({ email, password: "a passphrase" })
   await click('button[type="submit"]', "Sign in")
 }
 const impersonateBudi = async () => {
@@ -281,6 +320,16 @@ test("after a sign-in, a page of the account before shows nothing of it", async 
   expect(await accountsShownBy(() => go("/account"))).toEqual([BUDI])
 })
 
+test("the page a sign-in returns to shows nothing of the account before", async () => {
+  await open("/account", AYU)
+  await go("/market-ocean")
+  server.session = null
+  await go("/account")
+  expect(router.state.location.href).toBe("/sign-in?redirect=%2Faccount")
+  expect(await accountsShownBy(() => signIn(BUDI))).toEqual([BUDI])
+  expect(router.state.location.pathname).toBe("/account")
+})
+
 test("once Viewing as starts, no page shows the admin's own data", async () => {
   await open("/account", ADMIN)
   await go("/admin/users")
@@ -300,19 +349,102 @@ test("once Viewing as stops, no page shows the member's data", async () => {
 
 test("a page a hover was still reading when the account changed shows nothing of it", async () => {
   await open("/market-ocean", AYU)
-  let answer = () => {}
-  const held = new Promise<void>((done) => {
-    answer = done
-  })
-  // The gate's answer is in, and the page's read is on its way.
-  server.slow = () => (server.reads === 0 ? Promise.resolve() : held)
+  const answer = holdReads()
   void router.preloadRoute({ to: "/account" })
   await settle()
   expect(server.reads).toBe(1)
   await signOut(AYU)
-  server.slow = quick
   answer()
   await settle()
   server.session = BUDI
   expect(await accountsShownBy(() => go("/account"))).toEqual([BUDI])
+})
+
+test("a page the admin was opening when Viewing as started shows nothing of them", async () => {
+  await open("/admin/users", ADMIN)
+  const answer = holdReads()
+  await act(async () => void router.navigate({ to: "/account" }))
+  await settle()
+  expect(server.reads).toBe(1)
+  // `/admin/users` is still on screen.
+  await impersonateBudi()
+  answer()
+  await settle()
+  expect(router.state.location.pathname).toBe("/market-ocean")
+  expect(await accountsShownBy(() => go("/account"))).toEqual([BUDI])
+})
+
+test("Stop on an impersonation that already ended leaves nothing of the member", async () => {
+  await open("/admin/users", ADMIN)
+  await impersonateBudi()
+  await go("/account")
+  server.session = null
+  server.refuses = true
+  await click("button", "Stop")
+  expect(router.state.location.href).toBe("/sign-in?redirect=%2Faccount")
+  server.session = AYU
+  server.admin = null
+  expect(await accountsShownBy(() => go("/account"))).toEqual([AYU])
+})
+
+test("after a sign-up, a page of the account before shows nothing of it", async () => {
+  await open("/account", AYU)
+  server.session = null
+  await go("/market-ocean")
+  await click("a", "Create an account")
+  fill({ name: "Budi", email: BUDI, password: "a passphrase" })
+  await click('button[type="submit"]', "Create account")
+  expect(text()).toContain("Check your inbox")
+  expect(await accountsShownBy(() => go("/account"))).toEqual([BUDI])
+})
+
+test("once an account is deleted, its pages show nothing of it", async () => {
+  await open("/account", AYU)
+  await act(() =>
+    router.navigate({ to: "/delete-account", search: { token: "token" } })
+  )
+  await settle()
+  await click("button", "Delete account")
+  expect(router.state.location.pathname).toBe("/account-deleted")
+  server.session = BUDI
+  expect(await accountsShownBy(() => go("/account"))).toEqual([BUDI])
+})
+
+test("a refused impersonation keeps the admin's page and what they read", async () => {
+  await open("/account", ADMIN)
+  await go("/admin/users")
+  server.refuses = true
+  server.gateAsks = 0
+  await impersonateBudi()
+  expect(router.state.location.pathname).toBe("/admin/users")
+  expect(text()).toContain(`Couldn't impersonate ${BUDI}. Try again.`)
+  expect(server.gateAsks).toBe(0)
+  // Shown at once, before the server answers anew.
+  const answer = holdReads()
+  await act(async () => void router.navigate({ to: "/account" }))
+  await settle()
+  expect(text()).toContain("Display name")
+  answer()
+  await settle()
+})
+
+test("a change of account asks the gate once for each page it opens", async () => {
+  await open("/account", AYU)
+  await click("button", `Account menu for ${AYU}`)
+  // Opening the menu points at its Account link, which asks as a hover does.
+  server.gateAsks = 0
+  await click('[role="menuitem"]', "Sign out")
+  expect(server.gateAsks).toBe(0)
+  await signIn(ADMIN)
+  // Back to the page signed out from.
+  expect(router.state.location.pathname).toBe("/account")
+  expect(server.gateAsks).toBe(1)
+  await go("/admin/users")
+  server.gateAsks = 0
+  await impersonateBudi()
+  // `/` and the page it sends to.
+  expect(server.gateAsks).toBe(2)
+  server.gateAsks = 0
+  await click("button", "Stop")
+  expect(server.gateAsks).toBe(1)
 })

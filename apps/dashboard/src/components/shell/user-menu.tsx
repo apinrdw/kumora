@@ -11,8 +11,7 @@ import { clientRuntime } from "@workspace/client"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
 
-import { authClient } from "@/lib/auth-client"
-import { withRedirect } from "@/lib/redirect"
+import { signOut } from "@/lib/account-change"
 import type { Viewer } from "@/server/auth/gate"
 
 const initials = (name: string): Effect.Effect<string> =>
@@ -24,16 +23,6 @@ const initials = (name: string): Effect.Effect<string> =>
       .map((word) => word[0]?.toUpperCase())
       .join("")
   )
-
-// Signs out, then to sign-in, which returns to `href` on the next sign-in.
-export const signOut = Effect.fnUntraced(function* (
-  href: string,
-  navigate: (href: string) => Promise<void>
-) {
-  yield* Effect.promise(() => authClient.signOut())
-  const signIn = yield* withRedirect("/sign-in", href)
-  yield* Effect.promise(() => navigate(signIn))
-})
 
 /**
  * The account's menu. `rail` is the sidebar block (full at ≥1280, avatar only
@@ -96,11 +85,7 @@ export function UserMenu({
           Account
         </DropdownMenuItem>
         <DropdownMenuItem
-          onClick={() =>
-            clientRuntime.runFork(
-              signOut(href, (to) => router.navigate({ href: to }))
-            )
-          }
+          onClick={() => clientRuntime.runFork(signOut(router, href))}
         >
           <IconLogout aria-hidden />
           Sign out

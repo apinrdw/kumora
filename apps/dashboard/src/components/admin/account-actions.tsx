@@ -22,6 +22,7 @@ import type { Outcome } from "@/components/account-section"
 import { KDialog } from "@/components/k/dialog"
 import { KInput } from "@/components/k/input"
 import type { AccountRow } from "@/lib/account-query"
+import { accountChanged } from "@/lib/account-change"
 import { authClient } from "@/lib/auth-client"
 
 /** The actions that ask first, in a dialog naming the account and the effect. */
@@ -48,7 +49,7 @@ const outcome = (
 const impersonate = Effect.fnUntraced(function* (
   row: AccountRow,
   run: RunAction,
-  leave: Effect.Effect<void>
+  router: ReturnType<typeof useRouter>
 ) {
   const { error } = yield* Effect.promise(() =>
     authClient.admin.impersonateUser({ userId: row.id })
@@ -60,7 +61,8 @@ const impersonate = Effect.fnUntraced(function* (
         message: `Couldn't impersonate ${row.email}. Try again.`,
       })
     )
-  yield* leave
+  yield* accountChanged(router)
+  yield* Effect.promise(() => router.navigate({ to: "/" }))
 })
 
 /**
@@ -83,15 +85,7 @@ export function AccountActions({
     row.allowed["admin.impersonate"] && (
       <DropdownMenuItem
         key="impersonate"
-        onClick={() =>
-          clientRuntime.runFork(
-            impersonate(
-              row,
-              run,
-              Effect.promise(() => router.navigate({ to: "/" }))
-            )
-          )
-        }
+        onClick={() => clientRuntime.runFork(impersonate(row, run, router))}
       >
         <IconEye aria-hidden />
         Impersonate
