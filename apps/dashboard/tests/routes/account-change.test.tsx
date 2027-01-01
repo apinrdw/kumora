@@ -166,6 +166,7 @@ vi.mock("@/routeTree.gen", async () => {
   const { Route: SignIn } = await import("@/routes/sign-in")
   const { Route: SignUp } = await import("@/routes/sign-up")
   const { Route: Deleted } = await import("@/routes/account-deleted")
+  const { accountPageFn } = await import("@/server/auth/account-page.functions")
   const root = createRootRoute({ component: Outlet })
   const under = (parent: unknown, id: string, path?: string) =>
     ({ id, path, getParentRoute: () => parent }) as never
@@ -175,6 +176,15 @@ vi.mock("@/routeTree.gen", async () => {
     path: "/market-ocean",
     staticData: { feature: "market-live" },
     component: () => <h1>Market Ocean</h1>,
+  })
+  // A page that reads the account's own data for each chip.
+  const chips = createRoute({
+    getParentRoute: () => app,
+    path: "/chips",
+    staticData: { feature: "account" },
+    loaderDeps: ({ search }) => search,
+    loader: ({ location }) => accountPageFn({ data: location.href }),
+    component: () => <h1>Chips</h1>,
   })
   return {
     routeTree: root.addChildren([
@@ -187,6 +197,7 @@ vi.mock("@/routeTree.gen", async () => {
         Account.update(under(app, "/account", "/account")),
         Users.update(under(app, "/admin/users", "/admin/users")),
         ocean,
+        chips,
       ]),
     ]),
   }
@@ -408,6 +419,42 @@ test("once an account is deleted, its pages show nothing of it", async () => {
   expect(router.state.location.pathname).toBe("/account-deleted")
   server.session = BUDI
   expect(await accountsShownBy(() => go("/account"))).toEqual([BUDI])
+})
+
+// Two chips, the second on the gate's kept answer alone.
+const chips = async (path: string) => {
+  for (const chip of ["1", "2"]) {
+    server.gateAsks = 0
+    await act(() => router.navigate({ href: `${path}?chip=${chip}` }))
+    await settle()
+  }
+  expect(server.gateAsks).toBe(0)
+}
+
+test("after a chip, a session that ended elsewhere leaves the next account nothing of it", async () => {
+  await open("/chips", AYU)
+  await chips("/chips")
+  server.session = null
+  // The gate isn't asked, and the page's own read sends the tab to sign-in.
+  server.gateAsks = 0
+  await act(() => router.navigate({ href: "/chips?chip=3" }))
+  await settle()
+  expect(server.gateAsks).toBe(0)
+  expect(router.state.location.pathname).toBe("/sign-in")
+  expect(await accountsShownBy(() => signIn(BUDI))).toEqual([BUDI])
+  expect(router.state.location.pathname).toBe("/chips")
+  expect(server.gateAsks).toBe(1)
+})
+
+test("after a chip, a member page opened by Viewing as shows the banner", async () => {
+  await open("/market-ocean", ADMIN)
+  await chips("/market-ocean")
+  await go("/admin/users")
+  await impersonateBudi()
+  expect(router.state.location.pathname).toBe("/market-ocean")
+  expect(text()).toContain(`Viewing as ${BUDI}`)
+  await chips("/market-ocean")
+  expect(text()).toContain(`Viewing as ${BUDI}`)
 })
 
 test("a refused impersonation keeps the admin's page and what they read", async () => {
