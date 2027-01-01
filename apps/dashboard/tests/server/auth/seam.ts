@@ -95,6 +95,37 @@ export function seam(
   return { layer, mails, database }
 }
 
+// A migrated database for a seam, and every statement prepared on it.
+// `fail` makes the next statement fail.
+export const countedDatabase = () => {
+  const migrated = new DatabaseSync(":memory:")
+  replayMigrations(migrated)
+  const statements: Array<string> = []
+  let failing = false
+  const database = new Proxy(migrated, {
+    get: (target, key) => {
+      const value: unknown = Reflect.get(target, key, target)
+      if (key === "prepare")
+        return (sql: string) => {
+          statements.push(sql)
+          if (failing) {
+            failing = false
+            return target.prepare("SELECT * FROM no_such_table")
+          }
+          return target.prepare(sql)
+        }
+      return typeof value === "function" ? value.bind(target) : value
+    },
+  })
+  return {
+    database,
+    statements,
+    fail: () => {
+      failing = true
+    },
+  }
+}
+
 // Every request comes from one client IP with a solved Turnstile, unless the
 // test's own headers say otherwise.
 const CLIENT_IP = "203.0.113.7"

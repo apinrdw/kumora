@@ -1,17 +1,15 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Unauthorized } from "@workspace/server"
 import { Effect } from "effect"
-import { DatabaseSync } from "node:sqlite"
 
 import { gatePage, verifyScreen } from "@/server/auth/gate"
 import type { Mail } from "@/server/auth/mailer"
-
-import { replayMigrations } from "../../../scripts/auth-schema.ts"
 
 import {
   ADMIN_EMAIL,
   cookiesAfter,
   cookiesFrom,
+  countedDatabase,
   linkIn,
   post,
   seam,
@@ -137,21 +135,8 @@ describe("gatePage", () => {
 
   // The joined read that options.ts turns on for AuthDb's round trips.
   it.effect("reads an admin page's session in one statement", () => {
-    const database = new DatabaseSync(":memory:")
-    replayMigrations(database)
-    const statements: Array<string> = []
-    const counted = new Proxy(database, {
-      get: (target, key) => {
-        const value: unknown = Reflect.get(target, key, target)
-        if (key === "prepare")
-          return (sql: string) => {
-            statements.push(sql)
-            return target.prepare(sql)
-          }
-        return typeof value === "function" ? value.bind(target) : value
-      },
-    })
-    const { layer, mails } = seam(undefined, {}, { database: counted })
+    const { database, statements } = countedDatabase()
+    const { layer, mails } = seam(undefined, {}, { database })
     return Effect.gen(function* () {
       const cookie = yield* verified(mails)(ADMIN_EMAIL)
       statements.length = 0
