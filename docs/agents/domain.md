@@ -13,7 +13,7 @@ If a context's `GLOSSARY.md` doesn't exist yet, **proceed silently**. Don't flag
 
 This is a **multi-context** repo. Contexts are the repo root and the pnpm workspaces under `apps/*` and `packages/*`. `GLOSSARY-MAP.md` gives each one's glossary and ADR directory.
 
-A term shared by more than one context belongs in the system-wide section of `GLOSSARY-MAP.md`, not duplicated per context. When a new workspace is added, add a row to `GLOSSARY-MAP.md`.
+A term shared by more than one context belongs in the glossary of the lowest context they all depend on, not duplicated per context. When a new workspace is added, add a row to `GLOSSARY-MAP.md`.
 
 ## Decisions are ADRs
 

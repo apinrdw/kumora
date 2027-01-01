@@ -62,20 +62,14 @@ jobs:
       - run: vp run check:static
 
   # Whether the unit tests take an earlier pass, on a staging merge whose files
-  # an earlier run covers or a Release bump, which waits for the staging commit
-  # it sits on. e2e.yml's reuse job is this one for e2e, and says how it treats a
-  # step that breaks, why it asks on those events alone and where the time limits
-  # come from.
-  # Decision: a staging commit or a Release bump reuses an earlier pass
-  # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
+  # an earlier run covers. e2e.yml's reuse job is this one for e2e, and says how
+  # it treats a step that breaks and where the time limits come from.
+  # Decision: a staging commit reuses an earlier pass
+  # (docs/adr/0028-a-staging-commit-reuses-an-earlier-pass.md)
   reuse:
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/staging') ||
-      (!github.event.pull_request.draft && github.base_ref == 'staging' &&
-      github.event.pull_request.changed_files == 3 &&
-      github.event.pull_request.additions == 3)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 41 || 8 }}
+    timeout-minutes: 8
     permissions:
       actions: read # the earlier runs
       contents: read
@@ -100,11 +94,10 @@ jobs:
         timeout-minutes: 1
       - id: judge
         continue-on-error: true
-        # The wait is up to 30 (longestWait in scripts/lib/pushed-run.mts).
-        timeout-minutes: ${{ github.event_name == 'pull_request' && 35 || 2 }}
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/judge-suite-reuse.mts unit-tests "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"
+        run: node scripts/judge-suite-reuse.mts unit-tests "$GITHUB_SHA" "$GITHUB_OUTPUT"
 
   tests:
     name: unit-tests (${{ matrix.index }}/${{ matrix.total }})
@@ -186,8 +179,8 @@ jobs:
       # record is a step that runs only then (testedHead in
       # scripts/suite-reuse.mts). The comparison may break: the tests still run,
       # and nothing reuses them. e2e.yml's changes job holds the same two steps.
-      # Decision: a staging commit or a Release bump reuses an earlier pass
-      # (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
+      # Decision: a staging commit reuses an earlier pass
+      # (docs/adr/0028-a-staging-commit-reuses-an-earlier-pass.md)
       - id: tested
         if: github.event_name == 'pull_request'
         continue-on-error: true

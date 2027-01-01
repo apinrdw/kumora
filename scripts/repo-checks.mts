@@ -38,14 +38,6 @@ export const repoChecks: Checks<NodeServices.NodeServices> = {
     )
     yield* checkExtensionVersion(yield* repoRoot, yield* baseRef)
   }),
-  // A bump that missed a file is caught on its PR, not when its Release tag is
-  // pushed.
-  "release-version": Effect.gen(function* () {
-    const { checkReleaseVersions } = yield* Effect.promise(
-      () => import("./release-tag.mts")
-    )
-    yield* checkReleaseVersions(yield* repoRoot)
-  }),
   "vp-version": Effect.gen(function* () {
     const { checkVpVersion } = yield* Effect.promise(
       () => import("./vp-version.mts")

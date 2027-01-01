@@ -1,15 +1,12 @@
-// Whether a commit may take a suite's earlier pass instead of running the suite
-// again: a staging commit its PR head's or the previous staging commit's, and a
-// Release bump PR that of the staging commit it sits on. Anything unknown runs
-// it.
-// Decision: a staging commit or a Release bump reuses an earlier pass
-// (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
-import { Console, Effect, Schema } from "effect"
+// Whether a staging commit may take a suite's earlier pass instead of running
+// the suite again: its PR head's or the previous staging commit's. Anything
+// unknown runs it.
+// Decision: a staging commit reuses an earlier pass
+// (docs/adr/0028-a-staging-commit-reuses-an-earlier-pass.md)
+import { Effect, Schema } from "effect"
 
 import { readRepo } from "./lib/github.mts"
 import { changedFiles, mergeParents } from "./lib/merge.mts"
-import { awaitEnd, newestStagingRun } from "./lib/pushed-run.mts"
-import { onlyBumped, releaseVersionFiles } from "./release-tag.mts"
 
 interface Suite {
   readonly workflow: string
@@ -75,8 +72,7 @@ interface Merge {
   // The PR's head, and the files that differ from it.
   readonly head: string
   readonly unlikeHead: ReadonlyArray<string>
-  // The previous staging commit, and the files that differ from it, but for
-  // those that change the Release version alone, which no suite reads.
+  // The previous staging commit, and the files that differ from it.
   readonly before: string
   readonly unlikeBefore: ReadonlyArray<string>
 }
@@ -237,70 +233,26 @@ const mergeAt = Effect.fn("mergeAt")(function* (root: string, sha: string) {
   const parents = yield* mergeParents(root, sha)
   if (parents === undefined) return undefined
   const { before, head } = parents
-  const changed = yield* changedFiles(root, before, sha)
-  const bumped = yield* onlyBumped(root, before, sha, changed)
-  const unlikeBefore = changed.filter(
-    (file) => !bumped.some((name) => name === file)
-  )
   return {
     head,
     unlikeHead: yield* changedFiles(root, head, sha),
     before,
-    unlikeBefore,
-    bump:
-      unlikeBefore.length === 0 && bumped.length === releaseVersionFiles.length,
+    unlikeBefore: yield* changedFiles(root, before, sha),
   }
 })
 
-// A PR reuses only as a Release bump, and only the result of the staging commit
-// it sits on, which it waits for. Its merge then waits for nothing, since these
-// checks are required before it. `sha` is GitHub's test merge of the PR, whose
-// first parent is that commit.
-const bumpReuse = Effect.fn("bumpReuse")(function* (
+// Whether `sha`, a push to staging, may skip the suite. A lookup that fails
+// runs it.
+export const suiteReuse = Effect.fn("suiteReuse")(function* (
   root: string,
   suite: Suite,
   sha: string
 ) {
-  const merge = yield* mergeAt(root, sha)
-  if (!merge?.bump)
-    return yield* verdict(
-      false,
-      "Running the suite: the PR is no Release bump."
+  const judging = Effect.flatMap(mergeAt(root, sha), (merge) =>
+    judgeReuse(suite, merge, (commit, event) =>
+      listRuns(root, suite, commit, event)
     )
-  const { before } = merge
-  yield* Console.log(
-    `A Release bump: taking ${suite.job} from staging's ${before}, once its run ends.`
   )
-  yield* awaitEnd(newestStagingRun(root, suite.workflow, before))
-  const { reuse, why } = yield* judgePush(
-    suite,
-    before,
-    yield* listRuns(root, suite, before, "push")
-  )
-  return yield* verdict(
-    reuse,
-    reuse
-      ? `Only the Release version changed, so reusing ${why}`
-      : `Running the suite: ${why}`
-  )
-})
-
-// Whether `sha`, a push to staging or a PR's test merge into it, may skip the
-// suite. A lookup that fails runs it.
-export const suiteReuse = Effect.fn("suiteReuse")(function* (
-  root: string,
-  suite: Suite,
-  sha: string,
-  event: Event
-) {
-  const judging =
-    event === "pull_request"
-      ? bumpReuse(root, suite, sha)
-      : Effect.flatMap(mergeAt(root, sha), (merge) =>
-          judgeReuse(suite, merge, (commit, of) =>
-            listRuns(root, suite, commit, of)
-          )
-        )
   return yield* Effect.catch(judging, (error) =>
     verdict(false, `Running the suite: the lookup failed. ${error.message}`)
   )
