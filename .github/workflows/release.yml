@@ -1,7 +1,6 @@
 # Release tags (scripts/release-tag.mts). The owner pushes a Release tag,
-# v<version>-<YYYYMMDD>, on a staging commit whose Release version it names and
-# which passed CI and e2e and merges the PR that raised it; this run waits for
-# both and deletes a tag it refuses.
+# v<version>-<YYYYMMDD>, on a staging commit that passed CI and e2e; this run
+# waits for both and deletes a tag it refuses.
 # Publishing a GitHub Release on that tag fast-forwards main to its commit, and
 # Workers Builds deploys main to Production, which the run waits for too.
 name: Release
@@ -69,7 +68,7 @@ jobs:
         run: |
           sha="$(git rev-parse "$TAG^{commit}")"
           if ! git merge-base --is-ancestor origin/main "$sha"; then
-            echo "::error::main has commits $TAG lacks. Merge the open Sync PR into staging, bump the Release version, then push a new Release tag."
+            echo "::error::main has commits $TAG lacks. Merge the open Sync PR into staging, then push a new Release tag on that merge, with a higher version."
             echo REFUSED=true >> "$GITHUB_ENV"
             exit 1
           fi

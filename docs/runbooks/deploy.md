@@ -8,31 +8,47 @@ PRs land on `staging`, and `main` moves only by a published Release or a Hotfix 
 
 ### To release
 
-The `staging` merge of a PR that raises the Release version is up for release once its CI and e2e pass; there is no Candidate tag any more.
+Any `staging` commit that Production lacks is up for release once its CI and e2e pass. No PR comes before the tag.
 
-1. Bump the Release version: set the same `version` in the root, `apps/dashboard` and `apps/web` `package.json`, above Production's last, in a PR into `staging`. `release-version` in `scripts/repo-checks.mts` fails a PR whose three differ. Change nothing else, so that the PR is a Release bump (`packages/deploy/GLOSSARY.md`): its `unit-tests` and `e2e` go green within minutes when the last merge's have passed, and stay pending while those run. One that takes as long as on any PR is running the suite itself; its log says why, and `.github/workflows/e2e.yml` when that happens.
-2. Once Staging has run the commit you want to ship, push a Release tag on it. Tag that PR's merge. If another PR merged while it was open, raise the version again in a new one: a merge whose files differ from its PR's head is refused. Its version is that commit's Release version and its date is today in WIB.
-3. Wait for that tag's `release.yml` run to pass (it waits for the commit's CI and e2e on `staging`), then publish a GitHub Release on the existing tag.
-4. Wait for the Release's own run to pass. It is green once both apps' Production builds have deployed it.
+1. Pick the commit, usually `staging`'s head, and check that Staging has run it: both of its Workers Builds checks passed. Then list what it ships, which is everything `main` lacks:
+
+   ```sh
+   git fetch origin --tags
+   commit=$(git rev-parse origin/staging)
+   git tag --merged origin/main --sort=-v:refname | head -1
+   git log --first-parent --format='%h %s: %b' origin/main..$commit
+   git diff --name-status origin/main $commit -- ':(glob)apps/*/*migrations/**'
+   git diff origin/main $commit -- apps/extension/package.json
+   ```
+
+   They print Production's Release tag, the merged PRs, the D1 migrations and, when it changed, the relay extension's version.
+
+2. Write the top of the Release notes from that list, in a file outside the checkout. The repo is public, so put nothing private in it:
+   - **Ships:** each PR's change in a few words, with its number.
+   - **Migrations:** each new D1 migration, its database and what it changes, or "none". A migration is a one-way door: name the PR it was approved with.
+   - **Publish:** after 16:35 WIB, or at any hour when today is no trading day (section 9).
+   - **Afterwards:** what has to wait until Production runs it, such as loading a new relay extension, or "nothing".
+3. Push a Release tag on the commit. Its version is above every Release tag's on `main` or under that commit, usually Production's next patch, and its date is today in WIB. A commit takes one Release tag: to change a tag that was never released, delete it first (`git push origin :refs/tags/<tag>`).
+4. Wait for that tag's `release.yml` run to pass (it waits for the commit's CI and e2e on `staging`). At the time the notes give, publish a GitHub Release on the existing tag, with the notes above GitHub's own list of PRs.
+5. Wait for the Release's own run to pass. It is green once both apps' Production builds have deployed it.
 
 ```sh
-git fetch origin --tags
-git tag v0.7.47-20261126 origin/staging && git push origin v0.7.47-20261126
-gh release create v0.7.47-20261126 --verify-tag --generate-notes
+git tag v0.7.91-20270102 <commit> && git push origin v0.7.91-20270102
+gh release create v0.7.91-20270102 --verify-tag --generate-notes --notes-file <file>
 ```
 
-On the web, Releases → Draft a new release does step 3: choose the existing tag and publish. A draft or a pre-release does nothing.
+On the web, Releases → Draft a new release does step 4: choose the existing tag, write the notes and publish. A draft or a pre-release does nothing.
 
-`.github/workflows/release.yml` checks each tag with `scripts/release-tag.mts` and deletes one it refuses; its run log says why. A tag is refused when its version differs from its commit's Release version, is not above Production's, or is not dated today, when its commit isn't the merge of a PR that raises the Release version or its files differ from that PR's head, or when its commit's CI or e2e run on `staging` failed, was cancelled, never ran or outlasted the wait, and a new `-<N>` tag is refused. A Release is judged again, without the date; a refused one is deleted and its tag stays, deploying nothing. When a run fails with neither a refusal nor a list of apps without a passed build in its log, rerun it: until then a published Release may not have moved `main`. A rerun judges again and deletes what it refuses, so rerun a tag's run on the day it was pushed, and a Release's before `main` moves past its commit.
+`.github/workflows/release.yml` checks each tag with `scripts/release-tag.mts` and deletes one it refuses; its run log says why. A tag is refused when its version is not above those earlier ones or it is not dated today, when its commit is not on `staging`, has another Release tag or went out with an earlier Release, or when its commit's CI or e2e run on `staging` failed, was cancelled, never ran or outlasted the wait, and a new `-<N>` tag is refused. A Release is judged again, without the date; a refused one is deleted and its tag stays, deploying nothing. When a run fails with neither a refusal nor a list of apps without a passed build in its log, rerun it: until then a published Release may not have moved `main`. A rerun judges again and deletes what it refuses, so rerun a tag's run on the day it was pushed, and a Release's before `main` moves past its commit.
 
 On a published Release, `release.yml` fast-forwards `main` to the tag, which Workers Builds deploys, then waits for both apps' builds. An app its log names at the end may still run its older version in Production, though the Release stays published. Look up that app's newest build on `main` in Cloudflare: GitHub's checks name no branch, and Staging built the same commit before.
 
-- **It is of an older commit than the Release's:** none started for this one. Compare the connection's settings with section 4, "Workers Builds connections", then raise the Release version and release from step 1 of "To release" again. Publishing the same tag again moves `main` nowhere, so it starts no build.
+- **It is of an older commit than the Release's:** none started for this one. Compare the connection's settings with section 4, "Workers Builds connections", then merge a change into `staging` that the connection's watch paths cover, and release that merge from step 1 of "To release". Publishing the same tag again, or a second tag on its commit, moves `main` nowhere, so it starts no build, and the second tag is refused.
 - **It is of the Release's commit, or of a newer one, which brings the Release too:** Production has the Release once that build has passed. If it ended without passing, retry it: as observed 2026-12-24, a retry builds the same commit and gets a check run of its own. A commit that can't deploy needs its fix on `staging` and a new Release, or a Hotfix.
 
 Retry no build older than that one, since it would put its commit back in Production. Once the newest has passed, rerun the run to turn it green, while `main` is still at its commit. The run of a Release published again on the commit `main` was at already can stay red, since it counts only the builds that started after the publishing.
 
-`release.yml` refuses a Release while `main` holds a Hotfix that `staging` lacks: merge the open Sync PR, bump the Release version, and push a new Release tag. Publish after 16:35 WIB or on a non-trading day (section 9). Never open a `staging` into `main` PR: its merge commit would stop every later fast-forward.
+`release.yml` refuses a Release while `main` holds a Hotfix that `staging` lacks: merge the open Sync PR, then push a new Release tag on that merge, with a higher version. A Hotfix gets no version or tag of its own: Production's Release version stays the last Release's until the next one. Publish after 16:35 WIB or on a non-trading day (section 9). Never open a `staging` into `main` PR: its merge commit would stop every later fast-forward.
 
 ### Settings the gate needs
 
@@ -91,7 +107,7 @@ As observed 2026-11-05 in the dashboard's Build configuration panel, the preview
 
 Node comes from `.node-version` at the repo root, so set no `NODE_VERSION` build variable (ADR-0034). As observed 2026-12-31, both connections built on the Node that file named.
 
-The four root files in Watch paths are every app's dependency inputs, so a lockfile or catalog change alone still deploys. Nothing in the repo sets or checks the watch paths, so after editing a connection's settings, compare its include list with this table. As observed 2026-11-11, `kumora-dashboard-builds` listed `apps/web/**` in place of `apps/dashboard/**`, so pushes to `main` that touched only the dashboard built nothing, while branch pushes still built; the owner corrected it the same day. The owner set the four root files on both connections on 2026-11-05 as a comma-separated list; the first dependency-only commit is what confirms the field took them.
+The four root files in Watch paths are every app's dependency inputs, so a lockfile or catalog change alone still deploys. Nothing in the repo sets or checks the watch paths, so after editing a connection's settings, compare its include list with this table. As observed 2026-11-11, `kumora-dashboard-builds` listed `apps/web/**` in place of `apps/dashboard/**`, so pushes to `main` that touched only the dashboard built nothing, while branch pushes still built; the owner corrected it the same day. The owner set the four root files on both connections on 2026-11-05 as a comma-separated list; the first dependency-only commit is what confirms the field took them. As observed 2027-01-01 on GitHub's checks, both connections built every `staging` merge, one that touched only docs too (#1493), so the lists in force are wider than this table. With the table's lists, a Release that touches none of an app's paths would start no build of it, and its run would end red naming that app.
 
 ## 5. GitHub teardown identity
 

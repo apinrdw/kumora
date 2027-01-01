@@ -18,7 +18,6 @@ import { isSetup } from "../apps/e2e/support/projects.ts"
 import { collect } from "./lib/command.mts"
 import { expand } from "./lib/testing.mts"
 import { longestWait } from "./lib/pushed-run.mts"
-import { releaseVersionFiles } from "./release-tag.mts"
 import {
   appCode,
   e2e as e2eSuite,
@@ -30,9 +29,6 @@ const Manifest = Schema.fromJsonString(
   Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })
 )
 
-// A number, or an expression that gives one.
-const Minutes = Schema.Union([Schema.Number, Schema.String])
-
 const Step = Schema.Struct({
   id: Schema.optional(Schema.String),
   name: Schema.optional(Schema.String),
@@ -42,7 +38,7 @@ const Step = Schema.Struct({
   env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   "continue-on-error": Schema.optional(Schema.Boolean),
-  "timeout-minutes": Schema.optional(Minutes),
+  "timeout-minutes": Schema.optional(Schema.Number),
 })
 type Step = typeof Step.Type
 
@@ -55,7 +51,7 @@ const Job = Schema.Struct({
   "runs-on": Schema.optional(Schema.String),
   permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   outputs: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-  "timeout-minutes": Schema.optional(Minutes),
+  "timeout-minutes": Schema.optional(Schema.Number),
   strategy: Schema.optional(
     Schema.Struct({
       matrix: Schema.Struct({
@@ -121,46 +117,31 @@ const pushTo = (branch: string, sha = "c0ffee") => ({
   sha,
   event: {},
 })
-const pullRequest = (
-  number: number,
-  draft = false,
-  base_ref = "staging",
-  changed_files = 7,
-  additions = 90
-) => ({
+const pullRequest = (number: number, draft = false, base_ref = "staging") => ({
   event_name: "pull_request",
   ref: `refs/pull/${number}/merge`,
   base_ref,
   sha: "c0ffee",
-  event: { pull_request: { number, draft, changed_files, additions } },
+  event: { pull_request: { number, draft } },
 })
-// A Release bump: one line in each of its files. The workflows' own counts,
-// which GitHub's event gives before any checkout, are tied to the list here.
-const bumped = releaseVersionFiles.length
-const bump = pullRequest(7, false, "staging", bumped, bumped)
-
-// The events that ask for an earlier pass, then those that never do. The judge
-// installs first, so an ordinary PR must not wait for it.
-const askers = [pushTo("staging"), bump]
+// The events that never ask for an earlier pass. The judge installs first, so a
+// PR must not wait for it.
 const others = [
   pushTo("main"),
   pullRequest(7),
-  // One file, or one line, more than a Release bump.
-  pullRequest(7, false, "staging", bumped + 1, bumped + 1),
-  pullRequest(7, false, "staging", bumped, bumped + 1),
-  // The bump's shape in a PR into another branch: a Hotfix, or a stacked PR.
-  pullRequest(7, false, "main", bumped, bumped),
-  pullRequest(7, false, "feat/a", bumped, bumped),
+  pullRequest(7, true),
+  // A Hotfix, and a stacked PR.
+  pullRequest(7, false, "main"),
+  pullRequest(7, false, "feat/a"),
 ]
 
 const asks = (condition: string | undefined, github: unknown) =>
   expand(`\${{ ${condition} }}`, { github })
 
-// A job's or step's timeout on an event.
-const minutes = (
-  timed: { readonly "timeout-minutes"?: number | string } | undefined,
-  github: unknown
-) => Number(expand(String(timed?.["timeout-minutes"]), { github }))
+// A job's or step's timeout, NaN without one.
+const limit = (
+  timed: { readonly "timeout-minutes"?: number | undefined } | undefined
+) => timed?.["timeout-minutes"] ?? NaN
 
 // The rows of a matrix whose projects lack a shard, or hold one twice.
 const missingShards = (
@@ -213,7 +194,7 @@ const ended = (
 })
 
 const judgeCall = (suite: string) =>
-  `node scripts/judge-suite-reuse.mts ${suite} "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_OUTPUT"`
+  `node scripts/judge-suite-reuse.mts ${suite} "$GITHUB_SHA" "$GITHUB_OUTPUT"`
 
 // A job's name expression that keeps its own name off a draft's skipped run.
 const nameOffDrafts = (job: string) =>
@@ -312,31 +293,28 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
     })
   )
 
-  // Decision: a staging commit or a Release bump reuses an earlier pass
-  // (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
-  it.effect(
-    "only a staging push or a Release bump asks to reuse the unit tests' pass",
-    () =>
-      Effect.gen(function* () {
-        const { jobs } = yield* ciWorkflow
-        const asking = Object.keys(jobs).filter((job) =>
-          jobs[job]?.steps?.some((step) => runs(step, /judge-suite-reuse/))
-        )
-        assert.deepStrictEqual(asking, ["reuse"])
-        const { reuse } = jobs
-        for (const event of askers)
-          assert.strictEqual(asks(reuse?.if, event), "true")
-        for (const event of [...others, pullRequest(7, true, "staging", 3, 3)])
-          assert.strictEqual(asks(reuse?.if, event), "false")
-        const steps = reuse?.steps ?? []
-        // No step turns the job red, so a break runs the tests.
-        for (const step of steps) assert.isTrue(step["continue-on-error"])
-        const judge = steps.find((step) => runs(step, /judge-suite-reuse/))
-        assert.strictEqual(judge?.run, judgeCall("unit-tests"))
-        assert.deepStrictEqual(reuse?.outputs, {
-          reused: `\${{ steps.${judge?.id}.outputs.reused }}`,
-        })
+  // Decision: a staging commit reuses an earlier pass
+  // (docs/adr/0028-a-staging-commit-reuses-an-earlier-pass.md)
+  it.effect("only a staging push asks to reuse the unit tests' pass", () =>
+    Effect.gen(function* () {
+      const { jobs } = yield* ciWorkflow
+      const asking = Object.keys(jobs).filter((job) =>
+        jobs[job]?.steps?.some((step) => runs(step, /judge-suite-reuse/))
+      )
+      assert.deepStrictEqual(asking, ["reuse"])
+      const { reuse } = jobs
+      assert.strictEqual(asks(reuse?.if, pushTo("staging")), "true")
+      for (const event of others)
+        assert.strictEqual(asks(reuse?.if, event), "false")
+      const steps = reuse?.steps ?? []
+      // No step turns the job red, so a break runs the tests.
+      for (const step of steps) assert.isTrue(step["continue-on-error"])
+      const judge = steps.find((step) => runs(step, /judge-suite-reuse/))
+      assert.strictEqual(judge?.run, judgeCall("unit-tests"))
+      assert.deepStrictEqual(reuse?.outputs, {
+        reused: `\${{ steps.${judge?.id}.outputs.reused }}`,
       })
+    })
   )
 
   it.effect("the unit tests run unless a reuse was judged", () =>
@@ -353,7 +331,7 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
         [pushTo("staging"), ciEnded("success", "true"), "false"],
         [pushTo("staging"), ciEnded("success", undefined), "true"],
         [pushTo("staging"), ciEnded("failure", "true"), "true"],
-        [bump, ciEnded("cancelled", undefined), "true"],
+        [pushTo("staging"), ciEnded("cancelled", undefined), "true"],
       ] as const
       assert.deepStrictEqual(
         cases.map(([github, needs]) =>
@@ -524,7 +502,7 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
     })
   )
 
-  // It fills the cache after a reuse, a Release bump's merge included.
+  // It fills the cache after a reuse.
   it.effect(
     "unit-tests-cache.yml asks what ci.yml asks of a staging push",
     () =>
@@ -544,21 +522,6 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
           2
         )
       })
-  )
-
-  it.effect("a Release bump's checks outlast waiting for its base", () =>
-    Effect.gen(function* () {
-      const wait = Duration.toMinutes(longestWait)
-      // The suites are jobs of their own, with limits of their own.
-      for (const { jobs } of [yield* ciWorkflow, yield* e2eWorkflow]) {
-        const asked = jobs["reuse"]?.steps?.find((step) =>
-          runs(step, /judge-suite-reuse/)
-        )
-        // 5 minutes for the polls' own time and a call's retries.
-        assert.isAtLeast(minutes(asked, bump), wait + 5)
-        assert.strictEqual(minutes(asked, pushTo("staging")), 2)
-      }
-    })
   )
 
   // A PR's changes job, the e2e-evidence gate and a staging push's reuse each
@@ -597,11 +560,7 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
     "a Release tag's wait outlasts a full run of CI and of e2e, and its job outlasts the wait",
     () =>
       Effect.gen(function* () {
-        // The tagged commit's push, which waits for no other run.
-        const push = pushTo("staging")
         const { jobs } = yield* e2eWorkflow
-        const limit = (job: (typeof jobs)[string] | undefined) =>
-          minutes(job, push)
         const wait = Duration.toMinutes(longestWait)
         const before = Math.max(limit(jobs["changes"]), limit(jobs["reuse"]))
         // 5 minutes for a runner to pick each job up.
@@ -795,19 +754,13 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
       })
   )
 
-  // Decision: a staging commit or a Release bump reuses an earlier pass
-  // (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
-  it.effect("only a staging push or a Release bump asks for an e2e pass", () =>
+  // Decision: a staging commit reuses an earlier pass
+  // (docs/adr/0028-a-staging-commit-reuses-an-earlier-pass.md)
+  it.effect("only a staging push asks for an e2e pass", () =>
     Effect.gen(function* () {
       const { reuse } = (yield* e2eWorkflow).jobs
-      for (const event of askers)
-        assert.strictEqual(asks(reuse?.if, event), "true")
-      for (const event of [
-        ...others,
-        pullRequest(7, true),
-        // A draft bump, whose suite doesn't run either.
-        pullRequest(7, true, "staging", bumped, bumped),
-      ])
+      assert.strictEqual(asks(reuse?.if, pushTo("staging")), "true")
+      for (const event of others)
         assert.strictEqual(asks(reuse?.if, event), "false")
     })
   )
@@ -844,17 +797,15 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
   ] as const)("%s's reuse job ends before its own limit", ([, workflow]) =>
     Effect.gen(function* () {
       const { reuse } = (yield* workflow).jobs
-      for (const event of askers) {
-        // An action's cleanup after the job has its step's limit again.
-        const steps = (reuse?.steps ?? []).map(
-          (step) => minutes(step, event) * (step.uses === undefined ? 1 : 2)
-        )
-        // 1 for the runner's own setup.
-        assert.isAtMost(
-          steps.reduce((sum, limit) => sum + limit, 1),
-          minutes(reuse, event)
-        )
-      }
+      // An action's cleanup after the job has its step's limit again.
+      const steps = (reuse?.steps ?? []).map(
+        (step) => limit(step) * (step.uses === undefined ? 1 : 2)
+      )
+      // 1 for the runner's own setup.
+      assert.isAtMost(
+        steps.reduce((sum, allowed) => sum + allowed, 1),
+        limit(reuse)
+      )
     })
   )
 
@@ -875,7 +826,7 @@ layer(NodeServices.layer)("workflow dependencies", (it) => {
           [ended("failure", undefined, "skipped", undefined), "false"],
           // A draft.
           [ended("skipped", undefined, "skipped", undefined), "false"],
-          // A push to staging, or a Release bump.
+          // A push to staging.
           [ended("success", "true", "success", "true"), "false"],
           [ended("success", "true", "success", undefined), "true"],
           [ended("success", "true", "failure", undefined), "true"],

@@ -3,7 +3,6 @@ import { Effect, Fiber } from "effect"
 import { TestClock } from "effect/testing"
 
 import { recordingSpawner, type FakeProcess } from "./lib/testing.mts"
-import { releaseVersionFiles } from "./release-tag.mts"
 import {
   e2e,
   judgeReuse,
@@ -79,7 +78,6 @@ describe("judgeReuse", () => {
       })
   )
 
-  // What a Release bump's own check holds after taking its base's pass.
   it.effect("runs the tests when the PR's green check skipped them", () =>
     Effect.gen(function* () {
       const { reuse, why } = yield* judged([
@@ -433,14 +431,14 @@ describe("judgeReuse of e2e from the previous staging commit", () => {
   )
 })
 
-// What a Release bump's merge leaves of `unlikeBefore` for both suites.
+// A merge that leaves the previous staging commit's files as they were.
 describe.each([
   ["unit-tests", unitTests],
   ["e2e", e2e],
 ] as const)(
-  "judgeReuse of %s when only the Release version changed",
+  "judgeReuse of %s when no file changed since the previous staging commit",
   (_, suite) => {
-    const bumpJudged = (
+    const sameJudged = (
       given: Readonly<Partial<Record<"pull_request" | "push", string | null>>>
     ) =>
       judgeReuse(
@@ -457,7 +455,7 @@ describe.each([
 
     it.effect("reuses the previous staging commit's, never the PR's own", () =>
       Effect.gen(function* () {
-        const { reuse, why } = yield* bumpJudged({
+        const { reuse, why } = yield* sameJudged({
           pull_request: "success",
           push: "success",
         })
@@ -474,7 +472,7 @@ describe.each([
       ["is running", { push: null }],
     ] as const)("runs the suite when that commit's %s", ([, push]) =>
       Effect.gen(function* () {
-        const { reuse } = yield* bumpJudged({
+        const { reuse } = yield* sameJudged({
           pull_request: "success",
           ...push,
         })
@@ -500,18 +498,14 @@ describe.each([
 const merge = "5e1f"
 const broken = { exitCode: 1, stderr: "gh: HTTP 502" }
 
-// A list answers each call with its next, then keeps to the last.
-type Answers = Readonly<
-  Record<string, FakeProcess | ReadonlyArray<FakeProcess>>
->
+type Answers = Readonly<Record<string, FakeProcess>>
 
 // What git and gh answer for a merge whose files equal its PR head's and whose
 // unit tests passed there, after a draft's run, each keyed by a part of its
 // command. `over` answers first.
 const verdictOn = Effect.fnUntraced(function* (
   over: Answers = {},
-  suite: Parameters<typeof suiteReuse>[1] = unitTests,
-  event: Parameters<typeof suiteReuse>[3] = "push"
+  suite: Parameters<typeof suiteReuse>[1] = unitTests
 ) {
   const passed: Answers = {
     "rev-list": { stdout: `${merge} ba5e c0ffee\n` },
@@ -526,27 +520,20 @@ const verdictOn = Effect.fnUntraced(function* (
       stdout: JSON.stringify({ jobs: ciRun() }),
     },
   }
-  const asked = new Map<string, number>()
   const spawner = recordingSpawner(({ args }) => {
     const line = args.map(String).join(" ")
-    const [part, answer] =
+    const [, answer] =
       [...Object.entries(over), ...Object.entries(passed)].find(([one]) =>
         line.includes(one)
       ) ?? []
-    if (part === undefined || answer === undefined)
-      return { exitCode: 1, stderr: `not faked: ${line}` }
-    const answers = [answer].flat()
-    const nth = asked.get(part) ?? 0
-    asked.set(part, nth + 1)
-    return answers[Math.min(nth, answers.length - 1)] as FakeProcess
+    return answer ?? { exitCode: 1, stderr: `not faked: ${line}` }
   })
   const fiber = yield* Effect.forkChild(
-    suiteReuse("/repo", suite, merge, event).pipe(Effect.provide(spawner.layer))
+    suiteReuse("/repo", suite, merge).pipe(Effect.provide(spawner.layer))
   )
   yield* TestClock.adjust("1 hour")
   const { reuse, why } = yield* Fiber.join(fiber)
-  const lines = spawner.calls.map(({ args }) => args.map(String).join(" "))
-  return { reuse, why, lines }
+  return { reuse, why }
 })
 
 describe("suiteReuse", () => {
@@ -636,186 +623,6 @@ describe("suiteReuse of e2e", () => {
       )
       assert.isFalse(reuse)
       assert.include(why, "the lookup failed")
-    })
-  )
-})
-
-const manifest = (version: string, script = "vp build") =>
-  JSON.stringify({ name: "app", version, scripts: { build: script } }, null, 2)
-
-// A Release bump's merge into staging, or GitHub's test merge of its open PR.
-// Neither the bump's head nor ba5e has a run until `over` lists one.
-const bump = (over: Answers = {}): Answers => ({
-  ...over,
-  "ba5e 5e1f": { stdout: `${releaseVersionFiles.join("\0")}\0` },
-  "show ba5e:": { stdout: manifest("0.7.81") },
-  "show 5e1f:": { stdout: manifest("0.7.82") },
-  "head_sha=c0ffee": { stdout: JSON.stringify({ workflow_runs: [] }) },
-  "head_sha=ba5e": { stdout: JSON.stringify({ workflow_runs: [] }) },
-})
-
-// ba5e's push run of each suite's workflow, whose job ended `conclusion`.
-const basePush = (
-  suite: Parameters<typeof suiteReuse>[1],
-  conclusion: string | null
-): Answers => ({
-  [`${suite.workflow}/runs?head_sha=ba5e&event=push&branch=staging&`]: {
-    stdout: JSON.stringify({ workflow_runs: [{ id: 4 }] }),
-  },
-  "actions/runs/4/jobs": {
-    stdout: JSON.stringify({ jobs: [job(suite.job, conclusion, "4")] }),
-  },
-})
-
-describe.each([
-  ["unit-tests", unitTests],
-  ["e2e", e2e],
-] as const)("suiteReuse of %s on a Release bump's merge", (_, suite) => {
-  it.effect("reuses the previous staging commit's pass", () =>
-    Effect.gen(function* () {
-      const { reuse, why } = yield* verdictOn(
-        bump(basePush(suite, "success")),
-        suite
-      )
-      assert.isTrue(reuse, why)
-      assert.include(why, "/runs/4/")
-    })
-  )
-
-  it.effect("runs the suite when another line changed with the version", () =>
-    Effect.gen(function* () {
-      const { reuse, why } = yield* verdictOn(
-        {
-          "show 5e1f:package.json": { stdout: manifest("0.7.82", "vp dev") },
-          ...bump(basePush(suite, "success")),
-        },
-        suite
-      )
-      assert.isFalse(reuse)
-      assert.include(why, "such as package.json")
-    })
-  )
-})
-
-// Each poll's answer for ba5e's newest push run.
-const polled = (...runs: ReadonlyArray<string | undefined>) =>
-  runs.map((status) => ({
-    stdout: JSON.stringify({
-      workflow_runs:
-        status === undefined
-          ? []
-          : [{ status, conclusion: null, html_url: "https://example.com/4" }],
-    }),
-  }))
-const newestPush = "head_sha=ba5e&branch=staging&event=push&per_page=1"
-
-describe.each([
-  ["unit-tests", unitTests],
-  ["e2e", e2e],
-] as const)("suiteReuse of %s on a PR", (_, suite) => {
-  const onPr = (over: Answers) => verdictOn(bump(over), suite, "pull_request")
-
-  it.effect("takes the pass of the commit a Release bump sits on", () =>
-    Effect.gen(function* () {
-      const { reuse, why, lines } = yield* onPr({
-        ...basePush(suite, "success"),
-        [newestPush]: polled("completed"),
-      })
-      assert.isTrue(reuse, why)
-      assert.include(why, "/runs/4/")
-      // The PR's own newest run is the one asking.
-      assert.notMatch(lines.join("\n"), /head_sha=c0ffee/)
-    })
-  )
-
-  it.effect("waits for that commit's run, listed or not yet", () =>
-    Effect.gen(function* () {
-      const { reuse, why, lines } = yield* onPr({
-        ...basePush(suite, "success"),
-        [newestPush]: polled(
-          undefined,
-          "queued",
-          ...Array.from({ length: 60 }, () => "in_progress"),
-          "completed"
-        ),
-      })
-      assert.isTrue(reuse, why)
-      assert.lengthOf(
-        lines.filter((line) => line.includes(newestPush)),
-        63
-      )
-    })
-  )
-
-  it.effect.each(["failure", "cancelled", "timed_out"])(
-    "runs the suite when that commit's ended %s",
-    (conclusion) =>
-      Effect.gen(function* () {
-        const { reuse, why } = yield* onPr({
-          ...basePush(suite, conclusion),
-          [newestPush]: polled("in_progress", "completed"),
-        })
-        assert.isFalse(reuse)
-        assert.include(why, `ended ${conclusion}`)
-      })
-  )
-
-  it.effect.each([
-    ["never ran", { [newestPush]: polled(undefined) }],
-    [
-      "never ends",
-      { ...basePush(suite, null), [newestPush]: polled("in_progress") },
-    ],
-  ] as const)("runs the suite when that commit's %s", ([, over]) =>
-    Effect.gen(function* () {
-      const { reuse } = yield* onPr(over)
-      assert.isFalse(reuse)
-    })
-  )
-
-  it.effect.each([newestPush, "actions/runs/4/jobs"])(
-    "runs the suite when %s can't be read",
-    (part) =>
-      Effect.gen(function* () {
-        const { reuse, why } = yield* onPr({
-          ...basePush(suite, "success"),
-          [newestPush]: polled("completed"),
-          [part]: broken,
-        })
-        assert.isFalse(reuse)
-        assert.include(why, "the lookup failed")
-      })
-  )
-
-  it.effect.each([
-    [
-      "changes another line with the version",
-      { "show 5e1f:package.json": { stdout: manifest("0.7.82", "vp dev") } },
-    ],
-    [
-      "changes another file with the version",
-      {
-        "ba5e 5e1f": {
-          stdout: `${[...releaseVersionFiles, "docs/a.md"].join("\0")}\0`,
-        },
-      },
-    ],
-    [
-      "leaves one version file behind",
-      { "ba5e 5e1f": { stdout: `${releaseVersionFiles[0]}\0` } },
-    ],
-    ["changes only docs", { "ba5e 5e1f": { stdout: "docs/a.md\0" } }],
-    ["changes nothing", { "ba5e 5e1f": { stdout: "" } }],
-  ] as const)("runs the suite, asking GitHub nothing, when it %s", ([, over]) =>
-    Effect.gen(function* () {
-      const { reuse, why, lines } = yield* verdictOn(
-        { ...over, ...bump(basePush(suite, "success")), ...over },
-        suite,
-        "pull_request"
-      )
-      assert.isFalse(reuse)
-      assert.include(why, "no Release bump")
-      assert.notMatch(lines.join("\n"), /^api /m)
     })
   )
 })

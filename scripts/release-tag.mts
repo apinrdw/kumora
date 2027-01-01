@@ -1,12 +1,13 @@
 // Judges a Release tag, v<version>-<YYYYMMDD>, for
-// .github/workflows/release.yml. The owner pushes one on a staging commit
-// whose Release version it names, then publishes a GitHub Release on it,
-// which promotes that commit to Production.
-import { Console, Effect, Schema } from "effect"
+// .github/workflows/release.yml. The owner pushes one on a staging commit,
+// which gives that commit its Release version, then publishes a GitHub Release
+// on it, which promotes the commit to Production.
+// Decision: a Release tag names the Release version on a staging commit
+// (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
+import { Console, Effect } from "effect"
 
 import { CheckFailed } from "./lib/check.mts"
-import { gitLines, stdoutOf } from "./lib/command.mts"
-import { changedFiles, mergeParents } from "./lib/merge.mts"
+import { gitLines } from "./lib/command.mts"
 
 type Version = readonly [number, number, number]
 
@@ -14,14 +15,6 @@ export interface TagRef {
   readonly name: string
   readonly sha: string
 }
-
-// Decision: a Release tag names the Release version, kept equal in these files
-// (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
-export const releaseVersionFiles = [
-  "package.json",
-  "apps/dashboard/package.json",
-  "apps/web/package.json",
-] as const
 
 const shape = /^v(\d+)\.(\d+)\.(\d+)-(\d{8})$/
 
@@ -39,13 +32,16 @@ export const wibDate = Effect.fnUntraced(function* (now: Date) {
 const refuse = (summary: string) =>
   Effect.fail(new CheckFailed({ summary: `Refusing ${summary}`, findings: [] }))
 
-// `released` holds the tags on main: Production has shipped each of them.
-// `versions` is each Release version file's version at the tag's commit.
+// `earlier` holds the tags on main, which Production has shipped, and those at
+// or under the tag's commit, which main will hold once it is released. Judged by
+// both, a Release whose run is run again gets the verdict it got before.
+// `shippedIn` holds those on main whose commit is the tag's or came after it. A
+// second tag there moves main nowhere, so its Release would start no build.
 // `today` is checked only when the tag is pushed; a Release may come later.
 export const judgeTag = Effect.fn("judgeTag")(function* (
   tag: TagRef,
-  released: ReadonlyArray<TagRef>,
-  versions: ReadonlyArray<readonly [file: string, version: string]>,
+  earlier: ReadonlyArray<TagRef>,
+  shippedIn: ReadonlyArray<TagRef>,
   today: string | undefined
 ) {
   const parse = (name: string) => {
@@ -58,7 +54,6 @@ export const judgeTag = Effect.fn("judgeTag")(function* (
 
   const compare = (a: Version, b: Version) =>
     a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
-  const show = (version: Version) => version.join(".")
 
   const release = parse(tag.name)
   if (release === undefined)
@@ -69,109 +64,33 @@ export const judgeTag = Effect.fn("judgeTag")(function* (
     return yield* refuse(
       `${tag.name}: its date must be today in WIB, ${today}.`
     )
-  const mismatched = versions.filter(
-    ([, version]) => version !== show(release.version)
-  )
-  if (mismatched.length > 0)
-    return yield* new CheckFailed({
-      summary: `Refusing ${tag.name}: its commit's Release version is not ${show(release.version)}. Bump "version" in every file below on staging, then tag that PR's merge:`,
-      findings: mismatched.map(([file, version]) => `${file}: ${version}`),
+  const others = (tags: ReadonlyArray<TagRef>) =>
+    tags.flatMap(({ name, sha }) => {
+      const known = name === tag.name ? undefined : parse(name)
+      return known === undefined ? [] : [{ name, sha, version: known.version }]
     })
-  const production = released
-    .filter((other) => other.name !== tag.name)
-    .flatMap((other) => {
-      const known = parse(other.name)
-      return known === undefined ? [] : [known.version]
-    })
-    .reduce<Version | undefined>(
-      (top, version) =>
-        top === undefined || compare(version, top) > 0 ? version : top,
-      undefined
-    )
-  if (production !== undefined && compare(release.version, production) <= 0)
+  const [shipped] = others(shippedIn)
+  if (shipped !== undefined)
     return yield* refuse(
-      `${tag.name}: its version must be above Production's ${show(production)}.`
+      `${tag.name}: ${shipped.name} shipped its commit ${tag.sha} already. Merge a change into staging and tag that merge.`
     )
-})
-
-const Package = Schema.fromJsonString(Schema.Struct({ version: Schema.String }))
-
-const manifestAt = Effect.fn("manifestAt")(function* (
-  root: string,
-  rev: string,
-  file: string
-) {
-  const text = yield* stdoutOf("git", ["show", `${rev}:${file}`], { cwd: root })
-  const { version } = yield* Schema.decodeEffect(Package)(text)
-  return { text, version }
-})
-
-const versionsAt = Effect.fn("versionsAt")(function* (
-  root: string,
-  rev: string
-) {
-  return yield* Effect.forEach(releaseVersionFiles, (file) =>
-    Effect.map(
-      manifestAt(root, rev, file),
-      ({ version }) => [file, version] as const
-    )
-  )
-})
-
-// A manifest's top-level version as `vp fmt` lays it out.
-const versionLine = /^ {2}"version": "[^"]*"/m
-
-// The Release version files among `changed` that differ between two commits in
-// their top-level `version` alone, which no suite reads.
-// Decision: a staging commit or a Release bump reuses an earlier pass
-// (docs/adr/0028-a-staging-commit-or-a-release-bump-reuses-an-earlier-pass.md)
-export const onlyBumped = Effect.fn("onlyBumped")(function* (
-  root: string,
-  from: string,
-  to: string,
-  changed: ReadonlyArray<string>
-) {
-  return yield* Effect.filter(
-    releaseVersionFiles.filter((file) => changed.includes(file)),
-    Effect.fnUntraced(function* (file) {
-      const old = yield* manifestAt(root, from, file)
-      const now = yield* manifestAt(root, to, file)
-      return (
-        old.version !== now.version &&
-        old.text.replace(versionLine, "") === now.text.replace(versionLine, "")
-      )
-    })
-  )
-})
-
-// The checks on the PR that names the version then cover the files it ships.
-// The commit's own CI and e2e are release-ci.mts's to judge.
-// Decision: a Release tag's commit merges the PR that raised its version, unchanged
-// (docs/adr/0020-a-release-tag-names-the-release-version-on-a-staging-commit.md)
-export const judgeBumpMerge = Effect.fn("judgeBumpMerge")(function* (
-  root: string,
-  sha: string
-) {
-  const parents = yield* mergeParents(root, sha)
-  if (parents === undefined)
+  const before = others(earlier)
+  const twin = before.find(({ sha }) => sha === tag.sha)
+  if (twin !== undefined)
     return yield* refuse(
-      `${sha}: it is no merge of a PR. Tag the merge of the PR that bumps the Release version.`
+      `${tag.name}: ${twin.name} names its commit ${tag.sha} already. Publish the Release on that tag, or delete it and push this one again.`
     )
-  const { before, head } = parents
-  const old = new Map(yield* versionsAt(root, before))
-  const unchanged = (yield* versionsAt(root, sha)).filter(
-    ([file, version]) => old.get(file) === version
+  const highest = before.reduce<(typeof before)[number] | undefined>(
+    (top, other) =>
+      top === undefined || compare(other.version, top.version) > 0
+        ? other
+        : top,
+    undefined
   )
-  if (unchanged.length > 0)
+  if (highest !== undefined && compare(release.version, highest.version) <= 0)
     return yield* refuse(
-      `${sha}: it doesn't bump the Release version. Tag the merge of the PR that does.`
+      `${tag.name}: its version must be above ${highest.name}'s, the highest on main or under its commit.`
     )
-  const unlikeHead = yield* changedFiles(root, head, sha)
-  if (unlikeHead.length > 0)
-    return yield* new CheckFailed({
-      summary: `Refusing ${sha}: staging moved while its PR was open, so that PR's checks ran on other files. Bump the Release version again, and merge that PR before staging moves:`,
-      findings: unlikeHead,
-    })
 })
 
 const tagRefs = Effect.fn("tagRefs")(function* (
@@ -199,24 +118,10 @@ export const checkReleaseTag = Effect.fn("checkReleaseTag")(function* (
   if (tag === undefined) return yield* refuse(`${name}: no such tag.`)
   yield* judgeTag(
     tag,
-    yield* tagRefs(root, ["--merged", "origin/main"]),
-    yield* versionsAt(root, tag.sha),
+    yield* tagRefs(root, ["--merged", "origin/main", "--merged", tag.sha]),
+    yield* tagRefs(root, ["--merged", "origin/main", "--contains", tag.sha]),
     today
   )
-  yield* judgeBumpMerge(root, tag.sha)
-  yield* Console.log(`${name} names the Release version at ${tag.sha}.`)
+  yield* Console.log(`${name} names the Release version of ${tag.sha}.`)
   return tag.sha
 })
-
-export const checkReleaseVersions = Effect.fn("checkReleaseVersions")(
-  function* (root: string) {
-    const versions = yield* versionsAt(root, "HEAD")
-    if (new Set(versions.map(([, version]) => version)).size > 1)
-      return yield* new CheckFailed({
-        summary:
-          'The Release version differs between its files. Set the same "version" in each:',
-        findings: versions.map(([file, version]) => `${file}: ${version}`),
-      })
-    yield* Console.log(`Release version ${versions[0]?.[1]} in every file.`)
-  }
-)

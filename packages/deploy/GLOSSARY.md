@@ -39,14 +39,10 @@ An app's Workers Builds connection, on its anchor Worker (`kumora-web-builds`, `
 _Avoid_: Build trigger, pipeline
 
 **Release version**:
-The product's version, `version` in the root, `apps/dashboard` and `apps/web` `package.json`, always equal to each other. A Release tag names it, so it is bumped on `staging` before the tag is pushed.
-
-**Release bump**:
-A PR into `staging` that changes only the Release version, in its three files. A PR that changes anything else is not one.
-_Avoid_: Version bump (the relay extension's version is bumped separately)
+The product's version, which a Release tag names. No file holds it: the product's `package.json` files say `0.0.0`, and Production's is the highest Release tag on `main`. The relay extension's version is separate.
 
 **Release tag**:
-A tag `v<version>-<YYYYMMDD>` pushed on a `staging` commit, waiting for its Release. Its version equals the Release version at that commit and is above Production's, and that commit passed CI and e2e on `staging` and is the merge of the PR that raised the Release version to it, with that PR head's files; its date is the day it is pushed in WIB. One never released stays and deploys nothing.
+A tag `v<version>-<YYYYMMDD>` pushed on a `staging` commit, waiting for its Release. `scripts/release-tag.mts` and `scripts/release-ci.mts` decide which are kept. One never released stays and deploys nothing.
 _Avoid_: Candidate, RC, Production tag
 
 **Release**:
@@ -54,7 +50,7 @@ A published GitHub Release, not a pre-release, on an existing Release tag. Publi
 _Avoid_: Promotion PR, release PR, deploy
 
 **Hotfix**:
-A PR into `main` that skips Staging. Once it lands, `.github/workflows/sync-staging.yml` opens a Sync.
+A PR into `main` that skips Staging, with no Release version or Release tag of its own. Once it lands, `.github/workflows/sync-staging.yml` opens a Sync.
 
 **Sync**:
 A PR from `main` into `staging` carrying a Hotfix's commits, merged with a merge commit. Until it merges, a Release is refused.
