@@ -1,10 +1,11 @@
-import { Link, useHydrated } from "@tanstack/react-router"
+import { Link, useHydrated, useRouter } from "@tanstack/react-router"
 import { clientRuntime, formFields } from "@workspace/client"
 import { Effect } from "effect"
 import { useState, type FormEvent } from "react"
 
 import { KButton } from "@/components/k/button"
 import { KInput } from "@/components/k/input"
+import { accountChanged } from "@/lib/account-change"
 import { authClient } from "@/lib/auth-client"
 import { MIN_PASSWORD_LENGTH } from "@/lib/password"
 import { retryAfter } from "@/lib/retry-after"
@@ -25,7 +26,8 @@ type Step =
 const signUp = Effect.fnUntraced(function* (
   form: HTMLFormElement,
   token: string,
-  redirect: string
+  redirect: string,
+  router: ReturnType<typeof useRouter>
 ): Effect.fn.Return<Step> {
   const fields = yield* formFields(form, ["name", "email", "password"])
   const retry = yield* retryAfter()
@@ -38,7 +40,10 @@ const signUp = Effect.fnUntraced(function* (
       }
     )
   )
-  if (!error) return { _tag: "CheckInbox", email: fields.email }
+  if (!error) {
+    yield* accountChanged(router)
+    return { _tag: "CheckInbox", email: fields.email }
+  }
   return {
     _tag: "Form",
     pending: false,
@@ -50,7 +55,12 @@ const signUp = Effect.fnUntraced(function* (
 })
 
 // The new account holds an unverified session; end it before another try.
-const startOver = Effect.promise(() => authClient.signOut())
+const startOver = Effect.fnUntraced(function* (
+  router: ReturnType<typeof useRouter>
+) {
+  yield* Effect.promise(() => authClient.signOut())
+  yield* accountChanged(router)
+})
 
 /**
  * A taken email gets the same "Check your inbox" as a new one, so the form
@@ -65,6 +75,7 @@ export function SignUpForm({
   redirect: string
   turnstileSiteKey: string
 }) {
+  const router = useRouter()
   const hydrated = useHydrated()
   const {
     ref: turnstileRef,
@@ -81,7 +92,7 @@ export function SignUpForm({
         onUseAnotherEmail={() =>
           clientRuntime.runFork(
             Effect.andThen(
-              startOver,
+              startOver(router),
               Effect.sync(() => setStep({ _tag: "Form", pending: false }))
             )
           )
@@ -98,11 +109,13 @@ export function SignUpForm({
         const form = event.currentTarget
         setStep({ _tag: "Form", pending: true })
         clientRuntime.runFork(
-          Effect.flatMap(signUp(form, turnstileToken, redirect), (next) =>
-            Effect.sync(() => {
-              if (next._tag === "Form") resetTurnstile()
-              setStep(next)
-            })
+          Effect.flatMap(
+            signUp(form, turnstileToken, redirect, router),
+            (next) =>
+              Effect.sync(() => {
+                if (next._tag === "Form") resetTurnstile()
+                setStep(next)
+              })
           )
         )
       }}

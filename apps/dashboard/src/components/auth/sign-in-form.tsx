@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react"
 
 import { KButton } from "@/components/k/button"
 import { KInput } from "@/components/k/input"
+import { accountChanged } from "@/lib/account-change"
 import { authClient } from "@/lib/auth-client"
 import { retryAfter } from "@/lib/retry-after"
 
@@ -90,7 +91,10 @@ export function SignInForm({
             setPending,
             setError,
             setBanned: () => setBannedByPassword(true),
-            signedIn: Effect.promise(() => router.navigate({ href: redirect })),
+            signedIn: Effect.andThen(
+              accountChanged(router),
+              Effect.promise(() => router.navigate({ href: redirect }))
+            ),
           })
         )
       }}

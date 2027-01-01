@@ -1,4 +1,4 @@
-import { Link, useHydrated, useNavigate } from "@tanstack/react-router"
+import { Link, useHydrated, useRouter } from "@tanstack/react-router"
 import { clientRuntime } from "@workspace/client"
 import { cn } from "@workspace/ui/lib/utils"
 import { Effect } from "effect"
@@ -6,6 +6,7 @@ import { useState } from "react"
 
 import { KButton } from "@/components/k/button"
 import { kCard } from "@/components/k/styles"
+import { accountChanged } from "@/lib/account-change"
 import { authClient } from "@/lib/auth-client"
 
 const linkClass = "text-[13px] text-primary"
@@ -46,7 +47,7 @@ export function ConfirmDelete({
   canDelete: boolean
 }) {
   const hydrated = useHydrated()
-  const navigate = useNavigate()
+  const router = useRouter()
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
 
@@ -57,7 +58,10 @@ export function ConfirmDelete({
     clientRuntime.runFork(
       Effect.flatMap(spendToken(token), (failure) =>
         failure === null
-          ? Effect.promise(() => navigate({ to: "/account-deleted" }))
+          ? Effect.andThen(
+              accountChanged(router),
+              Effect.promise(() => router.navigate({ to: "/account-deleted" }))
+            )
           : Effect.sync(() => {
               setPending(false)
               setFailed(failure)

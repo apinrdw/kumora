@@ -5,9 +5,9 @@ import { Effect } from "effect"
 import { useState } from "react"
 
 import { KButton } from "@/components/k/button"
+import { signOut } from "@/lib/account-change"
 import { authClient } from "@/lib/auth-client"
 import { linkLifetime } from "@/lib/link-lifetime"
-import { withRedirect } from "@/lib/redirect"
 import { retryAfter } from "@/lib/retry-after"
 
 import { FormError, Notice } from "./auth-page"
@@ -36,15 +36,6 @@ const resend = Effect.fnUntraced(function* (
       "Couldn't send the link. Try again in a minute."
     ),
   }
-})
-
-const signOut = Effect.fnUntraced(function* (
-  redirect: string,
-  navigate: (href: string) => Promise<void>
-) {
-  yield* Effect.promise(() => authClient.signOut())
-  const href = yield* withRedirect("/sign-in", redirect)
-  yield* Effect.promise(() => navigate(href))
 })
 
 // The verification link returns to `redirect`, the page first asked for.
@@ -129,11 +120,7 @@ export function VerifyToContinue({
           <ResendButton email={email} redirect={redirect} variant="primary" />
           <KButton
             variant="ghost"
-            onClick={() =>
-              clientRuntime.runFork(
-                signOut(redirect, (href) => router.navigate({ href }))
-              )
-            }
+            onClick={() => clientRuntime.runFork(signOut(router, redirect))}
           >
             Sign out
           </KButton>

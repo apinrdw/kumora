@@ -33,10 +33,9 @@ import { useState } from "react"
 
 import { kFocus } from "@/components/k/styles"
 import { useStockListOnDemand } from "@/components/use-stock-list"
+import { signOut } from "@/lib/account-change"
 import { NAV, visibleNav } from "@/lib/nav"
 import type { Viewer } from "@/server/auth/gate"
-
-import { signOut } from "./user-menu"
 
 type Entry = {
   readonly icon?: Icon
@@ -138,9 +137,7 @@ export function CommandPalette({ viewer }: { viewer: Viewer }) {
               setOpen(false)
               return router.navigate(to)
             }
-            return clientRuntime.runPromise(
-              signOut(location.href, (href) => router.navigate({ href }))
-            )
+            return clientRuntime.runPromise(signOut(router, location.href))
           }}
         >
           <div>

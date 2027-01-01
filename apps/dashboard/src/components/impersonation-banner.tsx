@@ -4,6 +4,7 @@ import { clientRuntime } from "@workspace/client"
 import { Effect } from "effect"
 import { useState } from "react"
 
+import { accountChanged } from "@/lib/account-change"
 import { authClient } from "@/lib/auth-client"
 
 /** Its height; the shell offsets its sticky header and sidebar by it. */
@@ -17,8 +18,9 @@ const stop = Effect.fnUntraced(function* (
   const { error } = yield* Effect.promise(() =>
     authClient.admin.stopImpersonating()
   )
-  // An impersonation that already ended has no admin session to return to;
-  // the gate sends the browser to sign-in.
+  // Also on a refusal. An impersonation that already ended has no admin
+  // session to return to; the gate sends the browser to sign-in.
+  yield* accountChanged(router)
   yield* Effect.promise(() =>
     error ? router.invalidate() : router.navigate({ to: "/admin/users" })
   )
