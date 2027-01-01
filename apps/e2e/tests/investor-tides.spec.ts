@@ -126,7 +126,7 @@ test.describe("Investor Tides", () => {
         .first()
     ).toBeVisible()
     await expect(
-      table(page).getByText(/^KSEI's list still counts the shares/)
+      table(page).getByText(/^KSEI's list doesn't count the new shares/)
     ).toHaveText([
       "KSEI's list doesn't count the new shares of 19 Nov 2026 yet.",
     ])
