@@ -57,15 +57,15 @@ export const minuteRowsOf = Effect.fnUntraced(function* (
 
 // Decision: a walked day's seal builds a bounded share per alarm, its totals in their own
 // (apps/dashboard/docs/adr/0211-a-walked-day-s-seal-builds-a-bounded-share-per-alarm.md)
-const BUILT_TRADES_PER_RUN = 100_000
+const WALK_BUILD_TRADES_PER_RUN = 100_000
 
 // A walked day's candles, footprints and sweeps are built from its
 // tape at its seal, from its first minute: its trades came out of time order,
 // so the candle book would reread a stored minute for nearly each. The build
 // goes minute by minute, each minute's whole rows and the build's progress in
 // one transaction, and holds one minute's trades at a time. A run starts at
-// the minute after the last that landed and stops after the one that brings it
-// to BUILT_TRADES_PER_RUN trades; whether the build ended. See spec
+// the minute after the build's progress and stops after the one that brings it
+// to WALK_BUILD_TRADES_PER_RUN trades; whether the build ended. See spec
 // apinrdw/kumora#437, "A History walk day becomes a recorded day".
 export const buildWalkedDay = Effect.fnUntraced(function* (store: DayStore) {
   const span = yield* store.orderFlowMinutes
@@ -77,7 +77,7 @@ export const buildWalkedDay = Effect.fnUntraced(function* (store: DayStore) {
       : Math.max(span.first, Number(reached) + MINUTE_MS)
   let read = 0
   for (let minute = from; minute <= span.last; minute += MINUTE_MS) {
-    if (read >= BUILT_TRADES_PER_RUN) return false
+    if (read >= WALK_BUILD_TRADES_PER_RUN) return false
     const trades = yield* store.minuteTrades(minute)
     read += trades.length
     const built = yield* minuteRowsOf(minute, trades)
@@ -86,9 +86,14 @@ export const buildWalkedDay = Effect.fnUntraced(function* (store: DayStore) {
   return true
 })
 
+// Decision: a walked day's seal builds a bounded share per alarm, its totals in their own
+// (apps/dashboard/docs/adr/0211-a-walked-day-s-seal-builds-a-bounded-share-per-alarm.md)
+//
 // The fact a walk batch's `trades` are written with: the build's progress
-// moved back before the earliest minute holding one; none while the build is
-// still to start. Batches land between a build's runs.
+// moved back before the earliest minute one the tape lacks falls in; none
+// while the build is still to start, or when the tape holds them all. A walk
+// that sends stored trades again changes no minute, and would otherwise undo
+// each run as it lands.
 export const walkBuildMovedBack = Effect.fnUntraced(function* (
   store: DayStore,
   trades: ReadonlyArray<RunningTrade>
@@ -96,6 +101,13 @@ export const walkBuildMovedBack = Effect.fnUntraced(function* (
   const none: Readonly<Record<string, string>> = {}
   const reached = yield* store.fact(Fact.walkBuilt)
   if (reached === undefined || trades.length === 0) return none
-  const before = yield* minuteBefore(trades)
+  const held = new Set(
+    (yield* store.tradesOf(trades.map((trade) => trade.tradeNumber))).map(
+      (trade) => trade.tradeNumber
+    )
+  )
+  const added = trades.filter((trade) => !held.has(trade.tradeNumber))
+  if (added.length === 0) return none
+  const before = yield* minuteBefore(added)
   return { [Fact.walkBuilt]: String(Math.min(Number(reached), before)) }
 })

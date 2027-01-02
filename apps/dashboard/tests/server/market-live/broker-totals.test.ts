@@ -1027,7 +1027,7 @@ const cutDay = () => {
 // buildable day marked due with no build wake.
 describe("a seal cut off by a failed statement", () => {
   it.effect(
-    "builds the day's broker totals on its retry alarm when the tape summary's insert failed",
+    "builds the day's broker totals after its retry alarm when the tape summary's insert failed",
     () =>
       Effect.gen(function* () {
         const fixture = cutDay()
@@ -1065,7 +1065,7 @@ describe("a seal cut off by a failed statement", () => {
   )
 
   it.effect(
-    "at any one statement of its wake ends sealed and built on its retry alarm, no wake left",
+    "at any one statement of it or its totals build ends sealed and built a minute later, no wake left",
     () =>
       withLines("Order flow storage", (lines) =>
         Effect.gen(function* () {

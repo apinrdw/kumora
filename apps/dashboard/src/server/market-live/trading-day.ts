@@ -2000,7 +2000,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // The alarm, set for the seal at 17:00 WIB, never fails: a seal that didn't
   // land sets the alarm for its next try, as the runner answers a failure as
   // handled, so Cloudflare would not retry it and nothing else wakes the
-  // object. Every alarm sweeps the ingest sockets first. See
+  // object. Every alarm ends by sweeping the ingest sockets. See
   // apinrdw/kumora#157.
   const alarm = Effect.gen(function* () {
     armed = undefined
@@ -2647,14 +2647,20 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
 
   // Once a WIB day, an object that ran logs what its SQL adapter
   // counted since its last line, after a callback it already takes: on its
-  // own date the seal's, else the date's first. No alarm wakes it for this.
+  // own date the seal's, or its broker totals build's when one is due after
+  // it, else the date's first. No alarm wakes it for this.
   // The date is a fact, read once, so a restart logs no second line. See
   // apinrdw/kumora#558.
   let usageLogged = yield* store.fact(Fact.usageLogged)
   const usageLine = Effect.gen(function* () {
     if (gone !== undefined) return
     const date = yield* wibDateAt(yield* DateTime.now)
-    if (usageLogged === date || (date === options.date && !sealed)) return
+    if (usageLogged === date) return
+    if (
+      date === options.date &&
+      (!sealed || (yield* wakes.deadline("build")) !== undefined)
+    )
+      return
     const usage = yield* store.takeUsage
     if (usage === undefined) return
     yield* store.setFact(Fact.usageLogged, date)

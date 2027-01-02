@@ -283,7 +283,7 @@ describe("a walked day's candles and order flow, built at its seal", () => {
   )
 
   it.effect(
-    "take an alarm a share on a long day, a trade landing between two included, to a one-go seal's rows",
+    "take an alarm a share on a long day, a trade landing between two included, to a relay day's rows",
     () =>
       Effect.gen(function* () {
         const long = [
@@ -335,6 +335,14 @@ describe("a walked day's candles and order flow, built at its seal", () => {
         const walked = yield* walkedDay(sql, long.slice(1), long.length, totals)
         yield* walked.alarm
         assert.strictEqual(builtMinutes(sql), 1)
+        // A batch the tape holds already, as the cross-check's walk sends,
+        // leaves the build where it was; one with a late trade moves it back.
+        const progress = () =>
+          sql.exec("SELECT value FROM facts WHERE key = 'walk-built'")[0]?.value
+        const reached = progress()
+        yield* walk(walked, long.slice(1, 1_001), long.length)
+        assert.isDefined(reached)
+        assert.strictEqual(progress(), reached)
         yield* walk(walked, late, long.length)
         // The full minute again with its late trade, the other with the seal,
         // then the totals.
@@ -351,7 +359,7 @@ describe("a walked day's candles and order flow, built at its seal", () => {
         assert.isNotEmpty(expected.rows)
         assert.deepStrictEqual(yield* sealedAs(sql, totals), expected)
       }),
-    60_000
+    120_000
   )
 
   it.effect("go on from the last minute stored when a share is cut off", () =>

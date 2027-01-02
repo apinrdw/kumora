@@ -529,6 +529,12 @@ export const tradingDay = Effect.fnUntraced(function* (
         DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-24T00:00:00+07:00"))
       )
       if (!(yield* day.move)) return false
+      const armed = alarms.at(-1)
+      if (
+        armed === undefined ||
+        DateTime.isGreaterThan(armed, yield* DateTime.now)
+      )
+        return false
       yield* alarmsDue()
       return emptied
     }),

@@ -255,8 +255,8 @@ export const Fact = {
   // Where the day's tape comes from (trading-day.ts): TapeSource's relay or
   // walk, none while unknown.
   tapeSource: "tape-source",
-  // The last minute a walked day's seal built (order-flow-build.ts), epoch
-  // millis; none until its first.
+  // How far a walked day's build got (order-flow-build.ts): the minute it goes
+  // on after, epoch millis; none until its first lands.
   walkBuilt: "walk-built",
   // Whether the broker codes store's tape summary stands for the tape
   // (broker-codes.ts, `summarizeTape`): TAPE_SUMMARY_BUILT, none until then.
