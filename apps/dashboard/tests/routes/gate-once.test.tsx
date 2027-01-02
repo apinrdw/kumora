@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // When the browser asks the sign-in gate, and when it reuses the gate's last
-// answer: the app's own router and signed-in layout over small pages, with a
+// answer; and when a click reads its page, and when it uses what the hover
+// read. The app's own router and signed-in layout over small pages, with a
 // gate that takes 100 ms on a fake clock.
 import {
   createMemoryHistory,
@@ -348,4 +349,15 @@ test("of two navigations at once, the newer one's answer is kept", async () => {
   await wait(3 * GATE_MS)
   expect(await asksOf(() => click("/stocks?chip=3"))).toEqual([])
   expect(viewer()).toBe("budi")
+})
+
+// How often the page at `href` was read.
+const readsOf = (href: string) => loads.filter((each) => each === href).length
+
+test("a click uses what its hover read, and still asks the gate", async () => {
+  await open("/stocks")
+  await hover("The other page")
+  expect(await asksOf(() => go("/harbor"))).toEqual(["/harbor"])
+  expect(title()).toBe("/harbor")
+  expect(readsOf("/harbor")).toBe(1)
 })
