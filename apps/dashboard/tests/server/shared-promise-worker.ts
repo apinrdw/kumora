@@ -24,7 +24,9 @@ const ROUTES: Record<string, () => Promise<string>> = {
 
 export default {
   fetch: (request: Request) => {
-    const route = ROUTES[new URL(request.url).pathname] ?? (() => shared)
-    return route().then((answer) => new Response(answer))
+    const route = ROUTES[new URL(request.url).pathname]
+    return route === undefined
+      ? new Response("no such route", { status: 404 })
+      : route().then((answer) => new Response(answer))
   },
 }

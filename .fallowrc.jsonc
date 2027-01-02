@@ -10,8 +10,8 @@
   // Workers Builds runs deploy.ts by path (docs/runbooks/deploy.md, step 4), so
   // no module imports it. The row budgets bundle
   // apps/dashboard/billing/worker.ts by path
-  // (apps/dashboard/tests/server/market-live/workerd.ts), and two workerd tests
-  // zip-worker.ts and shared-promise-worker.ts. Chrome loads the extension's
+  // (apps/dashboard/tests/server/market-live/workerd.ts), and two more
+  // workerd tests bundle zip-worker.ts and shared-promise-worker.ts. Chrome loads the extension's
   // entries from its manifest (apps/extension/manifest.ts).
   // .github/workflows/release.yml runs judge-release-tag.mts and
   // await-production-builds.mts by path, and ci.yml, e2e.yml and
