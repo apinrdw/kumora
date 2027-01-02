@@ -4,6 +4,8 @@ import type { AnyRouter } from "@tanstack/react-router"
 
 // The parts of a route the router loads from files of their own.
 const PARTS = ["component", "notFoundComponent"] as const
+// The parts that ask the server for something first.
+const READS = ["beforeLoad", "loader"] as const
 
 /**
  * Keeps the page on screen when the next one can't load, since a Release
@@ -14,6 +16,10 @@ const PARTS = ["component", "notFoundComponent"] as const
  * the file's error until the reload lands. So it is asked here, while the
  * router still waits for the file, and the router then waits for the reload
  * instead. A file still missing after that shows the error.
+ *
+ * The reload also cuts off the requests the next page's routes still wait for,
+ * such as the sign-in gate's for a click whose hover found the file gone. The
+ * router waits for the reload there too, or it would show their error.
  */
 export const holdPageForReload = Effect.fnUntraced(function* (
   router: AnyRouter
@@ -22,6 +28,24 @@ export const holdPageForReload = Effect.fnUntraced(function* (
   if (router.isServer) return
   let reloading = false
   for (const route of Object.values(router.routesById)) {
+    for (const part of READS) {
+      const read: unknown = route.options[part]
+      if (!Predicate.isFunction(read)) continue
+      route.options[part] = (context: unknown) => {
+        const answer: unknown = read(context)
+        if (!Predicate.isPromiseLike(answer)) return answer
+        return clientRuntime.runPromise(
+          Effect.tryPromise({
+            try: () => answer,
+            catch: (cause) => cause,
+          }).pipe(
+            Effect.catch((cause) =>
+              reloading ? Effect.never : Effect.fail(cause)
+            )
+          )
+        )
+      }
+    }
     for (const part of PARTS) {
       const component = route.options[part]
       const load = component?.preload

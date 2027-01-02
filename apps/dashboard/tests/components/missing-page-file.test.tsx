@@ -57,20 +57,35 @@ afterEach(() => {
 })
 
 // Loads a document at `path`, and notes each thing it shows.
-const openDocument = async (path: string, next: ReturnType<typeof file>) => {
+const openDocument = async (
+  path: string,
+  next: ReturnType<typeof file>,
+  {
+    gate,
+    read,
+  }: { gate?: () => Promise<void>; read?: () => Promise<void> } = {}
+) => {
   const root = createRootRoute()
+  const layout = createRoute({
+    getParentRoute: () => root,
+    id: "layout",
+    beforeLoad: gate,
+  })
   const router = createRouter({
     routeTree: root.addChildren([
-      createRoute({
-        getParentRoute: () => root,
-        path: "/account",
-        component: () => HERE,
-      }),
-      createRoute({
-        getParentRoute: () => root,
-        path: "/market-summary",
-        component: lazyRouteComponent(next),
-      }),
+      layout.addChildren([
+        createRoute({
+          getParentRoute: () => layout,
+          path: "/account",
+          component: () => HERE,
+        }),
+        createRoute({
+          getParentRoute: () => layout,
+          path: "/market-summary",
+          loader: read,
+          component: lazyRouteComponent(next),
+        }),
+      ]),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   })
@@ -123,6 +138,55 @@ test("so does one clicked while its hover still loads the file", async () => {
   await wait(100)
   expect(reload).toHaveBeenCalledTimes(1)
   expect(shown).toEqual([HERE])
+})
+
+// A request still on its way when the reload starts, which cuts it off.
+const cutOffByReload = () =>
+  new Promise<void>((_, reject) =>
+    reload.mockImplementation(() => reject(new TypeError("Failed to fetch")))
+  )
+
+test("so does one clicked while its hover still loads the file, when the reload cuts off the click's own sign-in gate", async () => {
+  // The page's own load, the hover's, then the click's.
+  const gate = vi
+    .fn<() => Promise<void>>()
+    .mockResolvedValueOnce()
+    .mockResolvedValueOnce()
+    .mockImplementationOnce(cutOffByReload)
+  const { shown, hover, click } = await openDocument("/account", file(false), {
+    gate,
+  })
+  hover()
+  await wait(5)
+  act(click)
+  await wait(100)
+  expect(gate).toHaveBeenCalledTimes(3)
+  expect(reload).toHaveBeenCalledTimes(1)
+  expect(shown).toEqual([HERE])
+})
+
+test("so does one whose data the reload cuts off", async () => {
+  const { shown, click } = await openDocument("/account", file(false), {
+    read: cutOffByReload,
+  })
+  act(click)
+  await wait(100)
+  expect(reload).toHaveBeenCalledTimes(1)
+  expect(shown).toEqual([HERE])
+})
+
+test("a page whose gate or data fails with no reload under way shows the error", async () => {
+  const fail = () => Promise.reject(new Error("refused"))
+  for (const failing of [
+    { gate: vi.fn<() => Promise<void>>(fail).mockResolvedValueOnce(undefined) },
+    { read: fail },
+  ]) {
+    const { shown, click } = await openDocument("/account", file(true), failing)
+    act(click)
+    await wait(100)
+    expect(shown.at(-1)).toContain(ERROR)
+  }
+  expect(reload).not.toHaveBeenCalled()
 })
 
 test("the reloaded page shows the error when its file is still missing, and does not reload again", async () => {
