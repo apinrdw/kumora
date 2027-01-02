@@ -53,6 +53,41 @@ const impersonation = (
   session: Session & { readonly impersonatedBy?: unknown }
 ) => Effect.succeed(Boolean(session.impersonatedBy))
 
+// What Better Auth answers of a request's session.
+type Found = BetterAuthSession | null
+
+// A request's pending or answered session reads, by its Headers, so that the
+// gate and the page's own server functions share one. Here and not in
+// `Auth.make`, since each server function builds an Auth of its own. An entry
+// goes away with its request: nothing passes to another one.
+const sessionReads = new WeakMap<
+  Headers,
+  { fresh?: Promise<Found>; cached?: Promise<Found> }
+>()
+
+// The request's read, or `start`'s when it has none to share. A cached ask may
+// use a fresh answer, and a fresh ask never a cached one: admin and account
+// pages need what the database holds now. A promise, so that a caller
+// interrupted while it waits leaves the read to the others.
+const sharedRead = (
+  headers: Headers,
+  fresh: boolean,
+  start: () => Promise<Found>
+): Promise<Found> => {
+  const reads = sessionReads.get(headers) ?? {}
+  const pending = fresh ? reads.fresh : (reads.fresh ?? reads.cached)
+  if (pending !== undefined) return pending
+  const kind = fresh ? "fresh" : "cached"
+  const read = start()
+  reads[kind] = read
+  sessionReads.set(headers, reads)
+  // One failed read isn't the whole page's: the next ask reads again.
+  read.catch(() => {
+    delete reads[kind]
+  })
+  return read
+}
+
 export class Auth extends Context.Service<
   Auth,
   {
@@ -60,7 +95,8 @@ export class Auth extends Context.Service<
       request: Request
     ) => Effect.Effect<Response, UnknownError>
     // `fresh` skips the 5-minute cookie cache and reads the database, which
-    // also rewrites the cache cookie.
+    // also rewrites the cache cookie. Asked again with the same Headers, it
+    // answers what this request already read.
     readonly getSession: (
       headers: Headers,
       options?: { readonly fresh?: boolean }
@@ -133,19 +169,19 @@ export class Auth extends Context.Service<
         return Auth.of({
           handler: (request) => Effect.tryPromise(() => auth.handler(request)),
           getSession: (headers, options) =>
-            Effect.tryPromise(() =>
-              auth.api.getSession({
-                headers,
-                query: { disableCookieCache: options?.fresh ?? false },
-              })
-            ).pipe(
+            Effect.tryPromise(() => {
+              const fresh = options?.fresh ?? false
+              return sharedRead(headers, fresh, () =>
+                auth.api.getSession({
+                  headers,
+                  query: { disableCookieCache: fresh },
+                })
+              )
+            }).pipe(
               Effect.flatMap((found) =>
                 found === null
                   ? Effect.succeed(null)
-                  : authSessionOf(
-                      found satisfies BetterAuthSession,
-                      adminEmails
-                    )
+                  : authSessionOf(found, adminEmails)
               )
             ),
           sessionsOf: (userId) =>

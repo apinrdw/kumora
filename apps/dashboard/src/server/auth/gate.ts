@@ -21,7 +21,7 @@ export interface Viewer {
 
 // NotFound is a value here, not the HttpError: the layout shows the normal
 // not-found page inside the shell, which needs the viewer.
-type PageAccess =
+export type PageAccess =
   | { readonly _tag: "Allowed"; readonly viewer: Viewer }
   | { readonly _tag: "NotFound"; readonly viewer: Viewer }
   | {
