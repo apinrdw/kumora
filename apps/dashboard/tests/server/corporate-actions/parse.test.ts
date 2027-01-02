@@ -765,6 +765,28 @@ describe("parsing kept corporate-action replies", () => {
   )
 
   it.effect(
+    "a code that didn't trade on the sealed days just before its ex-date keeps its last close",
+    () =>
+      Effect.gen(function* () {
+        const day = yield* tradingDay()
+        // A Tuesday, then two sealed days without an RMKE trade.
+        day.sealed("2026-07-14", "RMKE", 2_480, 2_450)
+        day.sealed("2026-07-15", "BBCA", 8_000, 8_000)
+        day.sealed("2026-07-16", "BBCA", 8_000, 8_000)
+        day.sealed("2026-07-17", "RMKE", 500, 496)
+        yield* day.send(
+          "stocksplit",
+          splitsBody([splitRow(RMKE)]),
+          "2026-12-23T01:40:01.000Z"
+        )
+        assert.deepStrictEqual(
+          day.actions().map(({ status, factor }) => ({ status, factor })),
+          [{ status: "applied", factor: 0.2 }]
+        )
+      })
+  )
+
+  it.effect(
     "an action whose ex-date isn't sealed waits, then is checked when that day seals",
     () =>
       Effect.gen(function* () {

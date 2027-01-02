@@ -147,7 +147,7 @@ const write = Effect.fnUntraced(function* (
 
 // The code's cum close, its last Day close before the ex-date, and the
 // exchange's previous close on the ex-date, carried to the code's next trade
-// when it didn't trade that day.
+// when it didn't trade that day. None from across an unsealed trading day.
 const closesAround = Effect.fnUntraced(function* (seen: CorporateActionRow) {
   const closes = (yield* readCloses([seen])).of(seen)
   return {
