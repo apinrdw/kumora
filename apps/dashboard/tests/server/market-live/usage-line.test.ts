@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 
+import { memoryBrokerTotalsDb } from "../broker-totals/memory-broker-totals-db"
 import { stockbitTrade, tradingDay, withLines } from "./day-harness"
 import { counted, memorySql } from "./sql"
 
@@ -60,5 +61,33 @@ describe("the usage line", () => {
           assert.strictEqual(next.alarms.length, alarms, "no alarm for it")
         })
       )
+  )
+
+  it.effect("waits at the seal for the day's broker totals build", () =>
+    withLines("Durable Object usage", (lines) =>
+      Effect.gen(function* () {
+        yield* at("2026-11-09", "09:01:10")
+        const day = yield* tradingDay(
+          counted(memorySql()),
+          [],
+          memoryBrokerTotalsDb().layer
+        )
+        yield* day.trades([
+          stockbitTrade({
+            number: 1,
+            time: "09:00:10.100",
+            price: 23300,
+            lots: 2,
+            side: "buy",
+          }),
+        ])
+        yield* day.brokerCodes("Ajaib", [[1, "AK D YP D"]], 1)
+        yield* at("2026-11-09", "17:00:00")
+        yield* day.alarm
+        assert.lengthOf(lines, 0, "the totals are still to build")
+        yield* day.alarm
+        assert.lengthOf(lines, 1)
+      })
+    )
   )
 })

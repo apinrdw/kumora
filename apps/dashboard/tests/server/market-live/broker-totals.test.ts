@@ -246,12 +246,12 @@ describe("a complete sealed day's broker totals", () => {
         assert.deepStrictEqual(yield* read(db, UNTR), NOTHING)
 
         yield* at("17:30:00")
-        yield* day.alarm
+        yield* day.alarmsDue()
         assert.deepStrictEqual(yield* read(db, UNTR), UNTR_BUILT)
       })
   )
 
-  it.effect("of a day with no relay tape build in its seal's wake", () =>
+  it.effect("of a day with no relay tape build at its seal", () =>
     Effect.gen(function* () {
       const db = memoryBrokerTotalsDb()
       yield* at("17:30:00")
@@ -264,7 +264,7 @@ describe("a complete sealed day's broker totals", () => {
         ],
         2
       )
-      yield* day.alarm
+      yield* day.alarmsDue()
       assert.deepStrictEqual(yield* read(db, UNTR), {
         builtDays: UNTR_BUILT.builtDays,
         candles: [
@@ -289,7 +289,7 @@ describe("a complete sealed day's broker totals", () => {
   )
 
   it.effect(
-    "of a day with no relay tape walked complete before 17:00 build in its 17:00 seal's wake, restarted between",
+    "of a day with no relay tape walked complete before 17:00 build at its 17:00 seal, restarted between",
     () =>
       Effect.gen(function* () {
         const db = memoryBrokerTotalsDb()
@@ -307,7 +307,7 @@ describe("a complete sealed day's broker totals", () => {
         )
         const restarted = yield* tradingDay(sql, [], db.layer)
         yield* at("17:00:00")
-        yield* restarted.alarm
+        yield* restarted.alarmsDue()
         assert.deepStrictEqual((yield* read(db, UNTR)).builtDays, [
           {
             ...UNTR_BUILT.builtDays[0],
@@ -333,7 +333,7 @@ describe("a complete sealed day's broker totals", () => {
           ],
           2
         )
-        yield* day.alarm
+        yield* day.alarmsDue()
         assert.deepStrictEqual(yield* read(db, UNTR), {
           builtDays: UNTR_BUILT.builtDays,
           candles: [
@@ -373,7 +373,7 @@ describe("a complete sealed day's broker totals", () => {
           ],
           4
         )
-        yield* day.alarm
+        yield* day.alarmsDue()
         assert.deepStrictEqual((yield* read(db, UNTR)).totals, [
           untrTotal("AK", "D", [4, 9_240_000, 4, 9_240_000], [1, 1]),
           untrTotal("AK", "F", [4, 9_240_000, 0, 0], [1, 0]),
@@ -488,7 +488,7 @@ describe("a day whose trade count comes last", () => {
 
         yield* day.brokerCodes("Stockbit", [], 2)
         assert.deepStrictEqual(day.alarms, [wib("17:30:00")])
-        yield* day.alarm
+        yield* day.alarmsDue()
         assert.deepStrictEqual(
           (yield* read(db, UNTR)).builtDays,
           UNTR_BUILT.builtDays
@@ -673,7 +673,7 @@ describe("a built day's correction", () => {
           ],
           2
         )
-        yield* day.alarm
+        yield* day.alarmsDue()
         assert.strictEqual((yield* read(db, UNTR)).candles[0]?.trades, 2)
         const sealedCandles = yield* day.recordedCandles("UNTR")
 
@@ -1027,7 +1027,7 @@ const cutDay = () => {
 // buildable day marked due with no build wake.
 describe("a seal cut off by a failed statement", () => {
   it.effect(
-    "builds the day's broker totals on its retry alarm when the tape summary's insert failed",
+    "builds the day's broker totals after its retry alarm when the tape summary's insert failed",
     () =>
       Effect.gen(function* () {
         const fixture = cutDay()
@@ -1038,7 +1038,7 @@ describe("a seal cut off by a failed statement", () => {
         assert.deepStrictEqual(yield* read(fixture.db, UNTR), NOTHING)
 
         yield* at("17:01:00")
-        yield* day.alarm
+        yield* day.alarmsDue()
         assert.deepStrictEqual(yield* read(fixture.db, UNTR), {
           ...UNTR_BUILT,
           builtDays: [
@@ -1049,7 +1049,7 @@ describe("a seal cut off by a failed statement", () => {
   )
 
   it.effect(
-    "builds the day in the seal's own wake when the tape summary's insert failed once",
+    "builds the day at its seal when the tape summary's insert failed once",
     () =>
       Effect.gen(function* () {
         const fixture = cutDay()
@@ -1057,7 +1057,7 @@ describe("a seal cut off by a failed statement", () => {
         let failures = 1
         fixture.cut.fails = (query) =>
           query.includes("INTO tape_summary") && failures-- > 0
-        yield* day.alarm
+        yield* day.alarmsDue()
         assert.deepStrictEqual((yield* read(fixture.db, UNTR)).builtDays, [
           { ...UNTR_BUILT.builtDays[0], builtAt: "2026-11-09T10:00:00.000Z" },
         ])
@@ -1065,7 +1065,7 @@ describe("a seal cut off by a failed statement", () => {
   )
 
   it.effect(
-    "at any one statement of its wake ends sealed and built on its retry alarm, no wake left",
+    "at any one statement of it or its totals build ends sealed and built a minute later, no wake left",
     () =>
       withLines("Order flow storage", (lines) =>
         Effect.gen(function* () {
@@ -1076,7 +1076,7 @@ describe("a seal cut off by a failed statement", () => {
             statements.push(query)
             return false
           }
-          yield* sealing.alarm
+          yield* sealing.alarmsDue()
           assert.isAbove(statements.length, 0)
 
           for (const [index, statement] of statements.entries()) {
@@ -1086,9 +1086,9 @@ describe("a seal cut off by a failed statement", () => {
             let left = index
             fixture.cut.fails = () => left-- === 0
             const logged = lines.length
-            yield* day.alarm
+            yield* day.alarmsDue()
             yield* at("17:01:00")
-            yield* day.alarm
+            yield* day.alarmsDue()
 
             assert.isTrue(yield* isSealed(day), cutAt)
             const built = yield* read(fixture.db, UNTR)
@@ -1230,7 +1230,7 @@ describe("a sealed day missing at most 0.1% of its trades", () => {
       yield* at("17:30:00")
       const day = yield* tradingDay(memorySql(), [], db.layer)
       yield* day.brokerCodes("Ajaib", walkRows(1, [700]), N)
-      yield* day.alarm
+      yield* day.alarmsDue()
       assert.isTrue(yield* isSealed(day))
       assert.deepStrictEqual(yield* builds(db), [
         ["2026-11-09T10:30:00.000Z", 1],

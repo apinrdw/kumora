@@ -132,7 +132,7 @@ import { makeOrderQueue } from "./order-queue.ts"
 import { makeRecordedBooks } from "./recorded-books.ts"
 import { makeSessionBooks } from "./session-books.ts"
 import { chunkSlices, endBookOf, heldChunkOf } from "./heat-rows.ts"
-import { buildWalkedDay } from "./order-flow-build.ts"
+import { buildWalkedDay, walkBuildMovedBack } from "./order-flow-build.ts"
 import type { DayBucket } from "./cold-bucket.ts"
 import {
   MoveProgress,
@@ -1616,16 +1616,18 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // written, then the sealed marker; after it the day takes no ingest and
   // only a board correction (board-corrections.ts) changes its answers.
   // A walked day's candles and order flow rows are built from its tape
-  // first, and it records no relay gap: its tape is the walks' trades.
+  // first, a share an alarm: one with work left sets the seal for now and
+  // seals nothing. It records no relay gap: its tape is the walks' trades.
   const seal = Effect.fnUntraced(function* (now: DateTime.Utc) {
     const walked = source === "walk"
-    if (walked) yield* buildWalkedDay(store)
+    if (walked && !(yield* buildWalkedDay(store)))
+      return yield* wakes.set("seal", now)
     const sealGaps = walked ? [] : (yield* market.conditions).gaps
     yield* flush(true, {
       [Fact.gaps]: yield* encodeRecordedGaps({ gaps: sealGaps }),
     })
     // A day buildable at its seal builds just after it, in the
-    // seal's own wake: never under the turn while the market streams. See
+    // next alarm: never under the turn while the market streams. See
     // spec apinrdw/kumora#437, "When it runs".
     const due = options.brokerTotalsDb !== undefined && (yield* buildable)
     const trades = yield* store.storedTrades
@@ -1719,6 +1721,7 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
       facts: {
         [Fact.tapeSource]: "walk",
         ...(yield* sweepBrokers.persisting(trades)),
+        ...(yield* walkBuildMovedBack(store, trades)),
       },
       alsoWrites: summarizeAddedTrades(
         options.sql,
@@ -1997,13 +2000,18 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
   // The alarm, set for the seal at 17:00 WIB, never fails: a seal that didn't
   // land sets the alarm for its next try, as the runner answers a failure as
   // handled, so Cloudflare would not retry it and nothing else wakes the
-  // object. Every alarm sweeps the ingest sockets first. See
+  // object. Every alarm ends by sweeping the ingest sockets. See
   // apinrdw/kumora#157.
   const alarm = Effect.gen(function* () {
     armed = undefined
     const now = yield* DateTime.now
-    for (const wake of WAKES)
-      if (yield* wakes.due(wake, now)) yield* duties[wake](now)
+    for (const wake of WAKES) {
+      if (!(yield* wakes.due(wake, now))) continue
+      yield* duties[wake](now)
+      // Decision: a walked day's seal builds a bounded share per alarm, its totals in their own
+      // (apps/dashboard/docs/adr/0211-a-walked-day-s-seal-builds-a-bounded-share-per-alarm.md)
+      if (wake === "seal") break
+    }
     if (gone === undefined) yield* sweepIngests
   })
 
@@ -2639,14 +2647,20 @@ export const makeTradingDay = Effect.fnUntraced(function* (options: {
 
   // Once a WIB day, an object that ran logs what its SQL adapter
   // counted since its last line, after a callback it already takes: on its
-  // own date the seal's, else the date's first. No alarm wakes it for this.
+  // own date the seal's, or its broker totals build's when one is due after
+  // it, else the date's first. No alarm wakes it for this.
   // The date is a fact, read once, so a restart logs no second line. See
   // apinrdw/kumora#558.
   let usageLogged = yield* store.fact(Fact.usageLogged)
   const usageLine = Effect.gen(function* () {
     if (gone !== undefined) return
     const date = yield* wibDateAt(yield* DateTime.now)
-    if (usageLogged === date || (date === options.date && !sealed)) return
+    if (usageLogged === date) return
+    if (
+      date === options.date &&
+      (!sealed || (yield* wakes.deadline("build")) !== undefined)
+    )
+      return
     const usage = yield* store.takeUsage
     if (usage === undefined) return
     yield* store.setFact(Fact.usageLogged, date)

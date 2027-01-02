@@ -490,7 +490,7 @@ describe("What a corrected day built from its trades", () => {
       yield* day.alarm
       assert.deepStrictEqual(yield* volume, [535])
       yield* at("17:35:00")
-      yield* day.alarm
+      yield* day.alarmsDue()
       assert.deepStrictEqual(yield* volume, [35])
     })
   )
