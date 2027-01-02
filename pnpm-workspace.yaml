@@ -32,6 +32,11 @@ catalog:
   "@alchemy.run/frontend-frameworks": *alchemy
   "@alchemy.run/infisical": *alchemy
 
+# Decision: workerd is held above Alchemy's pin until Alchemy passes it
+# (docs/adr/0035-workerd-is-held-above-alchemy-s-pin.md)
+overrides:
+  workerd: 1.20261125.1
+
 # Decision: ui-sdk's costly :has() rule is narrowed in a pnpm patch
 # (docs/adr/0029-ui-sdk-s-costly-has-rule-is-narrowed-in-a-pnpm-patch.md)
 #

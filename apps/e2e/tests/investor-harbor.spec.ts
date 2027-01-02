@@ -142,6 +142,8 @@ test.describe("Investor Harbor", () => {
   }) => {
     await page.goto(`${DASHBOARD}/holder-map?stock=TRUE&day=2026-11-20`)
     await expect(page).toHaveURL(`${INVESTOR_HARBOR}?stock=TRUE`)
+    // The URL holds on an error page too.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("TRUE")
   })
 
   test("opens BBCA's map from the nav and from the bare URL", async ({
