@@ -10,6 +10,7 @@ import {
   Outlet,
   redirect,
   RouterProvider,
+  useLoaderData,
 } from "@tanstack/react-router"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -41,6 +42,8 @@ const server = vi.hoisted(() => ({
   gateAsks: 0,
   // How often `/account` was read.
   reads: 0,
+  // How often `/admin/users` was.
+  accountLists: 0,
   // Every answer waits for this, so that a test can hold one.
   slow: (): Promise<void> => new Promise((done) => setTimeout(done, 5)),
 }))
@@ -88,6 +91,7 @@ vi.mock("@/server/auth/account-page.functions", () => ({
 }))
 vi.mock("@/server/admin/accounts.functions", () => ({
   listAccountsFn: async () => {
+    server.accountLists += 1
     await signedIn("/admin/users")
     const row = {
       id: BUDI,
@@ -177,14 +181,17 @@ vi.mock("@/routeTree.gen", async () => {
     staticData: { feature: "market-live" },
     component: () => <h1>Market Ocean</h1>,
   })
-  // A page that reads the account's own data for each chip.
+  // A page that reads the account's own data for each chip, and shows it.
   const chips = createRoute({
     getParentRoute: () => app,
     path: "/chips",
-    staticData: { feature: "account" },
+    staticData: { feature: "stocks" },
     loaderDeps: ({ search }) => search,
     loader: ({ location }) => accountPageFn({ data: location.href }),
-    component: () => <h1>Chips</h1>,
+    component: function Chips() {
+      const { email } = useLoaderData({ strict: false }) as { email: string }
+      return <h1>Chips of {email}</h1>
+    },
   })
   return {
     routeTree: root.addChildren([
@@ -297,6 +304,7 @@ beforeEach(() => {
   server.refuses = false
   server.gateAsks = 0
   server.reads = 0
+  server.accountLists = 0
   server.slow = quick
   observer.observe(document.body, {
     childList: true,
@@ -370,6 +378,35 @@ test("a page a hover was still reading when the account changed shows nothing of
   server.session = BUDI
   expect(await accountsShownBy(() => go("/account"))).toEqual([BUDI])
 })
+
+test("a page a hover had read when the account changed is read again at the click", async () => {
+  await open("/market-ocean", AYU)
+  await act(() => router.preloadRoute({ to: "/chips" } as never))
+  expect(server.reads).toBe(1)
+  await signOut(AYU)
+  await signIn(BUDI)
+  server.reads = 0
+  const shown = await accountsShownBy(async () => {
+    await act(() => router.navigate({ to: "/chips" } as never))
+    await settle()
+  })
+  expect(text()).toContain(`Chips of ${BUDI}`)
+  expect(shown).toEqual([BUDI])
+  expect(server.reads).toBe(1)
+})
+
+test.each(["/account", "/admin/users"] as const)(
+  "%s, hovered, is read again at the click",
+  async (to) => {
+    await open("/market-ocean", ADMIN)
+    const readsOf = () =>
+      to === "/account" ? server.reads : server.accountLists
+    await act(() => router.preloadRoute({ to }))
+    expect(readsOf()).toBe(1)
+    await go(to)
+    expect(readsOf()).toBe(2)
+  }
+)
 
 test("a page the admin was opening when Viewing as started shows nothing of them", async () => {
   await open("/admin/users", ADMIN)

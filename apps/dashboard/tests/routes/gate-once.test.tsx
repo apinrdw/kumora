@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // When the browser asks the sign-in gate, and when it reuses the gate's last
-// answer: the app's own router and signed-in layout over small pages, with a
+// answer; and when a click reads its page, and when it uses what the hover
+// read. The app's own router and signed-in layout over small pages, with a
 // gate that takes 100 ms on a fake clock.
 import {
   createMemoryHistory,
@@ -32,6 +33,8 @@ const gate = vi.hoisted(() => ({
   // Whose session it is, and how long the gate takes.
   account: "ayu",
   takes: 100,
+  // Whether the account lost its features.
+  refuses: false,
 }))
 
 // The address of each page loaded, by a click or by a hover.
@@ -44,7 +47,7 @@ vi.mock("@/server/auth/gate.functions", () => ({
     gate.asks.push(data.href)
     const viewer = { name: gate.account }
     await new Promise((done) => setTimeout(done, gate.takes))
-    return data.feature === "market-summary"
+    return gate.refuses || data.feature === "market-summary"
       ? { _tag: "NoAccess", viewer, feature: data.feature }
       : { _tag: "Allowed", viewer }
   },
@@ -65,7 +68,7 @@ vi.mock("@/routeTree.gen", async () => {
   const app = App.update({ id: "/_app", getParentRoute: () => root } as never)
   const page = (
     path: string,
-    feature?: "stocks" | "admin" | "market-summary"
+    feature?: "stocks" | "account" | "admin" | "market-summary"
   ) =>
     createRoute({
       getParentRoute: () => app,
@@ -88,6 +91,8 @@ vi.mock("@/routeTree.gen", async () => {
               The chip
             </Link>
             <Link to={"/harbor" as never}>The other page</Link>
+            <Link to={"/admin" as never}>The admin page</Link>
+            <Link to={"/account" as never}>The account page</Link>
           </>
         )
       },
@@ -103,6 +108,7 @@ vi.mock("@/routeTree.gen", async () => {
       app.addChildren([
         page("/stocks", "stocks"),
         page("/harbor", "stocks"),
+        page("/account", "account"),
         page("/admin", "admin"),
         page("/refused", "market-summary"),
         page("/nameless"),
@@ -176,6 +182,7 @@ beforeEach(() => {
   reads.takes = 0
   gate.account = "ayu"
   gate.takes = GATE_MS
+  gate.refuses = false
 })
 afterEach(async () => {
   await close()
@@ -348,4 +355,71 @@ test("of two navigations at once, the newer one's answer is kept", async () => {
   await wait(3 * GATE_MS)
   expect(await asksOf(() => click("/stocks?chip=3"))).toEqual([])
   expect(viewer()).toBe("budi")
+})
+
+// How often the page at `href` was read.
+const readsOf = (href: string) => loads.filter((each) => each === href).length
+
+test("a click uses what its hover read, and still asks the gate", async () => {
+  await open("/stocks")
+  await hover("The other page")
+  expect(await asksOf(() => go("/harbor"))).toEqual(["/harbor"])
+  expect(title()).toBe("/harbor")
+  expect(readsOf("/harbor")).toBe(1)
+})
+
+test("a click 30 seconds after its hover's read reads the page again", async () => {
+  await open("/stocks")
+  await hover("The other page")
+  await wait(30_000)
+  await go("/harbor")
+  expect(readsOf("/harbor")).toBe(2)
+})
+
+test.each([
+  ["/admin", "The admin page"],
+  ["/account", "The account page"],
+])("a click on %s reads it again, hovered or not", async (href, name) => {
+  await open("/stocks")
+  await hover(name)
+  expect(readsOf(href)).toBe(1)
+  await go(href)
+  expect(title()).toBe(href)
+  expect(readsOf(href)).toBe(2)
+})
+
+test("a member's own action has the next click read again what a hover read", async () => {
+  await open("/stocks")
+  await hover("The other page")
+  // As each action's section does once the server has answered.
+  await refresh()
+  await go("/harbor")
+  expect(readsOf("/harbor")).toBe(2)
+})
+
+test("a member's own action has the next click read again what a hover is still reading", async () => {
+  await open("/stocks")
+  reads.takes = 1_000
+  await hover("The other page")
+  await refresh()
+  await go("/harbor")
+  expect(readsOf("/harbor")).toBe(2)
+})
+
+test("once the account changed, a click reads again what a hover read", async () => {
+  await open("/stocks")
+  await hover("The other page")
+  gate.account = "budi"
+  await act(() => Effect.runPromise(accountChanged(router)))
+  await go("/harbor")
+  expect(viewer()).toBe("budi")
+  expect(readsOf("/harbor")).toBe(2)
+})
+
+test("a page the gate refuses at the click shows nothing of what its hover read", async () => {
+  await open("/stocks")
+  await hover("The other page")
+  gate.refuses = true
+  await go("/harbor")
+  expect(title()).toBe("Refused")
 })

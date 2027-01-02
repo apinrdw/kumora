@@ -1,6 +1,7 @@
 import { createRouter as createTanStackRouter } from "@tanstack/react-router"
 import { Effect } from "effect"
 
+import { readAtClick } from "./lib/click-reads"
 import { keepGateAnswer } from "./lib/gate-answer"
 import { holdPageForReload } from "./lib/page-file"
 import { stringifySearch } from "./lib/search-url"
@@ -13,10 +14,10 @@ export function getRouter() {
 
     scrollRestoration: true,
     defaultPreload: "intent",
-    defaultPreloadStaleTime: 0,
   })
   Effect.runSync(holdPageForReload(router))
   Effect.runSync(keepGateAnswer(router))
+  Effect.runSync(readAtClick(router))
 
   return router
 }

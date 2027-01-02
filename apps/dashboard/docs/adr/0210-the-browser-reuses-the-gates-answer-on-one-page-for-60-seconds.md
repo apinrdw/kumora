@@ -8,7 +8,7 @@ Each chip, tab, sort and stock pick waited for the sign-in gate to answer again,
 
 Every data read still checks the session itself, and the access policy still decides on the server (ADR 0040): the browser only repeats its answer. Admin pages keep their fresh session read (ADR 0124).
 
-**The cost we accept.** A suspended member can change filters and tabs, on data already on their screen, for up to a minute more. After a change of account in another tab, a page already open can keep the old name until its next page change or refresh, or for up to a minute.
+**The cost we accept.** A suspended member can change filters and tabs, on data already in their browser, for up to a minute more. After a change of account in another tab, a page already open can keep the old name until its next page change or refresh, or for up to a minute.
 
 Two asks remain. The first chip after a full page load asks, because only the server has asked by then. So does a click on a link whose hover had no kept answer to use, because that hover's own answer isn't stored.
 

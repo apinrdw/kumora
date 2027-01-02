@@ -28,6 +28,6 @@ function MarketSummaryRoute() {
   // Day close, and sooner while a part builds.
   // Decision: the day strip reloads past day-index.ts's 17:01 WIB cache
   // (apps/dashboard/docs/adr/0027-the-day-strip-reloads-after-the-market-shuts.md)
-  useLoaderRefresh(summary)
+  useLoaderRefresh(summary.refreshIn)
   return <MarketSummaryPage summary={summary} />
 }
