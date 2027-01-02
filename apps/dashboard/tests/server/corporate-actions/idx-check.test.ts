@@ -284,6 +284,47 @@ describe("checking held corporate actions against IDX's day summaries", () => {
       })
   )
 
+  it.effect(
+    "a close from before an unsealed trading day is no cum close: IDX is asked for the cum date",
+    () =>
+      Effect.gen(function* () {
+        const run = setup()
+        // BMAS's last Day close is from months before its ex-date.
+        run.sealed("2026-01-14", "BMAS", 900, 890)
+        run.sealed("2026-11-24", "BMAS", 402, 418)
+        yield* run.parsed(rows.filter((row) => row.company_symbol === "BMAS"))
+        assert.strictEqual(run.actions()[0]!.status, "held")
+        yield* run.check
+        assert.deepStrictEqual(run.idx.requests, [`${SUMMARY_URL}20261123`])
+        assert.deepStrictEqual(
+          run.actions().map(({ status, factor }) => ({ status, factor })),
+          [
+            {
+              status: "applied",
+              factor: Math.round((BMAS_TERP / 428) * 1e6) / 1e6,
+            },
+          ]
+        )
+      })
+  )
+
+  it.effect(
+    "a previous close from after an unsealed trading day is none of the ex-date's: IDX is asked for the ex-date",
+    () =>
+      Effect.gen(function* () {
+        const run = setup()
+        run.sealed("2026-11-23", "BMAS", 428, 438)
+        // BMAS didn't trade on its sealed ex-date, and its next Day close
+        // comes weeks later.
+        run.sealed("2026-11-24", "AADI", 9900, 9850)
+        run.sealed("2026-12-22", "BMAS", 300, 310)
+        yield* run.parsed(rows.filter((row) => row.company_symbol === "BMAS"))
+        yield* run.check
+        assert.deepStrictEqual(run.idx.requests, [`${SUMMARY_URL}20261124`])
+        assert.strictEqual(run.actions()[0]!.status, "applied")
+      })
+  )
+
   it.effect("an action held over Day closes it has is not sent to IDX", () =>
     Effect.gen(function* () {
       const run = setup()

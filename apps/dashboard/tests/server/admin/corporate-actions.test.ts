@@ -430,6 +430,12 @@ describe("the Corporate actions page", () => {
       return Effect.gen(function* () {
         const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
         yield* dayClose("2026-07-16", 2_480)
+        // The ex-date, sealed without an RMKE trade.
+        yield* writeDayClose({
+          day: day("2026-07-17"),
+          ihsgClose: undefined,
+          closes: [],
+        })
         yield* dayClose("2026-07-20", 600, 620)
         const applied = yield* applyCloseFactor(
           headers(cookie),
@@ -480,6 +486,25 @@ describe("the Corporate actions page", () => {
           [0.976636, "close"]
         )
       })
+    }
+  )
+
+  it.effect(
+    "takes no cum close from before an unsealed trading day, for either factor",
+    () => {
+      const { layer, mails } = corporateActions([RMKE_RIGHTS])
+      return Effect.gen(function* () {
+        const cookie = yield* verified(mails)(ADMIN_EMAIL, "Adi")
+        // Months before the ex-date, with the days between never sealed.
+        yield* dayClose("2026-01-14", 900)
+        yield* dayClose("2026-11-24", 420, 418)
+        const seen = yield* shown(cookie, RIGHTS_KEY)
+        for (const apply of [applyTermsFactor, applyCloseFactor]) {
+          const refused = yield* Effect.flip(apply(headers(cookie), seen))
+          assert.strictEqual(refused._tag, "Conflict")
+        }
+        assert.deepStrictEqual(yield* shown(cookie, RIGHTS_KEY), seen)
+      }).pipe(Effect.provide(layer))
     }
   )
 
