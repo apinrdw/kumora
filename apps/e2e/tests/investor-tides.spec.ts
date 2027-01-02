@@ -8,10 +8,11 @@ import { seedCorporateActions } from "../support/corporate-actions"
 
 const INVESTOR_TIDES = `${DASHBOARD}/investor-tides`
 
+const title = (page: Page) =>
+  page.getByRole("heading", { name: "Investor Tides" })
+
 const headline = (page: Page) =>
-  page
-    .getByRole("heading", { name: "Investor Tides" })
-    .locator("xpath=../following-sibling::p")
+  title(page).locator("xpath=../following-sibling::p")
 
 const table = (page: Page) =>
   page.getByRole("table", { name: "Investor Tides by stock" })
@@ -58,6 +59,8 @@ test.describe("Investor Tides", () => {
   test("opens from its former path, search kept", async ({ page }) => {
     await page.goto(`${DASHBOARD}/holder-moves?day=2026-11-20`)
     await expect(page).toHaveURL(`${INVESTOR_TIDES}?day=2026-11-20`)
+    // The URL holds on an error page too.
+    await expect(title(page)).toBeVisible()
   })
 
   test("reads a day's tides, picks a stock, filters, searches and opens it", async ({

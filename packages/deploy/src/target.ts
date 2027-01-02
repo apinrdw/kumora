@@ -103,8 +103,8 @@ export interface DeployTarget {
   readonly stateStore: StateStore
 }
 
-// The newest date the workerd bundled with alchemy accepts, not today's,
-// so local dev and the deployed Worker agree. Re-check on every `alchemy` bump:
+// A date the installed workerd accepts, not today's, so local dev and the
+// deployed Worker agree. Re-check on every `alchemy` or `workerd` bump:
 // set a far-future date, run `bun alchemy dev`, and read "the newest date
 // supported by this server binary". See apinrdw/kumora#19.
 export const COMPATIBILITY_DATE = "2026-11-02"

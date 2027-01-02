@@ -7,12 +7,11 @@ import { constants, deflateRawSync } from "node:zlib"
 
 import { NodeServices } from "@effect/platform-node"
 import { assert, layer } from "@effect/vitest"
-import { Effect, FileSystem, Path, Schedule } from "effect"
-import { compatibilityDate } from "workerd"
+import { Effect, FileSystem, Schedule } from "effect"
 
 import { MAX_ENTRY_BYTES } from "@/server/holdings/zip"
 
-import { bundleWorker, freePort, serveWorkerd } from "../workerd"
+import { serveBareWorker } from "../workerd"
 import { zipOfRaw } from "./zip-of.ts"
 
 const MIB = 1024 * 1024
@@ -33,38 +32,17 @@ const zipOfMib = (mib: number) => {
   return zipOfRaw([[NAME, data, mib * MIB]])
 }
 
-const config = (
-  port: number
-) => `using Workerd = import "/workerd/workerd.capnp";
-
-const config :Workerd.Config = (
-  services = [ (name = "main", worker = .zip) ],
-  sockets = [ (name = "http", address = "127.0.0.1:${port}", http = (), service = "main") ],
-);
-
-const zip :Workerd.Worker = (
-  modules = [ (name = "worker", esModule = embed "out/worker.js") ],
-  compatibilityDate = "${compatibilityDate}",
-);
-`
-
 // What a fresh workerd answers to `zip`, and the most memory its process
 // held by then.
 const readInWorkerd = Effect.fnUntraced(function* (
   zip: Uint8Array<ArrayBuffer>
 ) {
   const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: "zip-workerd-" })
-  yield* bundleWorker(
-    "tests/server/holdings/zip-worker.ts",
-    path.join(dir, "out")
+  const { pid, url } = yield* serveBareWorker(
+    "tests/server/holdings/zip-worker.ts"
   )
-  const port = yield* freePort
-  yield* fs.writeFileString(path.join(dir, "config.capnp"), config(port))
-  const { pid } = yield* serveWorkerd(dir)
   const answer = yield* Effect.tryPromise(() =>
-    fetch(`http://127.0.0.1:${port}`, { method: "POST", body: zip })
+    fetch(url, { method: "POST", body: zip })
   ).pipe(
     Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 100 }),
     Effect.flatMap((response) => Effect.promise(() => response.text()))
