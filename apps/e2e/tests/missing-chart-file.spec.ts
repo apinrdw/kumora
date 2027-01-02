@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test"
+
 import { DASHBOARD, MEMBER } from "../support/accounts"
 import { removeChartFiles } from "../support/chart-files"
 import { expect, test } from "../support/test"
@@ -10,6 +12,27 @@ const CHART_FILES = /\/market-live\/(chart|footprint)-canvas\.tsx/
 const HOLDINGS_FILE = /\/stocks\/holdings-tab\.tsx/
 // Market Summary's own.
 const PAGE_FILE = /\/routes\/_app\/market-summary\.tsx\?tsr-split=component/
+
+// Notes what the page shows as it goes.
+const noteLastShown = (page: Page) =>
+  page.addInitScript(() =>
+    addEventListener("pagehide", () =>
+      sessionStorage.setItem(
+        "last-shown",
+        document.querySelector("main")?.innerText ?? ""
+      )
+    )
+  )
+const lastShown = (page: Page) =>
+  page.evaluate(() => sessionStorage.getItem("last-shown"))
+
+// Whether a request asks the sign-in gate. The dev server names a server
+// function in its address.
+const asksGate = (url: URL) =>
+  url.pathname.startsWith("/_serverFn/") &&
+  Buffer.from(url.pathname.replace("/_serverFn/", ""), "base64url")
+    .toString()
+    .includes("gatePageFn")
 
 test("a page open across a Release reloads once to show Market Ocean's charts, and not when a link is hovered", async ({
   page,
@@ -69,15 +92,7 @@ for (const hovered of [false, true])
     page,
   }) => {
     const seen = await removeChartFiles(page, PAGE_FILE)
-    // What the page shows as it goes.
-    await page.addInitScript(() =>
-      addEventListener("pagehide", () =>
-        sessionStorage.setItem(
-          "last-shown",
-          document.querySelector("main")?.innerText ?? ""
-        )
-      )
-    )
+    await noteLastShown(page)
     // Before the page hydrates, a click on a link loads the next document.
     await page.goto(`${DASHBOARD}/account`, { waitUntil: "networkidle" })
     const link = page.getByRole("link", { name: "Market Summary", exact: true })
@@ -93,12 +108,52 @@ for (const hovered of [false, true])
     await expect(
       page.getByRole("heading", { name: "Market Summary", exact: true })
     ).toBeVisible({ timeout: 15_000 })
-    expect(
-      await page.evaluate(() => sessionStorage.getItem("last-shown"))
-    ).toContain("Display name")
+    expect(await lastShown(page)).toContain("Display name")
     expect(seen.missing).toBeGreaterThan(0)
     expect(seen.loads).toBe(2)
   })
+
+test("a page open across a Release stays as it is when its reload cuts off the sign-in gate of a link clicked while its hover still loads", async ({
+  page,
+}) => {
+  const seen = await removeChartFiles(page, PAGE_FILE)
+  await noteLastShown(page)
+  await page.goto(`${DASHBOARD}/account`, { waitUntil: "networkidle" })
+
+  let clicked = false
+  let clickAsks = () => {}
+  const clickAsked = new Promise<void>((resolve) => {
+    clickAsks = resolve
+  })
+  // The hover's file is found missing once the click asks the gate, whose
+  // request fails as the reload starts.
+  await page.route(asksGate, async (route) => {
+    if (!clicked) return route.fallback()
+    const reloads = page.waitForRequest((request) =>
+      request.isNavigationRequest()
+    )
+    clickAsks()
+    await reloads
+    await route.abort()
+  })
+  await page.route(PAGE_FILE, async (route) => {
+    await clickAsked
+    await route.fallback()
+  })
+  const link = page.getByRole("link", { name: "Market Summary", exact: true })
+  const pageFile = page.waitForRequest(PAGE_FILE)
+  await link.hover()
+  await pageFile
+  clicked = true
+  await link.click()
+
+  await expect(
+    page.getByRole("heading", { name: "Market Summary", exact: true })
+  ).toBeVisible({ timeout: 15_000 })
+  expect(await lastShown(page)).toContain("Display name")
+  expect(seen.missing).toBeGreaterThan(0)
+  expect(seen.loads).toBe(2)
+})
 
 test("a page whose file is still missing after its reload shows the error, and does not reload again", async ({
   page,
