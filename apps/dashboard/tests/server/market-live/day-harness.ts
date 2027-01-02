@@ -473,6 +473,24 @@ export const tradingDay = Effect.fnUntraced(function* (
     if (response.status !== 200)
       return yield* Effect.die(`Batch answered ${response.status}`)
   })
+  const alarm = day.alarm.pipe(Effect.provide(env))
+  // The alarm, and again while it left one due now, as Cloudflare runs them,
+  // `after` following each run.
+  const alarmsDue = Effect.fnUntraced(function* (
+    after: Effect.Effect<void> = Effect.void
+  ) {
+    for (let run = 0; run < 50 && !emptied; run++) {
+      const armed = alarms.length
+      yield* alarm
+      yield* after
+      const next = alarms.slice(armed).at(-1)
+      if (
+        next === undefined ||
+        DateTime.isGreaterThan(next, yield* DateTime.now)
+      )
+        break
+    }
+  })
   return {
     day,
     trades,
@@ -492,7 +510,8 @@ export const tradingDay = Effect.fnUntraced(function* (
     codedTrades,
     recordedCandles,
     recordedSweeps,
-    alarm: day.alarm.pipe(Effect.provide(env)),
+    alarm,
+    alarmsDue,
     alarms,
     asked,
     // The day's answer to the next trading day's ask for its values.
@@ -510,15 +529,7 @@ export const tradingDay = Effect.fnUntraced(function* (
         DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-24T00:00:00+07:00"))
       )
       if (!(yield* day.move)) return false
-      for (let run = 0; run < 50 && !emptied; run++) {
-        const due = alarms.at(-1)
-        if (
-          due === undefined ||
-          DateTime.isGreaterThan(due, yield* DateTime.now)
-        )
-          break
-        yield* day.alarm.pipe(Effect.provide(env))
-      }
+      yield* alarmsDue()
       return emptied
     }),
     // The reconcile cron's poke: whether the day will build.

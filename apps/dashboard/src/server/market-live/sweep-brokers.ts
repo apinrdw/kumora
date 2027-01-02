@@ -25,7 +25,7 @@ import {
   type TradeCodes,
   MINUTE_MS,
 } from "@workspace/relay"
-import { DateTime, Effect, Semaphore } from "effect"
+import { Effect, Semaphore } from "effect"
 
 import type { BrokerCodesStore, HeldReads } from "./broker-codes.ts"
 import {
@@ -37,6 +37,7 @@ import {
   type SqlValue,
 } from "./day-store.ts"
 import { regroupMinute, type CodeMinute } from "./minute-regroup.ts"
+import { minuteBefore } from "./order-flow-build.ts"
 
 // Decision: day store tables are keyed WITHOUT ROWID; trades are the tape's
 // (apps/dashboard/docs/adr/0078-day-store-tables-are-keyed-without-rowid.md)
@@ -601,10 +602,7 @@ export const makeSweepBrokers = Effect.fnUntraced(function* (options: {
       (yield* brokerCodes.holdsNone)
     )
       return none
-    let earliest = Infinity
-    for (const trade of trades)
-      earliest = Math.min(earliest, DateTime.toEpochMillis(trade.time))
-    const before = Math.floor(earliest / MINUTE_MS) * MINUTE_MS - MINUTE_MS
+    const before = yield* minuteBefore(trades)
     built = false
     return reachedFact(
       reached === undefined ? before : Math.min(reached, before)

@@ -255,6 +255,9 @@ export const Fact = {
   // Where the day's tape comes from (trading-day.ts): TapeSource's relay or
   // walk, none while unknown.
   tapeSource: "tape-source",
+  // The last minute a walked day's seal built (order-flow-build.ts), epoch
+  // millis; none until its first.
+  walkBuilt: "walk-built",
   // Whether the broker codes store's tape summary stands for the tape
   // (broker-codes.ts, `summarizeTape`): TAPE_SUMMARY_BUILT, none until then.
   tapeSummary: "tape-summary",
@@ -602,16 +605,18 @@ export const makeDayStore = (sql: Sql) =>
       meter.facts += Object.keys(flush.facts).length
     })
 
-    // One minute of a walked day's build (order-flow-build.ts), in one
-    // transaction.
+    // One minute of a walked day's build (order-flow-build.ts) and the build's
+    // progress, in one transaction.
     const writeBuiltMinute = Effect.fnUntraced(function* (built: BuiltMinute) {
       const footprints = yield* footprintTexts(built.footprints)
       yield* meteredTransaction(() => {
         insertCandles(built.candles)
         insertFootprints(footprints)
+        insertFact(Fact.walkBuilt, String(built.minute))
       })
       meter.candles += built.candles.length
       meter.footprints += built.footprints.length
+      meter.facts += 1
     })
 
     const writeCorrectedMinute = Effect.fnUntraced(function* (
